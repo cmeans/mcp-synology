@@ -25,12 +25,14 @@ WRITER_METHODS = {"setserverconfig", "setconfig"}
 SCHEDULER = "SYNO.DownloadStation2.Settings.Scheduler"
 
 
+def _is_mark(node: ast.expr) -> bool:
+    """Exactly `pytest.mark.ds_config_writes` (not a `pytest.param(marks=...)` inside a
+    parametrize, which marks one case only, #208 pre-QA r3)."""
+    return ast.unparse(node) == "pytest.mark.ds_config_writes"
+
+
 def _marked(decorators: list[ast.expr]) -> bool:
-    return any(
-        isinstance(n, ast.Attribute) and n.attr == "ds_config_writes"
-        for d in decorators
-        for n in ast.walk(d)
-    )
+    return any(_is_mark(d) for d in decorators)
 
 
 def _module_marked(tree: ast.Module) -> bool:
@@ -39,7 +41,9 @@ def _module_marked(tree: ast.Module) -> bool:
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
         ):
-            return _marked([node.value])
+            value = node.value
+            items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
+            return any(_is_mark(i) for i in items)
     return False
 
 
@@ -82,7 +86,14 @@ def _writes_settings(func: ast.AST, constants: dict[str, str] | None = None) -> 
 
 
 def _is_fixture(func: ast.AsyncFunctionDef | ast.FunctionDef) -> bool:
-    return any("fixture" in ast.unparse(d) for d in func.decorator_list)
+    """`@pytest.fixture`, `@pytest.fixture(...)`, `@pytest_asyncio.fixture` and the like;
+    not `@pytest.mark.usefixtures(...)` (#208 pre-QA r3)."""
+    for d in func.decorator_list:
+        callee = d.func if isinstance(d, ast.Call) else d
+        name = callee.attr if isinstance(callee, ast.Attribute) else getattr(callee, "id", "")
+        if name in {"fixture", "yield_fixture"}:
+            return True
+    return False
 
 
 def _unmarked_writers(path: Path) -> list[str]:
@@ -124,7 +135,8 @@ def _unmarked_writers(path: Path) -> list[str]:
 
 
 def test_every_ds_settings_writer_is_marked() -> None:
-    unmarked = [name for path in sorted(VDSM.glob("test_*.py")) for name in _unmarked_writers(path)]
+    paths = sorted(VDSM.glob("test_*.py")) + [VDSM / "conftest.py"]  # shared fixtures too
+    unmarked = [name for path in paths for name in _unmarked_writers(path)]
     assert not unmarked, (
         "These vdsm tests write Download Station's settings without "
         "@pytest.mark.ds_config_writes (#208): " + ", ".join(unmarked)
@@ -165,6 +177,15 @@ class TestX:
     @pytest.mark.ds_config_writes
     async def test_marked(self, c):
         await set_schedule(c, enabled=True)
+
+    @pytest.mark.ds_config_writes
+    @pytest.mark.usefixtures("tmp_path")
+    async def test_marked_with_usefixtures(self, c):
+        await set_schedule(c, enabled=True)
+
+    @pytest.mark.parametrize("n", [pytest.param(1, marks=pytest.mark.ds_config_writes), 2])
+    async def test_one_case_marked(self, c, n):
+        await set_schedule(c, enabled=True)
 """
     path = tmp_path / "test_x.py"
     path.write_text(source, encoding="utf-8")
@@ -174,6 +195,7 @@ class TestX:
         "test_x.py::TestX::test_direct",
         "test_x.py::TestX::test_module_constant",
         "test_x.py::TestX::test_scheduler",
+        "test_x.py::TestX::test_one_case_marked",
     ]
     marked = tmp_path / "test_y.py"
     marked.write_text(

@@ -616,7 +616,7 @@ Measured when only tasks in `waiting` were watched (before the later changes for
 
 ### 1. Follow DSM, not the guide ✓
 
-The DS Web API guide is wrong or incomplete in several places: `force_complete` moves partial data only from some sources (see `delete_download`), v1 `total` isn't the queue size, and `Task.edit` doesn't exist at v1. Every behavior here was measured on vdsm (both versions) or on a real NAS. Test fixtures are real captures (`tests/modules/downloadstation/fixtures/`), and mocks route by DSM `api`/`method`/`version`.
+The DS Web API guide is wrong or incomplete in several places: `force_complete` moves partial data only from some sources (see `delete_download`), v1 `total` isn't the queue size, and `Task.edit` doesn't exist at v1. Every behavior here was measured on vdsm (every DSM version CI tests) or on a real NAS. Test fixtures are real captures (`tests/modules/downloadstation/fixtures/`), and mocks route by DSM `api`/`method`/`version`.
 
 ### 2. Refuse what DSM would silently ignore ✓
 
