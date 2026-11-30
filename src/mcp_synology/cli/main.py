@@ -92,8 +92,14 @@ def main(
         _save_global_state(state)
 
     # Auto-upgrade check — only on interactive commands, not serve
-    # (serve is launched by Claude Desktop; upgrading mid-launch is risky)
-    if state.get("auto_upgrade") and ctx.invoked_subcommand != "serve":
+    # (serve is launched by Claude Desktop; upgrading mid-launch is risky). Not under uvx,
+    # which has nothing installed: a flag left by a uv tool or pipx copy would only print
+    # that on every run (#635 pre-QA r3).
+    if (
+        state.get("auto_upgrade")
+        and ctx.invoked_subcommand != "serve"
+        and detect_installer() != "uvx"
+    ):
         with _with_global_state_lock():
             fresh = _load_global_state()
             latest = _check_for_update(fresh)

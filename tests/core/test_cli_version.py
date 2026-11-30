@@ -864,6 +864,29 @@ class TestDoRevert:
         assert "This copy runs through uvx, so there's nothing installed to revert" in out
         assert "uvx mcp-synology@0.4.1 serve" in out  # the version given (pre-QA r2)
 
+    def test_revert_under_uvx_with_no_version_names_the_placeholder(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
+            patch("subprocess.run") as run,
+        ):
+            v._do_revert(None)
+        run.assert_not_called()
+        assert "uvx mcp-synology@<version> serve" in capsys.readouterr().out
+
+    def test_revert_under_uvx_checks_the_version_given(self, tmp_path: Path) -> None:
+        # As for any version given (#635 pre-QA r3).
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
+            patch("subprocess.run") as run,
+            pytest.raises(click.ClickException),
+        ):
+            v._do_revert("latest")
+        run.assert_not_called()
+
     def test_revert_with_unknown_installer(self, tmp_path: Path) -> None:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),

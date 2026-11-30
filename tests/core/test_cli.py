@@ -1686,14 +1686,29 @@ class TestMainGroupOptions:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.main.detect_installer", return_value="uvx"),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
             patch("mcp_synology.cli.main._save_global_state") as save,
         ):
             result = runner.invoke(main, ["--auto-upgrade", "enable"])
 
         assert result.exit_code == 0
-        assert "nothing to auto-upgrade" in result.output
+        assert "nothing to auto-upgrade: restart your MCP client" in result.output
         assert "enabled" not in result.output
         save.assert_not_called()
+
+    def test_a_stale_auto_upgrade_flag_does_nothing_under_uvx(self) -> None:
+        # A flag a uv tool or pipx copy left in the shared state file (#635 pre-QA r3).
+        runner = CliRunner()
+        with (
+            patch("mcp_synology.cli.main.detect_installer", return_value="uvx"),
+            patch("mcp_synology.cli.main._load_global_state", return_value={"auto_upgrade": True}),
+            patch("mcp_synology.cli.main._save_global_state"),
+            patch("mcp_synology.cli.main._check_for_update", return_value="99.0.0") as check,
+            patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
+        ):
+            runner.invoke(main, ["setup", "--help"])
+        check.assert_not_called()
+        upgrade.assert_not_called()
 
     def test_auto_upgrade_disable(self) -> None:
         runner = CliRunner()
