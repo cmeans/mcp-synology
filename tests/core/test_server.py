@@ -1121,6 +1121,32 @@ class TestSharedClientManagerLifecycle:
         manager._check_finished = manager._pypi_checked = now
         assert manager._next_check_at(86400) == pytest.approx(now + 12 * 3600)
 
+    async def test_a_stale_security_notice_doesnt_make_every_call_check(self) -> None:
+        # QA r1: security 9.9.9 said, then an ordinary 10.0.0 two days later; the old
+        # notice's "a day after" was in the past, so every tool call started a check.
+        calls = 0
+
+        async def _check(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+            self._pypi_checked = time.time()
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._security_said = ("9.9.9", time.time() - 2 * 86400)
+        with patch.object(SharedClientManager, "_update_check_once", _check):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            for _ in range(10):
+                manager.recheck_if_stale()
+                await asyncio.sleep(0)
+            assert manager._bg_task is not None
+            await manager._bg_task
+        assert calls == 1
+        assert manager._check_finished is not None
+        assert manager._next_check_at(86400) == pytest.approx(manager._check_finished + 86400)
+
     async def test_a_clock_set_back_does_not_hold_a_security_notice(self) -> None:
         manager = SharedClientManager(make_test_config(check_for_updates=True))
         manager._security_said = ("9.9.9", time.time() + 30 * 86400)  # "said" in the future

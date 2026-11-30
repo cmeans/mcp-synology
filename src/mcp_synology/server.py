@@ -1067,17 +1067,20 @@ class SharedClientManager:
         """When a tool call next starts the update check (#785): an hour after a check that
         couldn't reach PyPI, else a day after this process's last check, after any process
         last got PyPI's answer, or after this process last announced a security release
-        (not before its own last check), whichever comes first. The last: a check that read
-        a cache refreshed by another process can come too early to repeat the release, and
-        the next would otherwise wait a whole day more (#785 pre-QA r4)."""
+        (while that's still after its own last check), whichever comes first. The last: a
+        check that read a cache refreshed by another process can come too early to repeat
+        the release, and the next would otherwise wait a whole day more (#785 pre-QA r4).
+        Only while it's ahead: a notice more than a day old that the last check didn't
+        repeat (a later ordinary release, or `update_notices: security`) would otherwise
+        make every tool call start a check (QA r1)."""
         finished = self._check_finished or time.time()
         if self._check_failed:
             return finished + UPDATE_RETRY_INTERVAL
         at = finished + day
         if self._pypi_checked is not None:
             at = min(at, self._pypi_checked + day)
-        if self._security_said is not None:
-            at = min(at, max(finished, self._security_said[1] + day))
+        if self._security_said is not None and self._security_said[1] + day > finished:
+            at = min(at, self._security_said[1] + day)
         return at
 
     def _connection_key(self) -> str:
