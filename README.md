@@ -577,7 +577,7 @@ See [docs/credentials.md](docs/credentials.md) for keyring service names, multi-
 mcp-synology checks PyPI for a newer version once a day (hourly while PyPI can't be reached), in the background when the server starts, and again on a tool call once a day has passed since the last check (an hour, if that one couldn't reach PyPI), since an MCP client keeps the server running across chats. It tells your MCP client's model, which passes it on:
 
 - **On the first tool result** after the check finds one, whichever module the tool belongs to. An ordinary release is announced **once a week** per connection (each config file), so every connection you use hears of it, and a server left running repeats it weekly.
-- **A security release** is announced in every session: in the server's instructions when the previous check already knew of it (so the model knows from the first message), otherwise on the first tool result.
+- **A security release** is announced in every session: in the server's instructions when the previous check already knew of it (so the model knows from the first message), otherwise on the first tool result, and again daily in a server left running.
 - **Outside the chat:** the client's MCP server log gets a WARNING, and `mcp-synology check` prints it.
 
 The notice names the new version, the command that upgrades your install (`uv tool upgrade mcp-synology`, `pipx upgrade mcp-synology`, a restart for `uvx`, with `uv cache clean mcp-synology` if it still runs the old version, or `pip install -U`), and the release notes.

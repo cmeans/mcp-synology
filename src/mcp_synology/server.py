@@ -874,6 +874,24 @@ def _strip_html_comments(text: str) -> str:
     return _HTML_COMMENT.sub("", text)
 
 
+def _timestamp(value: object) -> float | None:
+    """A state file's ISO time as a POSIX timestamp; None when missing or unreadable."""
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(value)).timestamp() if value else None
+    except ValueError:
+        return None
+
+
+def _iso(timestamp: float | None) -> str:
+    from datetime import UTC, datetime
+
+    if timestamp is None:
+        return "unknown"
+    return datetime.fromtimestamp(timestamp, tz=UTC).isoformat(timespec="seconds")
+
+
 def _startup_update_notice(config: AppConfig) -> tuple[str, str] | None:
     """A security release the last check found, for the server instructions (#314).
 
@@ -911,14 +929,18 @@ class SharedClientManager:
         self._auth: AuthManager | None = None
         self._update_notice: str | None = None
         self._pending_version: str | None = None
-        # The version this session already announced (in the instructions or a result),
-        # so the background check doesn't announce it twice.
-        self._announced_version: str | None = None
+        self._pending_security = False
+        # The security release this process last announced (in the instructions or a
+        # result) and when: said again at most daily in a long-running process (#785).
+        # Ordinary releases follow the connection's weekly record in the global state.
+        self._security_said: tuple[str, float] | None = None
         self._bg_task: asyncio.Task[None] | None = None
-        # When the last update check finished (wall time), and whether it reached PyPI, for
+        # When the last update check finished (wall time), whether it reached PyPI, and
+        # when any process last got PyPI's answer (the state's `last_version_check`), for
         # the daily re-check (#785).
         self._check_finished: float | None = None
         self._check_failed = False
+        self._pypi_checked: float | None = None
         # Re-auth callbacks queued by modules during sync `register()` — flushed
         # to the AuthManager once it's lazily created in `get_client`. Modules
         # use `subscribe_on_reauth` to register cache invalidators (see #37).
@@ -1020,16 +1042,26 @@ class SharedClientManager:
         started was never seen until the client restarted. No timer: an idle server doesn't
         check. Not before the lifespan's own check, and never beside a running one. A check
         that couldn't reach PyPI is tried again after an hour, as the state file allows.
-        Wall time, not ``time.monotonic()``, which stops while the machine sleeps: a
-        laptop's client would otherwise wait days of calendar time.
+        Also a day after any process last got PyPI's answer, which may be well before this
+        process's own last check (that one then read the cache), so the server is never
+        more than about a day behind PyPI. Wall time, not ``time.monotonic()``, which stops
+        while the machine sleeps: a laptop's client would otherwise wait days of calendar
+        time.
         """
         from mcp_synology.cli.version import _VERSION_CHECK_INTERVAL
 
         finished = self._check_finished
         if finished is None or self._bg_task is None or not self._bg_task.done():
             return
-        wait = UPDATE_RETRY_INTERVAL if self._check_failed else _VERSION_CHECK_INTERVAL
-        if time.time() - finished >= wait:
+        now = time.time()
+        if self._check_failed:
+            due = now - finished >= UPDATE_RETRY_INTERVAL
+        else:
+            pypi = self._pypi_checked
+            due = now - finished >= _VERSION_CHECK_INTERVAL or (
+                pypi is not None and now - pypi >= _VERSION_CHECK_INTERVAL
+            )
+        if due:
             self._run_update_check()
 
     def _connection_key(self) -> str:
@@ -1041,7 +1073,12 @@ class SharedClientManager:
         """
         path = self._config._source_path
         if path is not None:
-            return str(path)
+            try:
+                # Absolute, so a relative --config names one file, not every file of that
+                # name in whatever folder a client starts the server in.
+                return str(path.absolute())
+            except OSError:  # the working folder is gone
+                return str(path)
         return f"{self._config.instance_id}/{self._config.display_name}"
 
     async def take_update_notice(self) -> str:
@@ -1065,7 +1102,8 @@ class SharedClientManager:
             # still have recorded it; that costs one weekly slot, not a repeat.)
             self._update_notice = notice
             raise
-        self._announced_version = version
+        if self._pending_security:
+            self._security_said = (version, time.time())
         return f"\n\n---\n{notice}" if claimed else ""
 
     def install_signal_handlers(self) -> None:
@@ -1150,6 +1188,7 @@ class SharedClientManager:
     async def _update_check_once(self) -> None:
         try:
             from mcp_synology.cli.version import (
+                _VERSION_CHECK_INTERVAL,
                 _should_announce,
                 refresh_update_check,
                 update_notice,
@@ -1164,7 +1203,7 @@ class SharedClientManager:
             # never spanning an `await`, and the network calls run outside it.
             connection = self._connection_key()
 
-            def _check() -> tuple[str | None, bool, bool, bool]:
+            def _check() -> tuple[str | None, bool, bool, bool, float | None]:
                 result, sec, gstate = refresh_update_check()
                 return (
                     result,
@@ -1172,11 +1211,19 @@ class SharedClientManager:
                     bool(result) and _should_announce(gstate, str(result), connection=connection),
                     # Set when PyPI didn't answer a due check, cleared when it did.
                     bool(gstate.get("version_check_failed_at")),
+                    _timestamp(gstate.get("last_version_check")),
                 )
 
             async with asyncio.timeout(10):
-                latest, security, announce, failed = await loop.run_in_executor(None, _check)
+                latest, security, announce, failed, pypi = await loop.run_in_executor(None, _check)
             self._check_failed = failed
+            self._pypi_checked = pypi
+            logger.debug(
+                "Update check: %s; newer version: %s; next check on a tool call after %s",
+                "PyPI didn't answer" if failed else "PyPI's last answer " + _iso(pypi),
+                latest or "none",
+                "an hour" if failed else "a day",
+            )
             if latest:
                 logger.warning(
                     "mcp-synology %s is available%s (running %s).",
@@ -1187,12 +1234,21 @@ class SharedClientManager:
                 wanted = self._config.update_notices == "all" or (
                     security and self._config.update_notices == "security"
                 )
-                # A security release once per process; an ordinary one as the connection's
-                # weekly cooldown allows, so a process running for weeks repeats it (#785).
-                said = security and latest == self._announced_version
+                # A security release at most daily in one process (it's announced every
+                # session); an ordinary one as the connection's weekly cooldown allows, so a
+                # process running for weeks repeats it (#785). Only a security notice counts
+                # as having said a security release: one first announced as ordinary (GitHub
+                # hadn't answered yet) is announced again once it's known (#785 pre-QA r2).
+                said = (
+                    security
+                    and self._security_said is not None
+                    and self._security_said[0] == latest
+                    and time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
+                )
                 if wanted and announce and not said:
                     self._update_notice = update_notice(latest, security=security)
                     self._pending_version = latest
+                    self._pending_security = security
         except TimeoutError:
             # asyncio.timeout raises builtins.TimeoutError on 3.11+. Treat
             # as a non-event for the user-facing flow — they just don't
@@ -1809,7 +1865,7 @@ def create_server(config: AppConfig) -> MCPServer:
     if startup_update:
         version, notice = startup_update
         instructions += f"\n\nUPDATE AVAILABLE:\n{notice}"
-        manager._announced_version = version
+        manager._security_said = (version, time.time())
 
     # Once, on the whole text: the user's own text, the notices and the update notice (#514).
     instructions = _scrubbed(instructions, "instructions", "the server")

@@ -9,6 +9,8 @@ import json
 import logging
 import re
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -517,7 +519,7 @@ class TestSharedClientManagerLifecycle:
             assert await manager.take_update_notice() == "\n\n---\nUpdate!"
             assert await manager.take_update_notice() == ""
         claim.assert_called_once_with("9.9.9", manager._connection_key())
-        assert manager._announced_version == "9.9.9"
+        assert manager._security_said is None  # an ordinary release isn't a security notice
 
     def test_the_connection_is_its_config_file(self, tmp_path: Path) -> None:
         # #785: configs for one account at different permission tiers share an instance_id
@@ -959,7 +961,8 @@ class TestSharedClientManagerLifecycle:
         self, recorded: bool, security: bool, announced_here: str | None
     ) -> None:
         manager = SharedClientManager(make_test_config(check_for_updates=True))
-        manager._announced_version = announced_here
+        if announced_here:
+            manager._security_said = (announced_here, time.time())
         state: dict[str, Any] = {}
         if recorded:
             key = f"{sys.prefix}#{manager._connection_key()}"
@@ -979,8 +982,7 @@ class TestSharedClientManagerLifecycle:
         # #785 pre-QA: "once a week per connection" held only across restarts; one process
         # announced a version once and never again.
         manager = SharedClientManager(make_test_config(check_for_updates=True))
-        manager._announced_version = "9.9.9"  # this process said it a week ago
-        key = f"{sys.prefix}#{manager._connection_key()}"
+        key = f"{sys.prefix}#{manager._connection_key()}"  # this process said it a week ago
         state = {"announced": {key: {"version": "9.9.9", "at": "2000-01-01T00:00:00+00:00"}}}
         with patch(
             "mcp_synology.cli.version.refresh_update_check",
@@ -988,6 +990,82 @@ class TestSharedClientManagerLifecycle:
         ):
             await manager._bg_update_check()
         assert manager._update_notice is not None
+
+    async def test_a_security_release_first_said_as_ordinary_is_said_again(self) -> None:
+        # #785 pre-QA r2: GitHub hadn't confirmed it at the first check, so it went out as
+        # "A new version"; a later check that learns it's a security release says so.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._update_notice, manager._pending_version = "New!", "9.9.9"
+        with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+            await manager.take_update_notice()
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+        assert manager._update_notice.startswith("A security release")
+
+    async def test_a_security_release_repeats_daily_in_a_long_running_process(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        manager._security_said = ("9.9.9", time.time() - 86400 + 60)  # under a day ago
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            assert manager._update_notice is None
+            manager._security_said = ("9.9.9", time.time() - 86400)
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+
+    @pytest.mark.parametrize(("failed_at", "failed"), [(None, False), ("2026-11-30T00:00", True)])
+    async def test_the_check_reads_whether_pypi_answered(
+        self, failed_at: str | None, failed: bool
+    ) -> None:
+        # #785 pre-QA r2: the real failure detection, not a patched one.
+        state: dict[str, Any] = {"last_version_check": "2026-11-29T12:00:00+00:00"}
+        if failed_at:
+            state["version_check_failed_at"] = failed_at
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)
+        ):
+            await manager._bg_update_check()
+        assert manager._check_failed is failed
+        assert (
+            manager._pypi_checked == datetime.fromisoformat("2026-11-29T12:00:00+00:00").timestamp()
+        )
+
+    async def test_a_day_after_pypi_last_answered_rechecks_early(self) -> None:
+        # #785 pre-QA r2: another process asked PyPI 23 h before this one's check, which
+        # read the cache; waiting a day from this one's check left it ~2 days behind.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        calls = 0
+
+        async def _count(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+
+        with patch.object(SharedClientManager, "_update_check_once", _count):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished -= 3600  # this process checked an hour ago
+            manager._pypi_checked = time.time() - 86400  # PyPI last answered a day ago
+            manager.recheck_if_stale()
+            await manager._bg_task
+        assert calls == 2
+
+    def test_a_relative_config_path_is_made_absolute(self, tmp_path: Path) -> None:
+        config = make_test_config()
+        config._source_path = Path("synology.yaml")
+        key = SharedClientManager(config)._connection_key()
+        assert key == str(Path("synology.yaml").absolute())
 
     async def test_another_connections_announcement_does_not_hold_this_one_back(self) -> None:
         # #785: the record of another connection on the install (or an older per-install
@@ -2765,7 +2843,8 @@ class TestUpdateNoticeDelivery:
         server = create_server(make_test_config(check_for_updates=True))
         assert isinstance(server, _SynologyServer)
         assert server.update_notices is not None
-        assert server.update_notices._announced_version == "99.0.0"
+        said = server.update_notices._security_said
+        assert said is not None and said[0] == "99.0.0"
 
 
 class TestUpdateNoticeEdges:
@@ -2809,7 +2888,7 @@ class TestUpdateNoticeEdges:
         ):
             await manager.take_update_notice()
         assert manager._update_notice == "Update!"
-        assert manager._announced_version is None
+        assert manager._security_said is None
 
 
 class TestFirstLogin:
