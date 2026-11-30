@@ -894,9 +894,11 @@ async def delete_download(
     Behavior verified live on DSM 7.2.2 (DS 4.1) and DSM 7.1 (DS 3.9): files
     from **finished** tasks are always kept, and an **unfinished** HTTP task's
     partial data is discarded. ``force_complete`` is passed through to DSM,
-    whose API guide says it moves the incomplete file into the destination,
-    but both DS versions discarded it anyway, whether the task was
-    downloading or paused (#128). The result therefore never claims a move.
+    whose API guide says it moves the incomplete file into the destination.
+    Whether it does depends on the source: from the NAS's own File Station
+    URL both DS versions discarded it anyway, downloading or paused (#128);
+    from a sized download served inside the vdsm guest, DSM 7.1 to 7.4.1
+    moved it (#208). The result therefore claims neither.
     On a **finished** task, ``force_complete=True`` is refused per task with
     error 405 and the task stays listed (both DS versions; #130), so the title
     counts only the tasks DSM actually removed and the result says to retry

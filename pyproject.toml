@@ -139,6 +139,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: requires a real Synology NAS (not run in CI)",
     "vdsm: requires virtual-dsm Docker container with KVM (not run in CI by default)",
+    "ds_config_writes: vdsm test that writes Download Station's settings (run last, #208)",
 ]
 addopts = "-m 'not integration and not vdsm' --cov=mcp_synology --cov-fail-under=95"
 

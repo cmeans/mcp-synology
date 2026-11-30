@@ -386,7 +386,7 @@ modules:
 - `create_download` returns no task IDs for URLs that use `username` / `password`.
 - `edit_download` changes only the destination.
 - A destination is taken exactly: `video/TV/New show ` (with a trailing space) is a different folder from `video/TV/New show`.
-- `delete_download(force_complete=true)` doesn't reliably keep partial data: DSM discarded unfinished HTTP downloads anyway. DSM also refuses it for finished tasks, and the tool reports those as not removed.
+- `delete_download(force_complete=true)` doesn't reliably keep partial data: whether DSM keeps an unfinished HTTP download's partial file depends on the source, so check the destination. DSM also refuses it for finished tasks, and the tool reports those as not removed.
 
 </details>
 

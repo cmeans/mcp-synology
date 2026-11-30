@@ -202,6 +202,7 @@ class TestDownloadStation:
             await create_download(client, uri=_magnet(), destination=f"{folders}/foo\x00x")
         assert _error(exc)["code"] == "invalid_parameter"
 
+    @pytest.mark.ds_config_writes  # writes default_destination: run last (#208)
     async def test_edit_and_config_reach_a_spaced_folder_exactly(
         self, ds_client: DsmClient, folders: str
     ) -> None:

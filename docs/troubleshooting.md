@@ -268,11 +268,13 @@ spec, `create_download`).
 
 ### `delete_download(force_complete=true)` didn't keep the partial file
 
-**Why:** DSM discards an unfinished HTTP task's partial data either way, though its API guide
-says `force_complete` keeps it (Download Station 3.9 and 4.1, #128). On a finished task,
+**Why:** whether DSM keeps an unfinished HTTP task's partial file with `force_complete`
+depends on the source: from the NAS's own File Station URL, Download Station 3.9 and 4.1
+discarded it anyway (#128); from a plain HTTP server (tested on the NAS's own loopback),
+every DSM version tested moved it into the destination (#208). On a finished task,
 `force_complete=true` is refused (error 405) and the task stays listed.
 
-**What to do:** let the task finish if you need the file; delete finished tasks with
+**What to do:** check the destination after deleting; let the task finish if you need the file; delete finished tasks with
 `force_complete=false`.
 
 ---
