@@ -39,10 +39,15 @@ def _module_marked(tree: ast.Module) -> bool:
     """`pytestmark = pytest.mark.ds_config_writes` (or a list holding it); the last
     assignment counts, as in pytest (#208 fragment review)."""
     for node in reversed(tree.body):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
-        ):
-            value = node.value
+        targets = (
+            node.targets
+            if isinstance(node, ast.Assign)
+            else [node.target]
+            if isinstance(node, ast.AnnAssign) and node.value is not None
+            else []
+        )
+        if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets):
+            value = node.value  # type: ignore[union-attr]
             items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
             return any(_is_mark(i) for i in items)
     return False
@@ -205,3 +210,13 @@ class TestX:
         encoding="utf-8",
     )
     assert _unmarked_writers(marked) == []
+    # The last assignment counts, as in pytest, an annotated one too (#795 merge review).
+    for second in ("pytestmark = pytest.mark.vdsm", "pytestmark: list = [pytest.mark.vdsm]"):
+        reassigned = tmp_path / "test_z.py"
+        reassigned.write_text(
+            "import pytest\npytestmark = pytest.mark.ds_config_writes\n"
+            f"{second}\n"
+            "async def test_t(c):\n    await set_download_config(c, bt_max_download=1)\n",
+            encoding="utf-8",
+        )
+        assert _unmarked_writers(reassigned) == ["test_z.py::test_t"], second
