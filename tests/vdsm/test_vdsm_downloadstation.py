@@ -768,30 +768,42 @@ class TestVdsmDownloadStationTasks:
         assert task_id not in await _all_task_ids(client)
 
     @pytest.mark.parametrize("force_complete", [False, True])
-    async def test_delete_unfinished_task_discards_partial_data(
+    async def test_delete_unfinished_task_keeps_partial_data_only_when_asked(
         self, nas_client: Any, _slow_server: str, force_complete: bool
     ) -> None:
-        """An unfinished HTTP task's partial data is discarded on delete.
+        """Deleting an unfinished HTTP task discards its partial data; with
+        ``force_complete`` DSM moves the partial file into the destination.
 
-        ``force_complete`` is documented as moving the incomplete file into the
-        destination, but DS 3.9 and 4.1 discard it either way, downloading or
-        paused (#128). Pinned so a DS version that does move it shows up here.
+        Which one DSM does depends on the source. From the NAS's own File Station URL
+        (#128), DS 3.9 and 4.1 discarded it either way; from a sized download served
+        inside the guest (#208), every DSM version this suite runs moves it with
+        ``force_complete``. So the tool never claims either ("DSM may still discard
+        partial data; check the destination"), and this pins what DSM does with this
+        source, so a change shows up here.
         """
         from mcp_synology.modules.downloadstation.tasks import create_download, delete_download
 
         client, _, _, _ = _unpack(nas_client)
-        created = await create_download(
-            client, allow_local_addresses=True, uri=_slow_server, destination="writable"
-        )
-        task_id = _ids_in(created)[0]
-        task = await _wait_for(client, task_id, lambda t: _downloaded(t) > 0)
-        assert task["status"] != "finished", f"slow server did not hold the task partial: {task}"
+        name = _slow_server.rsplit("/", 1)[-1]
+        await _remove_from_writable(client, name)  # a moved file from an earlier run
+        try:
+            created = await create_download(
+                client, allow_local_addresses=True, uri=_slow_server, destination="writable"
+            )
+            task_id = _ids_in(created)[0]
+            task = await _wait_for(client, task_id, lambda t: _downloaded(t) > 0)
+            assert task["status"] != "finished", f"slow server didn't hold it partial: {task}"
 
-        await delete_download(client, task_ids=[task_id], force_complete=force_complete)
-        assert task_id not in await _all_task_ids(client)
-        await asyncio.sleep(10)  # give DS time for any deferred move
-        names = await _writable_names(client)
-        assert task["title"] not in names, f"partial data should be discarded: {names}"
+            await delete_download(client, task_ids=[task_id], force_complete=force_complete)
+            assert task_id not in await _all_task_ids(client)
+            await asyncio.sleep(10)  # give DS time for any deferred move
+            names = await _writable_names(client)
+            if force_complete:
+                assert task["title"] in names, f"partial file should be moved: {names}"
+            else:
+                assert task["title"] not in names, f"partial data should be discarded: {names}"
+        finally:
+            await _remove_from_writable(client, name)
 
     async def test_unknown_size_reads_unknown_until_dsm_knows_it(
         self, nas_client: Any, _clean_queue: None, _unsized_server: str

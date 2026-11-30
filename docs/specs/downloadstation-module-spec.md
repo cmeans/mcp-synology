@@ -432,7 +432,7 @@ Remove tasks.
 **Design notes:**
 - **Verified on both versions** (#128/#130):
   - Files from **finished** tasks are always kept.
-  - An **unfinished** HTTP task's partial data is discarded, **with or without** `force_complete`, whether the task was downloading or paused. DSM's guide says `force_complete` moves the incomplete file into the destination, but neither version did, so the tool never claims a move.
+  - An **unfinished** HTTP task's partial data is discarded without `force_complete`. With it, what DSM does depends on the source: from the NAS's own File Station URL, DS 3.9 and 4.1 discarded it too, whether the task was downloading or paused (#128); from a sized download served inside the vdsm guest, DSM 7.1, 7.2.2, 7.3.2 and 7.4.1 all moved the partial file into the destination, as DSM's guide says (#208, `test_delete_unfinished_task_keeps_partial_data_only_when_asked`). So the tool claims neither: "DSM may still discard partial data; check the destination".
   - On a **finished** task, `force_complete=true` is refused per task with **405**, and the task stays listed. The title counts only removed tasks, and a hint says to retry those with `force_complete=false`.
 - Not-found and another user's tasks: see the conventions above.
 
