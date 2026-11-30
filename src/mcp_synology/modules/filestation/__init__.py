@@ -202,7 +202,8 @@ MODULE_INFO = ModuleInfo(
                 "character where Unicode doesn't use one (a zero-width space, a soft hyphen), "
                 "control or direction-changing characters, or be `#recycle` at a shared or "
                 "home folder's top. copy_files, move_files and restore_from_recycle_bin "
-                "need their `dest_folder` to exist; upload_file creates its own by default."
+                "need a `dest_folder` they're given to exist; upload_file creates its own by "
+                "default."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_IDEMPOTENT,
