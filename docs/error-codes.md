@@ -598,6 +598,16 @@ Common causes:
   Other tools name the DSM call, e.g. "DSM didn't answer
   SYNO.FileStation.List/list_share in time" (an `unavailable` error, "The
   connection to DSM failed during …", if the connection dropped).
+- A file transfer stalled (#784): `upload_file` and `download_file` don't use
+  `connection.timeout`. Each wait of the transfer (connecting, sending, receiving,
+  DSM's answer) is bounded by File Station's `upload_timeout` or `download_timeout`
+  (300 s by default; the message gives the value in force), not the whole
+  transfer. After an upload that timed out or dropped, check the destination
+  folder before retrying: part of the file may be there. When no connection was
+  made (`ConnectError`, `ConnectTimeout`, no connection free, or a proxy that
+  didn't open one, such as a 407 or a 502 answer to its CONNECT), nothing was
+  transferred. (Photos' `upload_photos` and `download_photos` report a
+  stalled item on its own row and stop the call.)
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
@@ -678,7 +688,9 @@ with what was done and what wasn't started; a start whose connection couldn't be
 opened says it wasn't started (#665, also under `timeout`). If the
 message starts "The NAS at … accepted the connection but dropped it" instead,
 the NAS answered and then closed the connection: it's reachable but busy or
-restarting, so retry shortly (#254).
+restarting, so retry shortly (#254). A file transfer (`upload_file`,
+`download_file`) whose connection dropped or never opened, a proxy's non-2xx
+answer to its CONNECT included, is described under [`timeout`](#timeout) (#784).
 
 The HTTP-status case (e.g. `502 Bad Gateway` from DSM's web server while a
 package such as Download Station is still starting) is reported with the

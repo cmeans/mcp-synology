@@ -1700,6 +1700,102 @@ class TestToolErrorDetail:
         assert "connection.timeout" in err["suggestion"]
         assert self._tool_log(caplog).levelno == logging.INFO  # anticipated, not a crash
 
+    @staticmethod
+    def _transfer_error(
+        call: str, exc: httpx.TransportError, timeout: float = 300.0
+    ) -> httpx.TransportError:
+        from mcp_synology.core.client import mark_transfer_error
+
+        mark_transfer_error(exc, call, timeout)
+        return exc
+
+    @pytest.mark.parametrize(
+        ("call", "setting"),
+        [
+            ("SYNO.FileStation.Upload/upload", "upload_timeout"),
+            ("SYNO.FileStation.Download/download", "download_timeout"),
+        ],
+    )
+    async def test_a_file_station_transfer_timeout_names_its_own_setting(
+        self, call: str, setting: str
+    ) -> None:
+        # #784: it advised connection.timeout, which a transfer doesn't use.
+        err = self._structured(await self._call(self._transfer_error(call, httpx.WriteTimeout(""))))
+        assert err["code"] == "timeout"
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert f"File Station's {setting}" in suggestion, suggestion
+        assert "each wait" in suggestion and "not the whole transfer" in suggestion
+        uploads = call.startswith("SYNO.FileStation.Upload")
+        assert ("list_files" in suggestion) is uploads, suggestion
+        assert "size" not in suggestion  # listings round sizes (QA on #786)
+
+    async def test_a_transfer_with_no_setting_names_none(self) -> None:
+        # A fallback: no such transfer error reaches a reply today (Photos reports its own;
+        # #784 pre-QA r2), but the advice mustn't name a setting the call doesn't use.
+        call = "SYNO.Foto.Upload.Item/upload_to_folder"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert "_timeout" not in suggestion, suggestion
+        assert "300 s" in suggestion
+        assert "list_files" not in suggestion, suggestion  # File Station's tool
+        assert "check what's in the destination" in suggestion, suggestion
+
+    async def test_a_transfer_timeout_gives_the_setting_in_force(self) -> None:
+        # #784 pre-QA r1: an operator who already raised it can tell which limit fired.
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.ReadTimeout(""), 900.0)
+        err = self._structured(await self._call(exc))
+        assert "now 900 s" in err["suggestion"], err
+
+    async def test_a_transfer_with_no_setting_says_what_to_do(self) -> None:
+        # #784 pre-QA r1: the fixed bound alone gave no action.
+        call = "SYNO.Foto.Download/download"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        assert "Try again shortly" in err["suggestion"], err
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            httpx.ConnectError("refused"),
+            httpx.ConnectTimeout(""),
+            httpx.PoolTimeout(""),
+            httpx.ProxyError("refused"),
+        ],
+        ids=lambda e: type(e).__name__,
+    )
+    async def test_a_transfer_that_never_connected_says_nothing_was_sent(
+        self, exc: httpx.TransportError
+    ) -> None:
+        # #784 pre-QA r1: "dropped during the transfer" and "part of the file may be there"
+        # were both false, and a timeout setting isn't the fix for an unreachable NAS.
+        call = "SYNO.FileStation.Upload/upload"
+        err = self._structured(await self._call(self._transfer_error(call, exc)))
+        suggestion = err["suggestion"]
+        assert "nothing was transferred" in suggestion, suggestion
+        assert "part of the file" not in suggestion and "_timeout" not in suggestion
+        # Each says what to do on its own terms (pre-QA r3): a busy pool isn't a NAS down.
+        reachable = "(or the proxy, if one is set) is reachable from this machine" in suggestion
+        assert reachable is isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout), suggestion
+        assert ("No connection was free" in suggestion) is isinstance(exc, httpx.PoolTimeout)
+        # Any non-2xx answer to CONNECT, a 502 too: not "refused" (pre-QA r4).
+        opened = "didn't open a connection" in suggestion
+        assert opened is isinstance(exc, httpx.ProxyError), suggestion
+        if opened:
+            assert "try again shortly" in suggestion, suggestion
+            assert "HTTPS_PROXY, ALL_PROXY or the system's" in suggestion, suggestion
+            # httpx takes its bypass only from NO_PROXY (pre-QA r6).
+            bypass = "startup warning names to NO_PROXY (a system bypass list isn't used"
+            assert bypass in suggestion, suggestion
+
+    async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.RemoteProtocolError("dropped"))
+        err = self._structured(await self._call(exc))
+        assert err["code"] == "unavailable"
+        assert "connection.timeout" not in err["suggestion"], err
+
     async def test_dropped_connection_is_unavailable(self) -> None:
         text = await self._call(httpx.RemoteProtocolError("Server disconnected"))
         err = self._structured(text)

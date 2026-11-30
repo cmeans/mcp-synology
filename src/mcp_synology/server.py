@@ -30,7 +30,7 @@ from mcp_synology.core.auth import (
     credentials_fingerprint,
     resolve_credentials,
 )
-from mcp_synology.core.client import DsmClient, dsm_call_of
+from mcp_synology.core.client import DsmClient, dsm_call_of, transfer_timeout_of
 from mcp_synology.core.config import (
     _shown_path,
     config_file_note,
@@ -211,11 +211,81 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
         f"{what} ({detail}).",
         retryable=True,
         suggestion=(
-            "DSM may be busy (e.g. with a very large delete or copy). Try again shortly; if "
-            "this was a change, check whether it applied first. connection.timeout in the "
-            "config gives DSM longer to answer."
+            _transfer_advice(call or "", exc, transfer_wait)
+            if (transfer_wait := transfer_timeout_of(exc)) is not None
+            else (
+                "DSM may be busy (e.g. with a very large delete or copy). Try again shortly; "
+                "if this was a change, check whether it applied first. connection.timeout in "
+                "the config gives DSM longer to answer."
+            )
         ),
     )
+
+
+# File Station transfers with a setting of their own for each wait (#784). These are the only
+# transfer errors that reach a reply: Photos' upload_photos and download_photos report a
+# network error on the item's own row and stop the call, and a Download Station .torrent
+# upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError or
+# DsmUnavailableError, saying DSM may still have applied it).
+_TRANSFER_SETTINGS = {
+    "SYNO.FileStation.Upload/upload": "upload_timeout",
+    "SYNO.FileStation.Download/download": "download_timeout",
+}
+
+
+def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
+    """Advice for a network error on a file transfer (#784): it waits per step (connecting,
+    sending, receiving, DSM's answer) on its own timeout (``wait``), never
+    ``connection.timeout``, and an upload may have left part of the file behind."""
+    # No connection was made, so nothing was sent (#784 pre-QA r1-r3), each with its own
+    # action: a pool timeout means every connection was busy, not that the NAS is down (#442).
+    nothing = "No connection to DSM was made, so nothing was transferred."
+    if isinstance(exc, httpx.PoolTimeout):
+        return f"{nothing} No connection was free in time: try again shortly."
+    if isinstance(exc, httpx.ProxyError):
+        # Any answer to CONNECT outside 2xx: 407 (the proxy's credentials), 502/504 (the
+        # proxy couldn't reach the NAS). Its status is in the message (pre-QA r4).
+        return (
+            f"{nothing} The proxy between this machine and the NAS didn't open a connection "
+            "to it (its answer is in the message): try again shortly; if it keeps happening, "
+            "check that the proxy can reach the NAS, and the proxy settings (HTTPS_PROXY, "
+            "ALL_PROXY or the system's); to reach the NAS directly, add the entry the server's "
+            "startup warning names to NO_PROXY (a system bypass list isn't used, and on macOS "
+            "and Windows setting NO_PROXY also stops the system's proxy being used)."
+        )
+    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+        return (
+            f"{nothing} Check that the NAS (or the proxy, if one is set) is reachable from "
+            "this machine, then try again."
+        )
+    # list_files is File Station's: only its upload names it.
+    upload = call == "SYNO.FileStation.Upload/upload"
+    check = (
+        "Before retrying, check what's in the destination folder (list_files): part of "
+        "the file may be there. "
+        if upload
+        else (
+            "Before retrying, check what's in the destination: part of the file may be there. "
+            if ".Upload" in call
+            else ""
+        )
+    )
+    if not isinstance(exc, httpx.TimeoutException):
+        return f"The connection dropped during the transfer. {check}Try again shortly."
+    setting = _TRANSFER_SETTINGS.get(call)
+    if setting:
+        limit = (
+            f"File Station's {setting} setting (now {wait:g} s; 300 s by default) bounds each "
+            "wait of the transfer, not the whole transfer: raise it if the NAS is often this "
+            "slow to answer."
+        )
+    else:
+        # A fallback: no transfer without a setting reaches a reply today (see above).
+        limit = (
+            f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
+            "Try again shortly; if it keeps happening, the NAS may be busy."
+        )
+    return f"{check}{limit}"
 
 
 _NULL_SCHEMA = {"type": "null"}
