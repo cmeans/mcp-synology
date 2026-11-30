@@ -554,20 +554,35 @@ async def photo_share_link(
         try:
             if len(update) > 1:
                 await ph.call("Sharing.Passphrase", "update", update, personal=True)
-            now = await _album_now(ph, album_id)
         except SynologyError as e:
             if not newly_shared:
                 raise
             # The album is shared now, without the settings asked for (#645).
             error_response(
                 e.error_code,
-                f"{op} failed (DSM error {e.code}): {str(e).rstrip('.')}. Album {album_id} is "
-                "now shared, without the requested settings.",
+                f"{_failed(op, e)} Album {album_id} is now shared, without the requested settings.",
                 retryable=e.retryable,
                 suggestion=(
                     "Retry with action=update and the same settings, or stop sharing it "
                     f"with action=stop. {e.suggestion or ''}"
                 ).strip(),
+            )
+        try:
+            now = await _album_now(ph, album_id)
+        except SynologyError as e:
+            # Everything asked for went through; only reading the album back failed. An error
+            # here would read as the share failing, and a retry would send it all again
+            # (#645 pre-QA).
+            if len(update) > 1:
+                done, check = (
+                    " with the requested settings",
+                    " in Synology Photos, or with action=update and the same settings",
+                )
+            else:
+                done, check = "", " in Synology Photos"
+            return (
+                f"Album {album_id} is shared{done}, but reading it back failed: "
+                f"{_failed(op, e)} Its link and settings weren't read back: check them{check}."
             )
         lines.append(_share_block(now))
         if public == "none" and current != "none":
@@ -591,6 +606,13 @@ async def photo_share_link(
         return "\n".join(lines)
     except SynologyError as e:
         synology_error_response(op, e)
+
+
+def _failed(op: str, e: SynologyError) -> str:
+    """``<op> failed (DSM error N): <text>.``, as ``synology_error_response`` words it: the
+    code only when there is one (a proxy's HTTP error or an HTML page has none)."""
+    code = f" (DSM error {e.code})" if e.code is not None else ""
+    return f"{op} failed{code}: {str(e).rstrip('.')}."
 
 
 async def _permission(
