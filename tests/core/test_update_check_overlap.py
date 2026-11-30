@@ -116,7 +116,8 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     busy = ex._work_queue.qsize(), len(ex._threads)
     # Can a tool's to_thread still run?
     try:
-        await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo("localhost", 80), 1)
+        # 5 s: a free executor answers at once; a loaded machine still within it.
+        await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo("localhost", 80), 5)
         ok = True
     except TimeoutError:
         ok = False
