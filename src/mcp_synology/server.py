@@ -945,6 +945,10 @@ class SharedClientManager:
         self._check_finished: float | None = None
         self._check_failed = False
         self._pypi_checked: float | None = None
+        # The last security notice delivered, and when (wall time), and the check's executor
+        # future, which may outlive its 10 s wait (#787 pre-QA r5).
+        self._delivered: tuple[str, float] | None = None
+        self._check_future: asyncio.Future[Any] | None = None
         # Re-auth callbacks queued by modules during sync `register()` — flushed
         # to the AuthManager once it's lazily created in `get_client`. Modules
         # use `subscribe_on_reauth` to register cache invalidators (see #37).
@@ -1056,6 +1060,8 @@ class SharedClientManager:
 
         if self._check_finished is None or self._bg_task is None or not self._bg_task.done():
             return
+        if self._check_future is not None and not self._check_future.done():
+            return  # a thread from a timed-out check is still blocked: don't add another
         next_at = self._next_check_at(_VERSION_CHECK_INTERVAL)
         now = time.time()
         # A clock set back past the last check would hold every check off until it caught
@@ -1132,6 +1138,7 @@ class SharedClientManager:
             # timed from checks, and a late first tool call would push the next day's
             # notice past that day's check (#785 pre-QA r3).
             self._security_said = (version, self._pending_at)
+            self._delivered = (version, time.time())
         return f"\n\n---\n{notice}" if claimed else ""
 
     def install_signal_handlers(self) -> None:
@@ -1243,8 +1250,14 @@ class SharedClientManager:
                     _timestamp(gstate.get("last_version_check")),
                 )
 
+            started = time.time()
+            # Kept and shielded: a timeout gives up waiting, but the thread may still be
+            # blocked (a global.yaml lock another process never releases), and
+            # recheck_if_stale won't start another beside it, so hourly re-checks can't pile
+            # up threads in the default executor (#787 pre-QA r5).
+            self._check_future = loop.run_in_executor(None, _check)
             async with asyncio.timeout(10):
-                latest, security, announce, failed, pypi = await loop.run_in_executor(None, _check)
+                latest, security, announce, failed, pypi = await asyncio.shield(self._check_future)
             self._check_failed = failed
             self._pypi_checked = pypi
             # The finish isn't recorded yet: this is the check's own time, about now.
@@ -1277,6 +1290,13 @@ class SharedClientManager:
                     and self._security_said[0] == latest
                     # A negative age (the clock set back) isn't "said under a day ago".
                     and 0 <= time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
+                ) or (
+                    # Delivered while this check ran: an older check's notice, handed over
+                    # by the tool call that started this one (#787 pre-QA r5).
+                    security
+                    and self._delivered is not None
+                    and self._delivered[0] == latest
+                    and self._delivered[1] >= started
                 )
                 if wanted and announce and not said:
                     self._update_notice = update_notice(latest, security=security)

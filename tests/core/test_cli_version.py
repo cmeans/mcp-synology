@@ -999,3 +999,41 @@ class TestDoRevert:
         with pytest.raises(click.ClickException):
             v._validate_version_string(value)
         assert time.perf_counter() - start < 0.1
+
+
+def test_a_failed_check_isnt_stamped_beside_another_process_fresh_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Process A's due check waits on PyPI while B's succeeds; A's failure, recorded after,
+    must not sit beside B's fresh answer, or every server re-checks hourly for a day
+    (#787 pre-QA r5)."""
+    import threading
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    old = (datetime.now(tz=UTC) - timedelta(days=2)).isoformat()
+    v._save_global_state(
+        {"last_version_check": old, "latest_known_version": "0.0.1", "latest_is_security": False}
+    )
+    a_in, a_go = threading.Event(), threading.Event()
+
+    def pypi() -> str | None:
+        if threading.current_thread().name == "A":
+            a_in.set()
+            a_go.wait(5)
+            return None  # A: PyPI didn't answer
+        return "99.0.0"
+
+    with (
+        patch.object(v, "_get_latest_pypi_version", side_effect=pypi),
+        patch.object(v, "_is_security_release", return_value=False),
+    ):
+        a = threading.Thread(target=v.refresh_update_check, name="A")
+        a.start()
+        a_in.wait()
+        v.refresh_update_check()  # B gets PyPI's answer meanwhile
+        a_go.set()
+        a.join()
+    state = v._load_global_state()
+    assert state["last_version_check"] != old
+    assert "version_check_failed_at" not in state

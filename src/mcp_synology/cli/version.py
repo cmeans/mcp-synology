@@ -474,7 +474,10 @@ def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict
         if fetched:
             state["last_version_check"] = datetime.now(tz=UTC).isoformat()
             state.pop("version_check_failed_at", None)
-        elif due:
+        elif due and (force or _check_due(state, datetime.now(tz=UTC).timestamp())):
+            # Re-read under the lock: another process may have got PyPI's answer while this
+            # one waited, and a failure stamped beside that fresh answer would make every
+            # running server re-check hourly for a day (#787 pre-QA r5).
             state["version_check_failed_at"] = datetime.now(tz=UTC).isoformat()
         # Never move backwards: another process may have stored a newer version (from
         # another PyPI CDN node) between the two lock sections.
