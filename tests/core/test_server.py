@@ -184,6 +184,30 @@ class TestMcpInstructions:
         assert "list_shares" not in sent
         assert "File Station" not in sent
 
+    def test_identity_steers_the_choice_without_refusing_the_only_connection(self) -> None:
+        """#633: "Only use these tools when the user refers to '<name>'" made Haiku 5.5
+        refuse a request that didn't name the only NAS connection. The identity lines
+        choose between connections: a name that fits several, or several connections and
+        no name, gets a question; the user's own instructions on which connection to use
+        come first (README's "Multiple NAS connections" recipe), then the only connection."""
+        text = create_server(make_test_config(alias="HomeNAS")).instructions or ""
+        identity = " ".join(text.split("TEXT FROM THE NAS:", 1)[0].split())
+        assert "SERVER IDENTITY: This is the 'HomeNAS' NAS connection (nas:5000)." in identity
+        assert "Only use these tools when the user refers to" not in identity
+        assert (
+            "When the user names a NAS connection, use these tools only if it's this one "
+            "('HomeNAS', or nas); if the name fits more than one connection, ask which."
+        ) in identity
+        assert (
+            "When a request names none, follow any instructions that make one connection the "
+            "default or say which to use for it; without them, use this connection if it's the "
+            "only NAS connection available, and if there are several, ask the user which one."
+        ) in identity
+        assert (
+            "Do NOT fall back to a different Synology server if an operation fails"
+            " — ask the user instead."
+        ) in identity
+
     def test_filestation_file_holds_its_sections(self) -> None:
         text = _MODULE_INSTRUCTIONS["filestation"]
         for section in ("PATH FORMAT", "DOWNLOADING", "list_shares"):
@@ -2610,7 +2634,10 @@ class TestInstructionComments:
 # spare): upload_file says what it creates, when it times out and which tool fits files already
 # on the NAS or the Photos library; create_folder, photo_request and copy_photos each name the
 # sibling to use instead.
-PAYLOAD_BUDGET_CHARS = 63_374
+# +338 by #633: SERVER IDENTITY says how to choose between connections (a name fitting several,
+# a default or preference from the user's own instructions, the only connection, else ask)
+# instead of "Only use these tools when the user refers to".
+PAYLOAD_BUDGET_CHARS = 63_712
 
 
 class TestPayloadBudget:
