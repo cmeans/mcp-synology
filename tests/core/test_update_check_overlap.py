@@ -387,3 +387,82 @@ async def test_an_old_failure_stamp_beside_a_fresh_answer_isnt_a_failure() -> No
         manager.start_update_check()
         await manager._bg_task
     assert manager._check_failed is False
+
+
+async def test_a_security_notice_requeued_during_its_claim_is_said_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Security notice 9.9.2, queued a day ago, is being claimed when a due check finds
+    9.9.2 again and queues it: it's said once, and timed from its own check (#787 pre-QA
+    r10)."""
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(srv.time, "time", lambda: clock[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    manager._update_notice = "security 9.9.2 notice"
+    queued_at = clock[0] - 2 * 86400
+    manager._pending_version, manager._pending_security = "9.9.2", True
+    manager._pending_at = queued_at
+    gate, entered = threading.Event(), threading.Event()
+
+    def claim(_version: str, _connection: str) -> bool:
+        entered.set()
+        gate.wait(5)
+        return True
+
+    state = {
+        "latest_is_security": True,
+        "latest_known_version": "9.9.2",
+        "last_version_check": srv._iso(clock[0]),
+    }
+    with (
+        patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
+    ):
+        task = asyncio.create_task(manager.take_update_notice())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        await manager._update_check_once()  # queues 9.9.2 again, during the claim
+        gate.set()
+        first = await task
+        second = await manager.take_update_notice()
+    assert "9.9.2" in first
+    assert second == "", second
+    assert manager._security_said == ("9.9.2", queued_at)
+
+
+async def test_a_canceled_claim_doesnt_restore_a_notice_another_call_delivered() -> None:
+    """Call A is claiming 9.9.2 when a check queues 9.9.2 again; call B delivers that copy;
+    then A is canceled. A doesn't put 9.9.2 back for a third call (#787 pre-QA r10)."""
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    manager._update_notice = "ordinary 9.9.2 notice"
+    manager._pending_version, manager._pending_security, manager._pending_at = "9.9.2", False, 1.0
+    gate, entered = threading.Event(), threading.Event()
+    calls = [0]
+
+    def claim(_version: str, _connection: str) -> bool:
+        calls[0] += 1
+        if calls[0] == 1:  # call A's claim waits
+            entered.set()
+            gate.wait(5)
+        return True
+
+    state = {"latest_known_version": "9.9.2", "last_version_check": "2026-11-30T00:00:00+00:00"}
+    with (
+        patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
+        patch(
+            "mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", False, state)
+        ),
+        patch("mcp_synology.cli.version._should_announce", return_value=True),
+    ):
+        a = asyncio.create_task(manager.take_update_notice())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        await manager._update_check_once()  # queues 9.9.2 again
+        b = await manager.take_update_notice()  # call B delivers it
+        a.cancel()
+        gate.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await a
+        c = await manager.take_update_notice()
+    assert "9.9.2" in b
+    assert c == "", c

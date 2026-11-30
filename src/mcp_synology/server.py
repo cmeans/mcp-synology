@@ -1167,10 +1167,11 @@ class SharedClientManager:
         try:
             claimed = await asyncio.to_thread(claim_announcement, version, self._connection_key())
         except BaseException:
-            # Not delivered: keep it for the next result, unless a check queued a newer one
-            # meanwhile. (A call canceled mid-claim may still have recorded it; that costs one
-            # weekly slot, not a repeat.)
-            if self._update_notice is None and self._pending_version == version:
+            # Not delivered: keep it for the next result, unless a check queued one since
+            # (its queue time differs), which another call may already have delivered (#787
+            # pre-QA r9, r10). (A call canceled mid-claim may still have recorded it; that
+            # costs one weekly slot, not a repeat.)
+            if self._update_notice is None and self._pending_at == queued_at:
                 self._update_notice = notice
             raise
         if security:
@@ -1179,6 +1180,10 @@ class SharedClientManager:
             # notice past that day's check (#785 pre-QA r3).
             self._security_said = (version, queued_at)
             self._delivered = (version, time.time())
+            # A check finishing during the claim may have queued this version again: it's
+            # said now, so drop that copy, or the next result says it twice (pre-QA r10).
+            if self._update_notice is not None and self._pending_version == version:
+                self._update_notice = None
         return f"\n\n---\n{notice}" if claimed else ""
 
     def install_signal_handlers(self) -> None:
