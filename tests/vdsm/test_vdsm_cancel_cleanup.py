@@ -78,6 +78,13 @@ def _gone(reply: dict[str, Any]) -> bool:
     return bool(reply.get("finished")) and not ({"files", "total", "error"} & reply.keys())
 
 
+def _kept(reply: dict[str, Any]) -> bool:
+    """A record DSM 7.1 kept after an early stop and clean (#730): finished with no results,
+    or error 600."""
+    empty = reply.get("finished") is True and reply.get("files") == [] and reply.get("total") == 0
+    return empty or reply.get("error") == 600
+
+
 async def test_canceled_search_is_stopped_and_cleaned(
     nas_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,14 +101,15 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # request is canceled at its first await and neither is answered.
     assert "stop" in answered and "clean" in answered, answered
     # A cleaned task is gone: DSM answers a bare {"finished": true}. A task left uncleaned
-    # lists whatever it had found. DSM 7.1 sometimes keeps the record of a task stopped and
-    # cleaned within ~50 ms of its start (#730: 5 of 80 local runs at 0-50 ms, none at 200 ms
-    # or later): `list` then answers {"files": [], "finished": true, "total": 0} (#390), or,
-    # after ~5 s, error 600 ("Search folder access denied"). A second `clean` removed the
-    # record every time, so the test sends one in that case and requires the bare answer:
-    # accepting the kept record as it was would hide a clean that didn't happen.
+    # lists whatever it had found, so a listing with files fails here: only that proves a
+    # clean didn't happen. DSM 7.1 sometimes keeps the record of a task stopped and cleaned
+    # within ~50 ms of its start (#730: 5 of 80 local runs at 0-50 ms, none at 200 ms or
+    # later): `list` then answers {"files": [], "finished": true, "total": 0} (#390), or,
+    # after ~5 s, error 600. A second `clean` removed it every time, so for those two shapes
+    # the test sends one and then requires the bare answer.
     reply = await _search_list(client, seen[0])
-    if not _gone(reply):
+    assert not reply.get("files"), reply
+    if _kept(reply):
         await task_request(client, "SYNO.FileStation.Search", "clean", seen[0], version=2)
         reply = await _search_list(client, seen[0])
     assert _gone(reply), reply
