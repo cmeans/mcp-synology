@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
+from mcp_synology.core.installer import detect_installer as _detect_installer
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -135,32 +137,6 @@ def _is_newer(latest: str | None, current: str) -> bool:
         return False
     latest_t, current_t = _version_tuple(latest), _version_tuple(current)
     return latest_t is not None and current_t is not None and latest_t > current_t
-
-
-def _detect_installer() -> str | None:
-    """How this copy was installed: ``uv`` (uv tool), ``uvx``, ``pipx`` or None.
-
-    The running interpreter's prefix tells it most reliably (an MCP client may launch
-    the server by full path, so the ``mcp-synology`` on PATH can be another copy).
-    PATH is asked only when this isn't a virtual environment at all, so a plain venv
-    isn't reported as the uv tool copy that happens to be on PATH.
-    """
-    import shutil
-
-    paths = [sys.prefix]
-    if sys.prefix == sys.base_prefix:
-        paths.append(shutil.which(_PYPI_PACKAGE) or "")
-    for path in paths:
-        norm = path.replace("\\", "/").lower()
-        # uvx runs from uv's cache: ~/.cache/uv/archive-v0/… (Linux, macOS) or
-        # …/AppData/Local/uv/cache/archive-v0/… (Windows).
-        if re.search(r"/uv/(?:cache/)?archive-v\d", norm) or "/.cache/uv/" in norm:
-            return "uvx"
-        if "/uv/tools/" in norm:
-            return "uv"
-        if "pipx" in norm:
-            return "pipx"
-    return None
 
 
 def _upgrade_hint() -> str:

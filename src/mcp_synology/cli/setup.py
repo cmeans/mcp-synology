@@ -21,6 +21,7 @@ from mcp_synology.cli.check import exit_on_connection_failure
 from mcp_synology.cli.logging_ import _configure_logging, _init_early_logging
 from mcp_synology.cli.output import say
 from mcp_synology.cli.startup import escape_what_stdout_cant_encode, load_or_exit
+from mcp_synology.core.errors import CLI
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -362,7 +363,7 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
     from mcp_synology.core.config import quoted_path
 
     lead = "To use it, name it" if keyring_ok else "With those variables set, test it"
-    say(f"{lead}: mcp-synology check --config {quoted_path(config_path)}")
+    say(f"{lead}: {CLI} check --config {quoted_path(config_path)}")
 
     _echo_two_fa_advice()
 
@@ -432,10 +433,7 @@ def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
         # On variables alone (the Docker path) there's no file, and the bare command finds them.
         path = app_config._source_path
         if path:
-            say(
-                "With those variables set, test it: mcp-synology check --config "
-                f"{quoted_path(path)}"
-            )
+            say(f"With those variables set, test it: {CLI} check --config {quoted_path(path)}")
         else:
             say(
                 "With those variables and the server's SYNOLOGY_HOST, SYNOLOGY_HTTPS and "
@@ -507,7 +505,7 @@ def _may_replace_entry(
         f"{own_instance_id_clause(config)}."
         if config is not None
         else "give this NAS its own instance_id in a config file, then run "
-        "'mcp-synology setup --config <that file>'."
+        f"'{CLI} setup --config <that file>'."
     )
     # An entry with no record may well be this NAS's own, from before hosts were recorded.
     route = None if not unknown or config is None else check_route(config)

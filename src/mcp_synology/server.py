@@ -40,7 +40,7 @@ from mcp_synology.core.config import (
     load_config,
 )
 from mcp_synology.core.display import shown_local
-from mcp_synology.core.errors import ErrorCode, SynologyError, detached_copy
+from mcp_synology.core.errors import CLI, ErrorCode, SynologyError, detached_copy
 from mcp_synology.core.formatting import error_response, forges, path_list, synology_error_response
 from mcp_synology.core.local_paths import has_control_character
 from mcp_synology.core.redaction import MASK, redact_secrets, redact_urls
@@ -160,7 +160,7 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
     busy = (
         "Try again shortly. If the NAS is often this slow, raise connection.timeout "
         f"in the config (now {timeout:g} s). "
-        "`mcp-synology check --config <file>` tests the connection and login."
+        f"`{CLI} check --config <file>` tests the connection and login."
     )
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):
         error_response(
@@ -195,7 +195,7 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
         suggestion=(
             "Check that the NAS is powered on and reachable from this machine (LAN or VPN), "
             "and that connection host, port and https in the config are right. "
-            "`mcp-synology check --config <file>` tests the connection and login."
+            f"`{CLI} check --config <file>` tests the connection and login."
         ),
     )
 

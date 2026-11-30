@@ -79,7 +79,7 @@ uvx mcp-synology setup
 
 Requires [uv](https://docs.astral.sh/uv/). `uvx` downloads the latest version and caches it — no separate install step needed. It checks PyPI again once its cached copy of the index is more than 10 minutes old, so a restart of your MCP client usually picks up a new release; see [Updates](#updates).
 
-The rest of this README writes commands as `mcp-synology …`. If you run it through `uvx` (no install), type `uvx mcp-synology …` instead.
+The rest of this README writes commands as `mcp-synology …`. If you run it through `uvx` (no install), type `uvx mcp-synology …` instead. The commands `setup` prints, and those in the server's messages, already do when they run under `uvx`.
 
 Setup will prompt for your NAS host, credentials, and preferences. If your account has 2FA enabled, it will prompt for an OTP code and store a device token for automatic future logins. It writes a config with the **File Station** module only; add other modules afterward (see each module below).
 
@@ -117,7 +117,7 @@ On Linux, the server auto-detects the D-Bus session socket for keyring access. I
 ### 3. Verify
 
 ```bash
-uvx mcp-synology check --config ~/.config/mcp-synology/<name>.yaml   # checks the config and logs in; setup prints this line (without uvx)
+uvx mcp-synology check --config ~/.config/mcp-synology/<name>.yaml   # checks the config and logs in; setup prints this line
 uvx mcp-synology setup --list                                        # lists the NAS configs you've set up
 ```
 

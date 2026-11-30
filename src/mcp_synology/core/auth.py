@@ -20,6 +20,7 @@ from keyring.errors import KeyringError
 
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
+    CLI,
     NO_FILE_NOTE,
     NOT_DSM_HINT,
     SETUP_COMMAND,
@@ -665,7 +666,7 @@ def credential_sources(config: AppConfig, *, cli: bool = False) -> dict[str, str
 
 
 _SETUP_PICKED_UP = "the running server picks it up"
-_RECORD_HOST = "'mcp-synology check --config <full path to your config file>'"
+_RECORD_HOST = f"'{CLI} check --config <full path to your config file>'"
 _TWO_FA = (403, 404, 406)
 # DSM says these only to the right password, and they don't count toward Auto Block: 18 such logins
 # at 3 attempts tripped nothing, on DSM 7.1, 7.2.2, 7.3.2 and 7.4.1 (#460).
