@@ -62,6 +62,22 @@ async def _cancel_during_first_poll(
     return seen, answered
 
 
+async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
+    """A Search task's ``list`` reply, or ``{"error": code}`` for a DSM error (#730's 600)."""
+    from mcp_synology.modules.filestation.helpers import task_request
+
+    try:
+        return await task_request(client, "SYNO.FileStation.Search", "list", taskid, version=2)
+    except SynologyError as e:
+        return {"error": e.code}
+
+
+def _gone(reply: dict[str, Any]) -> bool:
+    """DSM's answer for a Search task it no longer holds: finished, with no results list,
+    no total and no error (the bare ``{"finished": true}``, #121)."""
+    return bool(reply.get("finished")) and not ({"files", "total", "error"} & reply.keys())
+
+
 async def test_canceled_search_is_stopped_and_cleaned(
     nas_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -77,11 +93,18 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
     # request is canceled at its first await and neither is answered.
     assert "stop" in answered and "clean" in answered, answered
-    reply = await task_request(client, "SYNO.FileStation.Search", "list", seen[0], version=2)
-    # A cleaned task has no results left. DSM usually answers a bare {"finished": true};
-    # DSM 7.1 seconds after boot answered {"files": [], "finished": true, "total": 0}
-    # (CI, #390). A task left uncleaned lists whatever it had found.
-    assert not reply.get("files"), reply
+    # A cleaned task is gone: DSM answers a bare {"finished": true}. A task left uncleaned
+    # lists whatever it had found. DSM 7.1 sometimes keeps the record of a task stopped and
+    # cleaned within ~50 ms of its start (#730: 5 of 80 local runs at 0-50 ms, none at 200 ms
+    # or later): `list` then answers {"files": [], "finished": true, "total": 0} (#390), or,
+    # after ~5 s, error 600 ("Search folder access denied"). A second `clean` removed the
+    # record every time, so the test sends one in that case and requires the bare answer:
+    # accepting the kept record as it was would hide a clean that didn't happen.
+    reply = await _search_list(client, seen[0])
+    if not _gone(reply):
+        await task_request(client, "SYNO.FileStation.Search", "clean", seen[0], version=2)
+        reply = await _search_list(client, seen[0])
+    assert _gone(reply), reply
 
 
 async def test_canceled_dir_size_is_stopped(
