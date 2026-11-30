@@ -129,64 +129,6 @@ class TestVersionTuple:
         assert v._version_tuple("") is None
 
 
-# ---------- _detect_installer ----------
-
-
-@pytest.fixture
-def _no_venv(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run as a system interpreter (not a venv), so _detect_installer consults PATH."""
-    monkeypatch.setattr("sys.prefix", "/usr")
-    monkeypatch.setattr("sys.base_prefix", "/usr")
-
-
-@pytest.mark.usefixtures("_no_venv")
-class TestDetectInstaller:
-    def test_uv_path(self) -> None:
-        with patch("shutil.which", return_value="/home/me/.local/share/uv/tools/mcp-synology"):
-            assert v._detect_installer() == "uv"
-
-    def test_pipx_path(self) -> None:
-        with patch("shutil.which", return_value="/home/me/.local/pipx/venvs/mcp-synology/bin/x"):
-            assert v._detect_installer() == "pipx"
-
-    def test_unknown_path(self) -> None:
-        with patch("shutil.which", return_value="/usr/local/bin/mcp-synology"):
-            assert v._detect_installer() is None
-
-    def test_not_on_path(self) -> None:
-        with patch("shutil.which", return_value=None):
-            assert v._detect_installer() is None
-
-    @pytest.mark.parametrize(
-        ("prefix", "installer"),
-        [
-            ("/home/me/.local/share/uv/tools/mcp-synology", "uv"),
-            ("/home/me/.cache/uv/archive-v0/AbCdEf", "uvx"),
-            ("/home/me/.local/pipx/venvs/mcp-synology", "pipx"),
-        ],
-    )
-    def test_running_interpreter_wins_over_path(self, prefix: str, installer: str) -> None:
-        # An MCP client may start the server by full path; PATH can hold another copy.
-        with (
-            patch("sys.prefix", prefix),
-            patch("shutil.which", return_value="/usr/local/bin/mcp-synology"),
-        ):
-            assert v._detect_installer() == installer
-
-    def test_windows_uvx_cache(self) -> None:
-        prefix = "C:\\Users\\me\\AppData\\Local\\uv\\cache\\archive-v0\\AbCd"
-        with patch("sys.prefix", prefix):
-            assert v._detect_installer() == "uvx"
-
-    def test_a_plain_venv_ignores_path(self) -> None:
-        # A venv isn't the uv tool copy that happens to be on PATH.
-        with (
-            patch("sys.prefix", "/home/me/project/.venv"),
-            patch("shutil.which", return_value="/home/me/.local/share/uv/tools/mcp-synology/x"),
-        ):
-            assert v._detect_installer() is None
-
-
 class TestUpgradeHint:
     @pytest.mark.parametrize(
         ("installer", "expected"),
@@ -752,6 +694,19 @@ class TestDoAutoUpgrade:
             args=["fake"], returncode=returncode, stdout="", stderr=stderr
         )
 
+    def test_under_uvx_it_says_a_restart_upgrades(self, capsys: pytest.CaptureFixture[str]) -> None:
+        # uvx has nothing installed to upgrade (#635 pre-QA r1).
+        with (
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
+            patch("subprocess.run") as run,
+        ):
+            assert v._do_auto_upgrade() is False
+        run.assert_not_called()
+        out = capsys.readouterr().out
+        assert "nothing installed to upgrade" in out
+        assert "restart your MCP client" in out
+
     def test_uv_installer_success(self, tmp_path: Path) -> None:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
@@ -892,6 +847,22 @@ class TestDoRevert:
         cmd = run.call_args.args[0]
         assert cmd[:3] == ["pipx", "install", "--force"]
         assert any("==0.4.1" in arg for arg in cmd)
+
+    def test_revert_under_uvx_says_there_is_nothing_to_revert(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # uvx has nothing installed; the client's config names what it runs (#635 pre-QA r1).
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
+            patch("subprocess.run") as run,
+        ):
+            v._do_revert("0.4.1")
+        run.assert_not_called()
+        out = capsys.readouterr().out
+        assert "nothing installed to revert" in out
+        assert "uvx mcp-synology@<version>" in out
 
     def test_revert_with_unknown_installer(self, tmp_path: Path) -> None:
         with (

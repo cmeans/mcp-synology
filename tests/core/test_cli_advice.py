@@ -94,7 +94,7 @@ def test_no_message_writes_out_a_command() -> None:
         f"{path.relative_to(SRC)}: {line}"
         for path in sorted(SRC.rglob("*.md"))
         for line in path.read_text(encoding="utf-8").splitlines()
-        if BARE.search(line)
+        if WRITTEN_OUT.search(line)
     ]
     assert bare == []
 

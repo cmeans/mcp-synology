@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
+from mcp_synology.core.errors import CLI
 from mcp_synology.core.installer import detect_installer as _detect_installer
 
 if TYPE_CHECKING:
@@ -479,6 +480,10 @@ def _do_auto_upgrade() -> bool:
     installer = _detect_installer()
     current = _get_current_version()
 
+    if installer == "uvx":
+        # Nothing is installed: uvx runs the latest release it has (#635 pre-QA r1).
+        say(f"Run through uvx, so there's nothing installed to upgrade: {_upgrade_hint()}.")
+        return False
     if installer == "uv":
         cmd = ["uv", "tool", "install", f"{_PYPI_PACKAGE}@latest"]
     elif installer == "pipx":
@@ -507,6 +512,14 @@ def _do_revert(target_version: str | None = None) -> None:
     """Revert to a specific version or the previously recorded one."""
     state = _load_global_state()
     current = _get_current_version()
+    if _detect_installer() == "uvx":
+        # Nothing is installed to put back: the client's config names what uvx runs
+        # (#635 pre-QA r1).
+        say(
+            "Run through uvx, so there's nothing installed to revert. To run a given version, "
+            f"name it in your MCP client's config: uvx {_PYPI_PACKAGE}@<version> serve …"
+        )
+        return
 
     prev: str | None
     if target_version:
@@ -515,7 +528,7 @@ def _do_revert(target_version: str | None = None) -> None:
         prev = state.get("previous_version")
         if not prev:
             say("No previous version recorded — nothing to revert to.")
-            say(f"Tip: specify a version explicitly: {_PYPI_PACKAGE} --revert 0.1.0")
+            say(f"Tip: specify a version explicitly: {CLI} --revert 0.1.0")
             return
 
     _validate_version_string(prev)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+from pathlib import Path
 
 PACKAGE = "mcp-synology"
 
@@ -22,6 +23,8 @@ def detect_installer() -> str | None:
     PATH is asked only when this isn't a virtual environment at all, so a plain venv
     isn't reported as the uv tool copy that happens to be on PATH.
     """
+    if _in_uv_cache(sys.prefix):
+        return "uvx"
     paths = [sys.prefix]
     if sys.prefix == sys.base_prefix:
         paths.append(shutil.which(PACKAGE) or "")
@@ -36,6 +39,19 @@ def detect_installer() -> str | None:
         if "pipx" in norm:
             return "pipx"
     return None
+
+
+def _in_uv_cache(prefix: str) -> bool:
+    """Whether this interpreter runs from a uv cache wherever it is: uvx puts each environment
+    in `<cache>/archive-v<N>/<id>`, and the cache root holds uv's `CACHEDIR.TAG`. A cache moved
+    with `UV_CACHE_DIR` or `--cache-dir` has no `/uv/` in its path (#635 pre-QA r1)."""
+    try:
+        path = Path(prefix)
+        return bool(re.fullmatch(r"archive-v\d+", path.parent.name)) and (
+            path.parent.parent / "CACHEDIR.TAG"
+        ).is_file()
+    except OSError:
+        return False
 
 
 def cli_command() -> str:
