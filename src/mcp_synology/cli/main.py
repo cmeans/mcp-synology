@@ -18,10 +18,12 @@ from mcp_synology.cli.version import (
     _get_current_version,
     _load_global_state,
     _save_global_state,
+    _upgrade_hint,
     _with_global_state_lock,
     refresh_update_check,
     update_notice,
 )
+from mcp_synology.core.installer import detect_installer
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]}, invoke_without_command=True)
@@ -59,6 +61,11 @@ def main(
             say(update_notice(latest, security=security, for_model=False))
         else:
             say(f"You are running the latest version ({current}).")
+        ctx.exit()
+
+    if auto_upgrade == "enable" and detect_installer() == "uvx":
+        # Nothing is installed for it to upgrade (#635 pre-QA r2).
+        say(f"This copy runs through uvx, so there's nothing to auto-upgrade: {_upgrade_hint()}.")
         ctx.exit()
 
     if auto_upgrade is not None:

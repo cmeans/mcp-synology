@@ -47,9 +47,10 @@ def _in_uv_cache(prefix: str) -> bool:
     with `UV_CACHE_DIR` or `--cache-dir` has no `/uv/` in its path (#635 pre-QA r1)."""
     try:
         path = Path(prefix)
-        return bool(re.fullmatch(r"archive-v\d+", path.parent.name)) and (
-            path.parent.parent / "CACHEDIR.TAG"
-        ).is_file()
+        return (
+            bool(re.fullmatch(r"archive-v\d+", path.parent.name))
+            and (path.parent.parent / "CACHEDIR.TAG").is_file()
+        )
     except OSError:
         return False
 

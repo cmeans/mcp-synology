@@ -482,7 +482,8 @@ def _do_auto_upgrade() -> bool:
 
     if installer == "uvx":
         # Nothing is installed: uvx runs the latest release it has (#635 pre-QA r1).
-        say(f"Run through uvx, so there's nothing installed to upgrade: {_upgrade_hint()}.")
+        hint = _upgrade_hint()
+        say(f"This copy runs through uvx, so there's nothing installed to upgrade: {hint}.")
         return False
     if installer == "uv":
         cmd = ["uv", "tool", "install", f"{_PYPI_PACKAGE}@latest"]
@@ -514,10 +515,13 @@ def _do_revert(target_version: str | None = None) -> None:
     current = _get_current_version()
     if _detect_installer() == "uvx":
         # Nothing is installed to put back: the client's config names what uvx runs
-        # (#635 pre-QA r1).
+        # (#635 pre-QA r1, r2).
+        if target_version:
+            _validate_version_string(target_version)
+        version = target_version or "<version>"
         say(
-            "Run through uvx, so there's nothing installed to revert. To run a given version, "
-            f"name it in your MCP client's config: uvx {_PYPI_PACKAGE}@<version> serve …"
+            "This copy runs through uvx, so there's nothing installed to revert. To run a given "
+            f"version, name it in your MCP client's config: uvx {_PYPI_PACKAGE}@{version} serve …"
         )
         return
 

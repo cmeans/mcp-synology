@@ -1681,6 +1681,20 @@ class TestMainGroupOptions:
         assert "enabled" in result.output
         assert saved_state["auto_upgrade"] is True
 
+    def test_auto_upgrade_enable_under_uvx_saves_nothing(self) -> None:
+        # uvx has nothing installed to upgrade (#635 pre-QA r2).
+        runner = CliRunner()
+        with (
+            patch("mcp_synology.cli.main.detect_installer", return_value="uvx"),
+            patch("mcp_synology.cli.main._save_global_state") as save,
+        ):
+            result = runner.invoke(main, ["--auto-upgrade", "enable"])
+
+        assert result.exit_code == 0
+        assert "nothing to auto-upgrade" in result.output
+        assert "enabled" not in result.output
+        save.assert_not_called()
+
     def test_auto_upgrade_disable(self) -> None:
         runner = CliRunner()
         saved_state: dict[str, Any] = {}

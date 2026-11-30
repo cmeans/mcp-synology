@@ -861,8 +861,8 @@ class TestDoRevert:
             v._do_revert("0.4.1")
         run.assert_not_called()
         out = capsys.readouterr().out
-        assert "nothing installed to revert" in out
-        assert "uvx mcp-synology@<version>" in out
+        assert "This copy runs through uvx, so there's nothing installed to revert" in out
+        assert "uvx mcp-synology@0.4.1 serve" in out  # the version given (pre-QA r2)
 
     def test_revert_with_unknown_installer(self, tmp_path: Path) -> None:
         with (
