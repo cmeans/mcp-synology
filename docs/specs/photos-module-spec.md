@@ -633,7 +633,8 @@ Album 9 Trip 2024 is shared.
 > Copy Synology Photos items and/or whole folders into another folder, in the same space or the
 > other one. Waits up to the configured task timeout (30 s by default); a longer copy keeps running
 > on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces
-> files at the destination.
+> files at the destination. To remove the sources, use move_photos (it can't move out of Shared
+> Space).
 
 **Parameters:**
 
@@ -843,7 +844,8 @@ Photos rewrites edited files, so their dates and sizes change.
 **Tool description (LLM-facing):**
 > Manage Synology Photos photo requests: links that let anyone with the link upload files into one
 > of your Photos folders. action: create (returns the link), list (every request with its passphrase
-> and link), update, or delete (its link stops working).
+> and link), update, or delete (its link stops working). To let people view an album, use
+> photo_share_link.
 
 **Parameters:**
 

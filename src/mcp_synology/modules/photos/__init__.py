@@ -219,7 +219,7 @@ MODULE_INFO = ModuleInfo(
                 "Manage Synology Photos photo requests: links that let anyone with the link "
                 "upload files into one of your Photos folders. action: create (returns the "
                 "link), list (every request with its passphrase and link), update, or delete "
-                "(its link stops working)."
+                "(its link stops working). To let people view an album, use photo_share_link."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
@@ -270,7 +270,8 @@ MODULE_INFO = ModuleInfo(
                 "same space or the other one. Waits up to the configured task timeout (30 s by "
                 "default); a longer copy keeps running on the NAS and the reply gives a handle "
                 "for photo_task. With on_conflict=overwrite it replaces files at the "
-                "destination."
+                "destination. To remove the sources, use move_photos (it can't move out "
+                "of Shared Space)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,

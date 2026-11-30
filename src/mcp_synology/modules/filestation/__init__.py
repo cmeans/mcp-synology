@@ -201,7 +201,8 @@ MODULE_INFO = ModuleInfo(
                 "error. A new folder's name can't have whitespace at its ends, an invisible "
                 "character where Unicode doesn't use one (a zero-width space, a soft hyphen), "
                 "control or direction-changing characters, or be `#recycle` at a shared or "
-                "home folder's top."
+                "home folder's top. copy_files and move_files need their `dest_folder` to "
+                "exist; upload_file creates its own."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_IDEMPOTENT,
@@ -278,8 +279,12 @@ MODULE_INFO = ModuleInfo(
             name="upload_file",
             description=(
                 "Upload one file from this machine (where this server runs) to a NAS folder; a "
-                "local folder can't be uploaded. An existing NAS file of the same name is not "
-                "replaced unless `overwrite` is true."
+                "local folder can't be uploaded. Missing folders, `dest_folder` included, are "
+                "created (`create_parents`). An existing NAS file of the same name is not "
+                "replaced unless `overwrite` is true. Waits up to the configured upload_timeout "
+                "(300 s by default); after a timeout, check with list_files before retrying. "
+                "For files already on the NAS use copy_files or move_files; for the Synology "
+                "Photos library, upload_photos."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
