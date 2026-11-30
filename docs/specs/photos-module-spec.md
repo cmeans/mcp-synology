@@ -633,8 +633,8 @@ Album 9 Trip 2024 is shared.
 > Copy Synology Photos items and/or whole folders into another folder, in the same space or the
 > other one. Waits up to the configured task timeout (30 s by default); a longer copy keeps running
 > on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces
-> files at the destination. To remove the sources, use move_photos; out of Shared Space, which it
-> can't move from, copy, then delete.
+> files at the destination. To remove the sources, use move_photos; from Shared Space into the
+> personal space, which move_photos refuses, copy, then delete.
 
 **Parameters:**
 

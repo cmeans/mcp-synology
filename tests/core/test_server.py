@@ -2221,11 +2221,11 @@ class TestInstructionComments:
 # file name means, sent with Download Station's WRITE tools.
 # +167 by #648: create_download says the NAS fetches each source and refuses local ones unless
 # allow_local_addresses is set, and is annotated openWorldHint.
-# +678 by the Glama listing review (2026-11-29; the payload grew 681, the budget had 3 to
+# +700 by the Glama listing review (2026-11-29; the payload grew 703, the budget had 3 to
 # spare): upload_file says what it creates, when it times out and which tool fits files already
 # on the NAS or the Photos library; create_folder, photo_request and copy_photos each name the
 # sibling to use instead.
-PAYLOAD_BUDGET_CHARS = 63_342
+PAYLOAD_BUDGET_CHARS = 63_364
 
 
 class TestPayloadBudget:

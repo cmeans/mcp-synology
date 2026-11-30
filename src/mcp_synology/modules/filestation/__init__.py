@@ -283,7 +283,7 @@ MODULE_INFO = ModuleInfo(
                 "created (`create_parents`, default true). An existing NAS file of the same name "
                 "is not replaced unless `overwrite` is true. It fails if the transfer stalls "
                 "longer than the configured upload_timeout (300 s by default; it bounds each "
-                "wait, not the whole upload); then check the file and its size with list_files "
+                "wait, not the whole upload); then check what's in the folder with list_files "
                 "before retrying. For files already on the NAS use copy_files or move_files; "
                 "for the Synology Photos library, upload_photos."
             ),
