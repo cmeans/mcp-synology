@@ -874,6 +874,15 @@ def _strip_html_comments(text: str) -> str:
     return _HTML_COMMENT.sub("", text)
 
 
+def _late_check_result(future: asyncio.Future[Any]) -> None:
+    """Retrieve a background update check's late result, logging an error at DEBUG."""
+    if future.cancelled():
+        return
+    exc = future.exception()
+    if exc is not None:
+        logger.debug("Update check failed after its wait ended: %r", exc)
+
+
 def _timestamp(value: object) -> float | None:
     """A state file's ISO time as a POSIX timestamp; None when missing or unreadable."""
     from datetime import datetime
@@ -1061,7 +1070,10 @@ class SharedClientManager:
         if self._check_finished is None or self._bg_task is None or not self._bg_task.done():
             return
         if self._check_future is not None and not self._check_future.done():
-            return  # a thread from a timed-out check is still blocked: don't add another
+            # A thread from a timed-out check is still blocked (most likely on global.yaml's
+            # lock): don't add another. Checks resume once it ends.
+            logger.debug("Update check skipped: the last one's thread is still running")
+            return
         next_at = self._next_check_at(_VERSION_CHECK_INTERVAL)
         now = time.time()
         # A clock set back past the last check would hold every check off until it caught
@@ -1105,9 +1117,10 @@ class SharedClientManager:
         if path is None:
             return f"{config.instance_id}/{config.display_name}"
         try:
-            # Absolute, so a relative --config names one file, not every file of that name
-            # in whatever folder a client starts the server in.
-            shown = str(path.absolute())
+            # Resolved, so a relative --config names one file, not every file of that name
+            # in whatever folder a client starts the server in, and one file reached through
+            # `..` or a symbolic link is one connection (#787 pre-QA r6).
+            shown = str(path.resolve())
         except OSError:  # the working folder is gone
             shown = str(path)
         return f"{shown}#{config.instance_id}"
@@ -1255,9 +1268,16 @@ class SharedClientManager:
             # blocked (a global.yaml lock another process never releases), and
             # recheck_if_stale won't start another beside it, so hourly re-checks can't pile
             # up threads in the default executor (#787 pre-QA r5).
-            self._check_future = loop.run_in_executor(None, _check)
-            async with asyncio.timeout(10):
-                latest, security, announce, failed, pypi = await asyncio.shield(self._check_future)
+            future = self._check_future = asyncio.ensure_future(loop.run_in_executor(None, _check))
+            try:
+                async with asyncio.timeout(10):
+                    latest, security, announce, failed, pypi = await asyncio.shield(future)
+            except TimeoutError:
+                # The thread may still raise: retrieve its error, or asyncio logs "Future
+                # exception was never retrieved" at ERROR once the future is collected
+                # (#787 pre-QA r6).
+                future.add_done_callback(_late_check_result)
+                raise
             self._check_failed = failed
             self._pypi_checked = pypi
             # The finish isn't recorded yet: this is the check's own time, about now.

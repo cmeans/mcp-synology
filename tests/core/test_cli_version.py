@@ -1037,3 +1037,32 @@ def test_a_failed_check_isnt_stamped_beside_another_process_fresh_answer(
     state = v._load_global_state()
     assert state["last_version_check"] != old
     assert "version_check_failed_at" not in state
+
+
+def test_a_forced_check_that_fails_isnt_stamped_beside_a_fresh_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`mcp-synology --check-update` offline, an hour after a check that got PyPI's answer:
+    no failure stamp, which would put every running server on hourly re-checks
+    (#787 pre-QA r6)."""
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    fresh = (datetime.now(tz=UTC) - timedelta(hours=1)).isoformat()
+    v._save_global_state({"last_version_check": fresh, "latest_known_version": "0.0.1"})
+    with patch.object(v, "_get_latest_pypi_version", return_value=None):
+        v.refresh_update_check(force=True)
+    assert "version_check_failed_at" not in v._load_global_state()
+
+
+def test_a_forced_check_that_fails_after_a_stale_one_is_stamped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    stale = (datetime.now(tz=UTC) - timedelta(days=2)).isoformat()
+    v._save_global_state({"last_version_check": stale, "latest_known_version": "0.0.1"})
+    with patch.object(v, "_get_latest_pypi_version", return_value=None):
+        v.refresh_update_check(force=True)
+    assert "version_check_failed_at" in v._load_global_state()

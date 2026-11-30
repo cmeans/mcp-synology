@@ -552,7 +552,19 @@ class TestSharedClientManagerLifecycle:
         admin._source_path = tmp_path / "admin.yaml"
         read._source_path = tmp_path / "read.yaml"
         keys = {SharedClientManager(c)._connection_key() for c in (admin, read)}
-        assert keys == {f"{tmp_path / 'admin.yaml'}#seska", f"{tmp_path / 'read.yaml'}#seska"}
+        base = tmp_path.resolve()
+        assert keys == {f"{base / 'admin.yaml'}#seska", f"{base / 'read.yaml'}#seska"}
+        # One file reached through `..` or a symbolic link is one connection (pre-QA r6).
+        (tmp_path / "real").mkdir()
+        (tmp_path / "real" / "s.yaml").write_text("")
+        (tmp_path / "link").symlink_to(tmp_path / "real")
+        spellings = (tmp_path / "real" / "s.yaml", tmp_path / "x" / ".." / "link" / "s.yaml")
+        same = set()
+        for spelling in spellings:
+            config = make_test_config(instance_id="seska")
+            config._source_path = spelling
+            same.add(SharedClientManager(config)._connection_key())
+        assert len(same) == 1, same
         # One file told apart by SYNOLOGY_INSTANCE_ID (pre-QA r3): two connections.
         home, office = (make_test_config(instance_id=i) for i in ("home", "office"))
         home._source_path = office._source_path = tmp_path / "shared.yaml"

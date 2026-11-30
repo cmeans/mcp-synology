@@ -1,11 +1,14 @@
-"""The update check overlapping a tool call or a stuck state lock (#787 pre-QA r5)."""
+"""The update check overlapping a tool call or a stuck state lock (#787 pre-QA r5, r6)."""
 
 from __future__ import annotations
 
 import asyncio
+import sys
 import threading
 from typing import TYPE_CHECKING
 from unittest.mock import patch
+
+import pytest
 
 import mcp_synology.server as srv
 from mcp_synology.server import SharedClientManager
@@ -13,8 +16,6 @@ from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 async def test_a_notice_delivered_during_a_check_is_not_queued_again(
@@ -66,6 +67,7 @@ async def test_a_notice_delivered_during_a_check_is_not_queued_again(
     assert [bool(d) for d in delivered] == [True, False], "said on two calls a minute apart"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no flock on Windows: no lock to wait on")
 async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -90,11 +92,11 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     release = threading.Event()
 
     def holder() -> None:
-        fh = (tmp_path / "global.yaml.lock").open("a+")
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        held.set()
-        release.wait(30)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        with (tmp_path / "global.yaml.lock").open("a+") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(30)
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
     t = threading.Thread(target=holder, daemon=True)
     t.start()
@@ -115,5 +117,84 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     except TimeoutError:
         ok = False
     release.set()
+    # Let the released thread finish while this test's patches (HOME, the state path, the
+    # network) are still in place, then shut the executor down (#787 pre-QA r6).
+    assert manager._check_future is not None
+    await manager._check_future
+    t.join(5)
+    ex.shutdown(wait=True)
     assert ok, f"default executor saturated by checks stuck on the lock: {busy}"
     assert busy[1] <= 1, busy
+
+
+async def test_a_check_that_fails_after_its_wait_logs_no_asyncio_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The 10 s wait ends, then the check's thread raises (a full disk, say): the error is
+    retrieved and logged at DEBUG, never asyncio's "Future exception was never retrieved"
+    at ERROR (#787 pre-QA r6)."""
+    import gc
+    import logging
+
+    real_timeout = asyncio.timeout
+    monkeypatch.setattr(srv.asyncio, "timeout", lambda s: real_timeout(0.05))
+    go = threading.Event()
+
+    def slow_then_fail() -> tuple[str, bool, dict[str, object]]:
+        go.wait(5)
+        raise OSError("No space left on device")
+
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch("mcp_synology.cli.version.refresh_update_check", side_effect=slow_then_fail),
+    ):
+        manager.start_update_check()
+        await manager._bg_task
+        go.set()
+        future = manager._check_future
+        assert future is not None
+        while not future.done():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0)  # done callbacks run
+        manager._check_future = None
+        del future
+        gc.collect()
+    assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
+    assert "failed after its wait ended" in caplog.text
+
+
+async def test_a_security_notice_delivered_is_said_again_a_day_later(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A notice handed over by take_update_notice counts as said only for a check that
+    started before the delivery: a check more than a day later queues it again (#787
+    pre-QA r6; pins `>= started`)."""
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(srv.time, "time", lambda: clock[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+
+    def refresh() -> tuple[str, bool, dict[str, object]]:
+        return (
+            "9.9.9",
+            True,
+            {
+                "latest_known_version": "9.9.9",
+                "latest_is_security": True,
+                "last_version_check": srv._iso(clock[0]),
+            },
+        )
+
+    said = []
+    with (
+        patch("mcp_synology.cli.version.refresh_update_check", side_effect=refresh),
+        patch("mcp_synology.cli.version.claim_announcement", return_value=True),
+    ):
+        manager.start_update_check()
+        await manager._bg_task
+        said.append(bool(await manager.take_update_notice()))
+        clock[0] += 86400 + 60
+        manager.recheck_if_stale()
+        await manager._bg_task
+        said.append(bool(await manager.take_update_notice()))
+    assert said == [True, True], said
