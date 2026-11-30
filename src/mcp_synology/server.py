@@ -1312,19 +1312,19 @@ class SharedClientManager:
             # up waiting, but the thread may still be blocked (a global.yaml lock another
             # process never releases), and recheck_if_stale won't start another beside it, so
             # hourly re-checks can't pile up threads in the default executor (#787 pre-QA r5).
-            # Not asyncio.shield: on Python 3.14 a shielded future failing after its wait was
-            # canceled is logged at ERROR by shield itself (CI on #787).
+            # Not asyncio.shield: on Python 3.14.4 (not 3.14.9) a shielded future failing after
+            # its wait was canceled is logged at ERROR by shield itself (CI on #787).
             future = self._check_future = asyncio.ensure_future(loop.run_in_executor(None, _check))
             try:
                 async with asyncio.timeout(10):
                     await asyncio.wait({future})
             except BaseException:
                 # The wait timed out, or the server is shutting down and canceled it: the
-                # thread may still raise. Retrieve its error, or asyncio logs "Future
-                # exception was never retrieved" at ERROR once the future is collected
-                # (#787 pre-QA r6, r7). A future already done needs nothing here.
-                if not future.done():
-                    future.add_done_callback(_late_check_result)
+                # thread may still raise, or may have failed in that same loop turn. Retrieve
+                # its error either way (a done future runs the callback soon), or asyncio logs
+                # "Future exception was never retrieved" at ERROR once the future is
+                # collected (#787 pre-QA r6, r7, and the CI fix's review).
+                future.add_done_callback(_late_check_result)
                 raise
             latest, security, announce, failed, pypi = future.result()
             self._check_failed = failed

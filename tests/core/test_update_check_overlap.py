@@ -547,3 +547,31 @@ async def test_an_older_claim_doesnt_record_over_a_newer_notice(
         await a
     assert "9.9.2" in b
     assert manager._security_said is not None and manager._security_said[0] == "9.9.2"
+
+
+async def test_a_check_failing_as_its_wait_is_canceled_logs_no_asyncio_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The check's thread fails in the same loop turn the server's shutdown cancels the wait:
+    the error is still retrieved, so asyncio logs nothing at ERROR (#787 CI fix's review)."""
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[Any] = loop.create_future()
+    held = [future]  # cleared before collecting, so the patch doesn't keep it alive
+    monkeypatch.setattr(loop, "run_in_executor", lambda _executor, _fn: held[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    with caplog.at_level(logging.DEBUG):
+        manager.start_update_check()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        task = manager._bg_task
+        assert task is not None and not task.done()
+        future.set_exception(OSError("No space left on device"))
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0)
+        manager._check_future = None
+        held.clear()
+        del future, task, manager
+        gc.collect()
+    assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
