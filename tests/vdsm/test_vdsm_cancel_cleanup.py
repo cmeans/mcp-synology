@@ -26,7 +26,12 @@ pytestmark = pytest.mark.vdsm
 
 
 async def _cancel_during_first_poll(
-    module: Any, poll_method: str, run: Any, monkeypatch: pytest.MonkeyPatch
+    module: Any,
+    poll_method: str,
+    run: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    hold: float = 0.0,
 ) -> tuple[list[str], list[str]]:
     """Run ``run()``, hold its first ``poll_method`` request, and cancel it like the SDK.
 
@@ -42,12 +47,14 @@ async def _cancel_during_first_poll(
     async def spy(client: Any, api: str, method: str, taskid: str, **kwargs: Any) -> Any:
         seen.append(taskid)
         if method == poll_method and not polling.is_set():
-            # Let the task run a moment first (#730): DSM 7.1 can keep the record of a
-            # Search task stopped and cleaned within ~50 ms of its start (5 of 80 local
-            # runs at 0-50 ms, none at 200 ms or later), and a task stopped that early has
-            # found nothing, so a clean that didn't happen couldn't be told from a kept
-            # record. By 300 ms an uncleaned task lists what it found.
-            await anyio.sleep(0.3)
+            # `hold` lets the task run a moment first (Search, #730): DSM 7.1 can keep the
+            # record of a Search task stopped and cleaned within ~50 ms of its start (5 of 80
+            # local runs at 0-50 ms, none of 80 at 200 ms or 1 s), and a task stopped that
+            # early may have found nothing (1 run in 30), so a clean that didn't happen
+            # couldn't be told from a kept record. By 300 ms an uncleaned task lists what it
+            # found. DirSize takes none: it would finish within 300 ms on /testshare, and
+            # the test would no longer stop a running task.
+            await anyio.sleep(hold)
             polling.set()
             await anyio.sleep_forever()
         try:
@@ -103,7 +110,7 @@ async def test_canceled_search_is_stopped_and_cleaned(
     async def run() -> None:
         await search.search_files(client, folder_path="/testshare", pattern="*")
 
-    seen, answered = await _cancel_during_first_poll(search, "list", run, monkeypatch)
+    seen, answered = await _cancel_during_first_poll(search, "list", run, monkeypatch, hold=0.3)
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
     # request is canceled at its first await and neither is answered.
     assert "stop" in answered and "clean" in answered, answered
