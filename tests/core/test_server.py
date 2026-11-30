@@ -2245,9 +2245,10 @@ class TestInstructionComments:
 # file name means, sent with Download Station's WRITE tools.
 # +167 by #648: create_download says the NAS fetches each source and refuses local ones unless
 # allow_local_addresses is set, and is annotated openWorldHint.
-# +335 by #633: SERVER IDENTITY says how to choose between connections (a name fitting several,
-# a default or preference from the user's own instructions, the only connection, else ask)
-# instead of "Only use these tools when the user refers to".
+# +335 by #633 (the payload grew 338; the budget had 3 to spare): SERVER IDENTITY says how to
+# choose between connections (a name fitting several, a default or preference from the user's
+# own instructions, the only connection, else ask) instead of "Only use these tools when the
+# user refers to".
 PAYLOAD_BUDGET_CHARS = 62_999
 
 
