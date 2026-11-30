@@ -52,8 +52,8 @@ async def _cancel_during_first_poll(
             # local runs at 0-50 ms, none of 80 at 200 ms or 1 s), and a task stopped that
             # early may have found nothing (1 run in 30), so a clean that didn't happen
             # couldn't be told from a kept record. By 300 ms an uncleaned task lists what it
-            # found. DirSize takes none: it would finish within 300 ms on /testshare, and
-            # the test would no longer stop a running task.
+            # found. DirSize takes none: on /testshare it has finished by about 340 ms, so
+            # with a hold the test would only ever stop a finished task.
             await anyio.sleep(hold)
             polling.set()
             await anyio.sleep_forever()
