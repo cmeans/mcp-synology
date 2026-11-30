@@ -2,9 +2,12 @@
 
 A Download Station settings write stalls the next HTTP task created within seconds of it
 (#208), so `tests/vdsm/conftest.py` runs the tests marked `ds_config_writes` after every
-other test. This guard fails on a test that writes the settings without the marker, on
-the test itself or its class: through the module's tools (`set_download_config`,
-`set_schedule`) or a DSM call naming a settings-writing method.
+other test. This guard fails on a test that writes the settings without the marker (on the
+test, its class or the module's `pytestmark`), and on any fixture that writes them, since a
+fixture's write lands before whichever test uses it. A write is a call to the module's tools
+(`set_download_config`, `set_schedule`), or a DSM call naming `setserverconfig`,
+`setconfig`, or the DS2 scheduler's `set`, as a literal, a local or module-level string
+name, or a keyword. A write hidden in a helper the test calls isn't seen.
 """
 
 from __future__ import annotations
@@ -16,17 +19,53 @@ VDSM = Path(__file__).parent / "vdsm"
 
 # Tools that write Download Station's settings.
 WRITER_TOOLS = {"set_download_config", "set_schedule"}
-# DSM methods that do, when a test calls the API directly.
-WRITER_METHODS = {"setserverconfig", "setconfig", "set"}
-# The APIs those methods belong to (a bare "set" elsewhere isn't a DS settings write).
-SETTINGS_APIS = ("SYNO.DownloadStation", "SYNO.DownloadStation2.Settings")
+# DSM methods that only write settings, whatever the API is named.
+WRITER_METHODS = {"setserverconfig", "setconfig"}
+# The DS2 scheduler's "set" (a bare "set" elsewhere isn't a settings write).
+SCHEDULER = "SYNO.DownloadStation2.Settings.Scheduler"
 
 
 def _marked(decorators: list[ast.expr]) -> bool:
-    return any("ds_config_writes" in ast.unparse(d) for d in decorators)
+    return any(
+        isinstance(n, ast.Attribute) and n.attr == "ds_config_writes"
+        for d in decorators
+        for n in ast.walk(d)
+    )
 
 
-def _writes_settings(func: ast.AST) -> bool:
+def _module_marked(tree: ast.Module) -> bool:
+    """`pytestmark = pytest.mark.ds_config_writes` (or a list holding it)."""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
+        ):
+            return _marked([node.value])
+    return False
+
+
+def _strings(func: ast.AST) -> dict[str, str]:
+    """Local names bound to a string constant in the function (`info = "SYNO..."`)."""
+    return {
+        t.id: node.value.value
+        for node in ast.walk(func)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    }
+
+
+def _writes_settings(func: ast.AST, constants: dict[str, str] | None = None) -> bool:
+    names = {**(constants or {}), **_strings(func)}
+
+    def text(node: ast.expr) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return names.get(node.id)
+        return None
+
     for node in ast.walk(func):
         if not isinstance(node, ast.Call):
             continue
@@ -34,36 +73,53 @@ def _writes_settings(func: ast.AST) -> bool:
         name = callee.id if isinstance(callee, ast.Name) else getattr(callee, "attr", "")
         if name in WRITER_TOOLS:
             return True
-        strings = [
-            a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)
-        ]
-        if any(s in WRITER_METHODS for s in strings) and (
-            any(s.startswith(SETTINGS_APIS) for s in strings)
-            or any(isinstance(a, ast.Name) and a.id == "scheduler" for a in node.args)
-        ):
+        values = [text(a) for a in node.args] + [text(k.value) for k in node.keywords]
+        if any(v in WRITER_METHODS for v in values):
+            return True
+        if "set" in values and SCHEDULER in values:
             return True
     return False
 
 
+def _is_fixture(func: ast.AsyncFunctionDef | ast.FunctionDef) -> bool:
+    return any("fixture" in ast.unparse(d) for d in func.decorator_list)
+
+
 def _unmarked_writers(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    constants = {
+        t.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    }
+    module_marked = _module_marked(tree)
     found = []
-    for top in tree.body:
-        classes = [top] if isinstance(top, ast.ClassDef) else []
-        funcs = [top] if isinstance(top, ast.AsyncFunctionDef | ast.FunctionDef) else []
-        for cls in classes:
-            for item in cls.body:
-                if isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef):
-                    marked = _marked(cls.decorator_list) or _marked(item.decorator_list)
-                    if item.name.startswith("test") and not marked and _writes_settings(item):
-                        found.append(f"{path.name}::{cls.name}::{item.name}")
-        for func in funcs:
-            if (
-                func.name.startswith("test")
-                and not _marked(func.decorator_list)
-                and _writes_settings(func)
-            ):
-                found.append(f"{path.name}::{func.name}")
+
+    def visit(body: list[ast.stmt], prefix: str, class_marked: bool) -> None:
+        for item in body:
+            if isinstance(item, ast.ClassDef):
+                visit(
+                    item.body,
+                    f"{prefix}{item.name}::",
+                    class_marked or _marked(item.decorator_list),
+                )
+            elif isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef):
+                if not _writes_settings(item, constants):
+                    continue
+                if _is_fixture(item):
+                    # A fixture's write happens before whichever test uses it, wherever that
+                    # test runs: the trigger #208 started from. Write settings in a marked test.
+                    found.append(f"{path.name}::{prefix}{item.name} (a fixture)")
+                elif item.name.startswith("test") and not (
+                    module_marked or class_marked or _marked(item.decorator_list)
+                ):
+                    found.append(f"{path.name}::{prefix}{item.name}")
+
+    visit(tree.body, "", False)
     return found
 
 
@@ -75,9 +131,17 @@ def test_every_ds_settings_writer_is_marked() -> None:
     )
 
 
-def test_the_guard_sees_a_writer() -> None:
-    """The scan finds what it's meant to: a tool call, and a direct DSM call."""
+def test_the_guard_sees_a_writer(tmp_path: Path) -> None:
+    """The scan finds the shapes a write takes, and only those (#208 pre-QA r2)."""
     source = """
+import pytest
+INFO = "SYNO.DownloadStation.Info"
+
+@pytest.fixture
+async def throttled(c):
+    info = "SYNO.DownloadStation.Info"
+    await c.request(info, "setserverconfig", version=1)
+
 class TestX:
     async def test_tool(self, c):
         await set_download_config(c, bt_max_download=1)
@@ -85,16 +149,36 @@ class TestX:
     async def test_direct(self, c):
         await c.request("SYNO.DownloadStation.Info", "setserverconfig", version=1)
 
+    async def test_module_constant(self, c):
+        await c.request(INFO, method="setserverconfig", version=1)
+
     async def test_scheduler(self, c):
-        scheduler = "SYNO.DownloadStation2.Settings.Scheduler"
-        await c.request(scheduler, "set", version=1)
+        api = "SYNO.DownloadStation2.Settings.Scheduler"
+        await c.request(api, "set", version=1)
+
+    async def test_task_set_is_no_settings_write(self, c):
+        await c.request("SYNO.DownloadStation2.Task", "set", version=2)
 
     async def test_read(self, c):
         await c.request("SYNO.DownloadStation.Info", "getconfig", version=1)
+
+    @pytest.mark.ds_config_writes
+    async def test_marked(self, c):
+        await set_schedule(c, enabled=True)
 """
-    tree = ast.parse(source)
-    cls = tree.body[0]
-    assert isinstance(cls, ast.ClassDef)
-    funcs = [f for f in cls.body if isinstance(f, ast.AsyncFunctionDef)]
-    writers = [f.name for f in funcs if _writes_settings(f)]
-    assert writers == ["test_tool", "test_direct", "test_scheduler"]
+    path = tmp_path / "test_x.py"
+    path.write_text(source, encoding="utf-8")
+    assert _unmarked_writers(path) == [
+        "test_x.py::throttled (a fixture)",
+        "test_x.py::TestX::test_tool",
+        "test_x.py::TestX::test_direct",
+        "test_x.py::TestX::test_module_constant",
+        "test_x.py::TestX::test_scheduler",
+    ]
+    marked = tmp_path / "test_y.py"
+    marked.write_text(
+        "import pytest\npytestmark = [pytest.mark.vdsm, pytest.mark.ds_config_writes]\n"
+        "async def test_t(c):\n    await set_download_config(c, bt_max_download=1)\n",
+        encoding="utf-8",
+    )
+    assert _unmarked_writers(marked) == []

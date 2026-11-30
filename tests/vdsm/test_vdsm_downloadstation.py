@@ -769,7 +769,7 @@ class TestVdsmDownloadStationTasks:
 
     @pytest.mark.parametrize("force_complete", [False, True])
     async def test_delete_unfinished_task_keeps_partial_data_only_when_asked(
-        self, nas_client: Any, _slow_server: str, force_complete: bool
+        self, nas_client: Any, _clean_queue: None, _slow_server: str, force_complete: bool
     ) -> None:
         """Deleting an unfinished HTTP task discards its partial data; with
         ``force_complete`` DSM moves the partial file into the destination.
