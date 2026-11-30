@@ -13,8 +13,10 @@ reads or writes local files is enabled (#169).
 -->
 SERVER IDENTITY: This is the '{display_name}' NAS connection ({host}:{port}).
 When the user names a NAS connection, use these tools only if it's this one
-('{display_name}', or {host}). When a request names none, use this connection if it's the only
-NAS connection available; if there are several, ask the user which one.
+('{display_name}', or {host}); if the name fits more than one connection, ask which. When a
+request names none, follow any instructions that make one connection the default or say which
+to use for it; without them, use this connection if it's the only NAS connection available, and if there are several,
+ask the user which one.
 Do NOT fall back to a different Synology server if an operation fails — ask the user instead.
 
 You are connected to a Synology NAS through mcp-synology.
