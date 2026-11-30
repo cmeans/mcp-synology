@@ -516,8 +516,20 @@ class TestSharedClientManagerLifecycle:
         with patch("mcp_synology.cli.version.claim_announcement", return_value=True) as claim:
             assert await manager.take_update_notice() == "\n\n---\nUpdate!"
             assert await manager.take_update_notice() == ""
-        claim.assert_called_once_with("9.9.9", "test")  # the connection's instance_id
+        claim.assert_called_once_with("9.9.9", manager._connection_key())
         assert manager._announced_version == "9.9.9"
+
+    def test_the_connection_is_its_config_file(self, tmp_path: Path) -> None:
+        # #785: configs for one account at different permission tiers share an instance_id
+        # (it names the keyring entry), so the key is the config file, not instance_id.
+        admin, read = (make_test_config(instance_id="seska") for _ in range(2))
+        admin._source_path = tmp_path / "admin.yaml"
+        read._source_path = tmp_path / "read.yaml"
+        keys = {SharedClientManager(c)._connection_key() for c in (admin, read)}
+        assert keys == {str(tmp_path / "admin.yaml"), str(tmp_path / "read.yaml")}
+        # Environment variables only: instance_id and the alias.
+        env_only = make_test_config(instance_id="seska", alias="Seska-RO")
+        assert SharedClientManager(env_only)._connection_key() == "seska/Seska-RO"
 
     async def test_two_processes_of_one_connection_announce_once(self) -> None:
         # Each process's check queues it; the first to deliver claims it (#314).
@@ -527,25 +539,30 @@ class TestSharedClientManagerLifecycle:
         assert await first.take_update_notice() == "\n\n---\nUpdate!"
         assert await second.take_update_notice() == ""
 
-    async def test_each_connection_announces_its_own_week(self) -> None:
-        # #785: the weekly claim was per install, so one connection silenced the others.
-        home = SharedClientManager(make_test_config(instance_id="home"))
-        office = SharedClientManager(make_test_config(instance_id="office"))
-        for m in (home, office):
+    async def test_each_connection_announces_its_own_week(self, tmp_path: Path) -> None:
+        # #785: the weekly claim was per install, so one connection silenced the others,
+        # even two configs sharing an instance_id.
+        managers = []
+        for name in ("Seska-CMeans", "test-read"):
+            config = make_test_config(instance_id="seska-cmeans", alias=name)
+            config._source_path = tmp_path / f"{name}.yaml"
+            managers.append(SharedClientManager(config))
+        for m in managers:
             m._update_notice, m._pending_version = "Update!", "9.9.9"
-        assert await home.take_update_notice() == "\n\n---\nUpdate!"
-        assert await office.take_update_notice() == "\n\n---\nUpdate!"
+        for m in managers:
+            assert await m.take_update_notice() == "\n\n---\nUpdate!"
 
     async def test_a_stale_check_runs_again_on_a_tool_call(self) -> None:
         # #785: one check per process, and a client keeps the process for days.
         calls = 0
 
-        async def _count() -> None:
+        async def _count(self: SharedClientManager) -> None:
             nonlocal calls
             calls += 1
+            self._check_failed = False
 
         manager = SharedClientManager(make_test_config(check_for_updates=True))
-        with patch.object(SharedClientManager, "_bg_update_check", side_effect=_count):
+        with patch.object(SharedClientManager, "_update_check_once", _count):
             manager.recheck_if_stale()  # before the lifespan's check: nothing
             assert manager._bg_task is None
             manager.start_update_check()
@@ -554,7 +571,12 @@ class TestSharedClientManagerLifecycle:
             manager.recheck_if_stale()  # finished, but less than a day ago
             await asyncio.sleep(0)
             assert calls == 1
-            manager._check_started -= 86400
+            assert manager._check_finished is not None
+            manager._check_finished -= 86400 - 60  # a minute short of a day
+            manager.recheck_if_stale()
+            await asyncio.sleep(0)
+            assert calls == 1
+            manager._check_finished -= 60
             manager.recheck_if_stale()
             assert manager._bg_task is not None
             await manager._bg_task
@@ -563,22 +585,67 @@ class TestSharedClientManagerLifecycle:
             await asyncio.sleep(0)
             assert calls == 2
 
+    async def test_a_failed_check_is_tried_again_after_an_hour(self) -> None:
+        # #785 pre-QA: PyPI unreachable at startup (a client launched before the network)
+        # waited a whole day; the state file allows an hourly retry.
+        calls = 0
+
+        async def _fail(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = True
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _fail):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished -= 3599
+            manager.recheck_if_stale()
+            await asyncio.sleep(0)
+            assert calls == 1
+            manager._check_finished -= 1
+            manager.recheck_if_stale()
+            await manager._bg_task
+            assert calls == 2
+
+    async def test_a_check_that_raises_counts_as_failed(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", side_effect=OSError("no network")
+        ):
+            await manager._bg_update_check()
+        assert manager._check_failed is True
+        assert manager._check_finished is not None
+
     async def test_a_running_check_is_not_started_twice(self) -> None:
         gate = asyncio.Event()
 
-        async def _wait() -> None:
+        async def _wait(self: SharedClientManager) -> None:
             await gate.wait()
 
         manager = SharedClientManager(make_test_config(check_for_updates=True))
-        with patch.object(SharedClientManager, "_bg_update_check", side_effect=_wait):
+        with patch.object(SharedClientManager, "_update_check_once", _wait):
             manager.start_update_check()
             task = manager._bg_task
-            manager._check_started -= 86400
+            manager._check_finished = 0.0  # as if a check finished long ago
             manager.recheck_if_stale()
             assert manager._bg_task is task
             gate.set()
             assert task is not None
             await task
+
+    async def test_a_failing_recheck_never_fails_the_tool(self) -> None:
+        # #785 pre-QA: the guard around recheck_if_stale had no test.
+        with patch.object(
+            SharedClientManager, "recheck_if_stale", side_effect=RuntimeError("boom")
+        ):
+            server = create_server(make_test_config(check_for_updates=False))
+            async with Client(server) as client:
+                result = await client.call_tool("list_shares", {})
+        text = " ".join(getattr(c, "text", "") for c in result.content)
+        assert "boom" not in text
 
     async def test_no_recheck_when_the_check_is_off(self) -> None:
         manager = SharedClientManager(make_test_config(check_for_updates=False))
@@ -879,29 +946,26 @@ class TestSharedClientManagerLifecycle:
         assert manager._update_notice.startswith("A security release of mcp-synology")
 
     @pytest.mark.parametrize(
-        ("state", "announced_here"),
+        ("recorded", "security", "announced_here"),
         [
-            # Announced within the week, by another process of this connection (#785).
-            (
-                {
-                    "announced": {
-                        f"{sys.prefix}#test": {
-                            "version": "9.9.9",
-                            "at": "2999-01-01T00:00:00+00:00",
-                        }
-                    }
-                },
-                None,
-            ),
-            # This session's instructions already carry it.
-            ({}, "9.9.9"),
+            # An ordinary release announced within the week, by any process of this
+            # connection (#785).
+            (True, False, None),
+            # A security release this process already announced (in its instructions).
+            (False, True, "9.9.9"),
         ],
     )
     async def test_bg_update_check_holds_back_an_announced_version(
-        self, state: dict[str, Any], announced_here: str | None
+        self, recorded: bool, security: bool, announced_here: str | None
     ) -> None:
         manager = SharedClientManager(make_test_config(check_for_updates=True))
         manager._announced_version = announced_here
+        state: dict[str, Any] = {}
+        if recorded:
+            key = f"{sys.prefix}#{manager._connection_key()}"
+            state["announced"] = {key: {"version": "9.9.9", "at": "2999-01-01T00:00:00+00:00"}}
+        if security:
+            state.update(latest_known_version="9.9.9", latest_is_security=True)
         with (
             patch(
                 "mcp_synology.cli.version.refresh_update_check",
@@ -910,6 +974,20 @@ class TestSharedClientManagerLifecycle:
         ):
             await manager._bg_update_check()
         assert manager._update_notice is None
+
+    async def test_a_long_running_process_repeats_an_ordinary_release_weekly(self) -> None:
+        # #785 pre-QA: "once a week per connection" held only across restarts; one process
+        # announced a version once and never again.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._announced_version = "9.9.9"  # this process said it a week ago
+        key = f"{sys.prefix}#{manager._connection_key()}"
+        state = {"announced": {key: {"version": "9.9.9", "at": "2000-01-01T00:00:00+00:00"}}}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", False, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
 
     async def test_another_connections_announcement_does_not_hold_this_one_back(self) -> None:
         # #785: the record of another connection on the install (or an older per-install

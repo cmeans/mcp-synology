@@ -222,19 +222,20 @@ def _is_security_release(version: str) -> bool | None:
     return _SECURITY_MARKER in body
 
 
-def _install_key(connection: str | None = None) -> str:
-    """Whose announcement this is: the install, and the connection when given (#314, #785).
+def _install_key(connection: str) -> str:
+    """Whose announcement this is: the install and the connection (#314, #785).
 
     Announcements are recorded per install, not per machine: configs may run different
     installs at different versions, and announcing to one mustn't silence another. Within
-    an install, each connection (its ``instance_id``) has its own weekly announcement
-    (#785): shared, the first connection to deliver it (a test account's, an automated
-    agent's) silenced every other one for the week.
+    an install, each connection (the server passes its config file) has its own weekly
+    announcement (#785): keyed by the install alone, as up to 0.12.1, the first connection
+    to deliver it (a test account's, an automated agent's) silenced every other one for
+    the week.
     """
-    return sys.prefix if connection is None else f"{sys.prefix}#{connection}"
+    return f"{sys.prefix}#{connection}"
 
 
-def _announced(state: dict[str, Any], connection: str | None = None) -> dict[str, Any]:
+def _announced(state: dict[str, Any], connection: str) -> dict[str, Any]:
     """This announcement record; empty when missing or not what's expected."""
     announced = state.get("announced")
     record = announced.get(_install_key(connection)) if isinstance(announced, dict) else None
@@ -245,7 +246,7 @@ def _should_announce(
     state: dict[str, Any],
     latest: str,
     *,
-    connection: str | None = None,
+    connection: str,
     now: float | None = None,
 ) -> bool:
     """Whether to announce ``latest`` now: a security release always, others once a week.
@@ -266,7 +267,7 @@ def _should_announce(
     return now - last >= _ANNOUNCE_COOLDOWN
 
 
-def _mark_announced(state: dict[str, Any], latest: str, connection: str | None = None) -> None:
+def _mark_announced(state: dict[str, Any], latest: str, connection: str) -> None:
     announced = state.get("announced")
     if not isinstance(announced, dict):
         announced = state["announced"] = {}
@@ -276,7 +277,7 @@ def _mark_announced(state: dict[str, Any], latest: str, connection: str | None =
     }
 
 
-def claim_announcement(latest: str, connection: str | None = None) -> bool:
+def claim_announcement(latest: str, connection: str) -> bool:
     """Atomically decide and record that this process announces ``latest`` (#314).
 
     Every server process checks for updates on its own; for one connection (#785), the
