@@ -266,8 +266,8 @@ modules:
 | `dir_size_timeout` | `async_timeout` | 10–3600 s | Time limit for `get_dir_size` only. |
 | `delete_timeout` | `30` | 10–3600 s | How long a `delete_files` call waits before handing off, for all its paths together (capped at 600). |
 | `copy_move_timeout` | `30` | 10–3600 s | How long a `copy_files`, `move_files` or `restore_from_recycle_bin` call waits before handing off, for all its paths together (capped at 600). |
-| `upload_timeout` | `300` | 10–3600 s | Time limit for `upload_file`. |
-| `download_timeout` | `300` | 10–3600 s | Time limit for `download_file`. |
+| `upload_timeout` | `300` | 10–3600 s | How long `upload_file` waits on a stalled transfer: it bounds each wait (connecting, sending, DSM's answer), not the whole upload. |
+| `download_timeout` | `300` | 10–3600 s | How long `download_file` waits on a stalled transfer: it bounds each wait (connecting, receiving), not the whole download. |
 | `search_poll_interval` | `1.0` | 0.5–10.0 s | How often `search_files` checks on DSM's search while it runs. |
 | `allowed_local_paths` | your Downloads folder | local folders | Local folders `upload_file` and `download_file` may use, including subfolders. See [Local paths](#local-paths). |
 | `default_download_dir` | none | a local folder | Where `download_file` saves when no `dest_folder` is given. It's always allowed, with its subfolders. A relative path is from the config file's folder, so `.` would allow that folder, config file included. |
