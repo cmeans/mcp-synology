@@ -249,8 +249,9 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
             f"{nothing} The proxy between this machine and the NAS didn't open a connection "
             "to it (its answer is in the message): try again shortly; if it keeps happening, "
             "check that the proxy can reach the NAS, and the proxy settings (HTTPS_PROXY, "
-            "ALL_PROXY or the system's); to reach the NAS directly, add it to NO_PROXY (a "
-            "system bypass list isn't used)."
+            "ALL_PROXY or the system's); to reach the NAS directly, add the entry the server's "
+            "startup warning names to NO_PROXY (a system bypass list isn't used, and on macOS "
+            "and Windows setting NO_PROXY also stops the system's proxy being used)."
         )
     if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
         return (

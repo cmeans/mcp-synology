@@ -1786,7 +1786,8 @@ class TestToolErrorDetail:
             assert "try again shortly" in suggestion, suggestion
             assert "HTTPS_PROXY, ALL_PROXY or the system's" in suggestion, suggestion
             # httpx takes its bypass only from NO_PROXY (pre-QA r6).
-            assert "add it to NO_PROXY (a system bypass list isn't used)" in suggestion
+            bypass = "startup warning names to NO_PROXY (a system bypass list isn't used"
+            assert bypass in suggestion, suggestion
 
     async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
         call = "SYNO.FileStation.Download/download"
