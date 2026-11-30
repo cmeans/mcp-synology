@@ -553,7 +553,8 @@ class TestAnEntryWithNoRecordedHost:
     ) -> None:
         """Pre-QA on #559: nothing is sent, so it isn't a host question, and nothing's recorded."""
         store.values[("mcp-synology/nas", "username")] = "admin"
-        with pytest.raises(AuthenticationError, match="No credentials found"):
+        # #674: a username and no password, even on a second read, says a retry may work.
+        with pytest.raises(AuthenticationError, match="No password found"):
             _log_in(load_config(_file(tmp_path, "nas.home")))
         assert ("mcp-synology/nas", "host") not in store.values
 
@@ -1298,7 +1299,7 @@ class TestADeviceTokenAlone:
     ) -> None:
         self._token(store, None)
         monkeypatch.setenv("SYNOLOGY_USERNAME", "u")
-        with pytest.raises(AuthenticationError, match="No credentials"):
+        with pytest.raises(AuthenticationError, match="No password found"):  # #674
             resolve_credentials(load_config(_file(tmp_path, "nas.home")))
         assert ("mcp-synology/nas", "host") not in store.values
 
