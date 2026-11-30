@@ -481,7 +481,8 @@ def _do_auto_upgrade() -> bool:
     current = _get_current_version()
 
     if installer == "uvx":
-        # Nothing is installed: uvx runs the latest release it has (#635 pre-QA r1).
+        # Nothing is installed: uvx runs the latest release it has (#635 pre-QA r1). A guard:
+        # main.py doesn't call this under uvx, where a stale auto_upgrade flag is ignored.
         hint = _upgrade_hint()
         say(f"This copy runs through uvx, so there's nothing installed to upgrade: {hint}.")
         return False
