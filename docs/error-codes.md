@@ -592,8 +592,9 @@ Common causes:
   (300 s by default; the message gives the value in force), not the whole
   transfer. After an upload that timed out or dropped, check the destination
   folder before retrying: part of the file may be there. When no connection was
-  made (`ConnectError`, `ConnectTimeout`, no connection free, a proxy refusing),
-  nothing was transferred. (Photos' `upload_photos` and `download_photos` report a
+  made (`ConnectError`, `ConnectTimeout`, no connection free, or a proxy that
+  didn't open one, such as a 407 or a 502 answer to its CONNECT), nothing was
+  transferred. (Photos' `upload_photos` and `download_photos` report a
   stalled item on its own row and stop the call.)
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that

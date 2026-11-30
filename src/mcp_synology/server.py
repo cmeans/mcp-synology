@@ -243,12 +243,19 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
     if isinstance(exc, httpx.PoolTimeout):
         return f"{nothing} No connection was free in time: try again shortly."
     if isinstance(exc, httpx.ProxyError):
+        # Any answer to CONNECT outside 2xx: 407 (the proxy's credentials), 502/504 (the
+        # proxy couldn't reach the NAS). Its status is in the message (pre-QA r4).
         return (
-            f"{nothing} The proxy between this machine and the NAS refused the connection: "
-            "check its settings (HTTPS_PROXY and the like), then try again."
+            f"{nothing} The proxy between this machine and the NAS didn't open a connection "
+            "to it (its answer is in the message): try again shortly; if it keeps happening, "
+            "check that the proxy can reach the NAS, and the proxy settings (HTTPS_PROXY, "
+            "ALL_PROXY, NO_PROXY or the system's)."
         )
     if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
-        return f"{nothing} Check that the NAS is reachable from this machine, then try again."
+        return (
+            f"{nothing} Check that the NAS (or the proxy, if one is set) is reachable from "
+            "this machine, then try again."
+        )
     # list_files is File Station's: only its upload names it.
     upload = call == "SYNO.FileStation.Upload/upload"
     check = (
