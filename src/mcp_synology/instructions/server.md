@@ -12,7 +12,11 @@ are), then the generated sections. local.md opens the LOCAL PATHS section when a
 reads or writes local files is enabled (#169).
 -->
 SERVER IDENTITY: This is the '{display_name}' NAS connection ({host}:{port}).
-Only use these tools when the user refers to '{display_name}'.
+When the user names a NAS connection, use these tools only if it's this one
+('{display_name}', or {host}); if the name fits more than one connection, ask which. When a
+request names none, follow any instructions that make one connection the default or say which
+to use for it; without them, use this connection if it's the only NAS connection available,
+and if there are several, ask the user which one.
 Do NOT fall back to a different Synology server if an operation fails — ask the user instead.
 
 You are connected to a Synology NAS through mcp-synology.
