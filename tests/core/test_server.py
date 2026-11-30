@@ -1706,7 +1706,9 @@ class TestToolErrorDetail:
         assert ("list_files" in suggestion) is uploads, suggestion
         assert "size" not in suggestion  # listings round sizes (QA on #786)
 
-    async def test_another_transfer_names_no_setting(self) -> None:
+    async def test_a_transfer_with_no_setting_names_none(self) -> None:
+        # A fallback: no such transfer error reaches a reply today (Photos reports its own;
+        # #784 pre-QA r2), but the advice mustn't name a setting the call doesn't use.
         call = "SYNO.Foto.Upload.Item/upload_to_folder"
         err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
         suggestion = err["suggestion"]
@@ -1721,7 +1723,7 @@ class TestToolErrorDetail:
         err = self._structured(await self._call(exc))
         assert "now 900 s" in err["suggestion"], err
 
-    async def test_another_transfers_timeout_says_what_to_do(self) -> None:
+    async def test_a_transfer_with_no_setting_says_what_to_do(self) -> None:
         # #784 pre-QA r1: the fixed bound alone gave no action.
         call = "SYNO.Foto.Download/download"
         err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
@@ -1729,7 +1731,12 @@ class TestToolErrorDetail:
 
     @pytest.mark.parametrize(
         "exc",
-        [httpx.ConnectError("refused"), httpx.ConnectTimeout("")],
+        [
+            httpx.ConnectError("refused"),
+            httpx.ConnectTimeout(""),
+            httpx.PoolTimeout(""),
+            httpx.ProxyError("refused"),
+        ],
         ids=lambda e: type(e).__name__,
     )
     async def test_a_transfer_that_never_connected_says_nothing_was_sent(

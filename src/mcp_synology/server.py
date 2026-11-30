@@ -222,9 +222,10 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     )
 
 
-# File Station transfers with a setting of their own for each wait (#784). Photos' uploads,
-# downloads and thumbnails wait a fixed 300 s. A Download Station .torrent upload isn't marked
-# as a transfer: `_guarded_post` reports its network errors as DsmTimeoutError.
+# File Station transfers with a setting of their own for each wait (#784). These are the only
+# transfer errors that reach a reply: Photos' upload_photos and download_photos report a
+# network error on the item's own row and stop the call, and a Download Station .torrent
+# upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError).
 _TRANSFER_SETTINGS = {
     "SYNO.FileStation.Upload/upload": "upload_timeout",
     "SYNO.FileStation.Download/download": "download_timeout",
@@ -235,16 +236,19 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
     """Advice for a network error on a file transfer (#784): it waits per step (connecting,
     sending, receiving, DSM's answer) on its own timeout (``wait``), never
     ``connection.timeout``, and an upload may have left part of the file behind."""
-    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
-        # No connection was made, so nothing was sent (#784 pre-QA r1).
+    if isinstance(
+        exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout | httpx.ProxyError
+    ):
+        # No connection was made, so nothing was sent (#784 pre-QA r1, r2): connecting
+        # failed, no connection was free, or a proxy refused the tunnel.
         return (
             "No connection to DSM was made, so nothing was transferred. Check that the NAS "
             "is reachable from this machine, then try again."
         )
-    upload = "/upload" in call.lower() or ".Upload" in call
+    upload = ".Upload" in call
     check = (
-        "Before retrying, check what's in the destination folder (list_files for File "
-        "Station): part of the file may be there. "
+        "Before retrying, check what's in the destination folder (list_files): part of "
+        "the file may be there. "
         if upload
         else ""
     )
@@ -258,6 +262,7 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
             "slow to answer."
         )
     else:
+        # A fallback: no transfer without a setting reaches a reply today (see above).
         limit = (
             f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
             "Try again shortly; if it keeps happening, the NAS may be busy."

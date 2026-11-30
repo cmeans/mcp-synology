@@ -586,14 +586,15 @@ Common causes:
   Other tools name the DSM call, e.g. "DSM didn't answer
   SYNO.FileStation.List/list_share in time" (an `unavailable` error, "The
   connection to DSM failed during …", if the connection dropped).
-- A file transfer stalled (#784): `upload_file`, `download_file` and Photos'
-  uploads, downloads and thumbnails don't use `connection.timeout`. Each wait of
-  the transfer (connecting, sending, receiving, DSM's answer) has its own bound,
-  not the whole transfer: File Station's `upload_timeout` or `download_timeout`
-  (300 s by default; the message gives the value in force), and a fixed 300 s for
-  Photos. After an upload that timed out or dropped, check the destination folder
-  before retrying: part of the file may be there. When no connection was made
-  (`ConnectError`, `ConnectTimeout`), nothing was transferred.
+- A file transfer stalled (#784): `upload_file` and `download_file` don't use
+  `connection.timeout`. Each wait of the transfer (connecting, sending, receiving,
+  DSM's answer) is bounded by File Station's `upload_timeout` or `download_timeout`
+  (300 s by default; the message gives the value in force), not the whole
+  transfer. After an upload that timed out or dropped, check the destination
+  folder before retrying: part of the file may be there. When no connection was
+  made (`ConnectError`, `ConnectTimeout`, no connection free, a proxy refusing),
+  nothing was transferred. (Photos' `upload_photos` and `download_photos` report a
+  stalled item on its own row and stop the call.)
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
