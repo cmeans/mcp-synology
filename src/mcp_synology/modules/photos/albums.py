@@ -10,7 +10,11 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.errors import SynologyError
-from mcp_synology.core.formatting import format_timestamp, synology_error_response
+from mcp_synology.core.formatting import (
+    error_response,
+    format_timestamp,
+    synology_error_response,
+)
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     Photos,
@@ -527,6 +531,10 @@ async def photo_share_link(
                 value=expires if needs_public[0] == "expires" else None,
                 suggestion="Pass public=view or public=download too.",
             )
+        # Members are looked up before set_shared (#645): an unknown one used to be found
+        # only after the album was shared, leaving it shared with an error that didn't say so.
+        permission = await _permission(ph, public, members or [])
+        newly_shared = False
         if action == "share":
             data = await ph.call(
                 "Sharing.Passphrase",
@@ -535,17 +543,32 @@ async def photo_share_link(
                 personal=True,
             )
             passphrase = str(data.get("passphrase", passphrase))
+            newly_shared = not is_shared
         update: dict[str, Any] = {"passphrase": passphrase}
         if password is not None:
             update["password"] = password
         if expiration is not None:
             update["expiration"] = expiration
-        permission = await _permission(ph, public, members or [])
         if permission:
             update["permission"] = permission
-        if len(update) > 1:
-            await ph.call("Sharing.Passphrase", "update", update, personal=True)
-        now = await _album_now(ph, album_id)
+        try:
+            if len(update) > 1:
+                await ph.call("Sharing.Passphrase", "update", update, personal=True)
+            now = await _album_now(ph, album_id)
+        except SynologyError as e:
+            if not newly_shared:
+                raise
+            # The album is shared now, without the settings asked for (#645).
+            error_response(
+                e.error_code,
+                f"{op} failed (DSM error {e.code}): {str(e).rstrip('.')}. Album {album_id} is "
+                "now shared, without the requested settings.",
+                retryable=e.retryable,
+                suggestion=(
+                    "Retry with action=update and the same settings, or stop sharing it "
+                    f"with action=stop. {e.suggestion or ''}"
+                ).strip(),
+            )
         lines.append(_share_block(now))
         if public == "none" and current != "none":
             after = (now.get("additional") or {}).get("sharing_info") or {}

@@ -427,6 +427,41 @@ class TestShareLink:
         assert "plain HTTP" in out  # the test client's base URL is http://
 
     @respx.mock
+    async def test_an_unknown_member_shares_nothing(self) -> None:
+        """#645: members were looked up after set_shared, so an unknown one left the album
+        shared, and the error didn't say so."""
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.on("SYNO.Foto.Sharing.Misc", "list_user_group", 1, captured("share-list-user-group"))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(
+                    client, action="share", album_id=4, members=[{"name": "nobody-here"}]
+                )
+        assert _error(exc)["code"] == "not_found"
+        assert not fake.of(SHARE, "set_shared")
+        assert not fake.of(SHARE, "update")
+
+    @respx.mock
+    async def test_a_failure_after_sharing_says_the_album_is_shared(self) -> None:
+        """#645: once set_shared has answered, a later failure says the album is now shared
+        and how to stop sharing it."""
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.error(SHARE, "update", 1, 117)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(client, action="share", album_id=4, public="view")
+        err = _error(exc)
+        assert "Album 4 is now shared" in err["message"], err
+        assert "action=stop" in err["suggestion"], err
+        assert fake.one(SHARE, "set_shared")
+
+    @respx.mock
     async def test_update_public_off_and_members_shown(self) -> None:
         """public=none removes the public entry; the reply lists members and expiry."""
         shared = captured("album-get-shared")
