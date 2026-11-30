@@ -68,6 +68,17 @@ as your file (#282, #283, #292). See [unavailable](error-codes.md#unavailable).
 
 **What to do:** for an entry from an older version, if you know these are this host's own credentials, run `mcp-synology check --config <full path to your config file>` at a terminal, with no `SYNOLOGY_PASSWORD` set and no `auth.password` in the file: it records the host and keeps any 2FA device token, and asks first, as it sends the stored password there. Otherwise, give this NAS its own `instance_id` in the config, then run `mcp-synology setup --config <your config file>`, which asks for the password and leaves the entry alone. For an entry set up for another host: if that's this NAS's old address, run `setup` and replace the entry; if it's another NAS, give this one its own `instance_id` first. If the client's `env` block sets `SYNOLOGY_HOST`, `SYNOLOGY_INSTANCE_ID`, `SYNOLOGY_PORT` or `SYNOLOGY_HTTPS`, run `setup` with the same value, and `check` with the same `SYNOLOGY_HTTPS`. `check` can't record with `SYNOLOGY_PORT` set: put that port in the config file instead. After changing the config or an `env` block, restart the MCP client, as the server reads them once. If it's the wrong NAS, fix `connection.host`, `SYNOLOGY_HOST` or `instance_id`. Two NAS whose names start the same need their own `instance_id`. See [Credentials Are Tied to a Host](credentials.md#credentials-are-tied-to-a-host).
 
+### `auth_failed`: "No password found: the OS keyring gave none", on a first call
+
+**Why:** the keyring answered with no password for a known username, and reading it again half a
+second later found none either (or failed). On Linux desktops, GNOME Keyring has been seen to
+answer a server's first lookup empty and the same lookup to work seconds later (#674); this
+error is marked retryable.
+
+**What to do:** try the call again. If it keeps happening, or no password was ever stored,
+run `mcp-synology setup --config <your config file>`, or set `SYNOLOGY_PASSWORD`. See
+[auth_failed](error-codes.md#auth_failed).
+
 ### Sign-in worked, then fails with `auth_failed` on a 2FA account
 
 **Why:** DSM no longer accepts the stored device token, for example because the trusted device

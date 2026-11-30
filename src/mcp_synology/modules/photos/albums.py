@@ -9,8 +9,14 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.errors import SynologyError
-from mcp_synology.core.formatting import format_timestamp, synology_error_response
+import httpx
+
+from mcp_synology.core.errors import DsmHttpError, DsmReplyError, ErrorCode, SynologyError
+from mcp_synology.core.formatting import (
+    error_response,
+    format_timestamp,
+    synology_error_response,
+)
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     Photos,
@@ -527,6 +533,10 @@ async def photo_share_link(
                 value=expires if needs_public[0] == "expires" else None,
                 suggestion="Pass public=view or public=download too.",
             )
+        # Members are looked up before set_shared (#645): an unknown one used to be found
+        # only after the album was shared, leaving it shared with an error that didn't say so.
+        permission = await _permission(ph, public, members or [])
+        newly_shared = False
         if action == "share":
             data = await ph.call(
                 "Sharing.Passphrase",
@@ -535,17 +545,77 @@ async def photo_share_link(
                 personal=True,
             )
             passphrase = str(data.get("passphrase", passphrase))
+            newly_shared = not is_shared
         update: dict[str, Any] = {"passphrase": passphrase}
         if password is not None:
             update["password"] = password
         if expiration is not None:
             update["expiration"] = expiration
-        permission = await _permission(ph, public, members or [])
         if permission:
             update["permission"] = permission
-        if len(update) > 1:
-            await ph.call("Sharing.Passphrase", "update", update, personal=True)
-        now = await _album_now(ph, album_id)
+        http_note = (
+            "  Note: this connection is plain HTTP, so the password crossed the network "
+            "unencrypted."
+            if password and ph.client._base_url.startswith("http://")
+            else ""
+        )
+        try:
+            if len(update) > 1:
+                await ph.call("Sharing.Passphrase", "update", update, personal=True)
+        except (SynologyError, httpx.TransportError) as e:
+            if not newly_shared:
+                raise
+            # The album is shared now (#645). No answer, or a proxy's error or page, may have
+            # reached DSM, as helpers.py's rule for Photos writes says: then the settings may
+            # or may not be applied.
+            unsure = _unsure(e)
+            state = (
+                "the requested settings may or may not have been applied"
+                if unsure
+                else "without the requested settings"
+            )
+            first = (
+                "Check it in Synology Photos, or send action=update with the same settings "
+                "again (it sets them, it doesn't add to them)"
+                if unsure
+                else "Retry with action=update and the same settings"
+            )
+            own = e.suggestion if isinstance(e, SynologyError) else None
+            error_response(
+                e.error_code
+                if isinstance(e, SynologyError)
+                else (
+                    ErrorCode.TIMEOUT
+                    if isinstance(e, httpx.TimeoutException)
+                    else ErrorCode.UNAVAILABLE
+                ),
+                f"{op} failed: {_why(e)}. Album {album_id} is now shared; {state}.",
+                retryable=e.retryable if isinstance(e, SynologyError) else True,
+                suggestion=f"{first}, or stop sharing it with action=stop. {own or ''}".strip(),
+            )
+        try:
+            now = await _album_now(ph, album_id)
+        except (SynologyError, httpx.TransportError) as e:
+            # Everything asked for went through; only reading the album back failed. An error
+            # here would read as the share failing, and a retry would send it all again
+            # (#645 pre-QA). Not "failed" for the call: it's the read-back that did.
+            if len(update) > 1:
+                done, check = (
+                    " with the requested settings",
+                    " in Synology Photos, or with action=update and the same settings",
+                )
+            else:
+                done, check = "", " in Synology Photos"
+            reply = [
+                f"Album {album_id} is shared{done}; reading it back failed ({_why(e)}), so "
+                f"its settings aren't shown: check them{check}."
+            ]
+            link = data.get("sharing_link") if action == "share" else None
+            if link:
+                reply.append(f"  Link:      {link}")
+            if http_note:
+                reply.append(http_note)
+            return "\n".join(reply)
         lines.append(_share_block(now))
         if public == "none" and current != "none":
             after = (now.get("additional") or {}).get("sharing_info") or {}
@@ -560,14 +630,31 @@ async def photo_share_link(
                     f"{' and '.join(cleared)} (Photos does this); set them again together "
                     "with public."
                 )
-        if password and ph.client._base_url.startswith("http://"):
-            lines.append(
-                "  Note: this connection is plain HTTP, so the password crossed the network "
-                "unencrypted."
-            )
+        if http_note:
+            lines.append(http_note)
         return "\n".join(lines)
     except SynologyError as e:
         synology_error_response(op, e)
+
+
+def _why(e: SynologyError | httpx.TransportError) -> str:
+    """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
+    is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
+    only (its text can hold the request's URL)."""
+    if isinstance(e, httpx.TransportError):
+        return f"no answer from DSM ({type(e).__name__})"
+    text = str(e).rstrip(".")
+    return f"DSM error {e.code}: {text}" if e.code is not None else text
+
+
+def _unsure(e: SynologyError | httpx.TransportError) -> bool:
+    """Whether a write may have reached DSM though it failed: no answer, or a proxy's server
+    error or page (the rule in helpers.py's batch writes). A connection that couldn't be
+    opened sent nothing, and a 4xx is a refusal."""
+    return (
+        isinstance(e, httpx.TransportError | DsmReplyError)
+        and not isinstance(e, httpx.ConnectError | httpx.ConnectTimeout)
+    ) or (isinstance(e, DsmHttpError) and not 400 <= e.status < 500)
 
 
 async def _permission(
