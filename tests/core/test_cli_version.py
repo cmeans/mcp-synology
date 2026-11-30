@@ -312,6 +312,22 @@ class TestClaimAnnouncement:
         assert v.claim_announcement("0.10.0") is False  # another connection, same install
         assert v._load_global_state()["announced"][v._install_key()]["version"] == "0.10.0"
 
+    def test_each_connection_claims_its_own_weekly_notice(self) -> None:
+        # #785: one connection's claim used to silence every other connection on the install.
+        assert v.claim_announcement("0.10.0", connection="home") is True
+        assert v.claim_announcement("0.10.0", connection="home") is False
+        assert v.claim_announcement("0.10.0", connection="office") is True
+        assert v.claim_announcement("0.10.0", connection="office") is False
+        announced = v._load_global_state()["announced"]
+        assert announced[v._install_key("home")]["version"] == "0.10.0"
+        assert announced[v._install_key("office")]["version"] == "0.10.0"
+
+    def test_connections_on_different_installs_are_separate(self) -> None:
+        with patch("sys.prefix", "/opt/install-a"):
+            assert v.claim_announcement("0.10.0", connection="home") is True
+        with patch("sys.prefix", "/opt/install-b"):
+            assert v.claim_announcement("0.10.0", connection="home") is True
+
     def test_a_security_release_is_always_claimed(self) -> None:
         v._save_global_state({"latest_known_version": "0.10.1", "latest_is_security": True})
         assert v.claim_announcement("0.10.1") is True

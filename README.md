@@ -574,9 +574,9 @@ See [docs/credentials.md](docs/credentials.md) for keyring service names, multi-
 
 ## Updates
 
-mcp-synology checks PyPI for a newer version once a day (hourly while PyPI can't be reached), in the background when the server starts, and tells your MCP client's model, which passes it on:
+mcp-synology checks PyPI for a newer version once a day (hourly while PyPI can't be reached), in the background when the server starts, and again on a tool call once a day has passed, since an MCP client keeps the server running across chats. It tells your MCP client's model, which passes it on:
 
-- **On the first tool result** after the check finds one, whichever module the tool belongs to. An ordinary release is announced **once a week** per install: connections that share an install (one copy serving several NASes) say it once between them.
+- **On the first tool result** after the check finds one, whichever module the tool belongs to. An ordinary release is announced **once a week** per connection (each config's `instance_id`), so each connection you use hears of it.
 - **A security release** is announced in every session: in the server's instructions when the previous check already knew of it (so the model knows from the first message), otherwise on the first tool result.
 - **Outside the chat:** the client's MCP server log gets a WARNING, and `mcp-synology check` prints it.
 

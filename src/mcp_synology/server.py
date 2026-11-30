@@ -11,6 +11,7 @@ import os
 import platform
 import re
 import signal
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
@@ -66,6 +67,11 @@ logger = logging.getLogger(__name__)
 
 # How long shutdown waits for DSM to answer the logout (#402).
 LOGOUT_TIMEOUT = 5.0
+
+# A tool call starts the update check again once the last one started this long ago (#785):
+# an MCP client keeps the server running across chats for days. PyPI itself is still asked
+# at most once a day per install (`last_version_check` in the global state).
+UPDATE_RECHECK_INTERVAL = 86400.0
 
 
 def _load_instruction(name: str) -> str:
@@ -469,6 +475,7 @@ class _SynologyServer(MCPServer):
         Station's tools carried it. It's taken only for a result that can carry it (not an
         input request), and taking it can't fail the tool.
         """
+        self._recheck_updates()
         try:
             result = await self._call_tool(name, arguments, context)
         except ToolError as exc:
@@ -522,6 +529,15 @@ class _SynologyServer(MCPServer):
                 raws = raw if isinstance(raw, dict) else {}
                 return compact, {k for k in compact if _sdk_parses(raws.get(k))}
         return None
+
+    def _recheck_updates(self) -> None:
+        """Start a stale update check again, in the background (#785); never fails a tool."""
+        if self.update_notices is None:
+            return
+        try:
+            self.update_notices.recheck_if_stale()
+        except Exception:  # noqa: BLE001 - an update check must never fail a tool
+            logger.debug("Couldn't start the update check again", exc_info=True)
 
     async def _take_update_notice(self) -> str:
         if self.update_notices is None:
@@ -898,6 +914,8 @@ class SharedClientManager:
         # so the background check doesn't announce it twice.
         self._announced_version: str | None = None
         self._bg_task: asyncio.Task[None] | None = None
+        # When the last update check started (monotonic), for the daily re-check (#785).
+        self._check_started: float | None = None
         # Re-auth callbacks queued by modules during sync `register()` — flushed
         # to the AuthManager once it's lazily created in `get_client`. Modules
         # use `subscribe_on_reauth` to register cache invalidators (see #37).
@@ -985,15 +1003,36 @@ class SharedClientManager:
         never carry the notice, and a session that never called a tool never checked.
         """
         if self._config.check_for_updates and self._bg_task is None:
-            self._bg_task = asyncio.create_task(self._bg_update_check())
+            self._run_update_check()
+
+    def _run_update_check(self) -> None:
+        self._check_started = time.monotonic()
+        self._bg_task = asyncio.create_task(self._bg_update_check())
+
+    def recheck_if_stale(self) -> None:
+        """Start the update check again when the last one started a day ago (#785).
+
+        Called on every tool call. The lifespan's check ran once per process, and an MCP
+        client keeps the process across chats for days, so a release published after it
+        started was never seen until the client restarted. No timer: an idle server doesn't
+        check. Not before the lifespan's own check, and never beside a running one.
+        """
+        if self._check_started is None or self._bg_task is None or not self._bg_task.done():
+            return
+        if time.monotonic() - self._check_started >= UPDATE_RECHECK_INTERVAL:
+            self._run_update_check()
+
+    def _connection_key(self) -> str:
+        """This connection, for its weekly announcement (#785)."""
+        return self._config.instance_id or self._config.display_name
 
     async def take_update_notice(self) -> str:
         """The pending update notice, once, as a footer (#314).
 
-        Every connection on an install checks on its own; the announcement is claimed
-        under the global-state lock here, at delivery, so only the first connection to
-        deliver an ordinary release says it, once a week (a security release is always
-        claimed). A connection that loses the claim says nothing.
+        Every server process checks on its own; the announcement is claimed under the
+        global-state lock here, at delivery, so for each connection (#785) only the first
+        process to deliver an ordinary release says it, once a week (a security release is
+        always claimed). A process that loses the claim says nothing.
         """
         from mcp_synology.cli.version import claim_announcement
 
@@ -1002,7 +1041,7 @@ class SharedClientManager:
         if not notice or not version:
             return ""
         try:
-            claimed = await asyncio.to_thread(claim_announcement, version)
+            claimed = await asyncio.to_thread(claim_announcement, version, self._connection_key())
         except BaseException:
             # Not delivered: keep it for the next result. (A call canceled mid-claim may
             # still have recorded it; that costs one weekly slot, not a repeat.)
@@ -1096,9 +1135,15 @@ class SharedClientManager:
             # forever. PyPI (5 s) and GitHub (3 s) have their own timeouts; 10 s is the
             # margin for the rest. The synchronous fcntl.flock stays inside the thread,
             # never spanning an `await`, and the network calls run outside it.
+            connection = self._connection_key()
+
             def _check() -> tuple[str | None, bool, bool]:
                 result, sec, gstate = refresh_update_check()
-                return result, sec, bool(result) and _should_announce(gstate, str(result))
+                return (
+                    result,
+                    sec,
+                    bool(result) and _should_announce(gstate, str(result), connection=connection),
+                )
 
             async with asyncio.timeout(10):
                 latest, security, announce = await loop.run_in_executor(None, _check)

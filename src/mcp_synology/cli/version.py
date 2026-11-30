@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 _PYPI_PACKAGE = "mcp-synology"
 _GITHUB_REPO = "cmeans/mcp-synology"
 _VERSION_CHECK_INTERVAL = 86400  # 24 hours
-# A version is announced to the user at most once a week, a security release every
+# A version is announced at most once a week per connection (#785), a security release every
 # session until upgraded (#314). The release's CHANGELOG section starts with this.
 _ANNOUNCE_COOLDOWN = 7 * 86400
 _SECURITY_MARKER = "**Security release:**"
@@ -222,33 +222,40 @@ def _is_security_release(version: str) -> bool | None:
     return _SECURITY_MARKER in body
 
 
-def _install_key() -> str:
-    """Which install is running: the interpreter's environment (#314).
+def _install_key(connection: str | None = None) -> str:
+    """Whose announcement this is: the install, and the connection when given (#314, #785).
 
     Announcements are recorded per install, not per machine: configs may run different
-    installs at different versions, and announcing to one mustn't silence another. The
-    connections that share an install (one uv tool copy serving three NASes) share one
-    weekly announcement.
+    installs at different versions, and announcing to one mustn't silence another. Within
+    an install, each connection (its ``instance_id``) has its own weekly announcement
+    (#785): shared, the first connection to deliver it (a test account's, an automated
+    agent's) silenced every other one for the week.
     """
-    return sys.prefix
+    return sys.prefix if connection is None else f"{sys.prefix}#{connection}"
 
 
-def _announced(state: dict[str, Any]) -> dict[str, Any]:
-    """This install's announcement record; empty when missing or not what's expected."""
+def _announced(state: dict[str, Any], connection: str | None = None) -> dict[str, Any]:
+    """This announcement record; empty when missing or not what's expected."""
     announced = state.get("announced")
-    record = announced.get(_install_key()) if isinstance(announced, dict) else None
+    record = announced.get(_install_key(connection)) if isinstance(announced, dict) else None
     return record if isinstance(record, dict) else {}
 
 
-def _should_announce(state: dict[str, Any], latest: str, *, now: float | None = None) -> bool:
+def _should_announce(
+    state: dict[str, Any],
+    latest: str,
+    *,
+    connection: str | None = None,
+    now: float | None = None,
+) -> bool:
     """Whether to announce ``latest`` now: a security release always, others once a week.
 
-    ``announced`` in the global state records, per install, the version last announced
-    and when; a newer version resets it.
+    ``announced`` in the global state records, per install and connection, the version
+    last announced and when; a newer version resets it.
     """
     if state.get("latest_is_security") and state.get("latest_known_version") == latest:
         return True
-    record = _announced(state)
+    record = _announced(state, connection)
     if record.get("version") != latest:
         return True
     try:
@@ -259,25 +266,28 @@ def _should_announce(state: dict[str, Any], latest: str, *, now: float | None = 
     return now - last >= _ANNOUNCE_COOLDOWN
 
 
-def _mark_announced(state: dict[str, Any], latest: str) -> None:
+def _mark_announced(state: dict[str, Any], latest: str, connection: str | None = None) -> None:
     announced = state.get("announced")
     if not isinstance(announced, dict):
         announced = state["announced"] = {}
-    announced[_install_key()] = {"version": latest, "at": datetime.now(tz=UTC).isoformat()}
+    announced[_install_key(connection)] = {
+        "version": latest,
+        "at": datetime.now(tz=UTC).isoformat(),
+    }
 
 
-def claim_announcement(latest: str) -> bool:
+def claim_announcement(latest: str, connection: str | None = None) -> bool:
     """Atomically decide and record that this process announces ``latest`` (#314).
 
-    Every connection on the same install checks for updates on its own; the one that
-    claims the announcement first delivers it, and the others, within the cooldown,
-    don't. A security release is always claimed.
+    Every server process checks for updates on its own; for one connection (#785), the
+    process that claims the announcement first delivers it, and the others, within the
+    cooldown, don't. A security release is always claimed.
     """
     with _with_global_state_lock():
         state = _load_global_state()
-        if not _should_announce(state, latest):
+        if not _should_announce(state, latest, connection=connection):
             return False
-        _mark_announced(state, latest)
+        _mark_announced(state, latest, connection)
         _save_global_state(state)
     return True
 
