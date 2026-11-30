@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import gc
+import logging
 import sys
 import threading
 from typing import TYPE_CHECKING
@@ -69,7 +71,7 @@ async def test_a_notice_delivered_during_a_check_is_not_queued_again(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no flock on Windows: no lock to wait on")
 async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """global.yaml.lock held by another process that never lets go: a check gives up after
     its timeout but its thread stays blocked, so hourly re-checks must not start more."""
@@ -104,6 +106,7 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     manager = SharedClientManager(make_test_config(check_for_updates=True))
     manager.start_update_check()
     await manager._bg_task
+    caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
     for _ in range(6):
         clock[0] += 3601
         await asyncio.sleep(0.3)
@@ -125,6 +128,7 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     ex.shutdown(wait=True)
     assert ok, f"default executor saturated by checks stuck on the lock: {busy}"
     assert busy[1] <= 1, busy
+    assert "Update check skipped: the last one's thread is still running" in caplog.text
 
 
 async def test_a_check_that_fails_after_its_wait_logs_no_asyncio_error(
@@ -198,3 +202,76 @@ async def test_a_security_notice_delivered_is_said_again_a_day_later(
         await manager._bg_task
         said.append(bool(await manager.take_update_notice()))
     assert said == [True, True], said
+
+
+async def test_a_check_canceled_at_shutdown_that_fails_later_logs_no_asyncio_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The server shuts down during the check's wait, then the thread raises: no asyncio
+    "Future exception was never retrieved" at ERROR either (#787 pre-QA r7)."""
+    go = threading.Event()
+
+    def slow_then_fail() -> tuple[str, bool, dict[str, object]]:
+        go.wait(5)
+        raise OSError("No space left on device")
+
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch("mcp_synology.cli.version.refresh_update_check", side_effect=slow_then_fail),
+    ):
+        manager.start_update_check()
+        await asyncio.sleep(0.05)
+        await manager.aclose()  # the lifespan's teardown
+        go.set()
+        future = manager._check_future
+        assert future is not None
+        while not future.done():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0)
+        # Drop every reference, the canceled task's frame included, so the future is
+        # collected here, where an unretrieved error would be logged.
+        del future, manager
+        gc.collect()
+    assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
+
+
+async def test_a_notice_of_another_version_delivered_during_a_check_doesnt_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A notice delivered while a check runs counts as said only for its own version: a
+    newer security release found by that check is still queued (#787 pre-QA r7)."""
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(srv.time, "time", lambda: clock[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    versions = iter(["9.9.8", "9.9.9"])
+    gate = threading.Event()
+    n = [0]
+
+    def refresh() -> tuple[str, bool, dict[str, object]]:
+        n[0] += 1
+        if n[0] > 1:
+            gate.wait(5)
+        version = next(versions)
+        state = {
+            "latest_known_version": version,
+            "latest_is_security": True,
+            "last_version_check": srv._iso(clock[0]),
+        }
+        return version, True, state
+
+    with (
+        patch("mcp_synology.cli.version.refresh_update_check", side_effect=refresh),
+        patch("mcp_synology.cli.version.claim_announcement", return_value=True),
+    ):
+        manager.start_update_check()
+        await manager._bg_task
+        clock[0] += 2 * 86400
+        manager.recheck_if_stale()
+        await asyncio.sleep(0.05)
+        first = await manager.take_update_notice()  # 9.9.8's, during the 9.9.9 check
+        gate.set()
+        await manager._bg_task
+        second = await manager.take_update_notice()
+    assert "9.9.8" in first, first
+    assert "9.9.9" in second, second

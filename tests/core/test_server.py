@@ -556,6 +556,7 @@ class TestSharedClientManagerLifecycle:
         assert keys == {f"{base / 'admin.yaml'}#seska", f"{base / 'read.yaml'}#seska"}
         # One file reached through `..` or a symbolic link is one connection (pre-QA r6).
         (tmp_path / "real").mkdir()
+        (tmp_path / "x").mkdir()  # a `..` spelling a config could really be opened by
         (tmp_path / "real" / "s.yaml").write_text("")
         (tmp_path / "link").symlink_to(tmp_path / "real")
         spellings = (tmp_path / "real" / "s.yaml", tmp_path / "x" / ".." / "link" / "s.yaml")
@@ -565,6 +566,17 @@ class TestSharedClientManagerLifecycle:
             config._source_path = spelling
             same.add(SharedClientManager(config)._connection_key())
         assert len(same) == 1, same
+        # A pipe (`--config <(...)`) keeps its spelling: resolving /dev/fd/N gives a new
+        # /proc/<pid>/fd/pipe:[...] each launch (pre-QA r7).
+        import os
+
+        fifo = tmp_path / "pipe.yaml"
+        os.mkfifo(fifo)
+        piped = make_test_config(instance_id="seska")
+        piped._source_path = tmp_path / "link" / ".." / "pipe.yaml"
+        assert SharedClientManager(piped)._connection_key() == (
+            f"{(tmp_path / 'link' / '..' / 'pipe.yaml').absolute()}#seska"
+        )
         # One file told apart by SYNOLOGY_INSTANCE_ID (pre-QA r3): two connections.
         home, office = (make_test_config(instance_id=i) for i in ("home", "office"))
         home._source_path = office._source_path = tmp_path / "shared.yaml"

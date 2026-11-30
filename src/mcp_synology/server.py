@@ -11,6 +11,7 @@ import os
 import platform
 import re
 import signal
+import stat
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -957,6 +958,7 @@ class SharedClientManager:
         # The last security notice delivered, and when (wall time), and the check's executor
         # future, which may outlive its 10 s wait (#787 pre-QA r5).
         self._delivered: tuple[str, float] | None = None
+        self._key: str | None = None  # _connection_key's, worked out once
         self._check_future: asyncio.Future[Any] | None = None
         # Re-auth callbacks queued by modules during sync `register()` — flushed
         # to the AuthManager once it's lazily created in `get_client`. Modules
@@ -1045,6 +1047,7 @@ class SharedClientManager:
         never carry the notice, and a session that never called a tool never checked.
         """
         if self._config.check_for_updates and self._bg_task is None:
+            self._connection_key()  # worked out now, at startup, not on a tool call
             self._run_update_check()
 
     def _run_update_check(self) -> None:
@@ -1112,16 +1115,29 @@ class SharedClientManager:
         a config file (environment variables only), ``instance_id`` and the alias.
         Connections that differ only in ``SYNOLOGY_USERNAME`` still share it.
         """
+        if self._key is None:
+            # Worked out once: it reads the file system, and the tool-call path asks for it
+            # on the event loop (#787 pre-QA r7).
+            self._key = self._work_out_connection_key()
+        return self._key
+
+    def _work_out_connection_key(self) -> str:
         config = self._config
         path = config._source_path
         if path is None:
             return f"{config.instance_id}/{config.display_name}"
         try:
-            # Resolved, so a relative --config names one file, not every file of that name
-            # in whatever folder a client starts the server in, and one file reached through
-            # `..` or a symbolic link is one connection (#787 pre-QA r6).
-            shown = str(path.resolve())
-        except OSError:  # the working folder is gone
+            # Absolute, so a relative --config names one file, not every file of that name
+            # in whatever folder a client starts the server in. A regular file is resolved
+            # too, so one reached through `..` or a symbolic link is one connection (#787
+            # pre-QA r6); a pipe (`--config <(...)`) isn't, or every launch would get a new
+            # /proc/<pid>/fd/pipe:[...] key (pre-QA r7).
+            regular = stat.S_ISREG(path.stat().st_mode)
+        except OSError:
+            regular = False
+        try:
+            shown = str(path.resolve() if regular else path.absolute())
+        except (OSError, RuntimeError):  # the working folder is gone; a symbolic-link loop
             shown = str(path)
         return f"{shown}#{config.instance_id}"
 
@@ -1272,10 +1288,11 @@ class SharedClientManager:
             try:
                 async with asyncio.timeout(10):
                     latest, security, announce, failed, pypi = await asyncio.shield(future)
-            except TimeoutError:
-                # The thread may still raise: retrieve its error, or asyncio logs "Future
+            except BaseException:
+                # The wait timed out, or the server is shutting down and canceled it: the
+                # thread may still raise. Retrieve its error, or asyncio logs "Future
                 # exception was never retrieved" at ERROR once the future is collected
-                # (#787 pre-QA r6).
+                # (#787 pre-QA r6, r7).
                 future.add_done_callback(_late_check_result)
                 raise
             self._check_failed = failed
