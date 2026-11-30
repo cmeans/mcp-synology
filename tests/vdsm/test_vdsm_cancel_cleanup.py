@@ -6,7 +6,8 @@ left its Search or DirSize task running on the NAS. Each test starts a real task
 cancels the call while its first poll is in flight, so the task exists on DSM and its
 result has not been read. Each checks that DSM answered the cleanup's requests (stop, and
 clean for Search) despite the cancellation, then asks DSM about the task: a cleaned Search
-task lists no results, and a stopped DirSize task answers ``status`` with error 599.
+task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``), and a
+stopped DirSize task answers ``status`` with error 599.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_cancel_cleanup.py
 """
@@ -41,6 +42,12 @@ async def _cancel_during_first_poll(
     async def spy(client: Any, api: str, method: str, taskid: str, **kwargs: Any) -> Any:
         seen.append(taskid)
         if method == poll_method and not polling.is_set():
+            # Let the task run a moment first (#730): DSM 7.1 can keep the record of a
+            # Search task stopped and cleaned within ~50 ms of its start (5 of 80 local
+            # runs at 0-50 ms, none at 200 ms or later), and a task stopped that early has
+            # found nothing, so a clean that didn't happen couldn't be told from a kept
+            # record. By 300 ms an uncleaned task lists what it found.
+            await anyio.sleep(0.3)
             polling.set()
             await anyio.sleep_forever()
         try:
@@ -63,13 +70,21 @@ async def _cancel_during_first_poll(
 
 
 async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
-    """A Search task's ``list`` reply, or ``{"error": code}`` for a DSM error (#730's 600)."""
-    from mcp_synology.modules.filestation.helpers import task_request
+    """A Search task's ``list`` reply, or ``{"error": code}`` for a DSM error.
+
+    Sent directly, with the task ID quoted, and no unquoted retry: `task_request`'s retry
+    would send an ID that is valid JSON unquoted, which DSM misreads and answers with the
+    bare ``{"finished": true}`` this test takes as "cleaned" (#121).
+    """
+    from mcp_synology.modules.filestation.helpers import dsm_str
 
     try:
-        return await task_request(client, "SYNO.FileStation.Search", "list", taskid, version=2)
+        reply = await client.request(
+            "SYNO.FileStation.Search", "list", version=2, params={"taskid": dsm_str(taskid)}
+        )
     except SynologyError as e:
         return {"error": e.code}
+    return dict(reply)
 
 
 def _gone(reply: dict[str, Any]) -> bool:
@@ -78,18 +93,10 @@ def _gone(reply: dict[str, Any]) -> bool:
     return bool(reply.get("finished")) and not ({"files", "total", "error"} & reply.keys())
 
 
-def _kept(reply: dict[str, Any]) -> bool:
-    """A record DSM 7.1 kept after an early stop and clean (#730): finished with no results,
-    or error 600."""
-    empty = reply.get("finished") is True and reply.get("files") == [] and reply.get("total") == 0
-    return empty or reply.get("error") == 600
-
-
 async def test_canceled_search_is_stopped_and_cleaned(
     nas_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from mcp_synology.modules.filestation import search
-    from mcp_synology.modules.filestation.helpers import task_request
 
     client = nas_client[0]
 
@@ -101,17 +108,9 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # request is canceled at its first await and neither is answered.
     assert "stop" in answered and "clean" in answered, answered
     # A cleaned task is gone: DSM answers a bare {"finished": true}. A task left uncleaned
-    # lists whatever it had found, so a listing with files fails here: only that proves a
-    # clean didn't happen. DSM 7.1 sometimes keeps the record of a task stopped and cleaned
-    # within ~50 ms of its start (#730: 5 of 80 local runs at 0-50 ms, none at 200 ms or
-    # later): `list` then answers {"files": [], "finished": true, "total": 0} (#390), or,
-    # after ~5 s, error 600. A second `clean` removed it every time, so for those two shapes
-    # the test sends one and then requires the bare answer.
+    # lists what it found (the first poll was held 300 ms, so it has found some).
     reply = await _search_list(client, seen[0])
-    assert not reply.get("files"), reply
-    if _kept(reply):
-        await task_request(client, "SYNO.FileStation.Search", "clean", seen[0], version=2)
-        reply = await _search_list(client, seen[0])
+    assert not reply.get("files"), f"the task wasn't cleaned: {reply}"
     assert _gone(reply), reply
 
 

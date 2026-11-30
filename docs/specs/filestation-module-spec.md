@@ -278,6 +278,8 @@ Search for files by name, type, size, or modification date within a given scope.
 
 **DSM API:** `SYNO.FileStation.Search` (start → list → stop → clean)
 
+**Cleanup after a cancel (#730, DSM 7.1 on vdsm):** a Search task stopped and cleaned within about 50 ms of its start sometimes keeps its record (5 of 80 local runs at 0-50 ms; none of 80 at 200 ms or 1 s): `list` then answers an empty result (`{"files": [], "finished": true, "total": 0}`), or 600 about 5 s later. A second `clean` removes it, and DSM drops it by itself within 60 s. A normal search never reaches that window (60 of 60 calls left none; the quickest got to `clean` 95 ms after its start), so only a call canceled at once can, and the cleanup sends `clean` once.
+
 **Tool description (LLM-facing):**
 > Search a folder and everything below it for files and folders by name, extension, size or modified
 > date. For what's in one known folder, use list_files; for how much space a folder uses, use
