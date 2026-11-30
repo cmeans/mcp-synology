@@ -553,7 +553,7 @@ class TestAnEntryWithNoRecordedHost:
     ) -> None:
         """Pre-QA on #559: nothing is sent, so it isn't a host question, and nothing's recorded."""
         store.values[("mcp-synology/nas", "username")] = "admin"
-        # #674: a username and no password, read twice, says a retry may work.
+        # #674: a username and no password, even on a second read, says a retry may work.
         with pytest.raises(AuthenticationError, match="No password found"):
             _log_in(load_config(_file(tmp_path, "nas.home")))
         assert ("mcp-synology/nas", "host") not in store.values

@@ -89,9 +89,9 @@ blocks, ends it. It arrives as [`dsm_error`](#dsm_error).
 code — fix the underlying credential or 2FA state before re-running.
 
 One exception is marked retryable: **"No password found: the OS keyring gave none for this
-connection's username, read twice."** A username is known (from the config, the environment
-or the keyring), but the keyring returned no password, even when the whole entry was read again
-half a second later. GNOME Keyring's Secret Service has been seen to answer a server's first
+connection's username."** A username is known (from the config, the environment
+or the keyring), but the keyring returned no password, and reading the whole entry again half a
+second later found none either (or failed). GNOME Keyring's Secret Service has been seen to answer a server's first
 lookup empty, with the same lookup working seconds later (#674; the cause isn't known yet), so
 trying again shortly may work. If it keeps happening, or no password was ever stored, store it
 with `mcp-synology setup --config <your config file>`, or set `SYNOLOGY_PASSWORD`. With no

@@ -419,8 +419,9 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
 KEYRING_REREAD_DELAY = 0.5
 
 # Backends whose "no password" means nothing is stored: a locked or unreachable one raises
-# KeyringLocked instead (keyring 25: macOS's KeychainDenied, KWallet's connect, Windows), and
-# the null backend (keyring turned off) never stores anything. Every other backend (Secret
+# instead (keyring 25: KeyringLocked on macOS and KWallet; Windows has no lock and returns None
+# only for "not found", raising its own error for anything else), and the null backend
+# (keyring turned off) never stores anything. Every other backend (Secret
 # Service, libsecret, the chainer, third-party ones) gets the second read (#674).
 _SURE_EMPTY_BACKENDS = (
     "keyring.backends.macOS",
@@ -597,7 +598,7 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
                 # never stored, so the message covers both.
                 err = AuthenticationError(
                     "No password found: the OS keyring gave none for this connection's "
-                    "username, read twice. It may still be unlocking or starting.",
+                    "username. It may still be unlocking or starting.",
                     suggestion=(
                         "Try again shortly. If it keeps happening, or no password was ever "
                         f"stored, run {_setup_command(config)} to store it, or set "
