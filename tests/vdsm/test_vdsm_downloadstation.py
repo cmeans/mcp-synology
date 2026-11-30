@@ -63,10 +63,6 @@ _SOURCE_DIR = "/testshare"
 _SOURCE_NAME = "ds-source.bin"
 _SOURCE_SIZE = 4 * 1024 * 1024
 
-# HTTP speed cap (KB/s) for the unfinished-task tests: slow enough that the
-# 4 MB source stays partial for minutes, fast enough to show progress quickly.
-_THROTTLE_KBPS = 4
-
 
 def _unpack(nas_client: Any) -> tuple[DsmClient, Any, Any, dict[str, str]]:
     """Unpack the nas_client tuple yielded by conftest."""
@@ -194,32 +190,6 @@ async def _local_source(nas_client: Any, _clean_queue: None, tmp_path: Path) -> 
     await _remove_from_writable(client, _SOURCE_NAME)
 
 
-@pytest.fixture
-async def _throttled(admin_client: Any, _ds_available: bool) -> Any:
-    """Cap HTTP download speed; restore the previous cap afterward.
-
-    Uses the v1 ``http_max_download`` speed cap (KB/s). DS 3.9 on DSM 7.1
-    ignores the DS2 weekly plan's limited speed for HTTP tasks, so the plan
-    can't hold a task partial there; this cap does on both versions. It is a
-    NAS-wide setting, so it is set as admin (DSM ignores it from the test user).
-    """
-    client, _, _, _ = _unpack(admin_client)
-    info = "SYNO.DownloadStation.Info"
-    before = await client.request(info, "getconfig", version=1)
-    await client.request(
-        info, "setserverconfig", version=1, params={"http_max_download": str(_THROTTLE_KBPS)}
-    )
-    try:
-        yield
-    finally:
-        await client.request(
-            info,
-            "setserverconfig",
-            version=1,
-            params={"http_max_download": str(before["http_max_download"])},
-        )
-
-
 async def _task(client: DsmClient, task_id: str) -> dict[str, Any]:
     data = await client.request(
         "SYNO.DownloadStation.Task",
@@ -296,6 +266,57 @@ def _unsized_server(vdsm_container: Any, dsm_version: str) -> Any:
         rc, out = ssh("pkill -f '[m]cp_unsized.py'; rm -f /tmp/[m]cp_unsized.py")
         if rc != 0:
             print(f"unsized server cleanup failed ({rc}): {out}")
+
+
+# A sized download served slowly inside the DSM guest, so a task stays partial without
+# writing Download Station's settings (#208: the NAS-wide `http_max_download` cap the
+# unfinished-task test used to set was written seconds before its task, the trigger in
+# most recorded hits). 4 MiB, one 16 KiB chunk a second: partial for about four minutes.
+# One thread a connection, so a retry by DS doesn't wait behind the first.
+_SLOW_PORT = 8098
+_SLOW_CHUNKS = 256
+_SLOW_SERVER = f"""
+import socket, threading, time
+def serve(c):
+    try:
+        c.recv(65536)
+        c.sendall(b"HTTP/1.0 200 OK\\r\\nContent-Type: application/octet-stream\\r\\n"
+                  b"Content-Length: {_SLOW_CHUNKS * 16384}\\r\\nConnection: close\\r\\n\\r\\n")
+        for _ in range({_SLOW_CHUNKS}):
+            c.sendall(b"x" * 16384); time.sleep(1)
+    except Exception:
+        pass
+    c.close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", {_SLOW_PORT})); s.listen(5)
+while True:
+    c, _ = s.accept()
+    threading.Thread(target=serve, args=(c,), daemon=True).start()
+"""
+
+
+@pytest.fixture
+def _slow_server(vdsm_container: Any, dsm_version: str) -> Any:
+    """Serve a sized download slowly on the guest's loopback; stop it after."""
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+
+    def ssh(cmd: str) -> tuple[int, str]:
+        return ssh_exec(vdsm_container.host, vdsm_container.ssh_port, password, cmd, sudo=False)
+
+    script = base64.b64encode(_SLOW_SERVER.encode()).decode()
+    for cmd in (
+        f"echo {script} | base64 -d > /tmp/mcp_slow.py",
+        "setsid nohup python3 /tmp/mcp_slow.py > /dev/null 2>&1 < /dev/null &",
+    ):
+        rc, out = ssh(cmd)
+        assert rc == 0, f"{cmd!r} failed ({rc}): {out}"
+    time.sleep(2)
+    try:
+        yield f"http://127.0.0.1:{_SLOW_PORT}/mcp-slow.bin"
+    finally:
+        rc, out = ssh("pkill -f '[m]cp_slow.py'; rm -f /tmp/[m]cp_slow.py")
+        if rc != 0:
+            print(f"slow server cleanup failed ({rc}): {out}")
 
 
 class TestVdsmDownloadStationReads:
@@ -746,10 +767,9 @@ class TestVdsmDownloadStationTasks:
         assert "1 of 1 task(s) removed" in retried, retried
         assert task_id not in await _all_task_ids(client)
 
-    @pytest.mark.ds_throttles  # after every other task test (#208)
     @pytest.mark.parametrize("force_complete", [False, True])
     async def test_delete_unfinished_task_discards_partial_data(
-        self, nas_client: Any, _local_source: str, _throttled: None, force_complete: bool
+        self, nas_client: Any, _slow_server: str, force_complete: bool
     ) -> None:
         """An unfinished HTTP task's partial data is discarded on delete.
 
@@ -761,11 +781,11 @@ class TestVdsmDownloadStationTasks:
 
         client, _, _, _ = _unpack(nas_client)
         created = await create_download(
-            client, allow_local_addresses=True, uri=_local_source, destination="writable"
+            client, allow_local_addresses=True, uri=_slow_server, destination="writable"
         )
         task_id = _ids_in(created)[0]
         task = await _wait_for(client, task_id, lambda t: _downloaded(t) > 0)
-        assert task["status"] != "finished", f"throttle did not hold the task partial: {task}"
+        assert task["status"] != "finished", f"slow server did not hold the task partial: {task}"
 
         await delete_download(client, task_ids=[task_id], force_complete=force_complete)
         assert task_id not in await _all_task_ids(client)
