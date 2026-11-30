@@ -14,7 +14,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.auth import AuthManager, LoginRefusals
+from mcp_synology.core.auth import AuthManager, LoginRefusals, resolve_credentials
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config import AppConfig
 from mcp_synology.core.errors import NOT_DSM_HINT, AuthenticationError, SynologyError
@@ -150,6 +150,83 @@ class TestCredentialResolution:
         assert str(exc.value) == "No credentials found."
         assert "mcp-synology setup" in (exc.value.suggestion or "")
         assert "SYNOLOGY_PASSWORD" in (exc.value.suggestion or "")
+
+    # --- A keyring that answers but has no password yet (#674) ---
+
+    @staticmethod
+    def _flaky_keyring(passwords: list[str | None]) -> MagicMock:
+        """A keyring whose password reads return ``passwords`` in turn (then the last)."""
+        reads = iter(passwords)
+        last: list[str | None] = [None]
+
+        def get(_svc: str, key: str) -> str | None:
+            if key == "password":
+                last[0] = next(reads, last[0])
+                return last[0]
+            return {"host": "nas:5000"}.get(key)
+
+        mock = MagicMock()
+        mock.get_password.side_effect = get
+        return mock
+
+    def _password_reads(self, mock: MagicMock) -> int:
+        return sum(1 for c in mock.get_password.call_args_list if c.args[1] == "password")
+
+    def test_a_password_missing_at_first_is_read_again(self) -> None:
+        # #674: a server's first keyring lookup came back empty; 5 s later it worked.
+        config = _make_config(auth={"username": "admin"})
+        kr = self._flaky_keyring([None, "secret"])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+        ):
+            username, password, _ = resolve_credentials(config)
+        assert (username, password) == ("admin", "secret")
+        assert self._password_reads(kr) == 2
+        sleep.assert_called_once()
+
+    def test_still_no_password_says_a_retry_may_work(self) -> None:
+        config = _make_config(auth={"username": "admin"})
+        kr = self._flaky_keyring([None])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError) as exc,
+        ):
+            resolve_credentials(config)
+        assert self._password_reads(kr) == 2
+        assert "No credentials found" not in str(exc.value)
+        assert str(exc.value).startswith("No password found: the OS keyring gave none")
+        assert exc.value.retryable is True
+        suggestion = exc.value.suggestion or ""
+        assert suggestion.startswith("Try again shortly.")
+        assert "mcp-synology setup" in suggestion and "SYNOLOGY_PASSWORD" in suggestion
+
+    def test_no_username_anywhere_is_not_read_again(self) -> None:
+        # Nothing says a password should be there: the plain "No credentials found".
+        config = _make_config()
+        kr = self._flaky_keyring([None])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+            pytest.raises(AuthenticationError, match="No credentials found"),
+        ):
+            resolve_credentials(config)
+        sleep.assert_not_called()
+
+    def test_a_keyring_that_fails_is_not_read_again(self) -> None:
+        config = _make_config(auth={"username": "admin"})
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", _no_keyring()),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+            pytest.raises(AuthenticationError, match="No credentials found"),
+        ):
+            resolve_credentials(config)
+        sleep.assert_not_called()
 
     # --- Empty / whitespace-only credentials at each strategy level (closes #35) ---
     #

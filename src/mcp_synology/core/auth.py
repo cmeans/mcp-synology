@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -413,6 +414,34 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
     raise error
 
 
+# How long to wait before reading a keyring password again when the first read found none
+# though a username is known (#674).
+KEYRING_REREAD_DELAY = 0.5
+
+
+def _reread_keyring_password(config: AppConfig, service: str) -> str | None:
+    """Read the keyring's password once more, after a short wait (#674).
+
+    Only for a connection that names a username and whose keyring answered without a
+    password. The entry's host is checked as on the first read. Never raises for a keyring
+    error: it's logged, and the caller reports no password.
+    """
+    time.sleep(KEYRING_REREAD_DELAY)
+    try:
+        password = _present_or_none(kr.get_password(service, "password"))
+        if password:
+            _refuse_another_hosts_credentials(config, service, may_record=True)
+            logger.debug("Password from keyring, on a second read (#674)")
+        else:
+            logger.debug("Keyring still gave no password on a second read (#674)")
+        return password
+    except AuthenticationError:
+        raise  # the host refusal
+    except Exception as e:  # noqa: BLE001 - logged; the caller reports no password
+        logger.debug("Keyring error on a second read: %s", e, exc_info=True)
+        return None
+
+
 def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
     """Resolve credentials from the storage hierarchy.
 
@@ -456,6 +485,7 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
 
     # 3. OS keyring (implicit default — set by 'mcp-synology setup')
     # Check keyring if we're missing username, password, OR device_id
+    keyring_answered = False
     if not username or not password or not device_id:
         # On Linux, ensure D-Bus session address is available for keyring access.
         # When launched by Claude Desktop, the env var may not be inherited.
@@ -480,8 +510,8 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
                     socket_path,
                 )
 
+        service = f"mcp-synology/{config.instance_id or 'default'}"
         try:
-            service = f"mcp-synology/{config.instance_id or 'default'}"
             logger.debug("Trying keyring service: %s", service)
             kr_user = _present_or_none(kr.get_password(service, "username"))
             kr_pass = _present_or_none(kr.get_password(service, "password"))
@@ -510,6 +540,7 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
             if kr_device and not device_id:
                 device_id = kr_device
                 logger.debug("Device ID from keyring")
+            keyring_answered = True
         except AuthenticationError:
             raise  # the refusal above
         except KeyringError as e:
@@ -534,6 +565,27 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
         except Exception as e:
             # Backends raise their own types (pre-QA on #559: a traceback from `check`).
             logger.debug("Keyring error: %s", e, exc_info=True)
+
+        if username and not password and keyring_answered:
+            # #674: a server's first keyring read sometimes comes back empty (seen on
+            # GNOME Keyring's Secret Service at a server's first lookup) and works seconds
+            # later. A username is known, so a password is expected: read once more.
+            password = _reread_keyring_password(config, service)
+            if not password:
+                # Not "No credentials found": that sent users to run setup when a retry
+                # would have worked. Nothing tells a keyring still unlocking from an entry
+                # never stored, so the message covers both.
+                err = AuthenticationError(
+                    "No password found: the OS keyring gave none for this connection's "
+                    "username, read twice. It may still be unlocking or starting.",
+                    suggestion=(
+                        "Try again shortly. If it keeps happening, or no password was ever "
+                        f"stored, run {_setup_command(config)} to store it, or set "
+                        "SYNOLOGY_PASSWORD."
+                    ),
+                )
+                err.retryable = True
+                raise err
 
     if not username or not password:
         raise AuthenticationError(

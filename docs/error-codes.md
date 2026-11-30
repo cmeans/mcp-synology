@@ -88,6 +88,16 @@ blocks, ends it. It arrives as [`dsm_error`](#dsm_error).
 `auth_failed` is **not** retryable. mcp-synology will not auto-retry on this
 code — fix the underlying credential or 2FA state before re-running.
 
+One exception is marked retryable: **"No password found: the OS keyring gave none for this
+connection's username, read twice."** A username is known (from the config, the environment
+or the keyring), but the keyring returned no password, even on a second read half a second
+later. A desktop keyring (GNOME Keyring's Secret Service) sometimes answers a server's first
+lookup empty while it's still unlocking or starting, and the same lookup works seconds later
+(#674), so trying again shortly may work. If it keeps happening, or no password was ever
+stored, store it with `mcp-synology setup --config <your config file>`, or set
+`SYNOLOGY_PASSWORD`. With no username anywhere, the error is the plain "No credentials
+found." and isn't retryable.
+
 ## permission_denied
 
 **The account authenticated but DSM rejected the operation (DSM error 105, or File
