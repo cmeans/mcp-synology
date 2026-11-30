@@ -210,7 +210,7 @@ class TestStaleConnection:
             "request_form_post",
             "upload_multipart",
             "create_download_task_with_file",
-            "download_binary",
+            "_download_binary",  # download_binary's body (#784: the wrapper marks errors)
         ],
     )
     def test_send_site_uses_the_never_reused_client(self, call: str) -> None:
@@ -1998,6 +1998,69 @@ class TestGeneralTransfers:
                 )
         assert info.value.code == 620
         assert "file type" in str(info.value)
+
+    @respx.mock
+    async def test_a_download_network_error_is_marked_as_a_transfer(self, tmp_path: Path) -> None:
+        """#784: the stream's own timeout names its call and the download's timeout."""
+        from mcp_synology.core.client import dsm_call_of, transfer_timeout_of
+
+        client = make_client(self._cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ReadTimeout(""))
+        async with client:
+            with pytest.raises(httpx.ReadTimeout) as exc:
+                await client.download_binary(
+                    "SYNO.Foto.Thumbnail", "get", 2, {"id": "1"}, tmp_path / "t.jpg", timeout=90
+                )
+        assert dsm_call_of(exc.value) == "SYNO.Foto.Thumbnail/get"
+        assert transfer_timeout_of(exc.value) == 90.0
+
+    @respx.mock
+    async def test_an_upload_network_error_is_marked_as_a_transfer(self, tmp_path: Path) -> None:
+        from mcp_synology.core.client import dsm_call_of, transfer_timeout_of
+
+        client = make_client(self._cache())
+        local = tmp_path / "a.jpg"
+        local.write_bytes(b"a")
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.WriteTimeout(""))
+        async with client:
+            with pytest.raises(httpx.WriteTimeout) as exc:
+                await client.upload_multipart(
+                    "SYNO.Foto.Upload.Item",
+                    "upload_to_folder",
+                    1,
+                    {},
+                    file_path=local,
+                    filename="a",
+                    timeout=120,
+                )
+        assert dsm_call_of(exc.value) == "SYNO.Foto.Upload.Item/upload_to_folder"
+        assert transfer_timeout_of(exc.value) == 120.0
+
+    @respx.mock
+    async def test_a_relogin_timeout_during_a_download_keeps_the_logins_call(
+        self, tmp_path: Path
+    ) -> None:
+        """#784 pre-QA r1: the wrapper relabeled the re-login's timeout as the download's,
+        so the advice named download_timeout for a wait bounded by connection.timeout."""
+        from mcp_synology.core.client import dsm_call_of, is_transfer_error
+
+        client = make_client(self._cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 119}}
+        )
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ReadTimeout(""))
+
+        async def _reauth() -> None:
+            await client.request("SYNO.API.Auth", "login", 6, {"account": "a"}, post_form=True)
+
+        client.set_re_auth_callback(_reauth)
+        async with client:
+            with pytest.raises(httpx.ReadTimeout) as exc:
+                await client.download_binary(
+                    "SYNO.Foto.Thumbnail", "get", 2, {"id": "1"}, tmp_path / "t.jpg"
+                )
+        assert dsm_call_of(exc.value) == "SYNO.API.Auth/login"
+        assert not is_transfer_error(exc.value)
 
     @respx.mock
     async def test_download_binary_streams_any_api(self, tmp_path: Path) -> None:

@@ -252,9 +252,9 @@ async def upload_file(
 
     if file_size >= _LARGE_FILE_THRESHOLD:
         result += (
-            f"\n    Note: Large file ({format_size(file_size)}). "
-            "If future uploads of this size time out, "
-            "increase upload_timeout in module settings."
+            f"\n    Note: Large file ({format_size(file_size)}). upload_timeout bounds each "
+            "wait of an upload, not the whole upload: if one stalls on a slow NAS, raise it "
+            "in File Station's settings."
         )
 
     return result
@@ -562,9 +562,9 @@ async def download_file(
 
     if bytes_written >= _LARGE_FILE_THRESHOLD:
         result += (
-            f"\n    Note: Large file ({format_size(bytes_written)}). "
-            "If future downloads of this size time out, "
-            "increase download_timeout in module settings."
+            f"\n    Note: Large file ({format_size(bytes_written)}). download_timeout bounds "
+            "each wait of a download, not the whole download: if one stalls on a slow NAS, "
+            "raise it in File Station's settings."
         )
 
     return f"{result}\n{DOWNLOADED_CONTENTS_ARE_DATA}"

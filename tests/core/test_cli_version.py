@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
@@ -271,51 +272,76 @@ class TestIsSecurityRelease:
         assert v._is_security_release("0.10.1") is None
 
 
+_C = "/home/u/.config/mcp-synology/config.yaml"  # a connection: its config file (#785)
+
+
 class TestAnnounceCooldown:
     def test_new_version_announces(self) -> None:
-        assert v._should_announce({}, "0.10.0")
+        assert v._should_announce({}, "0.10.0", connection=_C)
         state: dict[str, Any] = {}
-        v._mark_announced(state, "0.9.0")
-        assert v._should_announce(state, "0.10.0")
+        v._mark_announced(state, "0.9.0", _C)
+        assert v._should_announce(state, "0.10.0", connection=_C)
 
     def test_same_version_within_a_week_does_not(self) -> None:
         state: dict[str, Any] = {}
-        v._mark_announced(state, "0.10.0")
-        assert not v._should_announce(state, "0.10.0")
-        now = datetime.fromisoformat(state["announced"][v._install_key()]["at"]).timestamp()
-        assert not v._should_announce(state, "0.10.0", now=now + 6 * 86400)
-        assert v._should_announce(state, "0.10.0", now=now + 7 * 86400)
+        v._mark_announced(state, "0.10.0", _C)
+        assert not v._should_announce(state, "0.10.0", connection=_C)
+        now = datetime.fromisoformat(state["announced"][v._install_key(_C)]["at"]).timestamp()
+        assert not v._should_announce(state, "0.10.0", connection=_C, now=now + 6 * 86400)
+        assert v._should_announce(state, "0.10.0", connection=_C, now=now + 7 * 86400)
 
     def test_recorded_per_install(self) -> None:
         # Configs may run different installs at different versions (maintainer, 2026-10-28).
         state: dict[str, Any] = {}
         with patch("sys.prefix", "/opt/install-a"):
-            v._mark_announced(state, "0.10.0")
-            assert not v._should_announce(state, "0.10.0")
+            v._mark_announced(state, "0.10.0", _C)
+            assert not v._should_announce(state, "0.10.0", connection=_C)
         with patch("sys.prefix", "/opt/install-b"):
-            assert v._should_announce(state, "0.10.0")
+            assert v._should_announce(state, "0.10.0", connection=_C)
+
+    def test_an_old_per_install_record_holds_nothing_back(self) -> None:
+        # Up to 0.12.1 the record was keyed by the install alone: after the upgrade, each
+        # connection may announce that version once more (#785).
+        state = {"announced": {sys.prefix: {"version": "0.10.0", "at": "2999-01-01T00:00:00"}}}
+        assert v._should_announce(state, "0.10.0", connection=_C)
 
     def test_security_release_always(self) -> None:
         state: dict[str, Any] = {"latest_known_version": "0.10.1", "latest_is_security": True}
-        v._mark_announced(state, "0.10.1")
-        assert v._should_announce(state, "0.10.1")
+        v._mark_announced(state, "0.10.1", _C)
+        assert v._should_announce(state, "0.10.1", connection=_C)
 
     def test_unreadable_record_announces(self) -> None:
-        bad = {"announced": {v._install_key(): {"version": "0.10.0", "at": "x"}}}
-        assert v._should_announce(bad, "0.10.0")
-        assert v._should_announce({"announced": "junk"}, "0.10.0")
+        bad = {"announced": {v._install_key(_C): {"version": "0.10.0", "at": "x"}}}
+        assert v._should_announce(bad, "0.10.0", connection=_C)
+        assert v._should_announce({"announced": "junk"}, "0.10.0", connection=_C)
 
 
 class TestClaimAnnouncement:
     def test_first_claim_wins_for_an_ordinary_release(self) -> None:
-        assert v.claim_announcement("0.10.0") is True
-        assert v.claim_announcement("0.10.0") is False  # another connection, same install
-        assert v._load_global_state()["announced"][v._install_key()]["version"] == "0.10.0"
+        assert v.claim_announcement("0.10.0", _C) is True
+        assert v.claim_announcement("0.10.0", _C) is False  # another process, same connection
+        assert v._load_global_state()["announced"][v._install_key(_C)]["version"] == "0.10.0"
+
+    def test_each_connection_claims_its_own_weekly_notice(self) -> None:
+        # #785: one connection's claim used to silence every other connection on the install.
+        assert v.claim_announcement("0.10.0", connection="home") is True
+        assert v.claim_announcement("0.10.0", connection="home") is False
+        assert v.claim_announcement("0.10.0", connection="office") is True
+        assert v.claim_announcement("0.10.0", connection="office") is False
+        announced = v._load_global_state()["announced"]
+        assert announced[v._install_key("home")]["version"] == "0.10.0"
+        assert announced[v._install_key("office")]["version"] == "0.10.0"
+
+    def test_connections_on_different_installs_are_separate(self) -> None:
+        with patch("sys.prefix", "/opt/install-a"):
+            assert v.claim_announcement("0.10.0", connection="home") is True
+        with patch("sys.prefix", "/opt/install-b"):
+            assert v.claim_announcement("0.10.0", connection="home") is True
 
     def test_a_security_release_is_always_claimed(self) -> None:
         v._save_global_state({"latest_known_version": "0.10.1", "latest_is_security": True})
-        assert v.claim_announcement("0.10.1") is True
-        assert v.claim_announcement("0.10.1") is True
+        assert v.claim_announcement("0.10.1", _C) is True
+        assert v.claim_announcement("0.10.1", _C) is True
 
 
 # ---------- _load_global_state / _save_global_state ----------
@@ -973,3 +999,70 @@ class TestDoRevert:
         with pytest.raises(click.ClickException):
             v._validate_version_string(value)
         assert time.perf_counter() - start < 0.1
+
+
+def test_a_failed_check_isnt_stamped_beside_another_process_fresh_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Process A's due check waits on PyPI while B's succeeds; A's failure, recorded after,
+    must not sit beside B's fresh answer, or every server re-checks hourly for a day
+    (#787 pre-QA r5)."""
+    import threading
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    old = (datetime.now(tz=UTC) - timedelta(days=2)).isoformat()
+    v._save_global_state(
+        {"last_version_check": old, "latest_known_version": "0.0.1", "latest_is_security": False}
+    )
+    a_in, a_go = threading.Event(), threading.Event()
+
+    def pypi() -> str | None:
+        if threading.current_thread().name == "A":
+            a_in.set()
+            a_go.wait(5)
+            return None  # A: PyPI didn't answer
+        return "99.0.0"
+
+    with (
+        patch.object(v, "_get_latest_pypi_version", side_effect=pypi),
+        patch.object(v, "_is_security_release", return_value=False),
+    ):
+        a = threading.Thread(target=v.refresh_update_check, name="A")
+        a.start()
+        a_in.wait()
+        v.refresh_update_check()  # B gets PyPI's answer meanwhile
+        a_go.set()
+        a.join()
+    state = v._load_global_state()
+    assert state["last_version_check"] != old
+    assert "version_check_failed_at" not in state
+
+
+def test_a_forced_check_that_fails_isnt_stamped_beside_a_fresh_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`mcp-synology --check-update` offline, an hour after a check that got PyPI's answer:
+    no failure stamp, which would put every running server on hourly re-checks
+    (#787 pre-QA r6)."""
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    fresh = (datetime.now(tz=UTC) - timedelta(hours=1)).isoformat()
+    v._save_global_state({"last_version_check": fresh, "latest_known_version": "0.0.1"})
+    with patch.object(v, "_get_latest_pypi_version", return_value=None):
+        v.refresh_update_check(force=True)
+    assert "version_check_failed_at" not in v._load_global_state()
+
+
+def test_a_forced_check_that_fails_after_a_stale_one_is_stamped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    stale = (datetime.now(tz=UTC) - timedelta(days=2)).isoformat()
+    v._save_global_state({"last_version_check": stale, "latest_known_version": "0.0.1"})
+    with patch.object(v, "_get_latest_pypi_version", return_value=None):
+        v.refresh_update_check(force=True)
+    assert "version_check_failed_at" in v._load_global_state()

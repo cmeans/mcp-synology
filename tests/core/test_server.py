@@ -9,6 +9,8 @@ import json
 import logging
 import re
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -540,16 +542,179 @@ class TestSharedClientManagerLifecycle:
         with patch("mcp_synology.cli.version.claim_announcement", return_value=True) as claim:
             assert await manager.take_update_notice() == "\n\n---\nUpdate!"
             assert await manager.take_update_notice() == ""
-        claim.assert_called_once_with("9.9.9")
-        assert manager._announced_version == "9.9.9"
+        claim.assert_called_once_with("9.9.9", manager._connection_key())
+        assert manager._security_said is None  # an ordinary release isn't a security notice
 
-    async def test_two_connections_on_one_install_announce_once(self) -> None:
-        # Each connection's check queues it; the first to deliver claims it (#314).
+    def test_the_connection_is_its_config_file(self, tmp_path: Path) -> None:
+        # #785: configs for one account at different permission tiers share an instance_id
+        # (it names the keyring entry), so the key is the config file, not instance_id.
+        admin, read = (make_test_config(instance_id="seska") for _ in range(2))
+        admin._source_path = tmp_path / "admin.yaml"
+        read._source_path = tmp_path / "read.yaml"
+        keys = {SharedClientManager(c)._connection_key() for c in (admin, read)}
+        base = tmp_path.resolve()
+        assert keys == {f"{base / 'admin.yaml'}#seska", f"{base / 'read.yaml'}#seska"}
+        # One file reached through `..` or a symbolic link is one connection (pre-QA r6).
+        (tmp_path / "real").mkdir()
+        (tmp_path / "x").mkdir()  # a `..` spelling a config could really be opened by
+        (tmp_path / "real" / "s.yaml").write_text("")
+        (tmp_path / "link").symlink_to(tmp_path / "real")
+        spellings = (tmp_path / "real" / "s.yaml", tmp_path / "x" / ".." / "link" / "s.yaml")
+        same = set()
+        for spelling in spellings:
+            config = make_test_config(instance_id="seska")
+            config._source_path = spelling
+            same.add(SharedClientManager(config)._connection_key())
+        assert len(same) == 1, same
+        # A pipe (`--config <(...)`) keeps its spelling: resolving /dev/fd/N gives a new
+        # /proc/<pid>/fd/pipe:[...] each launch (pre-QA r7).
+        import os
+
+        fifo = tmp_path / "pipe.yaml"
+        os.mkfifo(fifo)
+        piped = make_test_config(instance_id="seska")
+        piped._source_path = tmp_path / "link" / ".." / "pipe.yaml"
+        assert SharedClientManager(piped)._connection_key() == (
+            f"{(tmp_path / 'link' / '..' / 'pipe.yaml').absolute()}#seska"
+        )
+        # One file told apart by SYNOLOGY_INSTANCE_ID (pre-QA r3): two connections.
+        home, office = (make_test_config(instance_id=i) for i in ("home", "office"))
+        home._source_path = office._source_path = tmp_path / "shared.yaml"
+        assert SharedClientManager(home)._connection_key() != (
+            SharedClientManager(office)._connection_key()
+        )
+        # Environment variables only: instance_id and the alias.
+        env_only = make_test_config(instance_id="seska", alias="Seska-RO")
+        assert SharedClientManager(env_only)._connection_key() == "seska/Seska-RO"
+
+    async def test_two_processes_of_one_connection_announce_once(self) -> None:
+        # Each process's check queues it; the first to deliver claims it (#314).
         first, second = (SharedClientManager(make_test_config()) for _ in range(2))
         for m in (first, second):
             m._update_notice, m._pending_version = "Update!", "9.9.9"
         assert await first.take_update_notice() == "\n\n---\nUpdate!"
         assert await second.take_update_notice() == ""
+
+    async def test_each_connection_announces_its_own_week(self, tmp_path: Path) -> None:
+        # #785: the weekly claim was per install, so one connection silenced the others,
+        # even two configs sharing an instance_id.
+        managers = []
+        for name in ("Seska-CMeans", "test-read"):
+            config = make_test_config(instance_id="seska-cmeans", alias=name)
+            config._source_path = tmp_path / f"{name}.yaml"
+            managers.append(SharedClientManager(config))
+        for m in managers:
+            m._update_notice, m._pending_version = "Update!", "9.9.9"
+        for m in managers:
+            assert await m.take_update_notice() == "\n\n---\nUpdate!"
+
+    async def test_a_stale_check_runs_again_on_a_tool_call(self) -> None:
+        # #785: one check per process, and a client keeps the process for days.
+        calls = 0
+
+        async def _count(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _count):
+            manager.recheck_if_stale()  # before the lifespan's check: nothing
+            assert manager._bg_task is None
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            manager.recheck_if_stale()  # finished, but less than a day ago
+            await asyncio.sleep(0)
+            assert calls == 1
+            assert manager._check_finished is not None
+            manager._check_finished -= 86400 - 60  # a minute short of a day
+            manager.recheck_if_stale()
+            await asyncio.sleep(0)
+            assert calls == 1
+            manager._check_finished -= 60
+            manager.recheck_if_stale()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert calls == 2
+            manager.recheck_if_stale()  # just ran again
+            await asyncio.sleep(0)
+            assert calls == 2
+
+    async def test_a_failed_check_is_tried_again_after_an_hour(self) -> None:
+        # #785 pre-QA: PyPI unreachable at startup (a client launched before the network)
+        # waited a whole day; the state file allows an hourly retry.
+        calls = 0
+
+        async def _fail(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = True
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _fail):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished -= 3599
+            manager.recheck_if_stale()
+            await asyncio.sleep(0)
+            assert calls == 1
+            manager._check_finished -= 1
+            manager.recheck_if_stale()
+            await manager._bg_task
+            assert calls == 2
+
+    async def test_a_check_that_raises_counts_as_failed(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", side_effect=OSError("no network")
+        ):
+            await manager._bg_update_check()
+        assert manager._check_failed is True
+        assert manager._check_finished is not None
+
+    async def test_a_running_check_is_not_started_twice(self) -> None:
+        gate = asyncio.Event()
+
+        async def _wait(self: SharedClientManager) -> None:
+            await gate.wait()
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _wait):
+            manager.start_update_check()
+            task = manager._bg_task
+            manager._check_finished = 0.0  # as if a check finished long ago
+            manager.recheck_if_stale()
+            assert manager._bg_task is task
+            gate.set()
+            assert task is not None
+            await task
+
+    async def test_a_failing_recheck_never_fails_the_tool(self) -> None:
+        # #785 pre-QA: the guard around recheck_if_stale had no test.
+        with patch.object(
+            SharedClientManager, "recheck_if_stale", side_effect=RuntimeError("boom")
+        ):
+            server = create_server(make_test_config(check_for_updates=False))
+            async with Client(server) as client:
+                result = await client.call_tool("list_shares", {})
+        text = " ".join(getattr(c, "text", "") for c in result.content)
+        assert "boom" not in text
+
+    async def test_no_recheck_when_the_check_is_off(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=False))
+        manager.start_update_check()
+        manager.recheck_if_stale()
+        assert manager._bg_task is None
+
+    async def test_a_tool_call_rechecks_a_stale_check(self) -> None:
+        with patch.object(SharedClientManager, "recheck_if_stale") as recheck:
+            server = create_server(make_test_config(check_for_updates=False))
+            async with Client(server) as client:
+                await client.call_tool("get_system_info", {})
+        recheck.assert_called()
 
     async def test_take_update_notice_without_one(self) -> None:
         assert await SharedClientManager(make_test_config()).take_update_notice() == ""
@@ -837,26 +1002,27 @@ class TestSharedClientManagerLifecycle:
         assert manager._update_notice.startswith("A security release of mcp-synology")
 
     @pytest.mark.parametrize(
-        ("state", "announced_here"),
+        ("recorded", "security", "announced_here"),
         [
-            # Announced within the week, by any instance on the machine.
-            (
-                {
-                    "announced": {
-                        sys.prefix: {"version": "9.9.9", "at": "2999-01-01T00:00:00+00:00"}
-                    }
-                },
-                None,
-            ),
-            # This session's instructions already carry it.
-            ({}, "9.9.9"),
+            # An ordinary release announced within the week, by any process of this
+            # connection (#785).
+            (True, False, None),
+            # A security release this process already announced (in its instructions).
+            (False, True, "9.9.9"),
         ],
     )
     async def test_bg_update_check_holds_back_an_announced_version(
-        self, state: dict[str, Any], announced_here: str | None
+        self, recorded: bool, security: bool, announced_here: str | None
     ) -> None:
         manager = SharedClientManager(make_test_config(check_for_updates=True))
-        manager._announced_version = announced_here
+        if announced_here:
+            manager._security_said = (announced_here, time.time())
+        state: dict[str, Any] = {}
+        if recorded:
+            key = f"{sys.prefix}#{manager._connection_key()}"
+            state["announced"] = {key: {"version": "9.9.9", "at": "2999-01-01T00:00:00+00:00"}}
+        if security:
+            state.update(latest_known_version="9.9.9", latest_is_security=True)
         with (
             patch(
                 "mcp_synology.cli.version.refresh_update_check",
@@ -865,6 +1031,249 @@ class TestSharedClientManagerLifecycle:
         ):
             await manager._bg_update_check()
         assert manager._update_notice is None
+
+    async def test_a_long_running_process_repeats_an_ordinary_release_weekly(self) -> None:
+        # #785 pre-QA: "once a week per connection" held only across restarts; one process
+        # announced a version once and never again.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        key = f"{sys.prefix}#{manager._connection_key()}"  # this process said it a week ago
+        state = {"announced": {key: {"version": "9.9.9", "at": "2000-01-01T00:00:00+00:00"}}}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", False, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+
+    async def test_a_security_release_first_said_as_ordinary_is_said_again(self) -> None:
+        # #785 pre-QA r2: GitHub hadn't confirmed it at the first check, so it went out as
+        # "A new version"; a later check that learns it's a security release says so.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._update_notice, manager._pending_version = "New!", "9.9.9"
+        with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+            await manager.take_update_notice()
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+        assert manager._update_notice.startswith("A security release")
+
+    async def test_a_security_release_repeats_daily_in_a_long_running_process(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        manager._security_said = ("9.9.9", time.time() - 86400 + 60)  # under a day ago
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            assert manager._update_notice is None
+            manager._security_said = ("9.9.9", time.time() - 86400)
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+
+    @pytest.mark.parametrize(("failed_at", "failed"), [(None, False), ("2026-11-30T00:00", True)])
+    async def test_the_check_reads_whether_pypi_answered(
+        self, failed_at: str | None, failed: bool
+    ) -> None:
+        # #785 pre-QA r2: the real failure detection, not a patched one.
+        state: dict[str, Any] = {"last_version_check": "2026-11-29T12:00:00+00:00"}
+        if failed_at:
+            state["version_check_failed_at"] = failed_at
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)
+        ):
+            await manager._bg_update_check()
+        assert manager._check_failed is failed
+        assert (
+            manager._pypi_checked == datetime.fromisoformat("2026-11-29T12:00:00+00:00").timestamp()
+        )
+
+    async def test_a_day_after_pypi_last_answered_rechecks_early(self) -> None:
+        # #785 pre-QA r2: another process asked PyPI 23 h before this one's check, which
+        # read the cache; waiting a day from this one's check left it ~2 days behind.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        calls = 0
+
+        async def _count(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+
+        with patch.object(SharedClientManager, "_update_check_once", _count):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished -= 3600  # this process checked an hour ago
+            manager._pypi_checked = time.time() - 86400  # PyPI last answered a day ago
+            manager.recheck_if_stale()
+            await manager._bg_task
+        assert calls == 2
+
+    def test_a_relative_config_path_is_made_absolute(self, tmp_path: Path) -> None:
+        config = make_test_config()
+        config._source_path = Path("synology.yaml")
+        key = SharedClientManager(config)._connection_key()
+        assert key == f"{Path('synology.yaml').absolute()}#test"
+
+    async def test_a_security_release_is_timed_from_its_check_not_its_delivery(self) -> None:
+        # #785 pre-QA r3: a late first tool call pushed the "said" time past the next
+        # day's check, which then stayed silent, and the release skipped a day.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            queued_at = manager._pending_at
+            with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+                await manager.take_update_notice()  # delivered later than it was queued
+        said = manager._security_said
+        assert said is not None and said[1] == queued_at
+
+    async def test_a_security_notice_on_a_result_holds_back_the_hourly_retry(self) -> None:
+        # #785 pre-QA r3 (a surviving mutant): with the security flag not kept, a security
+        # notice delivered on a result didn't count, and a failed check an hour later
+        # (the cache still saying security) announced it again.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state: dict[str, Any] = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+                assert await manager.take_update_notice()
+            state["version_check_failed_at"] = "2026-11-30T00:00:00+00:00"
+            await manager._bg_update_check()
+        assert manager._update_notice is None
+
+    def test_the_next_check_comes_a_day_after_the_last_security_notice(self) -> None:
+        # #785 pre-QA r4: another process refreshed the cache 12 h before this one's check,
+        # so the re-check came 12 h after the notice and held it back; the next waited a
+        # whole day more (a 36 h gap).
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        now = time.time()
+        manager._check_finished = now - 12 * 3600
+        manager._pypi_checked = now - 24 * 3600 - 60  # already due, but too early to repeat
+        manager._security_said = ("9.9.9", now - 12 * 3600)
+        assert manager._next_check_at(86400) <= now  # due now
+        # The early check ran, asked PyPI (a fresh stamp) and held the notice back: the
+        # next check comes a day after the notice, not a day after this check.
+        manager._check_finished = manager._pypi_checked = now
+        assert manager._next_check_at(86400) == pytest.approx(now + 12 * 3600)
+
+    async def test_a_stale_security_notice_doesnt_make_every_call_check(self) -> None:
+        # QA r1: security 9.9.9 said, then an ordinary 10.0.0 two days later; the old
+        # notice's "a day after" was in the past, so every tool call started a check.
+        calls = 0
+
+        async def _check(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+            self._pypi_checked = time.time()
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._security_said = ("9.9.9", time.time() - 2 * 86400)
+        with patch.object(SharedClientManager, "_update_check_once", _check):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            for _ in range(10):
+                manager.recheck_if_stale()
+                await asyncio.sleep(0)
+            assert manager._bg_task is not None
+            await manager._bg_task
+        assert calls == 1
+        assert manager._check_finished is not None
+        assert manager._next_check_at(86400) == pytest.approx(manager._check_finished + 86400)
+
+    async def test_a_clock_set_back_does_not_hold_a_security_notice(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._security_said = ("9.9.9", time.time() + 30 * 86400)  # "said" in the future
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+
+    async def test_any_exception_in_the_check_is_logged_not_left(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # #785 pre-QA r4: one left unretrieved in a replaced task logs an ERROR hourly.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", side_effect=RuntimeError("odd")
+        ):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+        assert manager._bg_task.exception() is None
+        assert "Update check failed" in caplog.text
+
+    async def test_the_debug_line_names_the_next_check(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"last_version_check": "2026-11-29T12:00:00+00:00"}
+        caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)
+        ):
+            await manager._bg_update_check()
+        # A day after PyPI's last answer comes before a day after this check.
+        assert "next check on a tool call from 2026-11-30T12:00:00+00:00" in caplog.text
+
+    def test_a_corrupt_timestamp_reads_as_unknown(self) -> None:
+        from mcp_synology.server import _iso
+
+        assert _iso(253402351199 + 86400) == "unknown"
+
+    async def test_a_clock_set_back_does_not_stop_rechecks(self) -> None:
+        calls = 0
+
+        async def _count(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _count):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished += 86400 * 30  # the clock has since gone back a month
+            manager.recheck_if_stale()
+            await manager._bg_task
+        assert calls == 2
+
+    async def test_another_connections_announcement_does_not_hold_this_one_back(self) -> None:
+        # #785: the record of another connection on the install (or an older per-install
+        # record) leaves this connection's weekly notice alone.
+        state = {
+            "announced": {
+                key: {"version": "9.9.9", "at": "2999-01-01T00:00:00+00:00"}
+                for key in (f"{sys.prefix}#office", sys.prefix)
+            }
+        }
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", False, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
 
     async def test_server_lifespan_starts_the_update_check(self) -> None:
         with patch.object(SharedClientManager, "start_update_check") as start:
@@ -1699,6 +2108,102 @@ class TestToolErrorDetail:
         assert err["retryable"] is True
         assert "connection.timeout" in err["suggestion"]
         assert self._tool_log(caplog).levelno == logging.INFO  # anticipated, not a crash
+
+    @staticmethod
+    def _transfer_error(
+        call: str, exc: httpx.TransportError, timeout: float = 300.0
+    ) -> httpx.TransportError:
+        from mcp_synology.core.client import mark_transfer_error
+
+        mark_transfer_error(exc, call, timeout)
+        return exc
+
+    @pytest.mark.parametrize(
+        ("call", "setting"),
+        [
+            ("SYNO.FileStation.Upload/upload", "upload_timeout"),
+            ("SYNO.FileStation.Download/download", "download_timeout"),
+        ],
+    )
+    async def test_a_file_station_transfer_timeout_names_its_own_setting(
+        self, call: str, setting: str
+    ) -> None:
+        # #784: it advised connection.timeout, which a transfer doesn't use.
+        err = self._structured(await self._call(self._transfer_error(call, httpx.WriteTimeout(""))))
+        assert err["code"] == "timeout"
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert f"File Station's {setting}" in suggestion, suggestion
+        assert "each wait" in suggestion and "not the whole transfer" in suggestion
+        uploads = call.startswith("SYNO.FileStation.Upload")
+        assert ("list_files" in suggestion) is uploads, suggestion
+        assert "size" not in suggestion  # listings round sizes (QA on #786)
+
+    async def test_a_transfer_with_no_setting_names_none(self) -> None:
+        # A fallback: no such transfer error reaches a reply today (Photos reports its own;
+        # #784 pre-QA r2), but the advice mustn't name a setting the call doesn't use.
+        call = "SYNO.Foto.Upload.Item/upload_to_folder"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert "_timeout" not in suggestion, suggestion
+        assert "300 s" in suggestion
+        assert "list_files" not in suggestion, suggestion  # File Station's tool
+        assert "check what's in the destination" in suggestion, suggestion
+
+    async def test_a_transfer_timeout_gives_the_setting_in_force(self) -> None:
+        # #784 pre-QA r1: an operator who already raised it can tell which limit fired.
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.ReadTimeout(""), 900.0)
+        err = self._structured(await self._call(exc))
+        assert "now 900 s" in err["suggestion"], err
+
+    async def test_a_transfer_with_no_setting_says_what_to_do(self) -> None:
+        # #784 pre-QA r1: the fixed bound alone gave no action.
+        call = "SYNO.Foto.Download/download"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        assert "Try again shortly" in err["suggestion"], err
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            httpx.ConnectError("refused"),
+            httpx.ConnectTimeout(""),
+            httpx.PoolTimeout(""),
+            httpx.ProxyError("refused"),
+        ],
+        ids=lambda e: type(e).__name__,
+    )
+    async def test_a_transfer_that_never_connected_says_nothing_was_sent(
+        self, exc: httpx.TransportError
+    ) -> None:
+        # #784 pre-QA r1: "dropped during the transfer" and "part of the file may be there"
+        # were both false, and a timeout setting isn't the fix for an unreachable NAS.
+        call = "SYNO.FileStation.Upload/upload"
+        err = self._structured(await self._call(self._transfer_error(call, exc)))
+        suggestion = err["suggestion"]
+        assert "nothing was transferred" in suggestion, suggestion
+        assert "part of the file" not in suggestion and "_timeout" not in suggestion
+        # Each says what to do on its own terms (pre-QA r3): a busy pool isn't a NAS down.
+        reachable = "(or the proxy, if one is set) is reachable from this machine" in suggestion
+        assert reachable is isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout), suggestion
+        assert ("No connection was free" in suggestion) is isinstance(exc, httpx.PoolTimeout)
+        # Any non-2xx answer to CONNECT, a 502 too: not "refused" (pre-QA r4).
+        opened = "didn't open a connection" in suggestion
+        assert opened is isinstance(exc, httpx.ProxyError), suggestion
+        if opened:
+            assert "try again shortly" in suggestion, suggestion
+            assert "HTTPS_PROXY, ALL_PROXY or the system's" in suggestion, suggestion
+            # httpx takes its bypass only from NO_PROXY (pre-QA r6).
+            bypass = "startup warning names to NO_PROXY (a system bypass list isn't used"
+            assert bypass in suggestion, suggestion
+
+    async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.RemoteProtocolError("dropped"))
+        err = self._structured(await self._call(exc))
+        assert err["code"] == "unavailable"
+        assert "connection.timeout" not in err["suggestion"], err
 
     async def test_dropped_connection_is_unavailable(self) -> None:
         text = await self._call(httpx.RemoteProtocolError("Server disconnected"))
@@ -2632,7 +3137,8 @@ class TestUpdateNoticeDelivery:
         server = create_server(make_test_config(check_for_updates=True))
         assert isinstance(server, _SynologyServer)
         assert server.update_notices is not None
-        assert server.update_notices._announced_version == "99.0.0"
+        said = server.update_notices._security_said
+        assert said is not None and said[0] == "99.0.0"
 
 
 class TestUpdateNoticeEdges:
@@ -2676,7 +3182,7 @@ class TestUpdateNoticeEdges:
         ):
             await manager.take_update_notice()
         assert manager._update_notice == "Update!"
-        assert manager._announced_version is None
+        assert manager._security_said is None
 
 
 class TestFirstLogin:
