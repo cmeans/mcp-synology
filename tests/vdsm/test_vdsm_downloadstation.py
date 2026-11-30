@@ -270,8 +270,9 @@ def _unsized_server(vdsm_container: Any, dsm_version: str) -> Any:
 
 # A sized download served slowly inside the DSM guest, so a task stays partial without
 # writing Download Station's settings (#208: the NAS-wide `http_max_download` cap the
-# unfinished-task test used to set was written seconds before its task, the trigger in
-# most recorded hits). 4 MiB, one 16 KiB chunk a second: partial for about four minutes.
+# unfinished-task test used to set was written seconds before its task, where the stall
+# began in 5 of the 9 hits analyzed). 4 MiB, one 16 KiB chunk a second: partial for about
+# four minutes.
 # One thread a connection, so a retry by DS doesn't wait behind the first.
 _SLOW_PORT = 8098
 _SLOW_CHUNKS = 256

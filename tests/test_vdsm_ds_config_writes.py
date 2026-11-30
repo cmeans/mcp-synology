@@ -1,6 +1,6 @@
 """Every vdsm test that writes Download Station's settings is marked to run last (#208).
 
-A Download Station settings write stalls the next HTTP task created within seconds of it
+A Download Station settings write can stall the next HTTP task created within seconds of it
 (#208), so `tests/vdsm/conftest.py` runs the tests marked `ds_config_writes` after every
 other test. This guard fails on a test that writes the settings without the marker (on the
 test, its class or the module's `pytestmark`), and on any fixture that writes them, since a
@@ -36,8 +36,9 @@ def _marked(decorators: list[ast.expr]) -> bool:
 
 
 def _module_marked(tree: ast.Module) -> bool:
-    """`pytestmark = pytest.mark.ds_config_writes` (or a list holding it)."""
-    for node in tree.body:
+    """`pytestmark = pytest.mark.ds_config_writes` (or a list holding it); the last
+    assignment counts, as in pytest (#208 fragment review)."""
+    for node in reversed(tree.body):
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
         ):
