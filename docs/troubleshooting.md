@@ -70,9 +70,10 @@ as your file (#282, #283, #292). See [unavailable](error-codes.md#unavailable).
 
 ### `auth_failed`: "No password found: the OS keyring gave none", on a first call
 
-**Why:** the keyring answered with no password for a known username, and reading it again
-half a second later found none either (or failed). On Linux desktops, GNOME Keyring has been seen to answer a server's first
-lookup empty and the same lookup to work seconds later (#674); this error is marked retryable.
+**Why:** the keyring answered with no password for a known username, and reading it again half a
+second later found none either (or failed). On Linux desktops, GNOME Keyring has been seen to
+answer a server's first lookup empty and the same lookup to work seconds later (#674); this
+error is marked retryable.
 
 **What to do:** try the call again. If it keeps happening, or no password was ever stored,
 run `mcp-synology setup --config <your config file>`, or set `SYNOLOGY_PASSWORD`. See

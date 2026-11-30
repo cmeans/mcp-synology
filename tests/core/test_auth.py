@@ -340,6 +340,37 @@ class TestCredentialResolution:
             resolve_credentials(config)
         assert exc.value.retryable is True
 
+    def test_a_second_read_with_the_password_alone_logs_in_with_the_first_username(
+        self,
+    ) -> None:
+        # The first read gives the username alone; the second gives the password and the
+        # 2FA token but no username. The first read's username goes with them, after one
+        # wait (pre-QA r5).
+        config = _make_config()
+        reads: dict[str, int] = {}
+        sleeps: list[float] = []
+        answers = {
+            "username": ["kr", None],
+            "password": [None, "pw"],
+            "device_id": [None, "tok"],
+        }
+
+        def get(_svc: str, key: str) -> str | None:
+            if key == "host":
+                return "nas:5000"
+            reads[key] = reads.get(key, 0) + 1
+            return answers[key][min(reads[key], 2) - 1]
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep", side_effect=sleeps.append),
+        ):
+            assert resolve_credentials(config) == ("kr", "pw", "tok")
+        assert len(sleeps) == 1
+
     def test_a_keyring_error_on_the_second_read_keeps_the_first_reads_values(self) -> None:
         # The username comes only from the keyring's first read; the second read fails.
         # The first round's username is kept, so the error is the retryable one, not
