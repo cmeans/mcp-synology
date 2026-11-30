@@ -1715,6 +1715,7 @@ class TestToolErrorDetail:
         assert "connection.timeout" not in suggestion, suggestion
         assert "_timeout" not in suggestion, suggestion
         assert "300 s" in suggestion
+        assert "list_files" not in suggestion, suggestion  # File Station's tool
 
     async def test_a_transfer_timeout_gives_the_setting_in_force(self) -> None:
         # #784 pre-QA r1: an operator who already raised it can tell which limit fired.
@@ -1749,6 +1750,11 @@ class TestToolErrorDetail:
         suggestion = err["suggestion"]
         assert "nothing was transferred" in suggestion, suggestion
         assert "part of the file" not in suggestion and "_timeout" not in suggestion
+        # Each says what to do on its own terms (pre-QA r3): a busy pool isn't a NAS down.
+        reachable = "NAS is reachable" in suggestion
+        assert reachable is isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout), suggestion
+        assert ("try again shortly" in suggestion) is isinstance(exc, httpx.PoolTimeout)
+        assert ("proxy" in suggestion) is isinstance(exc, httpx.ProxyError)
 
     async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
         call = "SYNO.FileStation.Download/download"

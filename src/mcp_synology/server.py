@@ -225,7 +225,8 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
 # File Station transfers with a setting of their own for each wait (#784). These are the only
 # transfer errors that reach a reply: Photos' upload_photos and download_photos report a
 # network error on the item's own row and stop the call, and a Download Station .torrent
-# upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError).
+# upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError or
+# DsmUnavailableError, saying DSM may still have applied it).
 _TRANSFER_SETTINGS = {
     "SYNO.FileStation.Upload/upload": "upload_timeout",
     "SYNO.FileStation.Download/download": "download_timeout",
@@ -236,21 +237,29 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
     """Advice for a network error on a file transfer (#784): it waits per step (connecting,
     sending, receiving, DSM's answer) on its own timeout (``wait``), never
     ``connection.timeout``, and an upload may have left part of the file behind."""
-    if isinstance(
-        exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout | httpx.ProxyError
-    ):
-        # No connection was made, so nothing was sent (#784 pre-QA r1, r2): connecting
-        # failed, no connection was free, or a proxy refused the tunnel.
+    # No connection was made, so nothing was sent (#784 pre-QA r1-r3), each with its own
+    # action: a pool timeout means every connection was busy, not that the NAS is down (#442).
+    nothing = "No connection to DSM was made, so nothing was transferred."
+    if isinstance(exc, httpx.PoolTimeout):
+        return f"{nothing} No connection was free in time: try again shortly."
+    if isinstance(exc, httpx.ProxyError):
         return (
-            "No connection to DSM was made, so nothing was transferred. Check that the NAS "
-            "is reachable from this machine, then try again."
+            f"{nothing} The proxy between this machine and the NAS refused the connection: "
+            "check its settings (HTTPS_PROXY and the like), then try again."
         )
-    upload = ".Upload" in call
+    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+        return f"{nothing} Check that the NAS is reachable from this machine, then try again."
+    # list_files is File Station's: only its upload names it.
+    upload = call == "SYNO.FileStation.Upload/upload"
     check = (
         "Before retrying, check what's in the destination folder (list_files): part of "
         "the file may be there. "
         if upload
-        else ""
+        else (
+            "Before retrying, check what's in the destination: part of the file may be there. "
+            if ".Upload" in call
+            else ""
+        )
     )
     if not isinstance(exc, httpx.TimeoutException):
         return f"The connection dropped during the transfer. {check}Try again shortly."
