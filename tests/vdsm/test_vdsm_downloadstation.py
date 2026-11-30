@@ -746,6 +746,7 @@ class TestVdsmDownloadStationTasks:
         assert "1 of 1 task(s) removed" in retried, retried
         assert task_id not in await _all_task_ids(client)
 
+    @pytest.mark.ds_throttles  # after every other task test (#208)
     @pytest.mark.parametrize("force_complete", [False, True])
     async def test_delete_unfinished_task_discards_partial_data(
         self, nas_client: Any, _local_source: str, _throttled: None, force_complete: bool
@@ -818,6 +819,7 @@ class TestVdsmDownloadStationTasks:
             await _remove_from_writable(client, name)
 
 
+@pytest.mark.ds_config_writes  # last: a DS settings write can stall the next task (#208)
 class TestVdsmDownloadStationSettings:
     async def test_set_download_config_round_trip(
         self, admin_client: Any, _ds_available: bool
@@ -897,6 +899,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert "Limited download rate" not in result
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_schedule_plan_is_refused_with_nothing_applied(
         self, nas_client: Any, admin_client: Any, reauth_spy: ReauthSpy, _ds_available: bool
     ) -> None:
@@ -914,6 +917,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert await admin.request(scheduler, "get", version=1) == before
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_schedule_enabled_flag_is_nas_wide(
         self, nas_client: Any, admin_client: Any, _ds_available: bool
     ) -> None:
@@ -931,6 +935,7 @@ class TestVdsmDownloadStationNonAdmin:
         finally:
             await set_schedule(admin, enabled=before)
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_download_config_rates_are_refused(
         self, nas_client: Any, admin_client: Any, reauth_spy: ReauthSpy, _ds_available: bool
     ) -> None:
@@ -949,6 +954,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert await admin.request(info, "getconfig", version=1) == before
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_download_config_destination_is_per_user(
         self, nas_client: Any, admin_client: Any, _ds_available: bool
     ) -> None:
