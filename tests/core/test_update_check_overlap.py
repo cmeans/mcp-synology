@@ -8,7 +8,7 @@ import gc
 import logging
 import sys
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -466,3 +466,83 @@ async def test_a_canceled_claim_doesnt_restore_a_notice_another_call_delivered()
         c = await manager.take_update_notice()
     assert "9.9.2" in b
     assert c == "", c
+
+
+def _blocking_claim() -> tuple[threading.Event, threading.Event, Any]:
+    """A claim whose first call waits for the gate; later calls answer at once."""
+    gate, entered = threading.Event(), threading.Event()
+    calls = [0]
+
+    def claim(_version: str, _connection: str) -> bool:
+        calls[0] += 1
+        if calls[0] == 1:
+            entered.set()
+            gate.wait(5)
+        return True
+
+    return gate, entered, claim
+
+
+async def test_a_security_notice_being_claimed_isnt_queued_for_another_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Call A is claiming security 9.9.2 when a due check finds it again: the check doesn't
+    queue it, so call B can't say it too (#787 pre-QA r11)."""
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(srv.time, "time", lambda: clock[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    manager._update_notice = "security 9.9.2 notice"
+    manager._pending_version, manager._pending_security = "9.9.2", True
+    manager._pending_at = clock[0] - 2 * 86400
+    gate, entered, claim = _blocking_claim()
+    state = {
+        "latest_is_security": True,
+        "latest_known_version": "9.9.2",
+        "last_version_check": srv._iso(clock[0]),
+    }
+    with (
+        patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
+    ):
+        a = asyncio.create_task(manager.take_update_notice())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        await manager._update_check_once()
+        b = await manager.take_update_notice()
+        gate.set()
+        said_a = await a
+    assert "9.9.2" in said_a
+    assert b == "", b
+
+
+async def test_an_older_claim_doesnt_record_over_a_newer_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Call A claims security 9.9.1; a check queues security 9.9.2 and call B says it; then
+    A's claim returns. The record stays 9.9.2's, so it isn't said again within the day
+    (#787 pre-QA r11)."""
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(srv.time, "time", lambda: clock[0])
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    manager._update_notice = "security 9.9.1 notice"
+    manager._pending_version, manager._pending_security = "9.9.1", True
+    manager._pending_at = clock[0] - 86400
+    gate, entered, claim = _blocking_claim()
+    state = {
+        "latest_is_security": True,
+        "latest_known_version": "9.9.2",
+        "last_version_check": srv._iso(clock[0]),
+    }
+    with (
+        patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
+    ):
+        a = asyncio.create_task(manager.take_update_notice())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        await manager._update_check_once()  # queues 9.9.2
+        b = await manager.take_update_notice()
+        gate.set()
+        await a
+    assert "9.9.2" in b
+    assert manager._security_said is not None and manager._security_said[0] == "9.9.2"

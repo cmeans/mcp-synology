@@ -960,6 +960,7 @@ class SharedClientManager:
         self._delivered: tuple[str, float] | None = None
         self._key: str | None = None  # _connection_key's, worked out once
         self._check_future: asyncio.Future[Any] | None = None
+        self._claiming: set[str] = set()  # security versions whose claim is in flight
         # Re-auth callbacks queued by modules during sync `register()` — flushed
         # to the AuthManager once it's lazily created in `get_client`. Modules
         # use `subscribe_on_reauth` to register cache invalidators (see #37).
@@ -1164,6 +1165,10 @@ class SharedClientManager:
         )
         if not notice or not version:
             return ""
+        if security:
+            # Seen by a check finishing during the claim, which then doesn't queue this
+            # version again for another call to deliver (#787 pre-QA r11).
+            self._claiming.add(version)
         try:
             claimed = await asyncio.to_thread(claim_announcement, version, self._connection_key())
         except BaseException:
@@ -1174,7 +1179,10 @@ class SharedClientManager:
             if self._update_notice is None and self._pending_at == queued_at:
                 self._update_notice = notice
             raise
-        if security:
+        finally:
+            self._claiming.discard(version)
+        # Not over a newer notice another call delivered during this claim (pre-QA r11).
+        if security and (self._security_said is None or self._security_said[1] <= queued_at):
             # The time of the check that queued it, not of delivery: the daily re-check is
             # timed from checks, and a late first tool call would push the next day's
             # notice past that day's check (#785 pre-QA r3).
@@ -1344,18 +1352,22 @@ class SharedClientManager:
                 # as having said a security release: one first announced as ordinary (GitHub
                 # hadn't answered yet) is announced again once it's known (#785 pre-QA r2).
                 said = (
-                    security
-                    and self._security_said is not None
-                    and self._security_said[0] == latest
-                    # A negative age (the clock set back) isn't "said under a day ago".
-                    and 0 <= time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
-                ) or (
-                    # Delivered while this check ran: an older check's notice, handed over
-                    # by the tool call that started this one (#787 pre-QA r5).
-                    security
-                    and self._delivered is not None
-                    and self._delivered[0] == latest
-                    and self._delivered[1] >= started
+                    (
+                        security
+                        and self._security_said is not None
+                        and self._security_said[0] == latest
+                        # A negative age (the clock set back) isn't "said under a day ago".
+                        and 0 <= time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
+                    )
+                    or (
+                        # Delivered while this check ran: an older check's notice, handed over
+                        # by the tool call that started this one (#787 pre-QA r5).
+                        security
+                        and self._delivered is not None
+                        and self._delivered[0] == latest
+                        and self._delivered[1] >= started
+                    )
+                    or (security and latest in self._claiming)
                 )
                 if wanted and announce and not said:
                     self._update_notice = update_notice(latest, security=security)
