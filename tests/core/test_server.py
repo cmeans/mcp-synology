@@ -182,6 +182,28 @@ class TestMcpInstructions:
         assert "list_shares" not in sent
         assert "File Station" not in sent
 
+    def test_identity_steers_the_choice_without_refusing_the_only_connection(self) -> None:
+        """#633: "Only use these tools when the user refers to '<name>'" made Haiku 5.5
+        refuse a request that didn't name the only NAS connection. The identity lines
+        choose between connections; a request naming none uses this one when it's the
+        only one, and asks when there are several."""
+        text = create_server(make_test_config(alias="HomeNAS")).instructions or ""
+        identity = " ".join(text.split("TEXT FROM THE NAS:", 1)[0].split())
+        assert "SERVER IDENTITY: This is the 'HomeNAS' NAS connection (nas:5000)." in identity
+        assert "Only use these tools when the user refers to" not in identity
+        assert (
+            "When the user names a NAS connection, use these tools only if it's this one "
+            "('HomeNAS', or nas)."
+        ) in identity
+        assert (
+            "When a request names none, use this connection if it's the only NAS connection "
+            "available; if there are several, ask the user which one."
+        ) in identity
+        assert (
+            "Do NOT fall back to a different Synology server if an operation fails"
+            " — ask the user instead."
+        ) in identity
+
     def test_filestation_file_holds_its_sections(self) -> None:
         text = _MODULE_INSTRUCTIONS["filestation"]
         for section in ("PATH FORMAT", "DOWNLOADING", "list_shares"):
@@ -2221,7 +2243,9 @@ class TestInstructionComments:
 # file name means, sent with Download Station's WRITE tools.
 # +167 by #648: create_download says the NAS fetches each source and refuses local ones unless
 # allow_local_addresses is set, and is annotated openWorldHint.
-PAYLOAD_BUDGET_CHARS = 62_664
+# +174 by #633: SERVER IDENTITY says a request naming no NAS uses the only connection, and asks
+# which one when there are several, instead of "Only use these tools when the user refers to".
+PAYLOAD_BUDGET_CHARS = 62_838
 
 
 class TestPayloadBudget:
