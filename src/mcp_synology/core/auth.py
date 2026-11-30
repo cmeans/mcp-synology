@@ -414,32 +414,87 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
     raise error
 
 
-# How long to wait before reading a keyring password again when the first read found none
-# though a username is known (#674).
+# How long to wait before reading the keyring again when its first answer had no password
+# (#674).
 KEYRING_REREAD_DELAY = 0.5
 
+# Backends whose "no password" means nothing is stored: a locked or unreachable one raises
+# KeyringLocked instead (keyring 25: macOS's KeychainDenied, KWallet's connect, Windows).
+# Only the others (Secret Service, libsecret, the chainer) get the second read (#674).
+_SURE_EMPTY_BACKENDS = (
+    "keyring.backends.macOS",
+    "keyring.backends.Windows",
+    "keyring.backends.kwallet",
+)
 
-def _reread_keyring_password(config: AppConfig, service: str) -> str | None:
-    """Read the keyring's password once more, after a short wait (#674).
+_Creds = tuple[str | None, str | None, str | None]
 
-    Only for a connection that names a username and whose keyring answered without a
-    password. The entry's host is checked as on the first read. Never raises for a keyring
-    error: it's logged, and the caller reports no password.
-    """
-    time.sleep(KEYRING_REREAD_DELAY)
+
+def _keyring_backend() -> str:
     try:
-        password = _present_or_none(kr.get_password(service, "password"))
-        if password:
-            _refuse_another_hosts_credentials(config, service, may_record=True)
-            logger.debug("Password from keyring, on a second read (#674)")
-        else:
-            logger.debug("Keyring still gave no password on a second read (#674)")
-        return password
+        backend = kr.get_keyring()
+    except Exception:  # noqa: BLE001 - only for a log line and the reread decision
+        return "unknown"
+    return f"{type(backend).__module__}.{type(backend).__name__}"
+
+
+def _keyring_round(config: AppConfig, service: str, explicit: _Creds) -> tuple[bool, _Creds]:
+    """One full read of the keyring entry, on top of the explicit (env, config) values.
+
+    Returns whether the keyring answered, and the credentials with what it gave. A keyring
+    error is logged and leaves the explicit values; a host refusal raises.
+    """
+    username, password, device_id = explicit
+    try:
+        logger.debug("Trying keyring service: %s", service)
+        kr_user = _present_or_none(kr.get_password(service, "username"))
+        kr_pass = _present_or_none(kr.get_password(service, "password"))
+        kr_device = _present_or_none(kr.get_password(service, "device_id"))
+        uses_password = bool(kr_pass and not password)
+        # A username with no password anywhere can't log in, so nothing's sent; the errors
+        # in resolve_credentials say why.
+        if uses_password or (kr_user and not username and password):
+            # Only its password settles whose entry it is (pre-QA on #559).
+            _refuse_another_hosts_credentials(config, service, may_record=uses_password)
+        elif kr_device and username and password and not _device_token_may_be_sent(config, service):
+            kr_device = None
+        if kr_device and not device_id and not _device_token_is_for(config, kr_user, username):
+            kr_device = None
+        if kr_user and not username:
+            username = kr_user
+            logger.debug("Username from keyring: %s", username)
+        if kr_pass and not password:
+            password = kr_pass
+            logger.debug("Password from keyring")
+        if kr_device and not device_id:
+            device_id = kr_device
+            logger.debug("Device ID from keyring")
+        return True, (username, password, device_id)
     except AuthenticationError:
-        raise  # the host refusal
-    except Exception as e:  # noqa: BLE001 - logged; the caller reports no password
-        logger.debug("Keyring error on a second read: %s", e, exc_info=True)
-        return None
+        raise  # the refusal above
+    except KeyringError as e:
+        # Typed keyring failure (NoKeyringError, InitError,
+        # KeyringLocked, PasswordSetError, etc.). Log at DEBUG with
+        # `exc_info` so `mcp-synology check -v` surfaces the actual
+        # cause (locked keychain on macOS is operator-actionable;
+        # NoKeyringError on a headless host signals a config issue).
+        # Closes #38 — previously caught by a bare `except Exception`
+        # with a flat "Keyring not available." line that hid all of
+        # these. Falls through to the no-credentials check below;
+        # the resolver chain still works without keyring.
+        logger.debug("Keyring access failed: %s", e, exc_info=True)
+    except OSError as e:
+        # D-Bus socket present but unreachable, permission errors on
+        # the OS keychain backend, etc. Same DEBUG-with-exc_info
+        # treatment as the typed-error case above. The D-Bus pre-check above
+        # already emitted an INFO hint if the D-Bus
+        # socket was missing entirely; this branch covers the
+        # reach-but-fail variant.
+        logger.debug("Keyring OS-level error: %s", e, exc_info=True)
+    except Exception as e:  # noqa: BLE001 - logged, as below
+        # Backends raise their own types (pre-QA on #559: a traceback from `check`).
+        logger.debug("Keyring error: %s", e, exc_info=True)
+    return False, explicit
 
 
 def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
@@ -485,7 +540,6 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
 
     # 3. OS keyring (implicit default — set by 'mcp-synology setup')
     # Check keyring if we're missing username, password, OR device_id
-    keyring_answered = False
     if not username or not password or not device_id:
         # On Linux, ensure D-Bus session address is available for keyring access.
         # When launched by Claude Desktop, the env var may not be inherited.
@@ -511,67 +565,27 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
                 )
 
         service = f"mcp-synology/{config.instance_id or 'default'}"
-        try:
-            logger.debug("Trying keyring service: %s", service)
-            kr_user = _present_or_none(kr.get_password(service, "username"))
-            kr_pass = _present_or_none(kr.get_password(service, "password"))
-            kr_device = _present_or_none(kr.get_password(service, "device_id"))
-            uses_password = bool(kr_pass and not password)
-            # A username with no password anywhere can't log in, so nothing's sent, and the
-            # error below ("No credentials found") is the true one.
-            if uses_password or (kr_user and not username and password):
-                # Only its password settles whose entry it is (pre-QA on #559).
-                _refuse_another_hosts_credentials(config, service, may_record=uses_password)
-            elif (
-                kr_device
-                and username
-                and password
-                and not _device_token_may_be_sent(config, service)
-            ):
-                kr_device = None
-            if kr_device and not device_id and not _device_token_is_for(config, kr_user, username):
-                kr_device = None
-            if kr_user and not username:
-                username = kr_user
-                logger.debug("Username from keyring: %s", username)
-            if kr_pass and not password:
-                password = kr_pass
-                logger.debug("Password from keyring")
-            if kr_device and not device_id:
-                device_id = kr_device
-                logger.debug("Device ID from keyring")
-            keyring_answered = True
-        except AuthenticationError:
-            raise  # the refusal above
-        except KeyringError as e:
-            # Typed keyring failure (NoKeyringError, InitError,
-            # KeyringLocked, PasswordSetError, etc.). Log at DEBUG with
-            # `exc_info` so `mcp-synology check -v` surfaces the actual
-            # cause (locked keychain on macOS is operator-actionable;
-            # NoKeyringError on a headless host signals a config issue).
-            # Closes #38 — previously caught by a bare `except Exception`
-            # with a flat "Keyring not available." line that hid all of
-            # these. Falls through to the no-credentials check below;
-            # the resolver chain still works without keyring.
-            logger.debug("Keyring access failed: %s", e, exc_info=True)
-        except OSError as e:
-            # D-Bus socket present but unreachable, permission errors on
-            # the OS keychain backend, etc. Same DEBUG-with-exc_info
-            # treatment as the typed-error case above. The D-Bus pre-check above
-            # already emitted an INFO hint if the D-Bus
-            # socket was missing entirely; this branch covers the
-            # reach-but-fail variant.
-            logger.debug("Keyring OS-level error: %s", e, exc_info=True)
-        except Exception as e:
-            # Backends raise their own types (pre-QA on #559: a traceback from `check`).
-            logger.debug("Keyring error: %s", e, exc_info=True)
-
-        if username and not password and keyring_answered:
-            # #674: a server's first keyring read sometimes comes back empty (seen on
-            # GNOME Keyring's Secret Service at a server's first lookup) and works seconds
-            # later. A username is known, so a password is expected: read once more.
-            password = _reread_keyring_password(config, service)
-            if not password:
+        explicit: _Creds = (username, password, device_id)
+        answered, (username, password, device_id) = _keyring_round(config, service, explicit)
+        backend = _keyring_backend() if answered and not password else ""
+        if backend and not backend.startswith(_SURE_EMPTY_BACKENDS):
+            # #674: a server's first keyring read has come back empty (on GNOME Keyring's
+            # Secret Service; the cause isn't known) and worked seconds later. Read the whole
+            # entry again, so the device token and username come back with the password and
+            # go through the same checks: a password without its 2FA token would send DSM a
+            # login it refuses.
+            logger.debug(
+                "Keyring (%s) gave no password; reading it again in %g s (#674)",
+                backend,
+                KEYRING_REREAD_DELAY,
+            )
+            time.sleep(KEYRING_REREAD_DELAY)
+            first = (username, password, device_id)
+            again, found = _keyring_round(config, service, explicit)
+            username, password, device_id = found if again else first
+            if password:
+                logger.debug("Password from keyring, on a second read (#674)")
+            elif username:
                 # Not "No credentials found": that sent users to run setup when a retry
                 # would have worked. Nothing tells a keyring still unlocking from an entry
                 # never stored, so the message covers both.
