@@ -531,6 +531,17 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             again = await photo_share_link(photos, action="share", album_name=name)
             # Same link, settings reset (verified while implementing #258).
             assert link in again and "Public:    none" in again
+            # #645: an unknown member is refused before anything changes; it used to be
+            # looked up after set_shared, leaving the album shared.
+            await photo_share_link(photos, action="stop", album_name=name)
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(
+                    photos, action="share", album_name=name, members=[{"name": "mcp-no-645"}]
+                )
+            assert _error(exc)["code"] == "not_found", _error(exc)
+            with pytest.raises(ToolError) as exc:  # still not shared
+                await photo_share_link(photos, action="update", album_name=name, public="view")
+            assert "action=share first" in _error(exc)["suggestion"], _error(exc)
         finally:
             out = await delete_photo_albums(photos, album_names=made)
             assert f"Deleted {len(made)} album(s)" in out
