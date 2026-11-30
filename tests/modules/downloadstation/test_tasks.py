@@ -1252,8 +1252,8 @@ class TestDeleteDownload:
         )
         result = await delete_download(mock_client, task_ids=["dbid_1"], force_complete=True)
         assert dict(route.calls.last.request.url.params)["force_complete"] == "true"
-        # #128: DSM discarded partial HTTP data despite force_complete, so the
-        # result must not claim a move; it says to check the destination.
+        # #128, #208: whether DSM keeps partial HTTP data with force_complete depends
+        # on the source, so the result claims neither; it says to check the destination.
         assert "moved into" not in result
         assert "check the destination" in result
 

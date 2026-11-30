@@ -66,6 +66,22 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Run the tests that write Download Station's settings after every other test (#208).
+
+    In all 14 recorded hits of #208 (a non-admin's HTTP task stuck in "waiting" for the rest
+    of the session), the first stuck task was the first HTTP task created within seconds of
+    a DS config write: the old throttle fixture's `http_max_download` set and restore, or
+    the Settings and non-admin tests' writes (`bt_max_download`, the DS2 schedule plan,
+    `Schedule.setconfig`, a user's `default_destination`). None of the five HTTP tasks
+    created before any write ever stalled. The throttle is gone (an in-guest slow server
+    holds a task partial instead), and the tests that write settings, marked
+    `ds_config_writes`, run last; the order is otherwise kept (the sort is stable).
+    Research: Awareness `research-flakes-208-730-2026-11-30`.
+    """
+    items.sort(key=lambda item: item.get_closest_marker("ds_config_writes") is not None)
+
+
 @pytest.fixture(scope="session")
 def dsm_version(request: pytest.FixtureRequest) -> str:
     """The DSM version to test, from --dsm-version CLI option."""

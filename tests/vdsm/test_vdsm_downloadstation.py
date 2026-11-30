@@ -63,10 +63,6 @@ _SOURCE_DIR = "/testshare"
 _SOURCE_NAME = "ds-source.bin"
 _SOURCE_SIZE = 4 * 1024 * 1024
 
-# HTTP speed cap (KB/s) for the unfinished-task tests: slow enough that the
-# 4 MB source stays partial for minutes, fast enough to show progress quickly.
-_THROTTLE_KBPS = 4
-
 
 def _unpack(nas_client: Any) -> tuple[DsmClient, Any, Any, dict[str, str]]:
     """Unpack the nas_client tuple yielded by conftest."""
@@ -194,32 +190,6 @@ async def _local_source(nas_client: Any, _clean_queue: None, tmp_path: Path) -> 
     await _remove_from_writable(client, _SOURCE_NAME)
 
 
-@pytest.fixture
-async def _throttled(admin_client: Any, _ds_available: bool) -> Any:
-    """Cap HTTP download speed; restore the previous cap afterward.
-
-    Uses the v1 ``http_max_download`` speed cap (KB/s). DS 3.9 on DSM 7.1
-    ignores the DS2 weekly plan's limited speed for HTTP tasks, so the plan
-    can't hold a task partial there; this cap does on both versions. It is a
-    NAS-wide setting, so it is set as admin (DSM ignores it from the test user).
-    """
-    client, _, _, _ = _unpack(admin_client)
-    info = "SYNO.DownloadStation.Info"
-    before = await client.request(info, "getconfig", version=1)
-    await client.request(
-        info, "setserverconfig", version=1, params={"http_max_download": str(_THROTTLE_KBPS)}
-    )
-    try:
-        yield
-    finally:
-        await client.request(
-            info,
-            "setserverconfig",
-            version=1,
-            params={"http_max_download": str(before["http_max_download"])},
-        )
-
-
 async def _task(client: DsmClient, task_id: str) -> dict[str, Any]:
     data = await client.request(
         "SYNO.DownloadStation.Task",
@@ -296,6 +266,58 @@ def _unsized_server(vdsm_container: Any, dsm_version: str) -> Any:
         rc, out = ssh("pkill -f '[m]cp_unsized.py'; rm -f /tmp/[m]cp_unsized.py")
         if rc != 0:
             print(f"unsized server cleanup failed ({rc}): {out}")
+
+
+# A sized download served slowly inside the DSM guest, so a task stays partial without
+# writing Download Station's settings (#208: the NAS-wide `http_max_download` cap the
+# unfinished-task test used to set was written seconds before its task, where the stall
+# began in 5 of the 9 hits analyzed). 4 MiB, one 16 KiB chunk a second: partial for about
+# four minutes.
+# One thread a connection, so a retry by DS doesn't wait behind the first.
+_SLOW_PORT = 8098
+_SLOW_CHUNKS = 256
+_SLOW_SERVER = f"""
+import socket, threading, time
+def serve(c):
+    try:
+        c.recv(65536)
+        c.sendall(b"HTTP/1.0 200 OK\\r\\nContent-Type: application/octet-stream\\r\\n"
+                  b"Content-Length: {_SLOW_CHUNKS * 16384}\\r\\nConnection: close\\r\\n\\r\\n")
+        for _ in range({_SLOW_CHUNKS}):
+            c.sendall(b"x" * 16384); time.sleep(1)
+    except Exception:
+        pass
+    c.close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", {_SLOW_PORT})); s.listen(5)
+while True:
+    c, _ = s.accept()
+    threading.Thread(target=serve, args=(c,), daemon=True).start()
+"""
+
+
+@pytest.fixture
+def _slow_server(vdsm_container: Any, dsm_version: str) -> Any:
+    """Serve a sized download slowly on the guest's loopback; stop it after."""
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+
+    def ssh(cmd: str) -> tuple[int, str]:
+        return ssh_exec(vdsm_container.host, vdsm_container.ssh_port, password, cmd, sudo=False)
+
+    script = base64.b64encode(_SLOW_SERVER.encode()).decode()
+    for cmd in (
+        f"echo {script} | base64 -d > /tmp/mcp_slow.py",
+        "setsid nohup python3 /tmp/mcp_slow.py > /dev/null 2>&1 < /dev/null &",
+    ):
+        rc, out = ssh(cmd)
+        assert rc == 0, f"{cmd!r} failed ({rc}): {out}"
+    time.sleep(2)
+    try:
+        yield f"http://127.0.0.1:{_SLOW_PORT}/mcp-slow.bin"
+    finally:
+        rc, out = ssh("pkill -f '[m]cp_slow.py'; rm -f /tmp/[m]cp_slow.py")
+        if rc != 0:
+            print(f"slow server cleanup failed ({rc}): {out}")
 
 
 class TestVdsmDownloadStationReads:
@@ -747,30 +769,42 @@ class TestVdsmDownloadStationTasks:
         assert task_id not in await _all_task_ids(client)
 
     @pytest.mark.parametrize("force_complete", [False, True])
-    async def test_delete_unfinished_task_discards_partial_data(
-        self, nas_client: Any, _local_source: str, _throttled: None, force_complete: bool
+    async def test_delete_unfinished_task_keeps_partial_data_only_when_asked(
+        self, nas_client: Any, _clean_queue: None, _slow_server: str, force_complete: bool
     ) -> None:
-        """An unfinished HTTP task's partial data is discarded on delete.
+        """Deleting an unfinished HTTP task discards its partial data; with
+        ``force_complete`` DSM moves the partial file into the destination.
 
-        ``force_complete`` is documented as moving the incomplete file into the
-        destination, but DS 3.9 and 4.1 discard it either way, downloading or
-        paused (#128). Pinned so a DS version that does move it shows up here.
+        Which one DSM does depends on the source. From the NAS's own File Station URL
+        (#128), DS 3.9 and 4.1 discarded it either way; from a sized download served
+        inside the guest (#208), every DSM version this suite runs moves it with
+        ``force_complete``. So the tool never claims either ("DSM may still discard
+        partial data; check the destination"), and this pins what DSM does with this
+        source, so a change shows up here.
         """
         from mcp_synology.modules.downloadstation.tasks import create_download, delete_download
 
         client, _, _, _ = _unpack(nas_client)
-        created = await create_download(
-            client, allow_local_addresses=True, uri=_local_source, destination="writable"
-        )
-        task_id = _ids_in(created)[0]
-        task = await _wait_for(client, task_id, lambda t: _downloaded(t) > 0)
-        assert task["status"] != "finished", f"throttle did not hold the task partial: {task}"
+        name = _slow_server.rsplit("/", 1)[-1]
+        await _remove_from_writable(client, name)  # a moved file from an earlier run
+        try:
+            created = await create_download(
+                client, allow_local_addresses=True, uri=_slow_server, destination="writable"
+            )
+            task_id = _ids_in(created)[0]
+            task = await _wait_for(client, task_id, lambda t: _downloaded(t) > 0)
+            assert task["status"] != "finished", f"slow server didn't hold it partial: {task}"
 
-        await delete_download(client, task_ids=[task_id], force_complete=force_complete)
-        assert task_id not in await _all_task_ids(client)
-        await asyncio.sleep(10)  # give DS time for any deferred move
-        names = await _writable_names(client)
-        assert task["title"] not in names, f"partial data should be discarded: {names}"
+            await delete_download(client, task_ids=[task_id], force_complete=force_complete)
+            assert task_id not in await _all_task_ids(client)
+            await asyncio.sleep(10)  # give DS time for any deferred move
+            names = await _writable_names(client)
+            if force_complete:
+                assert task["title"] in names, f"partial file should be moved: {names}"
+            else:
+                assert task["title"] not in names, f"partial data should be discarded: {names}"
+        finally:
+            await _remove_from_writable(client, name)
 
     async def test_unknown_size_reads_unknown_until_dsm_knows_it(
         self, nas_client: Any, _clean_queue: None, _unsized_server: str
@@ -818,6 +852,7 @@ class TestVdsmDownloadStationTasks:
             await _remove_from_writable(client, name)
 
 
+@pytest.mark.ds_config_writes  # last: a DS settings write can stall the next task (#208)
 class TestVdsmDownloadStationSettings:
     async def test_set_download_config_round_trip(
         self, admin_client: Any, _ds_available: bool
@@ -897,6 +932,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert "Limited download rate" not in result
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_schedule_plan_is_refused_with_nothing_applied(
         self, nas_client: Any, admin_client: Any, reauth_spy: ReauthSpy, _ds_available: bool
     ) -> None:
@@ -914,6 +950,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert await admin.request(scheduler, "get", version=1) == before
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_schedule_enabled_flag_is_nas_wide(
         self, nas_client: Any, admin_client: Any, _ds_available: bool
     ) -> None:
@@ -931,6 +968,7 @@ class TestVdsmDownloadStationNonAdmin:
         finally:
             await set_schedule(admin, enabled=before)
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_download_config_rates_are_refused(
         self, nas_client: Any, admin_client: Any, reauth_spy: ReauthSpy, _ds_available: bool
     ) -> None:
@@ -949,6 +987,7 @@ class TestVdsmDownloadStationNonAdmin:
         assert await admin.request(info, "getconfig", version=1) == before
         reauth_spy.assert_105_never_reauthed()
 
+    @pytest.mark.ds_config_writes  # #208
     async def test_set_download_config_destination_is_per_user(
         self, nas_client: Any, admin_client: Any, _ds_available: bool
     ) -> None:
