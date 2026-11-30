@@ -1776,12 +1776,15 @@ class TestToolErrorDetail:
         assert "nothing was transferred" in suggestion, suggestion
         assert "part of the file" not in suggestion and "_timeout" not in suggestion
         # Each says what to do on its own terms (pre-QA r3): a busy pool isn't a NAS down.
-        reachable = "is reachable from this machine" in suggestion
+        reachable = "(or the proxy, if one is set) is reachable from this machine" in suggestion
         assert reachable is isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout), suggestion
         assert ("No connection was free" in suggestion) is isinstance(exc, httpx.PoolTimeout)
         # Any non-2xx answer to CONNECT, a 502 too: not "refused" (pre-QA r4).
         opened = "didn't open a connection" in suggestion
         assert opened is isinstance(exc, httpx.ProxyError), suggestion
+        if opened:
+            assert "try again shortly" in suggestion, suggestion
+            assert "HTTPS_PROXY, ALL_PROXY, NO_PROXY or the system's" in suggestion, suggestion
 
     async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
         call = "SYNO.FileStation.Download/download"

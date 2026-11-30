@@ -200,9 +200,10 @@ class Sections:
 
 
 # Transport errors raised before anything reached DSM: no connection, no free connection in the
-# pool, a proxy that refused the tunnel (httpx honors an environment proxy, #565), a URL httpx
-# can't send, or a request h11 refused to write. Anything else may have reached it: "no answer"
-# (QA round 1 on #661). #442 tracks one shared predicate for every module.
+# pool, a proxy that didn't open the tunnel (any non-2xx answer to CONNECT; httpx honors an
+# environment proxy, #565), a URL httpx can't send, or a request h11 refused to write. Anything
+# else may have reached it: "no answer" (QA round 1 on #661). #442 tracks one shared predicate
+# for every module.
 _NOT_SENT = (
     httpx.ConnectError,
     httpx.ConnectTimeout,

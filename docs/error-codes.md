@@ -676,7 +676,9 @@ with what was done and what wasn't started; a start whose connection couldn't be
 opened says it wasn't started (#665, also under `timeout`). If the
 message starts "The NAS at … accepted the connection but dropped it" instead,
 the NAS answered and then closed the connection: it's reachable but busy or
-restarting, so retry shortly (#254).
+restarting, so retry shortly (#254). A file transfer (`upload_file`,
+`download_file`) whose connection dropped or never opened, a proxy's non-2xx
+answer to its CONNECT included, is described under [`timeout`](#timeout) (#784).
 
 The HTTP-status case (e.g. `502 Bad Gateway` from DSM's web server while a
 package such as Download Station is still starting) is reported with the
