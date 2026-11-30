@@ -14,10 +14,15 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.auth import AuthManager, LoginRefusals
+from mcp_synology.core.auth import AuthManager, LoginRefusals, resolve_credentials
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config import AppConfig
-from mcp_synology.core.errors import NOT_DSM_HINT, AuthenticationError, SynologyError
+from mcp_synology.core.errors import (
+    NOT_DSM_HINT,
+    AuthenticationError,
+    CredentialHostError,
+    SynologyError,
+)
 from mcp_synology.core.state import ApiInfoEntry
 
 BASE_URL = "http://nas:5000"
@@ -150,6 +155,290 @@ class TestCredentialResolution:
         assert str(exc.value) == "No credentials found."
         assert "mcp-synology setup" in (exc.value.suggestion or "")
         assert "SYNOLOGY_PASSWORD" in (exc.value.suggestion or "")
+
+    # --- A keyring that answers but has no password yet (#674) ---
+
+    @staticmethod
+    def _flaky_keyring(passwords: list[str | None]) -> MagicMock:
+        """A keyring whose password reads return ``passwords`` in turn (then the last)."""
+        reads = iter(passwords)
+        last: list[str | None] = [None]
+
+        def get(_svc: str, key: str) -> str | None:
+            if key == "password":
+                last[0] = next(reads, last[0])
+                return last[0]
+            return {"host": "nas:5000"}.get(key)
+
+        mock = MagicMock()
+        mock.get_password.side_effect = get
+        return mock
+
+    def _password_reads(self, mock: MagicMock) -> int:
+        return sum(1 for c in mock.get_password.call_args_list if c.args[1] == "password")
+
+    def test_a_password_missing_at_first_is_read_again(self) -> None:
+        # #674: a server's first keyring lookup came back empty; 5 s later it worked.
+        config = _make_config(auth={"username": "admin"})
+        kr = self._flaky_keyring([None, "secret"])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+        ):
+            username, password, _ = resolve_credentials(config)
+        assert (username, password) == ("admin", "secret")
+        assert self._password_reads(kr) == 2
+        sleep.assert_called_once()
+
+    def test_still_no_password_says_a_retry_may_work(self) -> None:
+        config = _make_config(auth={"username": "admin"})
+        kr = self._flaky_keyring([None])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError) as exc,
+        ):
+            resolve_credentials(config)
+        assert self._password_reads(kr) == 2
+        assert "No credentials found" not in str(exc.value)
+        assert str(exc.value).startswith("No password found: the OS keyring gave none")
+        assert exc.value.retryable is True
+        suggestion = exc.value.suggestion or ""
+        assert suggestion.startswith("Try again shortly.")
+        assert "mcp-synology setup" in suggestion and "SYNOLOGY_PASSWORD" in suggestion
+
+    def test_no_username_anywhere_says_no_credentials_after_a_second_read(self) -> None:
+        # Read again (a keyring-only username can come back empty too), but nothing says a
+        # password should be there: the plain, non-retryable "No credentials found".
+        config = _make_config()
+        kr = self._flaky_keyring([None])
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+            pytest.raises(AuthenticationError, match="No credentials found") as exc,
+        ):
+            resolve_credentials(config)
+        sleep.assert_called_once()
+        assert exc.value.retryable is False
+
+    @staticmethod
+    def _empty_then(entry: dict[str, str]) -> tuple[MagicMock, MagicMock]:
+        """A keyring that answers every key empty until the (patched) wait, then ``entry``.
+        Returns the keyring and the sleep patch's side effect."""
+        ready = [False]
+
+        def get(_svc: str, key: str) -> str | None:
+            return entry.get(key) if ready[0] else None
+
+        mock = MagicMock()
+        mock.get_password.side_effect = get
+        wait = MagicMock(side_effect=lambda _s: ready.__setitem__(0, True))
+        return mock, wait
+
+    def test_the_second_read_brings_the_device_token_back_too(self) -> None:
+        # Pre-QA r1: reading only the password sent a 2FA account's login without its
+        # token, which DSM refused (recorded, not retryable) where it used to send nothing.
+        config = _make_config(auth={"username": "admin"})
+        kr, wait = self._empty_then(
+            {"username": "admin", "password": "secret", "device_id": "tok", "host": "nas:5000"}
+        )
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep", wait),
+        ):
+            assert resolve_credentials(config) == ("admin", "secret", "tok")
+
+    def test_an_empty_first_username_read_alone_is_read_again(self) -> None:
+        # Pre-QA r2: `setup` keeps the username in the keyring, and it's the round's first
+        # read; an empty answer for it alone found the password and gave "No credentials".
+        config = _make_config()
+        entry = {"username": "kr", "password": "pw", "device_id": "tok", "host": "nas:5000"}
+        reads = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            reads[0] += 1
+            return None if reads[0] == 1 else entry.get(key)
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+        ):
+            assert resolve_credentials(config) == ("kr", "pw", "tok")
+        sleep.assert_called_once()
+
+    def test_a_keyring_only_username_is_read_again(self) -> None:
+        config = _make_config()
+        kr, wait = self._empty_then({"username": "kr", "password": "pw", "host": "nas:5000"})
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep", wait),
+        ):
+            assert resolve_credentials(config)[:2] == ("kr", "pw")
+
+    def test_the_second_read_checks_the_entrys_host(self) -> None:
+        # #536: an entry recorded for another host is refused, on the second read too.
+        config = _make_config(auth={"username": "admin"})
+        kr, wait = self._empty_then({"password": "secret", "host": "other:5000"})
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep", wait),
+            pytest.raises(CredentialHostError),
+        ):
+            resolve_credentials(config)
+
+    def test_a_keyring_error_on_the_second_read_is_the_retryable_error(self) -> None:
+        from keyring.errors import KeyringLocked
+
+        config = _make_config(auth={"username": "admin"})
+        calls = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            calls[0] += 1
+            if calls[0] > 3:  # the whole first round answered, empty
+                raise KeyringLocked("locked")
+            return None
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError, match="No password found") as exc,
+        ):
+            resolve_credentials(config)
+        assert exc.value.retryable is True
+
+    def test_an_emptier_second_read_keeps_the_first_reads_username(self) -> None:
+        # The first read gives a keyring-only username and no password; the second answers
+        # with nothing at all. The username is kept, so the error is the retryable one
+        # (pre-QA r4).
+        config = _make_config()
+        calls = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            calls[0] += 1
+            return "kr" if key == "username" and calls[0] <= 3 else None
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError, match="No password found") as exc,
+        ):
+            resolve_credentials(config)
+        assert exc.value.retryable is True
+
+    def test_a_second_read_with_the_password_alone_logs_in_with_the_first_username(
+        self,
+    ) -> None:
+        # The first read gives the username alone; the second gives the password and the
+        # 2FA token but no username. The first read's username goes with them, after one
+        # wait (pre-QA r5).
+        config = _make_config()
+        reads: dict[str, int] = {}
+        sleeps: list[float] = []
+        answers = {
+            "username": ["kr", None],
+            "password": [None, "pw"],
+            "device_id": [None, "tok"],
+        }
+
+        def get(_svc: str, key: str) -> str | None:
+            if key == "host":
+                return "nas:5000"
+            reads[key] = reads.get(key, 0) + 1
+            return answers[key][min(reads[key], 2) - 1]
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep", side_effect=sleeps.append),
+        ):
+            assert resolve_credentials(config) == ("kr", "pw", "tok")
+        assert len(sleeps) == 1
+
+    def test_a_keyring_error_on_the_second_read_keeps_the_first_reads_values(self) -> None:
+        # The username comes only from the keyring's first read; the second read fails.
+        # The first round's username is kept, so the error is the retryable one, not
+        # "No credentials found." (pre-QA r3).
+        from keyring.errors import KeyringLocked
+
+        config = _make_config()
+        calls = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            calls[0] += 1
+            if calls[0] > 3:
+                raise KeyringLocked("locked")
+            return "kr" if key == "username" else None
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError, match="No password found") as exc,
+        ):
+            resolve_credentials(config)
+        assert exc.value.retryable is True
+
+    @pytest.mark.parametrize(
+        "backend",
+        [
+            "keyring.backends.macOS:Keyring",
+            "keyring.backends.Windows:WinVaultKeyring",
+            "keyring.backends.kwallet:DBusKeyring",
+            "keyring.backends.null:Keyring",
+        ],
+    )
+    def test_a_backend_whose_empty_means_nothing_stored_is_not_read_again(
+        self, backend: str
+    ) -> None:
+        # macOS, Windows and KWallet answer None only when nothing is stored (a locked one
+        # raises); the null backend stores nothing. Their "no password" keeps the plain
+        # error, with no wait. The installed keyring's own classes, so a renamed module
+        # fails here (pre-QA r2).
+        import importlib
+
+        module, name = backend.split(":")
+        cls = getattr(importlib.import_module(module), name)
+        config = _make_config(auth={"username": "admin"})
+        kr = self._flaky_keyring([None])
+        kr.get_keyring.return_value = cls.__new__(cls)
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+            pytest.raises(AuthenticationError, match="No credentials found"),
+        ):
+            resolve_credentials(config)
+        sleep.assert_not_called()
+
+    def test_a_keyring_that_fails_is_not_read_again(self) -> None:
+        config = _make_config(auth={"username": "admin"})
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", _no_keyring()),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+            pytest.raises(AuthenticationError, match="No credentials found"),
+        ):
+            resolve_credentials(config)
+        sleep.assert_not_called()
 
     # --- Empty / whitespace-only credentials at each strategy level (closes #35) ---
     #

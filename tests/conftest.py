@@ -111,6 +111,8 @@ def _fake_home(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPath
     previous = keyring.get_keyring()
     keyring.set_keyring(NullKeyring())
     request.addfinalizer(lambda: keyring.set_keyring(previous))
+    # A mocked keyring that answers empty is read again after a real wait (#674): none here.
+    mp.setattr("mcp_synology.core.auth.KEYRING_REREAD_DELAY", 0.0)
 
     # The update check (PyPI, GitHub) never reaches the network from a unit test: the
     # server's lifespan starts it (#314). A test that exercises it patches urlopen itself.
