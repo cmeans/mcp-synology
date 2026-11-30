@@ -270,8 +270,8 @@ MODULE_INFO = ModuleInfo(
                 "same space or the other one. Waits up to the configured task timeout (30 s by "
                 "default); a longer copy keeps running on the NAS and the reply gives a handle "
                 "for photo_task. With on_conflict=overwrite it replaces files at the "
-                "destination. To remove the sources, use move_photos (it can't move out "
-                "of Shared Space)."
+                "destination. To remove the sources, use move_photos; out of Shared "
+                "Space, which it can't move from, copy, then delete."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,

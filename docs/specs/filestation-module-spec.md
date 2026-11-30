@@ -481,9 +481,10 @@ Upload a local file from this machine to a NAS folder.
 
 **Tool description (LLM-facing):**
 > Upload one file from this machine (where this server runs) to a NAS folder; a local folder can't
-> be uploaded. Missing folders, `dest_folder` included, are created (`create_parents`). An existing
-> NAS file of the same name is not replaced unless `overwrite` is true. Waits up to the configured
-> upload_timeout (300 s by default); after a timeout, check with list_files before retrying. For
+> be uploaded. Missing folders, `dest_folder` included, are created (`create_parents`, default
+> true). An existing NAS file of the same name is not replaced unless `overwrite` is true. It fails
+> if the transfer stalls longer than the configured upload_timeout (300 s by default; it bounds each
+> wait, not the whole upload); then check the file and its size with list_files before retrying. For
 > files already on the NAS use copy_files or move_files; for the Synology Photos library,
 > upload_photos.
 
@@ -578,7 +579,8 @@ Create one or more new folders.
 > a folder that already exists is not an error. A new folder's name can't have whitespace at its
 > ends, an invisible character where Unicode doesn't use one (a zero-width space, a soft hyphen),
 > control or direction-changing characters, or be `#recycle` at a shared or home folder's top.
-> copy_files and move_files need their `dest_folder` to exist; upload_file creates its own.
+> copy_files, move_files and restore_from_recycle_bin need their `dest_folder` to exist; upload_file
+> creates its own by default.
 
 **Parameters:**
 
