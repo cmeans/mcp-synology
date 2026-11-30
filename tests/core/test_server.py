@@ -1784,7 +1784,9 @@ class TestToolErrorDetail:
         assert opened is isinstance(exc, httpx.ProxyError), suggestion
         if opened:
             assert "try again shortly" in suggestion, suggestion
-            assert "HTTPS_PROXY, ALL_PROXY, NO_PROXY or the system's" in suggestion, suggestion
+            assert "HTTPS_PROXY, ALL_PROXY or the system's" in suggestion, suggestion
+            # httpx takes its bypass only from NO_PROXY (pre-QA r6).
+            assert "add it to NO_PROXY (a system bypass list isn't used)" in suggestion
 
     async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
         call = "SYNO.FileStation.Download/download"
