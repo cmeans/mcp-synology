@@ -275,3 +275,43 @@ async def test_a_notice_of_another_version_delivered_during_a_check_doesnt_count
         second = await manager.take_update_notice()
     assert "9.9.8" in first, first
     assert "9.9.9" in second, second
+
+
+async def test_a_check_that_fails_in_its_wait_logs_it_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A check failing inside its 10 s wait is logged once, not also as failing after the
+    wait ended (#787 pre-QA r8)."""
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    with (
+        caplog.at_level(logging.DEBUG, logger="mcp_synology.server"),
+        patch("mcp_synology.cli.version.refresh_update_check", side_effect=OSError("disk full")),
+    ):
+        manager.start_update_check()
+        await manager._bg_task
+        await asyncio.sleep(0)
+    assert "Update check failed" in caplog.text
+    assert "after its wait ended" not in caplog.text, caplog.text
+
+
+async def test_the_connection_key_is_worked_out_once_at_startup() -> None:
+    """The key reads the file system, so it's worked out when the check starts, not on a
+    tool call, and only once (#787 pre-QA r7, r8)."""
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    calls: list[int] = []
+    real = manager._work_out_connection_key
+
+    def counted() -> str:
+        calls.append(1)
+        return real()
+
+    with (
+        patch.object(manager, "_work_out_connection_key", side_effect=counted),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, {})),
+    ):
+        manager.start_update_check()
+        assert calls == [1]  # before any tool call
+        await manager._bg_task
+        manager._connection_key()
+        manager._connection_key()
+    assert calls == [1]

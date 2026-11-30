@@ -1047,7 +1047,10 @@ class SharedClientManager:
         never carry the notice, and a session that never called a tool never checked.
         """
         if self._config.check_for_updates and self._bg_task is None:
-            self._connection_key()  # worked out now, at startup, not on a tool call
+            try:
+                self._connection_key()  # worked out now, at startup, not on a tool call
+            except Exception:  # noqa: BLE001 - never stop the server over a notice's key
+                logger.debug("Couldn't work out the connection's key yet", exc_info=True)
             self._run_update_check()
 
     def _run_update_check(self) -> None:
@@ -1292,8 +1295,10 @@ class SharedClientManager:
                 # The wait timed out, or the server is shutting down and canceled it: the
                 # thread may still raise. Retrieve its error, or asyncio logs "Future
                 # exception was never retrieved" at ERROR once the future is collected
-                # (#787 pre-QA r6, r7).
-                future.add_done_callback(_late_check_result)
+                # (#787 pre-QA r6, r7). A future already done failed inside the wait: shield
+                # retrieved its error, and the handlers below log it (pre-QA r8).
+                if not future.done():
+                    future.add_done_callback(_late_check_result)
                 raise
             self._check_failed = failed
             self._pypi_checked = pypi
