@@ -1676,6 +1676,49 @@ class TestToolErrorDetail:
         assert "connection.timeout" in err["suggestion"]
         assert self._tool_log(caplog).levelno == logging.INFO  # anticipated, not a crash
 
+    @staticmethod
+    def _transfer_error(call: str, exc: httpx.TransportError) -> httpx.TransportError:
+        from mcp_synology.core.client import mark_transfer_error
+
+        mark_transfer_error(exc, call)
+        return exc
+
+    @pytest.mark.parametrize(
+        ("call", "setting"),
+        [
+            ("SYNO.FileStation.Upload/upload", "upload_timeout"),
+            ("SYNO.FileStation.Download/download", "download_timeout"),
+        ],
+    )
+    async def test_a_file_station_transfer_timeout_names_its_own_setting(
+        self, call: str, setting: str
+    ) -> None:
+        # #784: it advised connection.timeout, which a transfer doesn't use.
+        err = self._structured(await self._call(self._transfer_error(call, httpx.WriteTimeout(""))))
+        assert err["code"] == "timeout"
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert f"File Station's {setting}" in suggestion, suggestion
+        assert "each wait" in suggestion and "not the whole transfer" in suggestion
+        uploads = call.startswith("SYNO.FileStation.Upload")
+        assert ("list_files" in suggestion) is uploads, suggestion
+        assert "size" not in suggestion  # listings round sizes (QA on #786)
+
+    async def test_another_transfer_names_no_setting(self) -> None:
+        call = "SYNO.Foto.Upload.Item/upload_to_folder"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        suggestion = err["suggestion"]
+        assert "connection.timeout" not in suggestion, suggestion
+        assert "_timeout" not in suggestion, suggestion
+        assert "300 s" in suggestion
+
+    async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.RemoteProtocolError("dropped"))
+        err = self._structured(await self._call(exc))
+        assert err["code"] == "unavailable"
+        assert "connection.timeout" not in err["suggestion"], err
+
     async def test_dropped_connection_is_unavailable(self) -> None:
         text = await self._call(httpx.RemoteProtocolError("Server disconnected"))
         err = self._structured(text)

@@ -1622,7 +1622,10 @@ class TestLargeFileWarnings:
             )
 
         assert "[+]" in result
-        assert "upload_timeout" in result
+        # #784: the setting bounds each wait, not the whole upload, so size alone isn't
+        # what times it out.
+        assert "upload_timeout bounds each wait of an upload, not the whole upload" in result
+        assert "of this size time out" not in result
 
     @respx.mock
     async def test_upload_small_file_no_warning(

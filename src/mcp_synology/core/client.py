@@ -238,6 +238,21 @@ def dsm_call_of(exc: BaseException) -> str | None:
     return call if isinstance(call, str) else None
 
 
+_DSM_TRANSFER_ATTR = "mcp_synology_transfer"
+
+
+def mark_transfer_error(exc: BaseException, call: str) -> None:
+    """Record that a network error happened on a file transfer (an upload or a download)
+    and on which call: its timeout is the transfer's own, not ``connection.timeout`` (#784)."""
+    setattr(exc, _DSM_CALL_ATTR, call)
+    setattr(exc, _DSM_TRANSFER_ATTR, True)
+
+
+def is_transfer_error(exc: BaseException) -> bool:
+    """Whether ``mark_transfer_error`` marked this network error (#784)."""
+    return getattr(exc, _DSM_TRANSFER_ATTR, False) is True
+
+
 def _check_status(resp: httpx.Response, label: str) -> None:
     """Raise ``DsmHttpError`` for a non-2xx answer, in place of ``raise_for_status()``.
 
@@ -967,7 +982,7 @@ class DsmClient:
                 timeout=httpx.Timeout(timeout),
             )
         except httpx.TransportError as e:
-            setattr(e, _DSM_CALL_ATTR, f"{api}/{method}")
+            mark_transfer_error(e, f"{api}/{method}")
             raise
         finally:
             fh.close()
@@ -1143,6 +1158,41 @@ class DsmClient:
         )
 
     async def download_binary(
+        self,
+        api: str,
+        method: str,
+        version: int,
+        params: dict[str, str],
+        dest_file: Path,
+        *,
+        timeout: float = 300.0,
+        chunk_size: int = 65536,
+        progress_callback: ProgressCallback | None = None,
+        overwrite: bool = True,
+        expected_size: int | None = None,
+        _is_retry: bool = False,
+    ) -> int:
+        """``_download_binary``, with a network error marked as a transfer's (#784): its
+        timeout is ``timeout`` (a module's download setting), not ``connection.timeout``."""
+        try:
+            return await self._download_binary(
+                api,
+                method,
+                version,
+                params,
+                dest_file,
+                timeout=timeout,
+                chunk_size=chunk_size,
+                progress_callback=progress_callback,
+                overwrite=overwrite,
+                expected_size=expected_size,
+                _is_retry=_is_retry,
+            )
+        except httpx.TransportError as e:
+            mark_transfer_error(e, f"{api}/{method}")
+            raise
+
+    async def _download_binary(
         self,
         api: str,
         method: str,

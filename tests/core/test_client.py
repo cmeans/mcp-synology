@@ -210,7 +210,7 @@ class TestStaleConnection:
             "request_form_post",
             "upload_multipart",
             "create_download_task_with_file",
-            "download_binary",
+            "_download_binary",  # download_binary's body (#784: the wrapper marks errors)
         ],
     )
     def test_send_site_uses_the_never_reused_client(self, call: str) -> None:
