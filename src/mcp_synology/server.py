@@ -1155,21 +1155,29 @@ class SharedClientManager:
         from mcp_synology.cli.version import claim_announcement
 
         notice, self._update_notice = self._update_notice, None
-        version = self._pending_version
+        # Read before the await: a check can finish during the claim and queue a notice of
+        # its own, whose fields these are by then (#787 pre-QA r9).
+        version, security, queued_at = (
+            self._pending_version,
+            self._pending_security,
+            self._pending_at,
+        )
         if not notice or not version:
             return ""
         try:
             claimed = await asyncio.to_thread(claim_announcement, version, self._connection_key())
         except BaseException:
-            # Not delivered: keep it for the next result. (A call canceled mid-claim may
-            # still have recorded it; that costs one weekly slot, not a repeat.)
-            self._update_notice = notice
+            # Not delivered: keep it for the next result, unless a check queued a newer one
+            # meanwhile. (A call canceled mid-claim may still have recorded it; that costs one
+            # weekly slot, not a repeat.)
+            if self._update_notice is None and self._pending_version == version:
+                self._update_notice = notice
             raise
-        if self._pending_security:
+        if security:
             # The time of the check that queued it, not of delivery: the daily re-check is
             # timed from checks, and a late first tool call would push the next day's
             # notice past that day's check (#785 pre-QA r3).
-            self._security_said = (version, self._pending_at)
+            self._security_said = (version, queued_at)
             self._delivered = (version, time.time())
         return f"\n\n---\n{notice}" if claimed else ""
 
@@ -1273,13 +1281,17 @@ class SharedClientManager:
 
             def _check() -> tuple[str | None, bool, bool, bool, float | None]:
                 result, sec, gstate = refresh_update_check()
+                answered = _timestamp(gstate.get("last_version_check"))
                 return (
                     result,
                     sec,
                     bool(result) and _should_announce(gstate, str(result), connection=connection),
-                    # Set when PyPI didn't answer a due check, cleared when it did.
-                    bool(gstate.get("version_check_failed_at")),
-                    _timestamp(gstate.get("last_version_check")),
+                    # Set when PyPI didn't answer a due check, cleared when it did. A stamp
+                    # beside an answer under a day old doesn't count: 0.12.1 and older wrote
+                    # one after a forced check, for instance (#787 pre-QA r9).
+                    bool(gstate.get("version_check_failed_at"))
+                    and (answered is None or time.time() - answered >= _VERSION_CHECK_INTERVAL),
+                    answered,
                 )
 
             started = time.time()
@@ -1295,8 +1307,8 @@ class SharedClientManager:
                 # The wait timed out, or the server is shutting down and canceled it: the
                 # thread may still raise. Retrieve its error, or asyncio logs "Future
                 # exception was never retrieved" at ERROR once the future is collected
-                # (#787 pre-QA r6, r7). A future already done failed inside the wait: shield
-                # retrieved its error, and the handlers below log it (pre-QA r8).
+                # (#787 pre-QA r6, r7). A future already done (failed, or finished as the
+                # wait ended) needs nothing: shield retrieved its result (pre-QA r8, r9).
                 if not future.done():
                     future.add_done_callback(_late_check_result)
                 raise

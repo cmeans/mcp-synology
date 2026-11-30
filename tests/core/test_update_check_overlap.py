@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gc
 import logging
 import sys
@@ -315,3 +316,74 @@ async def test_the_connection_key_is_worked_out_once_at_startup() -> None:
         manager._connection_key()
         manager._connection_key()
     assert calls == [1]
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["delivered", "canceled"])
+async def test_a_check_finishing_during_a_claim_keeps_its_own_notice(cancel: bool) -> None:
+    """An ordinary 9.9.1 notice is being claimed when a check finds security release 9.9.2.
+    The 9.9.1 delivery isn't recorded with 9.9.2's fields, and a canceled delivery doesn't
+    put the old text over the new notice (#787 pre-QA r9)."""
+    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    manager._update_notice = "ordinary 9.9.1 notice"
+    manager._pending_version, manager._pending_security, manager._pending_at = "9.9.1", False, 1.0
+    gate, entered = threading.Event(), threading.Event()
+
+    def claim(_version: str, _connection: str) -> bool:
+        entered.set()
+        gate.wait(5)
+        return True
+
+    state = {
+        "latest_is_security": True,
+        "latest_known_version": "9.9.2",
+        "last_version_check": "2026-11-30T00:00:00+00:00",
+    }
+    with (
+        patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
+    ):
+        task = asyncio.create_task(manager.take_update_notice())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        await manager._update_check_once()  # a check finishing during the claim
+        if cancel:
+            task.cancel()
+        gate.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert manager._security_said is None or manager._security_said[0] != "9.9.1"
+    assert manager._pending_version == "9.9.2"
+    assert manager._update_notice is not None and "9.9.2" in manager._update_notice
+
+
+async def test_a_key_that_cant_be_worked_out_doesnt_stop_the_check(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The startup warm-up of the connection's key never stops the server (#787 pre-QA r9)."""
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    with (
+        caplog.at_level(logging.DEBUG, logger="mcp_synology.server"),
+        patch.object(manager, "_work_out_connection_key", side_effect=ValueError("bad path")),
+        patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, {})),
+    ):
+        manager.start_update_check()
+        assert manager._bg_task is not None
+        await manager._bg_task
+    assert "Couldn't work out the connection's key yet" in caplog.text
+
+
+async def test_an_old_failure_stamp_beside_a_fresh_answer_isnt_a_failure() -> None:
+    """0.12.1 and older stamped a failure beside a fresh answer (a forced check offline):
+    that state isn't read as failed, so servers don't re-check hourly (#787 pre-QA r9)."""
+    import time as real_time
+
+    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    now = real_time.time()
+    state = {
+        "last_version_check": srv._iso(now - 2 * 3600),
+        "version_check_failed_at": srv._iso(now - 65 * 60),
+    }
+    with patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)):
+        manager.start_update_check()
+        await manager._bg_task
+    assert manager._check_failed is False
