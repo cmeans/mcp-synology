@@ -419,12 +419,14 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
 KEYRING_REREAD_DELAY = 0.5
 
 # Backends whose "no password" means nothing is stored: a locked or unreachable one raises
-# KeyringLocked instead (keyring 25: macOS's KeychainDenied, KWallet's connect, Windows).
-# Only the others (Secret Service, libsecret, the chainer) get the second read (#674).
+# KeyringLocked instead (keyring 25: macOS's KeychainDenied, KWallet's connect, Windows), and
+# the null backend (keyring turned off) never stores anything. Every other backend (Secret
+# Service, libsecret, the chainer, third-party ones) gets the second read (#674).
 _SURE_EMPTY_BACKENDS = (
     "keyring.backends.macOS",
     "keyring.backends.Windows",
     "keyring.backends.kwallet",
+    "keyring.backends.null",
 )
 
 _Creds = tuple[str | None, str | None, str | None]
@@ -567,7 +569,10 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
         service = f"mcp-synology/{config.instance_id or 'default'}"
         explicit: _Creds = (username, password, device_id)
         answered, (username, password, device_id) = _keyring_round(config, service, explicit)
-        backend = _keyring_backend() if answered and not password else ""
+        # Missing the username or the password: `setup` keeps the username in the keyring
+        # too, and it's the round's first read, so an empty first answer can cost it alone
+        # (pre-QA r2).
+        backend = _keyring_backend() if answered and not (username and password) else ""
         if backend and not backend.startswith(_SURE_EMPTY_BACKENDS):
             # #674: a server's first keyring read has come back empty (on GNOME Keyring's
             # Secret Service; the cause isn't known) and worked seconds later. Read the whole
@@ -575,16 +580,17 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
             # go through the same checks: a password without its 2FA token would send DSM a
             # login it refuses.
             logger.debug(
-                "Keyring (%s) gave no password; reading it again in %g s (#674)",
+                "Keyring (%s) gave no %s; reading it again in %g s (#674)",
                 backend,
+                "password" if not password else "username",
                 KEYRING_REREAD_DELAY,
             )
             time.sleep(KEYRING_REREAD_DELAY)
             first = (username, password, device_id)
             again, found = _keyring_round(config, service, explicit)
             username, password, device_id = found if again else first
-            if password:
-                logger.debug("Password from keyring, on a second read (#674)")
+            if username and password:
+                logger.debug("Credentials from keyring, on a second read (#674)")
             elif username:
                 # Not "No credentials found": that sent users to run setup when a retry
                 # would have worked. Nothing tells a keyring still unlocking from an entry

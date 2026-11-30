@@ -252,6 +252,27 @@ class TestCredentialResolution:
         ):
             assert resolve_credentials(config) == ("admin", "secret", "tok")
 
+    def test_an_empty_first_username_read_alone_is_read_again(self) -> None:
+        # Pre-QA r2: `setup` keeps the username in the keyring, and it's the round's first
+        # read; an empty answer for it alone found the password and gave "No credentials".
+        config = _make_config()
+        entry = {"username": "kr", "password": "pw", "device_id": "tok", "host": "nas:5000"}
+        reads = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            reads[0] += 1
+            return None if reads[0] == 1 else entry.get(key)
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep") as sleep,
+        ):
+            assert resolve_credentials(config) == ("kr", "pw", "tok")
+        sleep.assert_called_once()
+
     def test_a_keyring_only_username_is_read_again(self) -> None:
         config = _make_config()
         kr, wait = self._empty_then({"username": "kr", "password": "pw", "host": "nas:5000"})
@@ -297,17 +318,29 @@ class TestCredentialResolution:
             resolve_credentials(config)
         assert exc.value.retryable is True
 
-    def test_a_backend_whose_empty_means_nothing_stored_is_not_read_again(self) -> None:
-        # macOS, Windows and KWallet answer None only when nothing is stored; a locked one
-        # raises. Their "no password" keeps the plain error, with no wait.
+    @pytest.mark.parametrize(
+        "backend",
+        [
+            "keyring.backends.macOS:Keyring",
+            "keyring.backends.Windows:WinVaultKeyring",
+            "keyring.backends.kwallet:DBusKeyring",
+            "keyring.backends.null:Keyring",
+        ],
+    )
+    def test_a_backend_whose_empty_means_nothing_stored_is_not_read_again(
+        self, backend: str
+    ) -> None:
+        # macOS, Windows and KWallet answer None only when nothing is stored (a locked one
+        # raises); the null backend stores nothing. Their "no password" keeps the plain
+        # error, with no wait. The installed keyring's own classes, so a renamed module
+        # fails here (pre-QA r2).
+        import importlib
+
+        module, name = backend.split(":")
+        cls = getattr(importlib.import_module(module), name)
         config = _make_config(auth={"username": "admin"})
         kr = self._flaky_keyring([None])
-
-        class Keyring:
-            pass
-
-        Keyring.__module__ = "keyring.backends.macOS"
-        kr.get_keyring.return_value = Keyring()
+        kr.get_keyring.return_value = cls.__new__(cls)
         with (
             patch.dict(os.environ, _clean_env(), clear=True),
             patch("mcp_synology.core.auth.kr", kr),

@@ -95,9 +95,10 @@ half a second later. GNOME Keyring's Secret Service has been seen to answer a se
 lookup empty, with the same lookup working seconds later (#674; the cause isn't known yet), so
 trying again shortly may work. If it keeps happening, or no password was ever stored, store it
 with `mcp-synology setup --config <your config file>`, or set `SYNOLOGY_PASSWORD`. With no
-username anywhere, the error is the plain "No credentials found." and isn't retryable. On
-macOS, Windows and KWallet, whose keyrings answer empty only when nothing is stored (a locked
-one raises an error instead), there's no second read and the error is "No credentials found."
+username anywhere, the error is the plain "No credentials found." and isn't retryable. When the
+backend in use is macOS's, Windows' or KWallet's, whose keyrings answer empty only when nothing
+is stored (a locked one raises an error instead), or keyring's null backend (keyring turned
+off), there's no second read and the error is "No credentials found."
 
 ## permission_denied
 
