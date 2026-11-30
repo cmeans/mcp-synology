@@ -930,6 +930,7 @@ class SharedClientManager:
         self._update_notice: str | None = None
         self._pending_version: str | None = None
         self._pending_security = False
+        self._pending_at = 0.0
         # The security release this process last announced (in the instructions or a
         # result) and when: said again at most daily in a long-running process (#785).
         # Ordinary releases follow the connection's weekly record in the global state.
@@ -1050,36 +1051,49 @@ class SharedClientManager:
         """
         from mcp_synology.cli.version import _VERSION_CHECK_INTERVAL
 
-        finished = self._check_finished
-        if finished is None or self._bg_task is None or not self._bg_task.done():
+        if self._check_finished is None or self._bg_task is None or not self._bg_task.done():
             return
+        next_at = self._next_check_at(_VERSION_CHECK_INTERVAL)
         now = time.time()
-        if self._check_failed:
-            due = now - finished >= UPDATE_RETRY_INTERVAL
-        else:
-            pypi = self._pypi_checked
-            due = now - finished >= _VERSION_CHECK_INTERVAL or (
-                pypi is not None and now - pypi >= _VERSION_CHECK_INTERVAL
-            )
-        if due:
+        # A clock set back past the last check would hold every check off until it caught
+        # up again: treat it as due.
+        if now >= next_at or now < self._check_finished:
             self._run_update_check()
 
+    def _next_check_at(self, day: float) -> float:
+        """When a tool call next starts the update check (#785): an hour after a check that
+        couldn't reach PyPI, else a day after this process's last check or after any
+        process last got PyPI's answer, whichever comes first."""
+        finished = self._check_finished or time.time()
+        if self._check_failed:
+            return finished + UPDATE_RETRY_INTERVAL
+        at = finished + day
+        if self._pypi_checked is not None:
+            at = min(at, self._pypi_checked + day)
+        return at
+
     def _connection_key(self) -> str:
-        """This connection, for its weekly announcement (#785): its config file.
+        """This connection, for its weekly announcement (#785): its config file and its
+        effective ``instance_id``.
 
         Not ``instance_id`` alone: configs for one account at different permission tiers
         share it (it names the keyring entry), and one of them would silence the others.
-        Without a config file (environment variables only), ``instance_id`` and the alias.
+        Not the file alone either: connections sharing one file and told apart by
+        environment variables (``SYNOLOGY_HOST``, ``SYNOLOGY_INSTANCE_ID``) would. Without
+        a config file (environment variables only), ``instance_id`` and the alias.
+        Connections that differ only in ``SYNOLOGY_USERNAME`` still share it.
         """
-        path = self._config._source_path
-        if path is not None:
-            try:
-                # Absolute, so a relative --config names one file, not every file of that
-                # name in whatever folder a client starts the server in.
-                return str(path.absolute())
-            except OSError:  # the working folder is gone
-                return str(path)
-        return f"{self._config.instance_id}/{self._config.display_name}"
+        config = self._config
+        path = config._source_path
+        if path is None:
+            return f"{config.instance_id}/{config.display_name}"
+        try:
+            # Absolute, so a relative --config names one file, not every file of that name
+            # in whatever folder a client starts the server in.
+            shown = str(path.absolute())
+        except OSError:  # the working folder is gone
+            shown = str(path)
+        return f"{shown}#{config.instance_id}"
 
     async def take_update_notice(self) -> str:
         """The pending update notice, once, as a footer (#314).
@@ -1103,7 +1117,10 @@ class SharedClientManager:
             self._update_notice = notice
             raise
         if self._pending_security:
-            self._security_said = (version, time.time())
+            # The time of the check that queued it, not of delivery: the daily re-check is
+            # timed from checks, and a late first tool call would push the next day's
+            # notice past that day's check (#785 pre-QA r3).
+            self._security_said = (version, self._pending_at)
         return f"\n\n---\n{notice}" if claimed else ""
 
     def install_signal_handlers(self) -> None:
@@ -1158,9 +1175,10 @@ class SharedClientManager:
         is queued for the next tool result when this connection's ``update_notices``
         wants it (``all``, or ``security`` for a security release) and the connection's
         once-a-week cooldown allows it, so a long-running process repeats an ordinary
-        release weekly (#785); a security release is announced once per process (in the
-        instructions or a result). ``take_update_notice`` claims it at delivery, so a
-        connection's several processes don't each say it (#785). When it finishes, it
+        release weekly (#785); a security release is announced in the instructions or a
+        result, and again at most daily in a long-running process (#785).
+        ``take_update_notice`` claims it at delivery, so a connection's several processes
+        don't each say it (#785). When it finishes, it
         records the time and whether PyPI answered, for ``recheck_if_stale``.
 
         Closes #39. Two pre-fix gaps:
@@ -1218,11 +1236,14 @@ class SharedClientManager:
                 latest, security, announce, failed, pypi = await loop.run_in_executor(None, _check)
             self._check_failed = failed
             self._pypi_checked = pypi
+            # The finish isn't recorded yet: this is the check's own time, about now.
             logger.debug(
-                "Update check: %s; newer version: %s; next check on a tool call after %s",
-                "PyPI didn't answer" if failed else "PyPI's last answer " + _iso(pypi),
+                "Update check: %s; newer version: %s; next check on a tool call from %s",
+                "PyPI's last due check got no answer"
+                if failed
+                else "PyPI's last answer " + _iso(pypi),
                 latest or "none",
-                "an hour" if failed else "a day",
+                _iso(self._next_check_at(_VERSION_CHECK_INTERVAL)),
             )
             if latest:
                 logger.warning(
@@ -1249,6 +1270,7 @@ class SharedClientManager:
                     self._update_notice = update_notice(latest, security=security)
                     self._pending_version = latest
                     self._pending_security = security
+                    self._pending_at = time.time()
         except TimeoutError:
             # asyncio.timeout raises builtins.TimeoutError on 3.11+. Treat
             # as a non-event for the user-facing flow — they just don't

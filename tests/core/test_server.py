@@ -528,7 +528,13 @@ class TestSharedClientManagerLifecycle:
         admin._source_path = tmp_path / "admin.yaml"
         read._source_path = tmp_path / "read.yaml"
         keys = {SharedClientManager(c)._connection_key() for c in (admin, read)}
-        assert keys == {str(tmp_path / "admin.yaml"), str(tmp_path / "read.yaml")}
+        assert keys == {f"{tmp_path / 'admin.yaml'}#seska", f"{tmp_path / 'read.yaml'}#seska"}
+        # One file told apart by SYNOLOGY_INSTANCE_ID (pre-QA r3): two connections.
+        home, office = (make_test_config(instance_id=i) for i in ("home", "office"))
+        home._source_path = office._source_path = tmp_path / "shared.yaml"
+        assert SharedClientManager(home)._connection_key() != (
+            SharedClientManager(office)._connection_key()
+        )
         # Environment variables only: instance_id and the alias.
         env_only = make_test_config(instance_id="seska", alias="Seska-RO")
         assert SharedClientManager(env_only)._connection_key() == "seska/Seska-RO"
@@ -1065,7 +1071,59 @@ class TestSharedClientManagerLifecycle:
         config = make_test_config()
         config._source_path = Path("synology.yaml")
         key = SharedClientManager(config)._connection_key()
-        assert key == str(Path("synology.yaml").absolute())
+        assert key == f"{Path('synology.yaml').absolute()}#test"
+
+    async def test_a_security_release_is_timed_from_its_check_not_its_delivery(self) -> None:
+        # #785 pre-QA r3: a late first tool call pushed the "said" time past the next
+        # day's check, which then stayed silent, and the release skipped a day.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            queued_at = manager._pending_at
+            with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+                await manager.take_update_notice()  # delivered later than it was queued
+        said = manager._security_said
+        assert said is not None and said[1] == queued_at
+
+    async def test_a_security_notice_on_a_result_holds_back_the_hourly_retry(self) -> None:
+        # #785 pre-QA r3 (a surviving mutant): with the security flag not kept, a security
+        # notice delivered on a result didn't count, and a failed check an hour later
+        # (the cache still saying security) announced it again.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state: dict[str, Any] = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+            with patch("mcp_synology.cli.version.claim_announcement", return_value=True):
+                assert await manager.take_update_notice()
+            state["version_check_failed_at"] = "2026-11-30T00:00:00+00:00"
+            await manager._bg_update_check()
+        assert manager._update_notice is None
+
+    async def test_a_clock_set_back_does_not_stop_rechecks(self) -> None:
+        calls = 0
+
+        async def _count(self: SharedClientManager) -> None:
+            nonlocal calls
+            calls += 1
+            self._check_failed = False
+
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        with patch.object(SharedClientManager, "_update_check_once", _count):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+            assert manager._check_finished is not None
+            manager._check_finished += 86400 * 30  # the clock has since gone back a month
+            manager.recheck_if_stale()
+            await manager._bg_task
+        assert calls == 2
 
     async def test_another_connections_announcement_does_not_hold_this_one_back(self) -> None:
         # #785: the record of another connection on the install (or an older per-install
