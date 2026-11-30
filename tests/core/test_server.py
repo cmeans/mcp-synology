@@ -198,8 +198,8 @@ class TestMcpInstructions:
         ) in identity
         assert (
             "When a request names none, follow any instructions that make one connection the "
-            "default or say which to use for it; without them, use this connection if it's the only NAS connection "
-            "available, and if there are several, ask the user which one."
+            "default or say which to use for it; without them, use this connection if it's the "
+            "only NAS connection available, and if there are several, ask the user which one."
         ) in identity
         assert (
             "Do NOT fall back to a different Synology server if an operation fails"
