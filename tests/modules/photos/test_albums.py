@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import httpx
 import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
@@ -425,6 +426,150 @@ class TestShareLink:
         assert "Link:      http://nas.example:5000/mo/sharing/o0HVwFspk" in out
         assert "Public:    view · password: yes" in out
         assert "plain HTTP" in out  # the test client's base URL is http://
+
+    @respx.mock
+    async def test_an_unknown_member_shares_nothing(self) -> None:
+        """#645: members were looked up after set_shared, so an unknown one left the album
+        shared, and the error didn't say so."""
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.on("SYNO.Foto.Sharing.Misc", "list_user_group", 1, captured("share-list-user-group"))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(
+                    client, action="share", album_id=4, members=[{"name": "nobody-here"}]
+                )
+        assert _error(exc)["code"] == "not_found"
+        assert not fake.of(SHARE, "set_shared")
+        assert not fake.of(SHARE, "update")
+
+    @respx.mock
+    async def test_a_failure_after_sharing_says_the_album_is_shared(self) -> None:
+        """#645: once set_shared has answered, a later failure says the album is now shared
+        and how to stop sharing it."""
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.error(SHARE, "update", 1, 117)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(client, action="share", album_id=4, public="view")
+        err = _error(exc)
+        assert "Album 4 is now shared" in err["message"], err
+        assert "action=stop" in err["suggestion"], err
+        assert fake.one(SHARE, "set_shared")
+
+    @respx.mock
+    async def test_a_failure_on_an_already_shared_album_keeps_the_plain_error(self) -> None:
+        # Pre-QA: this call didn't make it shared, so the error doesn't say it did.
+        fake = FakePhotos().on(ALBUM, "get", 1, captured("album-get-shared"))
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.error(SHARE, "update", 1, 117)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(client, action="share", album_id=4, public="view")
+        assert "now shared" not in _error(exc)["message"], _error(exc)
+
+    @respx.mock
+    @pytest.mark.parametrize("settings", [{"public": "view"}, {}], ids=["settings", "none"])
+    async def test_a_failed_read_back_after_sharing_is_not_an_error(
+        self, settings: dict[str, Any]
+    ) -> None:
+        # Pre-QA: everything asked for went through; only the reread failed. It used to say
+        # "without the requested settings", and advise an update that, with no settings,
+        # is refused.
+        reread_fails = {"success": False, "error": {"code": 117}}
+        fake = FakePhotos().on(ALBUM, "get", 1, _album(), lambda _p: reread_fails)
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.on(SHARE, "update", 1, {})
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await photo_share_link(
+                client,
+                action="share",
+                album_id=4,
+                password="pw" if settings else None,
+                **settings,
+            )
+        first = out.splitlines()[0]
+        if settings:
+            assert first.startswith("Album 4 is shared with the requested settings; "), out
+            assert "action=update and the same settings" in first
+            assert "plain HTTP" in out  # the password crossed the network all the same
+        else:
+            assert first.startswith("Album 4 is shared; reading it back failed"), out
+            assert "action=update" not in out
+        assert "(DSM error 117: Photos found no such item" in first
+        assert "failed:" not in first  # not "Photo share link failed": the share worked
+        assert "  Link:      http://nas.example:5000/mo/sharing/o0HVwFspk" in out
+
+    @respx.mock
+    async def test_a_failed_read_back_after_an_update_is_not_an_error(self) -> None:
+        reread_fails = {"success": False, "error": {"code": 117}}
+        fake = FakePhotos().on(
+            ALBUM, "get", 1, captured("album-get-shared"), lambda _p: reread_fails
+        )
+        fake.on(SHARE, "update", 1, {})
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await photo_share_link(client, action="update", album_id=4, public="view")
+        assert out.startswith("Album 4 is shared with the requested settings; "), out
+        assert "Link:" not in out  # an update's reply carries no link
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            lambda _p: httpx.Response(502, text="Bad gateway"),
+            lambda _p: httpx.Response(200, text="<html>login</html>"),
+        ],
+        ids=["502", "html"],
+    )
+    async def test_a_proxy_answer_after_sharing_may_have_applied(self, reply: Any) -> None:
+        # Pre-QA r1: a proxy's 502 has no DSM code ("DSM error None"). r2: and the update
+        # may have reached DSM, so "without the requested settings" isn't known.
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.on(SHARE, "update", 1, reply)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(client, action="share", album_id=4, public="view")
+        err = _error(exc)
+        assert "DSM error None" not in err["message"], err
+        assert (
+            "now shared; the requested settings may or may not have been applied"
+            in (err["message"])
+        ), err
+        assert err["suggestion"].startswith("Check it in Synology Photos"), err
+
+    @respx.mock
+    async def test_no_answer_after_sharing_says_its_shared(self) -> None:
+        # Pre-QA r2: a dropped connection escaped both handlers, so the reply never said
+        # the album was now shared.
+        def no_answer(_p: dict[str, Any]) -> dict[str, Any]:
+            raise httpx.ReadTimeout("t")
+
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        fake.on(SHARE, "set_shared", 1, captured("share-set-shared"))
+        fake.on(SHARE, "update", 1, no_answer)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_share_link(client, action="share", album_id=4, public="view")
+        err = _error(exc)
+        assert err["code"] == "timeout", err
+        assert "no answer from DSM (ReadTimeout)" in err["message"], err
+        assert "may or may not have been applied" in err["message"], err
 
     @respx.mock
     async def test_update_public_off_and_members_shown(self) -> None:
