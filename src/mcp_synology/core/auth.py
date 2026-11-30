@@ -590,6 +590,11 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
             first = (username, password, device_id)
             again, found = _keyring_round(config, service, explicit)
             username, password, device_id = found if again else first
+            if not username and first[0]:
+                # A second answer emptier than the first keeps the username the first found
+                # (it's no secret, and the second round's host check passed or didn't run),
+                # so the error is still the retryable one (#790 pre-QA r4).
+                username = first[0]
             if username and password:
                 logger.debug("Credentials from keyring, on a second read (#674)")
             elif username:

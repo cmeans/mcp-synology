@@ -318,6 +318,28 @@ class TestCredentialResolution:
             resolve_credentials(config)
         assert exc.value.retryable is True
 
+    def test_an_emptier_second_read_keeps_the_first_reads_username(self) -> None:
+        # The first read gives a keyring-only username and no password; the second answers
+        # with nothing at all. The username is kept, so the error is the retryable one
+        # (pre-QA r4).
+        config = _make_config()
+        calls = [0]
+
+        def get(_svc: str, key: str) -> str | None:
+            calls[0] += 1
+            return "kr" if key == "username" and calls[0] <= 3 else None
+
+        kr = MagicMock()
+        kr.get_password.side_effect = get
+        with (
+            patch.dict(os.environ, _clean_env(), clear=True),
+            patch("mcp_synology.core.auth.kr", kr),
+            patch("mcp_synology.core.auth.time.sleep"),
+            pytest.raises(AuthenticationError, match="No password found") as exc,
+        ):
+            resolve_credentials(config)
+        assert exc.value.retryable is True
+
     def test_a_keyring_error_on_the_second_read_keeps_the_first_reads_values(self) -> None:
         # The username comes only from the keyring's first read; the second read fails.
         # The first round's username is kept, so the error is the retryable one, not
