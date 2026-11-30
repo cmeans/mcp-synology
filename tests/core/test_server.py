@@ -1106,6 +1106,65 @@ class TestSharedClientManagerLifecycle:
             await manager._bg_update_check()
         assert manager._update_notice is None
 
+    def test_the_next_check_comes_a_day_after_the_last_security_notice(self) -> None:
+        # #785 pre-QA r4: another process refreshed the cache 12 h before this one's check,
+        # so the re-check came 12 h after the notice and held it back; the next waited a
+        # whole day more (a 36 h gap).
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        now = time.time()
+        manager._check_finished = now - 12 * 3600
+        manager._pypi_checked = now - 24 * 3600 - 60  # already due, but too early to repeat
+        manager._security_said = ("9.9.9", now - 12 * 3600)
+        assert manager._next_check_at(86400) <= now  # due now
+        # The early check ran, asked PyPI (a fresh stamp) and held the notice back: the
+        # next check comes a day after the notice, not a day after this check.
+        manager._check_finished = manager._pypi_checked = now
+        assert manager._next_check_at(86400) == pytest.approx(now + 12 * 3600)
+
+    async def test_a_clock_set_back_does_not_hold_a_security_notice(self) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        manager._security_said = ("9.9.9", time.time() + 30 * 86400)  # "said" in the future
+        state = {"latest_known_version": "9.9.9", "latest_is_security": True}
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check",
+            return_value=("9.9.9", True, state),
+        ):
+            await manager._bg_update_check()
+        assert manager._update_notice is not None
+
+    async def test_any_exception_in_the_check_is_logged_not_left(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # #785 pre-QA r4: one left unretrieved in a replaced task logs an ERROR hourly.
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", side_effect=RuntimeError("odd")
+        ):
+            manager.start_update_check()
+            assert manager._bg_task is not None
+            await manager._bg_task
+        assert manager._bg_task.exception() is None
+        assert "Update check failed" in caplog.text
+
+    async def test_the_debug_line_names_the_next_check(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        manager = SharedClientManager(make_test_config(check_for_updates=True))
+        state = {"last_version_check": "2026-11-29T12:00:00+00:00"}
+        caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
+        with patch(
+            "mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)
+        ):
+            await manager._bg_update_check()
+        # A day after PyPI's last answer comes before a day after this check.
+        assert "next check on a tool call from 2026-11-30T12:00:00+00:00" in caplog.text
+
+    def test_a_corrupt_timestamp_reads_as_unknown(self) -> None:
+        from mcp_synology.server import _iso
+
+        assert _iso(253402351199 + 86400) == "unknown"
+
     async def test_a_clock_set_back_does_not_stop_rechecks(self) -> None:
         calls = 0
 

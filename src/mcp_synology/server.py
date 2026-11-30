@@ -889,7 +889,10 @@ def _iso(timestamp: float | None) -> str:
 
     if timestamp is None:
         return "unknown"
-    return datetime.fromtimestamp(timestamp, tz=UTC).isoformat(timespec="seconds")
+    try:
+        return datetime.fromtimestamp(timestamp, tz=UTC).isoformat(timespec="seconds")
+    except (ValueError, OverflowError, OSError):  # a corrupt state file's year 9999 and up
+        return "unknown"
 
 
 def _startup_update_notice(config: AppConfig) -> tuple[str, str] | None:
@@ -1062,14 +1065,19 @@ class SharedClientManager:
 
     def _next_check_at(self, day: float) -> float:
         """When a tool call next starts the update check (#785): an hour after a check that
-        couldn't reach PyPI, else a day after this process's last check or after any
-        process last got PyPI's answer, whichever comes first."""
+        couldn't reach PyPI, else a day after this process's last check, after any process
+        last got PyPI's answer, or after this process last announced a security release
+        (not before its own last check), whichever comes first. The last: a check that read
+        a cache refreshed by another process can come too early to repeat the release, and
+        the next would otherwise wait a whole day more (#785 pre-QA r4)."""
         finished = self._check_finished or time.time()
         if self._check_failed:
             return finished + UPDATE_RETRY_INTERVAL
         at = finished + day
         if self._pypi_checked is not None:
             at = min(at, self._pypi_checked + day)
+        if self._security_said is not None:
+            at = min(at, max(finished, self._security_said[1] + day))
         return at
 
     def _connection_key(self) -> str:
@@ -1264,7 +1272,8 @@ class SharedClientManager:
                     security
                     and self._security_said is not None
                     and self._security_said[0] == latest
-                    and time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
+                    # A negative age (the clock set back) isn't "said under a day ago".
+                    and 0 <= time.time() - self._security_said[1] < _VERSION_CHECK_INTERVAL
                 )
                 if wanted and announce and not said:
                     self._update_notice = update_notice(latest, security=security)
@@ -1276,11 +1285,13 @@ class SharedClientManager:
             # as a non-event for the user-facing flow — they just don't
             # get an "update available" notice this session.
             logger.debug("Update check timed out after 10s; skipping notice", exc_info=True)
-        except (OSError, ValueError, KeyError):
+        except Exception:  # noqa: BLE001 - best-effort; see below
             # Closes #39: surfaces the actual exception under
             # `SYNOLOGY_LOG_LEVEL=debug`. Update check is best-effort, so
             # we still don't propagate — the tool flow runs fine without
-            # an update notice.
+            # an update notice. Any exception, not only OSError, ValueError and KeyError:
+            # with the hourly re-check (#785), one left unretrieved in the replaced task
+            # would make asyncio log an ERROR traceback every hour.
             logger.debug("Update check failed", exc_info=True)
 
 
