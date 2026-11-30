@@ -1677,10 +1677,12 @@ class TestToolErrorDetail:
         assert self._tool_log(caplog).levelno == logging.INFO  # anticipated, not a crash
 
     @staticmethod
-    def _transfer_error(call: str, exc: httpx.TransportError) -> httpx.TransportError:
+    def _transfer_error(
+        call: str, exc: httpx.TransportError, timeout: float = 300.0
+    ) -> httpx.TransportError:
         from mcp_synology.core.client import mark_transfer_error
 
-        mark_transfer_error(exc, call)
+        mark_transfer_error(exc, call, timeout)
         return exc
 
     @pytest.mark.parametrize(
@@ -1711,6 +1713,35 @@ class TestToolErrorDetail:
         assert "connection.timeout" not in suggestion, suggestion
         assert "_timeout" not in suggestion, suggestion
         assert "300 s" in suggestion
+
+    async def test_a_transfer_timeout_gives_the_setting_in_force(self) -> None:
+        # #784 pre-QA r1: an operator who already raised it can tell which limit fired.
+        call = "SYNO.FileStation.Download/download"
+        exc = self._transfer_error(call, httpx.ReadTimeout(""), 900.0)
+        err = self._structured(await self._call(exc))
+        assert "now 900 s" in err["suggestion"], err
+
+    async def test_another_transfers_timeout_says_what_to_do(self) -> None:
+        # #784 pre-QA r1: the fixed bound alone gave no action.
+        call = "SYNO.Foto.Download/download"
+        err = self._structured(await self._call(self._transfer_error(call, httpx.ReadTimeout(""))))
+        assert "Try again shortly" in err["suggestion"], err
+
+    @pytest.mark.parametrize(
+        "exc",
+        [httpx.ConnectError("refused"), httpx.ConnectTimeout("")],
+        ids=lambda e: type(e).__name__,
+    )
+    async def test_a_transfer_that_never_connected_says_nothing_was_sent(
+        self, exc: httpx.TransportError
+    ) -> None:
+        # #784 pre-QA r1: "dropped during the transfer" and "part of the file may be there"
+        # were both false, and a timeout setting isn't the fix for an unreachable NAS.
+        call = "SYNO.FileStation.Upload/upload"
+        err = self._structured(await self._call(self._transfer_error(call, exc)))
+        suggestion = err["suggestion"]
+        assert "nothing was transferred" in suggestion, suggestion
+        assert "part of the file" not in suggestion and "_timeout" not in suggestion
 
     async def test_a_dropped_transfer_doesnt_name_connection_timeout(self) -> None:
         call = "SYNO.FileStation.Download/download"

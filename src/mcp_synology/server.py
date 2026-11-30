@@ -30,7 +30,7 @@ from mcp_synology.core.auth import (
     credentials_fingerprint,
     resolve_credentials,
 )
-from mcp_synology.core.client import DsmClient, dsm_call_of, is_transfer_error
+from mcp_synology.core.client import DsmClient, dsm_call_of, transfer_timeout_of
 from mcp_synology.core.config import (
     _shown_path,
     config_file_note,
@@ -211,8 +211,8 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
         f"{what} ({detail}).",
         retryable=True,
         suggestion=(
-            _transfer_advice(call or "", timed_out)
-            if is_transfer_error(exc)
+            _transfer_advice(call or "", exc, transfer_wait)
+            if (transfer_wait := transfer_timeout_of(exc)) is not None
             else (
                 "DSM may be busy (e.g. with a very large delete or copy). Try again shortly; "
                 "if this was a change, check whether it applied first. connection.timeout in "
@@ -222,18 +222,25 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     )
 
 
-# File Station transfers with a setting of their own for each wait (#784). Other transfers
-# (Photos' uploads and downloads, a Download Station .torrent upload) wait a fixed 300 s.
+# File Station transfers with a setting of their own for each wait (#784). Photos' uploads,
+# downloads and thumbnails wait a fixed 300 s. A Download Station .torrent upload isn't marked
+# as a transfer: `_guarded_post` reports its network errors as DsmTimeoutError.
 _TRANSFER_SETTINGS = {
     "SYNO.FileStation.Upload/upload": "upload_timeout",
     "SYNO.FileStation.Download/download": "download_timeout",
 }
 
 
-def _transfer_advice(call: str, timed_out: bool) -> str:
+def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
     """Advice for a network error on a file transfer (#784): it waits per step (connecting,
-    sending, receiving, DSM's answer) on its own timeout, never ``connection.timeout``, and an
-    upload may have left part of the file behind."""
+    sending, receiving, DSM's answer) on its own timeout (``wait``), never
+    ``connection.timeout``, and an upload may have left part of the file behind."""
+    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+        # No connection was made, so nothing was sent (#784 pre-QA r1).
+        return (
+            "No connection to DSM was made, so nothing was transferred. Check that the NAS "
+            "is reachable from this machine, then try again."
+        )
     upload = "/upload" in call.lower() or ".Upload" in call
     check = (
         "Before retrying, check what's in the destination folder (list_files for File "
@@ -241,16 +248,20 @@ def _transfer_advice(call: str, timed_out: bool) -> str:
         if upload
         else ""
     )
-    if not timed_out:
+    if not isinstance(exc, httpx.TimeoutException):
         return f"The connection dropped during the transfer. {check}Try again shortly."
     setting = _TRANSFER_SETTINGS.get(call)
     if setting:
         limit = (
-            f"File Station's {setting} setting (300 s by default) bounds each wait of the "
-            "transfer, not the whole transfer: raise it if the NAS is often this slow to answer."
+            f"File Station's {setting} setting (now {wait:g} s; 300 s by default) bounds each "
+            "wait of the transfer, not the whole transfer: raise it if the NAS is often this "
+            "slow to answer."
         )
     else:
-        limit = "Each wait of this transfer is bounded at 300 s, which isn't a setting."
+        limit = (
+            f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
+            "Try again shortly; if it keeps happening, the NAS may be busy."
+        )
     return f"{check}{limit}"
 
 

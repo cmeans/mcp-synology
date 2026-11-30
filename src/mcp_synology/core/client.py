@@ -241,16 +241,23 @@ def dsm_call_of(exc: BaseException) -> str | None:
 _DSM_TRANSFER_ATTR = "mcp_synology_transfer"
 
 
-def mark_transfer_error(exc: BaseException, call: str) -> None:
-    """Record that a network error happened on a file transfer (an upload or a download)
-    and on which call: its timeout is the transfer's own, not ``connection.timeout`` (#784)."""
+def mark_transfer_error(exc: BaseException, call: str, timeout: float) -> None:
+    """Record that a network error happened on a file transfer (an upload or a download),
+    on which call, and the transfer's own timeout, which bounds each of its waits in place of
+    ``connection.timeout`` (#784)."""
     setattr(exc, _DSM_CALL_ATTR, call)
-    setattr(exc, _DSM_TRANSFER_ATTR, True)
+    setattr(exc, _DSM_TRANSFER_ATTR, float(timeout))
 
 
 def is_transfer_error(exc: BaseException) -> bool:
     """Whether ``mark_transfer_error`` marked this network error (#784)."""
-    return getattr(exc, _DSM_TRANSFER_ATTR, False) is True
+    return transfer_timeout_of(exc) is not None
+
+
+def transfer_timeout_of(exc: BaseException) -> float | None:
+    """The timeout ``mark_transfer_error`` recorded for this transfer's error, if any."""
+    value = getattr(exc, _DSM_TRANSFER_ATTR, None)
+    return value if isinstance(value, float) else None
 
 
 def _check_status(resp: httpx.Response, label: str) -> None:
@@ -982,7 +989,7 @@ class DsmClient:
                 timeout=httpx.Timeout(timeout),
             )
         except httpx.TransportError as e:
-            mark_transfer_error(e, f"{api}/{method}")
+            mark_transfer_error(e, f"{api}/{method}", timeout)
             raise
         finally:
             fh.close()
@@ -1189,7 +1196,11 @@ class DsmClient:
                 _is_retry=_is_retry,
             )
         except httpx.TransportError as e:
-            mark_transfer_error(e, f"{api}/{method}")
+            # Only an error with no call recorded is the stream's own: one from a request
+            # made on the way (the re-login after a session error) already names its call,
+            # and its timeout is connection.timeout (#784 pre-QA r1).
+            if dsm_call_of(e) is None:
+                mark_transfer_error(e, f"{api}/{method}", timeout)
             raise
 
     async def _download_binary(
