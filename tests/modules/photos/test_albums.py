@@ -212,6 +212,31 @@ class TestChange:
             out = await photo_album(client, action="rename", album_id=4, name="Trip")
         assert "· no dates · shared (public-view)" in out
 
+    @pytest.mark.parametrize(
+        ("info", "shared", "said"),
+        [
+            # A member as DSM lists one (vdsm DSM 7.1-7.4.1): no public access reads
+            # "members only", as the albums' Shared column does (step 7w).
+            (
+                {"privacy_type": "private", "permission": [{"name": "ann", "role": "view"}]},
+                True,
+                "shared (members only)",
+            ),
+            ({"privacy_type": "private", "permission": []}, True, "shared (private link)"),
+            ({"privacy_type": "private", "permission": []}, False, "not shared"),
+            (
+                {"privacy_type": "public-download", "permission": []},
+                True,
+                "shared (public-download)",
+            ),
+        ],
+    )
+    def test_album_line_sharing(self, info: dict[str, Any], shared: bool, said: str) -> None:
+        from mcp_synology.modules.photos.albums import album_line
+
+        album = {"id": 4, "name": "Trip", "shared": shared, "additional": {"sharing_info": info}}
+        assert album_line(album).endswith(f"· {said}")
+
     @respx.mock
     async def test_set_condition(self) -> None:
         fake = self._fake(type="condition")
