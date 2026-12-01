@@ -86,8 +86,13 @@ def _span(album: dict[str, Any]) -> str:
 def _shared(album: dict[str, Any]) -> str:
     info = (album.get("additional") or {}).get("sharing_info") or {}
     privacy = str(info.get("privacy_type") or "private")
-    if privacy == "private" and not info.get("permission"):
-        # A shared album with a private link: only invited members could use it.
+    if privacy == "private":
+        if info.get("permission"):
+            # Invited members, no public access: DSM says "private" for this too, which
+            # read as "not shared" (0.12.2rc1 live test, step 7w); browse.py's _privacy
+            # uses the same words.
+            return "shared (members only)"
+        # A shared album with a private link and no members.
         return "shared (private link)" if album.get("shared") else "not shared"
     return f"shared ({privacy})"
 
