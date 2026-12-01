@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
+from mcp_synology.core.errors import CLI
+from mcp_synology.core.installer import detect_installer as _detect_installer
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -135,32 +138,6 @@ def _is_newer(latest: str | None, current: str) -> bool:
         return False
     latest_t, current_t = _version_tuple(latest), _version_tuple(current)
     return latest_t is not None and current_t is not None and latest_t > current_t
-
-
-def _detect_installer() -> str | None:
-    """How this copy was installed: ``uv`` (uv tool), ``uvx``, ``pipx`` or None.
-
-    The running interpreter's prefix tells it most reliably (an MCP client may launch
-    the server by full path, so the ``mcp-synology`` on PATH can be another copy).
-    PATH is asked only when this isn't a virtual environment at all, so a plain venv
-    isn't reported as the uv tool copy that happens to be on PATH.
-    """
-    import shutil
-
-    paths = [sys.prefix]
-    if sys.prefix == sys.base_prefix:
-        paths.append(shutil.which(_PYPI_PACKAGE) or "")
-    for path in paths:
-        norm = path.replace("\\", "/").lower()
-        # uvx runs from uv's cache: ~/.cache/uv/archive-v0/… (Linux, macOS) or
-        # …/AppData/Local/uv/cache/archive-v0/… (Windows).
-        if re.search(r"/uv/(?:cache/)?archive-v\d", norm) or "/.cache/uv/" in norm:
-            return "uvx"
-        if "/uv/tools/" in norm:
-            return "uv"
-        if "pipx" in norm:
-            return "pipx"
-    return None
 
 
 def _upgrade_hint() -> str:
@@ -503,6 +480,12 @@ def _do_auto_upgrade() -> bool:
     installer = _detect_installer()
     current = _get_current_version()
 
+    if installer == "uvx":
+        # Nothing is installed: uvx runs the latest release it has (#635 pre-QA r1). A guard:
+        # main.py doesn't call this under uvx, where a stale auto_upgrade flag is ignored.
+        hint = _upgrade_hint()
+        say(f"This copy runs through uvx, so there's nothing installed to upgrade: {hint}.")
+        return False
     if installer == "uv":
         cmd = ["uv", "tool", "install", f"{_PYPI_PACKAGE}@latest"]
     elif installer == "pipx":
@@ -531,6 +514,17 @@ def _do_revert(target_version: str | None = None) -> None:
     """Revert to a specific version or the previously recorded one."""
     state = _load_global_state()
     current = _get_current_version()
+    if _detect_installer() == "uvx":
+        # Nothing is installed to put back: the client's config names what uvx runs
+        # (#635 pre-QA r1, r2).
+        if target_version:
+            _validate_version_string(target_version)
+        version = target_version or "<version>"
+        say(
+            "This copy runs through uvx, so there's nothing installed to revert. To run a given "
+            f"version, name it in your MCP client's config: uvx {_PYPI_PACKAGE}@{version} serve …"
+        )
+        return
 
     prev: str | None
     if target_version:
@@ -539,7 +533,7 @@ def _do_revert(target_version: str | None = None) -> None:
         prev = state.get("previous_version")
         if not prev:
             say("No previous version recorded — nothing to revert to.")
-            say(f"Tip: specify a version explicitly: {_PYPI_PACKAGE} --revert 0.1.0")
+            say(f"Tip: specify a version explicitly: {CLI} --revert 0.1.0")
             return
 
     _validate_version_string(prev)

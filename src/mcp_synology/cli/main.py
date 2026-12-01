@@ -18,10 +18,12 @@ from mcp_synology.cli.version import (
     _get_current_version,
     _load_global_state,
     _save_global_state,
+    _upgrade_hint,
     _with_global_state_lock,
     refresh_update_check,
     update_notice,
 )
+from mcp_synology.core.installer import detect_installer
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]}, invoke_without_command=True)
@@ -61,6 +63,11 @@ def main(
             say(f"You are running the latest version ({current}).")
         ctx.exit()
 
+    if auto_upgrade == "enable" and detect_installer() == "uvx":
+        # Nothing is installed for it to upgrade (#635 pre-QA r2).
+        say(f"This copy runs through uvx, so there's nothing to auto-upgrade: {_upgrade_hint()}.")
+        ctx.exit()
+
     if auto_upgrade is not None:
         with _with_global_state_lock():
             state = _load_global_state()
@@ -85,8 +92,14 @@ def main(
         _save_global_state(state)
 
     # Auto-upgrade check — only on interactive commands, not serve
-    # (serve is launched by Claude Desktop; upgrading mid-launch is risky)
-    if state.get("auto_upgrade") and ctx.invoked_subcommand != "serve":
+    # (serve is launched by Claude Desktop; upgrading mid-launch is risky). Not under uvx,
+    # which has nothing installed: a flag left by a uv tool or pipx copy would only print
+    # that on every run (#635 pre-QA r3).
+    if (
+        state.get("auto_upgrade")
+        and ctx.invoked_subcommand != "serve"
+        and detect_installer() != "uvx"
+    ):
         with _with_global_state_lock():
             fresh = _load_global_state()
             latest = _check_for_update(fresh)

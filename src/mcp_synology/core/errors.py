@@ -8,19 +8,24 @@ from typing import TypeVar
 import httpx
 
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
+from mcp_synology.core.installer import cli_command
 
 # The CLI commands advice names. A config `setup` writes is `<instance_id>.yaml`, which
 # `setup` and `check` don't find on their own (#481), so advice names the file. Only with
 # no config file yet is the bare command right. tests/core/test_cli_advice.py fails on a
 # bare command written out in a message string or an instructions file.
-SETUP_COMMAND = "'mcp-synology setup --config <your config file>'"
-CHECK_COMMAND = "'mcp-synology check --config <your config file>'"
-SETUP_NEW_CONFIG = "'mcp-synology setup'"
+# The command that runs this copy: `uvx mcp-synology` under uvx, where nothing is on PATH
+# (#635). Every command advice names is built from it; tests/core/test_cli_advice.py fails on
+# one written out.
+CLI = cli_command()
+SETUP_COMMAND = f"'{CLI} setup --config <your config file>'"
+CHECK_COMMAND = f"'{CLI} check --config <your config file>'"
+SETUP_NEW_CONFIG = f"'{CLI} setup'"
 # For a message that can't see the config: running on variables alone (the Docker path)
 # there's no file to name, and the bare command works once that shell has the server's
 # variables (a client's `env` block doesn't reach it). SYNOLOGY_HOST alone would send the
 # password over plain HTTP to port 5000.
-CHECK_NO_FILE = "mcp-synology check"
+CHECK_NO_FILE = f"{CLI} check"
 NOT_DSM_HINT = "Is this a Synology DSM address? Check the host, port and https settings."
 NO_FILE_NOTE = (
     "(with no config file, set SYNOLOGY_HOST and SYNOLOGY_HTTPS, and SYNOLOGY_PORT if it "
