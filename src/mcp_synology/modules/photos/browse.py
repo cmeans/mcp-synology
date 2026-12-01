@@ -592,11 +592,19 @@ def _items(entry: dict[str, Any]) -> str:
 
 
 def _privacy(info: dict[str, Any] | None, shared: bool = False) -> str:
-    """The Shared column: the link's privacy, ``private link`` for a shared album that
-    only invited members can open, or ``no``."""
+    """The Shared column: the link's public access (``public-view``, ``public-download``),
+    ``members only`` for a link without public access that invited members can open,
+    ``private link`` for a shared album with neither, or ``no``.
+
+    DSM says ``private`` for both of the middle two; ``permission`` lists the members
+    (vdsm DSM 7.1, 7.2.2, 7.3.2 and 7.4.1). A bare ``private`` read as "not shared" to a
+    model asked whether an album is shared with anyone (0.12.2rc1 live test, step 7w).
+    """
     kind = str((info or {}).get("privacy_type") or "private")
-    if kind != "private" or (info or {}).get("permission"):
+    if kind != "private":
         return kind
+    if (info or {}).get("permission"):
+        return "members only"
     return "private link" if shared else "no"
 
 

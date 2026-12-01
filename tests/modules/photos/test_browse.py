@@ -418,6 +418,28 @@ class TestCollections:
         assert "2020-09-13 – 2024-07-05" in out
 
     @respx.mock
+    async def test_album_shared_with_members_only(self) -> None:
+        """7w: a link with members and no public access lists as `members only`, not a
+        bare `private` (the sharing_info shape vdsm DSM 7.1-7.4.1 lists for one)."""
+        albums = captured("album-list")
+        entry = albums["list"][0]
+        entry["shared"] = True
+        entry.setdefault("additional", {})["sharing_info"] = {
+            "enable_password": False,
+            "expiration": 0,
+            "is_expired": False,
+            "permission": [_MEMBER],
+            "privacy_type": "private",
+            "type": "album",
+        }
+        install(FakePhotos().on("SYNO.Foto.Browse.Album", "list", 2, albums))
+        client = make_client()
+        async with client:
+            out = await list_photo_collections(client, type="album")
+        row = next(line for line in out.splitlines() if line.split()[:1] == [str(entry["id"])])
+        assert "members only" in row, out
+
+    @respx.mock
     async def test_people_hidden_and_unnamed(self) -> None:
         people = captured("person-list", PEOPLE)
         people["list"][1].update(name="", show=False)
@@ -859,12 +881,28 @@ class TestGetPhoto:
         assert _error(exc)["param"] == "ids"
 
 
-def test_privacy_column() -> None:
+# A member as DSM lists it in an album's sharing_info (vdsm DSM 7.1-7.4.1, 2026-12-01).
+_MEMBER = {"db_id": 2, "id": 1027, "name": "mcptest", "role": "view", "type": "user"}
+
+
+@pytest.mark.parametrize(
+    ("info", "shared", "column"),
+    [
+        ({"privacy_type": "public-view", "permission": []}, True, "public-view"),
+        ({"privacy_type": "public-view", "permission": [_MEMBER]}, True, "public-view"),
+        ({"privacy_type": "public-download", "permission": []}, True, "public-download"),
+        # 7w: DSM says "private" for a members-only link too; "private" alone read as
+        # "not shared" to a model.
+        ({"privacy_type": "private", "permission": [_MEMBER]}, True, "members only"),
+        ({"privacy_type": "private", "permission": []}, True, "private link"),
+        ({"privacy_type": "private", "permission": []}, False, "no"),
+        (None, False, "no"),
+    ],
+)
+def test_privacy_column(info: dict[str, Any] | None, shared: bool, column: str) -> None:
     from mcp_synology.modules.photos.browse import _privacy
 
-    assert _privacy({"privacy_type": "public-view"}) == "public-view"
-    assert _privacy({"privacy_type": "private"}, shared=True) == "private link"
-    assert _privacy(None) == "no"
+    assert _privacy(info, shared) == column
 
 
 def test_collection_item_counts_separate_thousands() -> None:
