@@ -2757,8 +2757,8 @@ class TestInstructionComments:
 # +338 by #633: SERVER IDENTITY says how to choose between connections (a name fitting several,
 # a default or preference from the user's own instructions, the only connection, else ask)
 # instead of "Only use these tools when the user refers to".
-# +124: photo_share_link's description says every action changes sharing and where to read
-# it (list_photo_collections type=album's Shared column): v18 live test step 7w.
+# +124 by #802 (0.12.2rc1 live test, step 7w): photo_share_link's description says every
+# action changes sharing and where to read it (list_photo_collections' Shared column).
 PAYLOAD_BUDGET_CHARS = 63_836
 
 
