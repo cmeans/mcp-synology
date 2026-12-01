@@ -553,7 +553,9 @@ Album 9: Trip 2024 · normal · 2 item(s) · 2024-07-04 – 2024-07-06 · not sh
 > Share a Synology Photos album by link, change the link's public access, password, expiry and
 > members, or stop sharing. A password or an expiry needs public view or download: Photos drops them
 > on a link without public access, so they're refused there. Stopping keeps the link, and sharing
-> again brings it back with its settings reset. Personal space albums only.
+> again brings it back with its settings reset. Personal space albums only. Every action changes
+> sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared
+> column).
 
 **Parameters:**
 
@@ -588,6 +590,7 @@ Album 9 Trip 2024 is shared.
 - `Album.get` with `additional: ["sharing_info"]` reads the current state (`privacy_type`, `enable_password`, `expiration`, `is_expired`, `sharing_link`).
 - **A password or an expiry needs public access (#348).** On a link with public `none`, members-only links included, Photos answers `update` with success and drops `password` and `expiration` (`enable_password` stays false, `expiration` 0); turning public access off (`public: none`) clears both, and turning it back on doesn't restore them. Setting public access and the expiry in the same call works. Verified on vdsm DSM 7.1 (Photos 1.3.4), 7.2.2, 7.3.2 and 7.4.1 (Photos 1.9.1). So the tool refuses a password or an expiry (not `""` or `never`) when the link's public access after the call would be `none` (a fresh `share` starts at `none`), with `invalid_parameter` and the suggestion to pass `public=view` or `download` with it. Turning public access off says what it cleared: `Note: turning public access off also cleared the link's expiry and password (Photos does this); set them again together with public.`, read from the link before and after the call.
 - Shared Space folder links (`SYNO.FotoTeam.Sharing.FolderPermission`) are out of scope for now (open item 3).
+- **The description says where to read sharing.** The tool has no read action: `share` with no settings turns the link on. In the 0.12.2rc1 live test, a model asked "is it shared with anyone now?" called `share` to find out, and turned an album's link back on. So the description says every action changes sharing and points at `list_photo_collections type=album`'s Shared column, which shows only whether the album is shared and its public access. Members, password and expiry aren't shown anywhere in the read tier yet.
 
 ---
 
