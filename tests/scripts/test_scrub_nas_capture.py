@@ -839,6 +839,11 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
      ('rtsp://admin:pa"ss@cam.example.net/live', "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ("rtsp://admin:pa\\ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ("rtsp://u:p@w/x@h:554/s", "rtsp://fakeuser:fakepass@h:554/s"),
+     ("-rtsp://jdoe:S3cretPw@cam.local/s", "-rtsp://fakeuser:fakepass@cam.local/s"),
+     ("1.rtsp://jdoe:S3cretPw@cam.local/s", "1.rtsp://fakeuser:fakepass@cam.local/s"),
+     ("x=+rtsp://jdoe:S3cretPw@cam.local/s", "x=+rtsp://fakeuser:fakepass@cam.local/s"),
+     ("\u00fc-rtsp://jdoe:S3cretPw@cam.local/s", "\u00fc-rtsp://fakeuser:fakepass@cam.local/s"),
+     ("http://h/v?user=jdoe&pwd=ab\"TailSecret&x=1", "http://h/v?user=FAKE&pwd=FAKE&x=1"),
      ("rtsp://jdoe:pa://ss@cam.local/s", "rtsp://fakeuser:fakepass@cam.local/s"),
      ("log jane.doe@corp.com_2026.log", "log user@example.com_2026.log"),
      ("to jane@corp.com-x", "to user@example.com-x"),
@@ -1107,7 +1112,11 @@ def test_main_reports_an_unwritable_output(
     assert capsys.readouterr().err.startswith("Nothing written:")
 
 
-@pytest.mark.parametrize("token", ["a" * 40_000, "0123456789abcdef" * 2_500, "x@" + "a." * 20_000])
+@pytest.mark.parametrize(
+    "token",
+    ["a" * 40_000, "0123456789abcdef" * 2_500, "x@" + "a." * 20_000, "a_" * 20_000,
+     "a\u00e9" * 20_000, "?" + "pass" * 30_000],
+)  # fmt: skip
 def test_a_long_token_is_scanned_in_linear_time(sc: ModuleType, token: str) -> None:
     """QA r2: LOGIN's scheme had no left edge, so a run of letters was rescanned from each."""
     start = time.perf_counter()
@@ -1150,14 +1159,25 @@ def test_a_problem_is_located_where_check_looked(
     raw["admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1"] = _ss("HomeMode", "GetInfo", {})
     where = sc._locator(sc.scrub(raw))
     assert where("Mode") == " (in admin:extra0, key desc)"
-    assert where("10.0.0.1", re.compile(r"(?<![\d.])10\.0\.0\.1(?!\.?\d)")) == ""
+    holds = lambda ip: lambda v: ip in [a for _, _, a in sc._private_ips(v)]  # noqa: E731
+    assert sc._locator(raw)("10.0.0.1", holds("10.0.0.1")) == ""  # 10.0.0.15 isn't it
+
+
+def test_an_address_inside_a_longer_run_is_located(sc: ModuleType) -> None:
+    raw = {"admin:SYNO.X.get.v1": _ss("Info", "GetInfo", {"note": "via 10.0.0.6.1"})}
+    raw["admin:SYNO.X.get.v1"]["request"] = {"api": "SYNO.X", "method": "get"}
+    (line,) = [p for p in sc.check(raw, locate=True) if p.startswith("private IP")]
+    assert line == "private IP 10.0.0.6 (in admin:SYNO.X.get.v1, key note)"
 
 
 @pytest.mark.parametrize(
     "content",
     ['{"a:x": {"request": "oops"}}', '{"a:x": {"request": ["x"]}}',
-     '{"a:SYNO.Core.Share.list.v1": {"request": {"api": "SYNO.Core.Share"}, '
-     '"reply": {"success": true, "data": {"shares": [{"name": "s", "desc": ["x"]}]}}}}',
+     '{"admin:SYNO.Core.Share.list.v1": {"request": {"api": "SYNO.Core.Share", '
+     '"method": "list"}, "reply": {"success": true, "data": {"shares": '
+     '[{"name": "s", "desc": ["x"]}]}}}}',
+     '{"admin:SYNO.Core.Share.get.v1": {"request": {"api": "SYNO.Core.Share", '
+     '"method": "get", "name": "\\"abc"}, "reply": {"success": true, "data": {}}}}',
      '{"a:x": {"request": {}, "reply": ' + "[" * 100_000 + "]" * 100_000 + "}}"],
 )  # fmt: skip
 def test_main_refuses_a_malformed_capture_with_exit_2(
@@ -1166,8 +1186,22 @@ def test_main_refuses_a_malformed_capture_with_exit_2(
     src, out = tmp_path / "raw.json", tmp_path / "out.json"
     src.write_text(content, encoding="utf-8")
     assert sc.main([str(src), str(out)]) in (1, 2)  # refused, never a traceback
-    assert capsys.readouterr().err.startswith(("Nothing written:", "Still looks real"))
+    err = capsys.readouterr().err
+    assert err.startswith(("Nothing written:", "Still looks real")), err
     assert not out.exists()
+
+
+def test_a_shape_error_says_malformed(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    entry = {
+        "request": {"api": "SYNO.Core.Share", "method": "list"},
+        "reply": {"success": True, "data": {"shares": [{"name": "s", "desc": ["x"]}]}},
+    }
+    src.write_text(json.dumps({"admin:SYNO.Core.Share.list.v1": entry}), encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 2
+    assert capsys.readouterr().err.startswith("Nothing written: malformed capture")
 
 
 def test_main_wont_overwrite_the_raw_capture(
@@ -1186,3 +1220,71 @@ def test_a_camera_name_touching_a_non_ascii_letter_is_left_and_reported(sc: Modu
     out = sc.scrub(raw)
     assert out["admin:extra0"]["reply"]["data"]["log"][0]["desc"] == "Gartené x"
     assert [p for p in sc.check(out, sc.raw_names(raw), ["Garten"]) if "camera name left" in p]
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        # an account and a fake's name, and a share and a fake's name
+        ["jdoe:SYNO.X.get.v1", "user01:SYNO.X.get.v1"],
+        ["admin:SYNO.X.get.v1:" + json.dumps({"path": "/photo/a"}),
+         "admin:SYNO.X.get.v1:" + json.dumps({"path": "/share01/a"})],
+    ],
+)  # fmt: skip
+def test_labels_that_a_rename_would_merge_are_refused(sc: ModuleType, labels: list[str]) -> None:
+    raw = {label: _ss("Info", "GetInfo", {}) for label in labels}
+    raw["admin:SYNO.Core.Share.list.v1"] = {
+        "request": {"api": "SYNO.Core.Share", "method": "list"},
+        "reply": {"success": True, "data": {"shares": [{"name": "photo"}]}},
+    }
+    raw["admin:SYNO.SurveillanceStation.Log.List.v1"] = _ss(
+        "Log", "List", {"log": [{"user_name": "jdoe"}]}
+    )
+    with pytest.raises(sc.ScrubRefusedError):
+        sc.scrub(raw)
+
+
+@pytest.mark.parametrize("name", ["Preset 01", "FAKE01", "Device 01", "SSID01", "NAS01",
+                                  "Description 01", "user01"])  # fmt: skip
+def test_a_camera_named_like_another_fake_is_refused(sc: ModuleType, name: str) -> None:
+    with pytest.raises(sc.UnscrubbableCameraError):
+        sc.scrub(_one_camera(name, _ss("Info", "GetInfo", {})))
+
+
+def test_problem_lines_write_control_characters_visibly(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A value echoed in a problem line can't write a line or a terminal escape of its own."""
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    label = "ja\x1b[2Kne\nout.json: 3 captures scrubbed:SYNO.X.get.v1"
+    src.write_text(json.dumps({label: _ss("Info", "GetInfo", {})}), encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "\x1b" not in err
+    assert "ja\\x1b[2Kne\\nout.json" in err
+    assert not [line for line in err.splitlines() if line.startswith("out.json")]
+
+
+def test_check_takes_a_share_name_that_isnt_json_as_written(sc: ModuleType) -> None:
+    entry = {
+        "request": {"api": "SYNO.Core.Share", "method": "get", "name": '"abc'},
+        "reply": {"success": True, "data": {}},
+    }
+    assert sc.check({"admin:SYNO.Core.Share.get.v1": entry}) == [
+        'share in admin:SYNO.Core.Share.get.v1: "abc'
+    ]
+
+
+def test_check_locates_an_address_by_the_search_that_found_it(sc: ModuleType) -> None:
+    """Not in 110.0.0.1, which holds the text 10.0.0.1 but no address."""
+    raw = {
+        "admin:SYNO.X.a.v1": {
+            "request": {"api": "SYNO.X", "method": "a"},
+            "reply": {"n": "110.0.0.1"},
+        },
+        "admin:SYNO.X.b.v1": {
+            "request": {"api": "SYNO.X", "method": "b"},
+            "reply": {"n": "10.0.0.1"},
+        },
+    }
+    assert sc.check(raw, locate=True) == ["private IP 10.0.0.1 (in admin:SYNO.X.b.v1, key n)"]
