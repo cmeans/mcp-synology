@@ -4,10 +4,17 @@ Captures from the maintainer's own NAS become test fixtures and spec examples, s
 must not carry anything that identifies that NAS or its contents. This replaces, with
 recognizable fakes of the same shape (the same fake everywhere a value appears):
 
-- identifiers in fields named like ``serial``, ``unique_key`` or ``mac``/``macs``, and
-  credentials in fields named like a password, passphrase, secret, token, auth key or API
-  key, or ``camPath`` (a camera's stream URL, which can hold its login) (strings, or lists
-  of strings): ``FAKE`` padded with digits;
+- identifiers in fields named like ``serial``, ``unique_key``, ``mac``/``macs`` or
+  ``macAddr``, and credentials in fields named like a password, passphrase, secret, token,
+  auth key, API key or license key, or ``camPath`` (a camera's stream URL, which can hold
+  its login) (strings, numbers, or lists of them): ``FAKE`` padded with digits;
+- the login in any URL (``rtsp://<user>:<password>@``; a password may hold an ``@``, ``/``,
+  space, quote or backslash, though not a ``?``), whatever field holds it:
+  ``fakeuser:fakepass@``; a query-string value under a key holding a credential word
+  (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``): ``FAKE``; and
+  email addresses: ``user@example.com``. Each is
+  matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
+  and the hostname, never in JSON text, where an escape (``\\n``) would hide them;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
@@ -26,33 +33,46 @@ Surveillance Station captures (#238) add:
 
 - camera names, from ``Camera List`` (``newName``, ``id``) and ``ThirdParty.Camera List``
   (``name``, ``camId``), plus ``--camera``: ``Camera N``, numbered by each camera's lowest
-  ID, in one pass wherever no letter or digit touches them, in string values and the
-  parameters of capture labels (log text, recording folders and file names), never in a
-  key, an ``api`` or ``method`` value, or a label's API part;
+  ID, in one pass wherever no letter or digit touches them (as written, and in Unicode's
+  composed and decomposed forms), in string values and the parameters of capture labels
+  (log text, recording folders and file names), never in a key, an ``api`` or ``method``
+  value, or a label's API part. A camera named ``Camera``, only digits or a word DSM writes
+  into file names (``FILE_WORDS``) is refused: those are words of the fakes or of DSM's own
+  text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
-  also as a whole word in any such string (``SYSTEM`` and the factory login ``admin`` stay);
+  also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
+  the factory login ``admin`` stay);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
-  ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``: ``Device NN``, other values
-  ``FAKENN`` or the phone's number); unset values (an empty string, 0) stay unset;
+  ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``, nested values too: names
+  ``Device NN``, other text ``FAKENN``, numbers the phone's number); unset values (an empty
+  string, 0) stay unset;
 - license keys other than ``default`` (``License Load``): ``FAKE`` padded with digits;
 - PTZ preset names: ``Preset NN``.
 
 ``check()`` also fails closed on Surveillance Station replies: in any name-like field
 (``NAMEISH``, a recording's ``comment`` included), once the fakes (``FAKE_MARK``) and DSM's
-own words (``DSM_NAMES``) are taken out, no word may be left but the few DSM writes into
-file names (``FILE_WORDS``). So a field a newer version adds, or a real name beside a
-fake, is reported rather than written. Still not handled: public IP addresses and DDNS or
-QuickConnect names (#805), and a name only in free text that no rule reads (a deleted
-camera's: pass it as ``--camera``).
+own words (``DSM_NAMES``) are taken out, no word in any script may be left but the few DSM
+writes into file names (``FILE_WORDS``), nor a number of three digits or more in a field
+that holds nothing else. So a field a newer version adds, or a real name beside a fake, is
+reported rather than written. It also reports any URL login, URL query credential or email
+address that isn't the fake, a number under a credential key, any value of a Home Mode
+phone that isn't a fake or unset, and a capture label's account that isn't a role
+(``LABEL_ROLES``) or a fake. Still not handled: public IP
+addresses and DDNS or QuickConnect names (#805), and a name only in free text that no rule
+reads (a deleted camera's: pass it as ``--camera``).
 
 Run it on every real-NAS capture before writing it under ``tests/``, as
 ``<name>-realnas.json``: the guard test checks every file named that way, and fails on
 any fixture that names a real Synology model without it. ``check()`` (used by
 ``tests/scripts/test_scrub_nas_capture.py`` on every real-NAS fixture) fails on anything
-that still looks real; given the raw names it also proves none of them is left.
+that still looks real. Given the raw names (``raw_names()``), it also reports any of them
+left as a whole word; given the raw camera names, any camera name of four characters or
+more left anywhere in a value, even inside a longer word (``GarageCam``, which scrub
+leaves), so such a file isn't written. An account name inside a longer word (``jdoe2``)
+isn't reported: it's another word.
 
-    python scripts/scrub_nas_capture.py RAW.json OUT.json [--share NAME ...] [--hostname H]
-        [--camera NAME ...]
+    python scripts/scrub_nas_capture.py RAW.json OUT.json [--share NAME]... [--hostname H]...
+        [--camera NAME]...
 """
 
 from __future__ import annotations
@@ -61,29 +81,66 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+# Each kind's edges: what can't touch it for the match to be that value. Not \b, which
+# doesn't hold between "_" or a letter and a digit (cam_10.0.0.5, vol_<uuid>).
+UUID_STD_EDGES = (r"(?<![0-9A-Fa-f])", r"(?![0-9A-Fa-f])")
+UUID_LVM_EDGES = (r"(?<![0-9A-Za-z])", r"(?![0-9A-Za-z])")
+# An address isn't part of a longer number (110.0.0.1, 10.0.0.1.5), but a "." or "-"
+# before it is only punctuation (host.10.0.0.5, Connecting...10.0.0.5).
+IP_EDGES = (r"(?<!\d)(?<!\d\.)", r"(?!\.?\d)")
 UUID_STD = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+    UUID_STD_EDGES[0]
+    + r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    + UUID_STD_EDGES[1]
 )
-UUID_LVM = re.compile(r"\b[0-9A-Za-z]{6}(?:-[0-9A-Za-z]{4}){5}-[0-9A-Za-z]{6}\b")
+UUID_LVM = re.compile(
+    UUID_LVM_EDGES[0] + r"[0-9A-Za-z]{6}(?:-[0-9A-Za-z]{4}){5}-[0-9A-Za-z]{6}" + UUID_LVM_EDGES[1]
+)
 PRIVATE_IP = re.compile(
-    r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
-    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b"
+    IP_EDGES[0] + r"(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
+    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}" + IP_EDGES[1]
 )
 ID_KEY = re.compile(
-    r"serial|unique_key|^macs?$|_macs?$|^mac_|^campath$|passw|pwd|secret|passphrase|token"
-    r"|auth_?key|api_?key",
+    r"serial|unique_key|^macs?$|_macs?$|^mac_|mac_?addr|^campath$|passw|pwd|secret|passphrase"
+    r"|token|auth_?key|api_?key|licen[cs]e_?key",
     re.IGNORECASE,
 )
 LABEL_NAME = re.compile(r'"name": "\\"(.*?)\\""')
 SS = "SYNO.SurveillanceStation."
 USER_KEYS = {"user_name", "userName"}
 KEPT_USERS = {"SYSTEM", "admin"}
+# A capture label is <account>:<api>...: captures are labeled by role, never by login name.
+LABEL_ROLES = {"admin", "user"}
+# A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
+# host is never read as an email address's domain.
+# A login runs to the @ before the host: the first @ followed by a host with no @ in it,
+# so a password may hold an @, a /, a space, a quote or a backslash (all malformed unless
+# percent-encoded, but a hand-typed camera URL can have them). It can't hold a ? (the
+# query, where an email address would otherwise take the URL's host as its login) or
+# reach past 256 characters or into another URL.
+LOGIN = re.compile(
+    r"(?P<scheme>[A-Za-z][\w+.-]*://)(?P<login>(?:(?!://)[^?\n]){1,256}?)"
+    r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
+    r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])"
+)
+FAKE_LOGINS = {"fakeuser", "fakeuser:fakepass"}
+FAKE_EMAIL = "user@example.com"
+# A credential in a URL's query string (?user=...&pwd=...), as MJPEG-over-HTTP cameras take
+# it, whatever field holds the URL.
+# A key holding a credential word anywhere (loginpas, user_pwd, psw, account); the value
+# runs to the next item, spaces and quotes included.
+QUERY_CREDENTIAL = re.compile(
+    r"(?P<key>[?&;][^=&#\s?;]*?(?:pass|pwd|psw|pas|user|usr|login|account|token|secret|auth"
+    r"|key|sid)[^=&#\s?;]*=)(?P<value>[^&#\n]+)",
+    re.IGNORECASE,
+)
 
 FAKE_UUID_STD = re.compile(r"^00000000-0000-4000-8000-\d{12}$")
 FAKE_UUID_LVM = re.compile(r"^FAKE00(?:-0000){5}-\d{6}$")
@@ -91,6 +148,10 @@ FAKE_SHARE = re.compile(r"^share\d{2}$")
 FAKE_HOSTS = {"NAS01", "VirtualDSM"}
 FAKE_CAMERA = re.compile(r"^Camera \d+$")
 FAKE_USER = re.compile(r"^user\d{2,}$")
+FAKE_ID = re.compile(r"FAKE\d+")
+FAKE_DESC = re.compile(r"Description \d{2,}")
+FAKE_PRESET = re.compile(r"Preset \d{2,}")
+FAKE_DEVICE = re.compile(r"Device \d{2,}")
 FAKE_GEO = (12.3456, 65.4321)
 # What check() accepts in a Surveillance Station reply's name-like field: once its fakes and
 # DSM's own words are taken out, no word may be left but the few DSM writes into file names.
@@ -106,7 +167,20 @@ DSM_NAMES = re.compile(r"\b(?:SYSTEM|admin|Local host|DiskStation)\b")
 # Words DSM itself writes into recording and snapshot file names (20261201PM/<camera>-...-7.mp4,
 # <camera>-...-Cam-4-Type-0.jpg).
 FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov"}
+# A word is a run of Unicode letters, in any script: a name in Cyrillic or Han is one too.
+WORD = re.compile(r"[^\W\d_]+")
+# A number that could be a phone's or a numeric name, in a field that holds nothing else.
+NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
+# check() looks for a camera name this long anywhere in a value, a shorter one only as a
+# word ("Cam" is in DSM's own "Camera").
+CAMERA_ANYWHERE = 4
+# Camera names that can't be scrubbed: words of the fakes and of DSM's own text.
+UNSCRUBBABLE_CAMERA = re.compile(r"\d+|Camera")
 UNKNOWN_SHARE = re.compile(r"^no-such-")
+
+
+class UnscrubbableCameraError(ValueError):
+    """A camera's name is a word the fakes or DSM's own text use."""
 
 
 def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
@@ -118,13 +192,37 @@ def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
     return fn(key, o)
 
 
+def _map_strings(o: Any, fn: Callable[[str], str]) -> Any:
+    """Rebuild ``o`` with ``fn`` applied to every string in it, dict keys included."""
+    if isinstance(o, dict):
+        return {fn(k): _map_strings(v, fn) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_map_strings(x, fn) for x in o]
+    return fn(o) if isinstance(o, str) else o
+
+
+def _strings(o: Any) -> list[str]:
+    """Every string in ``o``, dict keys included, decoded (as they'd be written to JSON)."""
+    found: list[str] = []
+
+    def note(s: str) -> str:
+        found.append(s)
+        return s
+
+    _map_strings(o, note)
+    return found
+
+
+def _fake_login(m: re.Match[str]) -> str:
+    if m["email"]:
+        return FAKE_EMAIL
+    return m["scheme"] + ("fakeuser:fakepass@" if ":" in m["login"] else "fakeuser@")
+
+
 def _share_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for entry in data.values():
-        req, reply = entry.get("request", {}), entry.get("reply", {})
-        is_list = req.get("api") == "SYNO.Core.Share" and req.get("method") == "list"
-        if is_list and reply.get("success"):
-            out.extend(reply.get("data", {}).get("shares", []))
+    for reply in _replies(data, "SYNO.Core.Share", "list"):
+        out.extend(s for s in reply.get("shares") or [] if isinstance(s, dict))
     return out
 
 
@@ -162,6 +260,8 @@ def _cameras(data: dict[str, Any]) -> dict[str, int]:
     for api, key in ((SS + "Camera", "newName"), (SS + "ThirdParty.Camera", "name")):
         for reply in _replies(data, api, "List"):
             for cam in reply.get("cameras") or []:
+                if not isinstance(cam, dict):
+                    continue
                 # Camera List says "id"; ThirdParty.Camera List says "camId".
                 name, cid = cam.get(key), cam.get("id", cam.get("camId"))
                 if isinstance(cid, str) and cid.isascii() and cid.isdigit():
@@ -186,8 +286,14 @@ def _users(data: dict[str, Any]) -> set[str]:
     return users - KEPT_USERS - {u for u in users if FAKE_USER.match(u)}
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _home_mode_private(home: dict[str, Any]) -> list[tuple[str, str]]:
-    """Home Mode's set Wi-Fi network, location and phones, as (kind, value) pairs."""
+    """Home Mode's set Wi-Fi network, location and phones, as (kind, value) pairs: a
+    phone's name as ``Home Mode device``, and any other value of it, at any depth, that
+    isn't a fake or unset as ``Home Mode device value``."""
     found: list[tuple[str, str]] = []
     ssid = home.get("wifi_ssid")
     if isinstance(ssid, str) and ssid and ssid != "SSID01":
@@ -195,11 +301,21 @@ def _home_mode_private(home: dict[str, Any]) -> list[tuple[str, str]]:
     lat, lng = home.get("geo_lat"), home.get("geo_lng")
     if (lat or lng) and (lat, lng) != FAKE_GEO:
         found.append(("location", f"{lat},{lng}"))
-    for phone in home.get("geo_mobiles") or []:
-        if isinstance(phone, dict):
-            name = phone.get("name")
-            if isinstance(name, str) and name and not name.startswith("Device "):
-                found.append(("Home Mode device", name))
+    phones = home.get("geo_mobiles")
+    for i, phone in enumerate(phones if isinstance(phones, list) else [], 1):
+
+        def note(key: str, value: Any, i: int = i) -> Any:
+            if key == "name" and isinstance(value, str):
+                if value and not FAKE_DEVICE.fullmatch(value):
+                    found.append(("Home Mode device", value))
+            elif isinstance(value, str):
+                if value and not FAKE_ID.fullmatch(value):
+                    found.append(("Home Mode device value", f"{key}={value}"))
+            elif _is_number(value) and value not in (0, i):
+                found.append(("Home Mode device value", f"{key}={value}"))
+            return value
+
+        _walk(phone, note)
     return found
 
 
@@ -209,7 +325,7 @@ def _presets_and_keys(data: dict[str, Any]) -> set[str]:
     for ptz in _replies(data, SS + "PTZ"):
         for preset in ptz.get("presets") or []:
             name = preset.get("name") if isinstance(preset, dict) else None
-            if isinstance(name, str) and name.strip() and not name.startswith("Preset "):
+            if isinstance(name, str) and name.strip() and not FAKE_PRESET.fullmatch(name):
                 found.add(name)
 
     def note(key: str, value: Any) -> Any:
@@ -219,7 +335,7 @@ def _presets_and_keys(data: dict[str, Any]) -> set[str]:
 
     for reply in _replies(data, SS + "License"):
         _walk(reply, note)
-    return {v for v in found if not v.startswith("FAKE")}
+    return {v for v in found if not FAKE_ID.fullmatch(v)}
 
 
 def raw_names(data: dict[str, Any]) -> set[str]:
@@ -243,7 +359,9 @@ def raw_names(data: dict[str, Any]) -> set[str]:
         value
         for reply in _replies(data, SS + "HomeMode")
         for kind, value in _home_mode_private(reply)
-        if kind != "location"  # numbers: check() reports the pair itself
+        # A location and a phone's other values: check() reports them itself (searched for
+        # as text, a phone's "1" would match every 1 in the file).
+        if kind not in ("location", "Home Mode device value")
     ]
     return (
         {s["name"] for s in entries if s.get("name")}
@@ -256,6 +374,18 @@ def raw_names(data: dict[str, Any]) -> set[str]:
     )
 
 
+def _fake_phone(i: int) -> Callable[[str, Any], Any]:
+    """The fakes for Home Mode's ``i``-th phone, at any depth: a name ``Device NN``, other
+    text ``FAKENN``, a number ``i``; unset values (an empty string, 0) stay unset."""
+
+    def on_value(key: str, value: Any) -> Any:
+        if isinstance(value, str) and value:
+            return f"Device {i:02d}" if key == "name" else f"FAKE{i:02d}"
+        return i if _is_number(value) and value else value
+
+    return on_value
+
+
 def _scrub_surveillance(data: dict[str, Any]) -> None:
     """Fake Home Mode's network, location and phones, PTZ preset names and license keys."""
     for home in _replies(data, SS + "HomeMode"):
@@ -263,15 +393,9 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
             home["wifi_ssid"] = "SSID01"
         if home.get("geo_lat") or home.get("geo_lng"):
             home["geo_lat"], home["geo_lng"] = FAKE_GEO
-        for i, phone in enumerate(home.get("geo_mobiles") or [], 1):
-            if isinstance(phone, dict):
-                for key, value in phone.items():
-                    if key == "name" and isinstance(value, str) and value:
-                        phone[key] = f"Device {i:02d}"
-                    elif isinstance(value, str) and value:
-                        phone[key] = f"FAKE{i:02d}"
-                    elif isinstance(value, int) and not isinstance(value, bool) and value:
-                        phone[key] = i
+        phones = home.get("geo_mobiles")
+        if isinstance(phones, list):
+            home["geo_mobiles"] = [_walk(p, _fake_phone(i)) for i, p in enumerate(phones, 1)]
     for ptz in _replies(data, SS + "PTZ"):
         for i, preset in enumerate(ptz.get("presets") or [], 1):
             if isinstance(preset, dict) and isinstance(preset.get("name"), str):
@@ -291,11 +415,17 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
 
 def _forms(old: str, new: str) -> list[tuple[str, str]]:
     """``old`` and ``new`` as written plainly and at each level of JSON escaping a value can
-    sit at (a JSON-quoted request parameter, and that parameter inside a capture label)."""
-    pairs = [(old, new)]
-    for _ in range(2):
-        old, new = json.dumps(old)[1:-1], json.dumps(new)[1:-1]
-        pairs.append((old, new))
+    sit at (a JSON-quoted request parameter, and that parameter inside a capture label),
+    as written and in Unicode's composed (NFC) and decomposed (NFD) forms."""
+    pairs = []
+    for written in dict.fromkeys(
+        [old, unicodedata.normalize("NFC", old), unicodedata.normalize("NFD", old)]
+    ):
+        o, n = written, new
+        pairs.append((o, n))
+        for _ in range(2):
+            o, n = json.dumps(o)[1:-1], json.dumps(n)[1:-1]
+            pairs.append((o, n))
     return list(dict.fromkeys(pairs))
 
 
@@ -328,9 +458,13 @@ def _rename(
         return fix(value) if isinstance(value, str) and key not in ("api", "method") else value
 
     def fix_label(label: str) -> str:
-        # A label is <account>:<api>.<method>.v<N>[:<params>]; only the params are data.
+        # A label is <account>:<api>.<method>.v<N>[:<params>]: the account and the params
+        # are data, the API part isn't.
         head, sep, params = label.partition(":{")
-        return head + sep + fix(params) if sep else label
+        account, colon, api = head.partition(":")
+        if colon:
+            head = user_map.get(account, account) + colon + api
+        return head + sep + fix(params)
 
     return {fix_label(label): _walk(entry, on_value) for label, entry in data.items()}
 
@@ -349,6 +483,18 @@ def scrub(
     desc_map = {d: f"Description {i:02d}" for i, d in enumerate(descs, 1)}
     hosts = sorted(_hostnames(data) | set(hostnames), key=len, reverse=True)
     by_id = _cameras(data)
+    refused = sorted(
+        n
+        for n in set(by_id) | set(cameras)
+        if UNSCRUBBABLE_CAMERA.fullmatch(n) or re.sub(r"\d+$", "", n) in FILE_WORDS
+    )
+    if refused:
+        raise UnscrubbableCameraError(
+            f"camera names {refused} can't be scrubbed: 'Camera', numbers and the words DSM"
+            " writes into file names are words of the fakes or of DSM's own text, so replacing"
+            " them would garble the file. Rename the camera in Surveillance Station and"
+            " capture again."
+        )
     extra = sorted(set(cameras) - set(by_id))
     cam_order = sorted(by_id, key=lambda n: (by_id[n], n)) + extra
     # A camera already named like a fake keeps its name, and its number isn't reused.
@@ -360,40 +506,53 @@ def scrub(
     ids: dict[str, str] = {}
 
     def on_scalar(key: str, value: Any) -> Any:
-        if isinstance(value, str) and value.strip() and ID_KEY.search(key):
+        is_text = isinstance(value, str) and value.strip()
+        if (is_text or (_is_number(value) and value)) and ID_KEY.search(key):
             if value not in ids:
-                ids[value] = "FAKE" + str(len(ids) + 1).zfill(max(len(value) - 4, 2))
+                width = max(len(str(value)) - 4, 2)
+                ids[value] = "FAKE" + str(len(ids) + 1).zfill(width)
             return ids[value]
         return value
 
     data = _walk(data, on_scalar)
+    # Descriptions: only in the share entries, so a value that merely equals one elsewhere
+    # (DSM names a USB share after the stick's vendor) is left alone. Before the renames,
+    # which could rewrite a camera's name inside one.
+    for s in _share_entries(data):
+        if s.get("desc"):
+            s["desc"] = desc_map[s["desc"]]
     _scrub_surveillance(data)
     data = _rename(data, cam_map, user_map)
-    # Descriptions: only in the share entries, so a value that merely equals one elsewhere
-    # (DSM names a USB share after the stick's vendor) is left alone.
-    for entry in data.values():
-        req, reply = entry.get("request", {}), entry.get("reply", {})
-        if req.get("api") == "SYNO.Core.Share" and req.get("method") == "list":
-            for s in reply.get("data", {}).get("shares", []) if reply.get("success") else []:
-                if s.get("desc"):
-                    s["desc"] = desc_map[s["desc"]]
 
-    text = json.dumps(data, sort_keys=True)
+    # Addresses, UUIDs, logins and host names: matched in each decoded string (keys and
+    # capture labels too), never in JSON text, where an escape (\n) would put a letter
+    # right before them.
+    strings = _strings(data)
     replacements: dict[str, str] = {}
-    for m in sorted(set(UUID_STD.findall(text))):
+    for m in sorted({u for s in strings for u in UUID_STD.findall(s)}):
         replacements[m] = f"00000000-0000-4000-8000-{len(replacements) + 1:012d}"
-    for i, m in enumerate(sorted(set(UUID_LVM.findall(text))), 1):
+    for i, m in enumerate(sorted({u for s in strings for u in UUID_LVM.findall(s)}), 1):
         replacements[m] = f"FAKE00-0000-0000-0000-0000-0000-{i:06d}"
-    for i, m in enumerate(sorted(set(PRIVATE_IP.findall(text))), 10):
+    for i, m in enumerate(sorted({a for s in strings for a in PRIVATE_IP.findall(s)}), 10):
         replacements[m] = f"192.0.2.{i}"
-    # One pass, each match whole: replaced one by one, 10.0.0.10 would also rewrite the
-    # start of 10.0.0.100.
-    if replacements:
-        pattern = "|".join(re.escape(k) for k in sorted(replacements, key=len, reverse=True))
-        text = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: replacements[m[0]], text)
-    for host in hosts:
-        if len(host) >= 4:
-            text = re.sub(rf"(?i)\b{re.escape(host)}\b", "NAS01", text)
+    # Not \b, which doesn't hold between "_" and a letter (<host>_backup).
+    hosts_re = [
+        re.compile(rf"(?i)(?<![A-Za-z0-9]){re.escape(h)}(?![A-Za-z0-9])")
+        for h in hosts
+        if len(h) >= 4
+    ]
+
+    def fix(s: str) -> str:
+        s = QUERY_CREDENTIAL.sub(lambda m: m["key"] + "FAKE", LOGIN.sub(_fake_login, s))
+        # Each match whole, by the same pattern that found it: replaced as plain text one
+        # by one, 10.0.0.10 would also rewrite the start of 10.0.0.100.
+        for pattern in (UUID_STD, UUID_LVM, PRIVATE_IP):
+            s = pattern.sub(lambda m: replacements.get(m[0], m[0]), s)
+        for host_re in hosts_re:
+            s = host_re.sub("NAS01", s)
+        return s
+
+    text = json.dumps(_map_strings(data, fix), sort_keys=True)
 
     # Share names: a whole JSON string (a value or a key), a path segment, and each level
     # of JSON escaping a name can sit at (a JSON-quoted request parameter, and that
@@ -409,22 +568,91 @@ def scrub(
     return scrubbed
 
 
-def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
+def _locator(data: dict[str, Any]) -> Callable[[str], str]:
+    """A function giving where a text first appears, as `` (in <label>, key <key>)``, so a
+    problem line says where to look in a capture of many replies (empty when not found)."""
+    places: list[tuple[str, str, str]] = []
+    for label, entry in data.items():
+        places.append((label, "", label))
+
+        def note(key: str, value: Any, label: str = label) -> Any:
+            if isinstance(value, str):
+                places.append((label, key, value))
+            return value
+
+        _walk(entry, note)
+        for k in _strings(entry):
+            places.append((label, k, k))
+
+    def where(text: str) -> str:
+        for label, key, value in places:
+            if text in value:
+                return f" (in {label}, key {key})" if key else f" (in the label {label})"
+        return ""
+
+    return where
+
+
+def _values_text(data: dict[str, Any]) -> str:
+    """Every string value and capture label's parameters, one a line, with the fake camera
+    names taken out: where check() looks for a camera name inside a word. Keys, ``api`` and
+    ``method`` values and labels' API parts are DSM's, never searched."""
+    parts = [label.partition(":{")[2] for label in data]
+
+    def note(key: str, value: Any) -> Any:
+        if isinstance(value, str) and key not in ("api", "method"):
+            parts.append(value)
+        return value
+
+    _walk(data, note)
+    return re.sub(r"Camera \d+", "", "\n".join(parts))
+
+
+def check(
+    data: dict[str, Any],
+    real: Iterable[str] = (),
+    cameras: Iterable[str] = (),
+    *,
+    locate: bool = False,
+) -> list[str]:
     """Everything in a scrubbed file that still looks real (empty when clean).
 
     ``real`` adds known private strings (from ``raw_names()`` of the raw file), any
-    occurrence of which is a problem.
+    occurrence of which as a whole word is a problem. ``cameras`` adds the raw file's camera
+    names: one of ``CAMERA_ANYWHERE`` characters or more is a problem anywhere in a value,
+    even inside a longer word. With ``locate``, a problem found in text says where: the
+    first capture label and key holding it.
     """
     problems: list[str] = []
     text = json.dumps(data)
-    problems += [f"UUID {u}" for u in set(UUID_STD.findall(text)) if not FAKE_UUID_STD.match(u)]
-    problems += [f"LVM UUID {u}" for u in set(UUID_LVM.findall(text)) if not FAKE_UUID_LVM.match(u)]
-    problems += [f"private IP {ip}" for ip in set(PRIVATE_IP.findall(text))]
+    # Each decoded string (keys and labels too) on a line of its own: in JSON text an
+    # escape (\n) puts a letter right before what follows it.
+    strings = "\n".join(_strings(data))
+    where = _locator(data) if locate else (lambda _text: "")
+    problems += [
+        f"UUID {u}{where(u)}" for u in set(UUID_STD.findall(strings)) if not FAKE_UUID_STD.match(u)
+    ]
+    problems += [
+        f"LVM UUID {u}{where(u)}"
+        for u in set(UUID_LVM.findall(strings))
+        if not FAKE_UUID_LVM.match(u)
+    ]
+    problems += [f"private IP {ip}{where(ip)}" for ip in set(PRIVATE_IP.findall(strings))]
+    for m in LOGIN.finditer(strings):
+        if m["email"] and m["email"] != FAKE_EMAIL:
+            problems.append(f"email address {m['email']}{where(m['email'])}")
+        elif m["login"] and m["login"] not in FAKE_LOGINS:
+            problems.append(f"URL login {m['login']}{where(m['login'] + '@')}")
+    for m in QUERY_CREDENTIAL.finditer(strings):
+        if m["value"] != "FAKE":
+            problems.append(f"URL credential {m['key']}{m['value']}{where(m[0])}")
 
     def on_scalar(key: str, value: Any) -> Any:
+        if _is_number(value) and value and ID_KEY.search(key):
+            problems.append(f"identifier {key}={value}")
         if not isinstance(value, str) or not value.strip():
             return value
-        if ID_KEY.search(key) and not value.startswith("FAKE"):
+        if ID_KEY.search(key) and not FAKE_ID.fullmatch(value):
             problems.append(f"identifier {key}={value}")
         if key == "share_name" and not FAKE_SHARE.match(value):
             problems.append(f"share {value}")
@@ -434,13 +662,16 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
     for s in _share_entries(data):
         if not FAKE_SHARE.match(s.get("name", "")):
             problems.append(f"share {s.get('name')}")
-        if s.get("desc") and not s["desc"].startswith("Description "):
+        if s.get("desc") and not FAKE_DESC.fullmatch(s["desc"]):
             problems.append(f"share description of {s.get('name')}")
     for label, entry in data.items():
-        req = entry.get("request", {})
+        account, colon, _ = label.partition(":")
+        if colon and account not in LABEL_ROLES and not FAKE_USER.match(account):
+            problems.append(f"label account {account} (label captures by role: admin or user)")
+        req = (entry.get("request") or {}) if isinstance(entry, dict) else {}
         names = LABEL_NAME.findall(label)
         name = req.get("name")
-        if isinstance(name, str) and req.get("api", "").startswith("SYNO.Core.Share"):
+        if isinstance(name, str) and str(req.get("api") or "").startswith("SYNO.Core.Share"):
             names.append(json.loads(name) if name.startswith('"') else name)
         problems += [
             f"share in {label}: {n}"
@@ -454,8 +685,8 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
         problems += [f"{kind} {value}" for kind, value in _home_mode_private(home)]
 
     def on_license(key: str, value: Any) -> Any:
-        real = isinstance(value, str) and value not in ("", "default") and value[:4] != "FAKE"
-        if key == "key" and real:
+        is_key = isinstance(value, str) and value not in ("", "default")
+        if key == "key" and is_key and not FAKE_ID.fullmatch(value):
             problems.append(f"license key {value}")
         return value
 
@@ -464,14 +695,15 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
 
     def on_name(key: str, value: Any) -> Any:
         if (
-            isinstance(value, str)
-            and value.strip()
-            and NAMEISH.search(key)
-            and key not in NOT_NAMEISH
-            and not key.endswith("Version")
-            and set(re.findall(r"[A-Za-z]+", DSM_NAMES.sub("", FAKE_MARK.sub("", value))))
-            - FILE_WORDS
+            not isinstance(value, str)
+            or not value.strip()
+            or not NAMEISH.search(key)
+            or key in NOT_NAMEISH
+            or key.endswith("Version")
         ):
+            return value
+        rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
+        if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
             problems.append(f"unrecognized name {key}={value}")
         return value
 
@@ -480,10 +712,20 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
             _walk(entry.get("reply"), on_name)
     for value in real:
         escaped = json.dumps(value)[1:-1]
-        if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", text) or (
-            escaped != value and escaped in text
+        if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings) or (
+            escaped != value and (escaped in text or escaped in strings)
         ):
-            problems.append(f"real value left: {value}")
+            problems.append(f"real value left: {value}{where(value)}")
+    values = _values_text(data)
+    for name in cameras:
+        if len(name) < CAMERA_ANYWHERE or FAKE_CAMERA.match(name):
+            continue
+        if any(form in values for form, _ in _forms(name, "")):
+            problems.append(
+                f"camera name left: {name}{where(name)} (looked for anywhere, inside longer"
+                " words too; scrub replaces it only where no letter or digit touches it:"
+                " rename the camera in Surveillance Station and capture again)"
+            )
     return sorted(set(problems))
 
 
@@ -495,14 +737,41 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hostname", action="append", default=[], help="another hostname to replace")
     ap.add_argument("--camera", action="append", default=[], help="another camera name to replace")
     args = ap.parse_args(argv)
-    raw = json.loads(args.raw.read_text())
-    data = scrub(raw, args.share, args.hostname, args.camera)
+    try:
+        raw = json.loads(args.raw.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"Nothing written: can't read {args.raw}: {e}", file=sys.stderr)
+        return 2
+    if not isinstance(raw, dict):
+        print(
+            "Nothing written: a capture is a JSON object of label: {request, reply}.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        data = scrub(raw, args.share, args.hostname, args.camera)
+    except UnscrubbableCameraError as e:
+        print(f"Nothing written: {e}", file=sys.stderr)
+        return 2
     extra = set(args.share) | set(args.hostname) | set(args.camera)
-    problems = check(data, raw_names(raw) | extra)
+    cameras = set(_cameras(raw)) | set(args.camera)
+    problems = check(data, raw_names(raw) | extra, cameras, locate=True)
+    short = {h for h in _hostnames(raw) | set(args.hostname) if len(h) < 4}
+    problems = [
+        p + " (host names under 4 characters aren't replaced: rename the NAS, or replace it"
+        " by hand in the raw capture)"
+        if p.startswith("real value left: ") and p.split(": ", 1)[1].split(" (")[0] in short
+        else p
+        for p in problems
+    ]
     if problems:
         print("Still looks real; nothing written:", *problems, sep="\n  ", file=sys.stderr)
         return 1
-    args.out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    try:
+        args.out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as e:
+        print(f"Nothing written: {e}", file=sys.stderr)
+        return 2
     print(f"{args.out}: {len(data)} captures scrubbed")
     return 0
 

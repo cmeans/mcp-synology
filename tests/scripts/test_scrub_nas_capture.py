@@ -242,7 +242,7 @@ def test_scrub_replaces_surveillance_identifiers(sc: ModuleType) -> None:
         "ABCD-EFGH",
     ):
         assert real not in text, real
-    assert sc.check(out, sc.raw_names(raw)) == []
+    assert sc.check(out, sc.raw_names(raw), sc._cameras(raw)) == []
 
 
 def test_cameras_are_numbered_by_id_everywhere_they_appear(sc: ModuleType) -> None:
@@ -395,7 +395,7 @@ def test_each_hostname_source_is_read_on_its_own(sc: ModuleType, api: str, key: 
 
 @pytest.mark.parametrize(
     "key", ["password", "passwd", "camPassWord", "pwd", "secret", "wifi_passphrase", "token",
-            "authKey", "api_key", "camPath"],
+            "authKey", "api_key", "camPath", "licenseKey", "license_key", "macAddr"],
 )  # fmt: skip
 def test_credential_fields_are_faked(sc: ModuleType, key: str) -> None:
     raw = {"admin:x": _ss("Camera", "GetInfo", {"cameras": [{"id": 1, key: "hunter2-xyz"}]})}
@@ -507,7 +507,7 @@ def _one_camera(name: str, *more: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
-@pytest.mark.parametrize("name", ["Cam", "Home", "era"])
+@pytest.mark.parametrize("name", ["Ca", "Home", "era"])
 def test_a_short_camera_name_leaves_dsm_text_and_api_names_alone(sc: ModuleType, name: str) -> None:
     raw = _one_camera(name, _ss("HomeMode", "GetInfo", {"on": False}))
     out = sc.scrub(raw)
@@ -516,29 +516,24 @@ def test_a_short_camera_name_leaves_dsm_text_and_api_names_alone(sc: ModuleType,
     assert out[CAMERA_LIST]["request"]["api"] == "SYNO.SurveillanceStation.Camera"
     log = out['admin:SYNO.SurveillanceStation.Log.List.v3:{"limit": 5}']["reply"]["data"]["log"]
     assert log == [{"desc": "Camera [Camera 1] was viewed.", "ver": "9.3.0-12143"}]
-    assert sc.check(out, sc.raw_names(raw)) == []
+    # A camera name is looked for inside longer words only from 4 characters ("Ca" is in
+    # DSM's own "Camera"); "Home" is in no value here, only in API names, which are DSM's.
+    assert sc.check(out, sc.raw_names(raw), [name]) == []
 
 
-def test_a_camera_named_with_digits_leaves_version_numbers_alone(sc: ModuleType) -> None:
-    """Its name is replaced only where no letter or digit touches it."""
-    out = sc.scrub(_one_camera("1"))
-    log = out['admin:SYNO.SurveillanceStation.Log.List.v3:{"limit": 5}']["reply"]["data"]["log"]
-    assert log == [{"desc": "Camera [Camera 1] was viewed.", "ver": "9.3.0-12143"}]
-
-
-def test_a_fake_is_never_replaced_again(sc: ModuleType) -> None:
-    raw = _ss_raw()
-    cams = raw[CAMERA_LIST]["reply"]["data"]["cameras"]
-    cams[1]["newName"] = "Camera"  # id 2 -> Camera 1; Back Porch (7) -> Camera 2
-    raw[THIRD_PARTY]["reply"]["data"]["cameras"] = []
-    rec = raw["admin:SYNO.SurveillanceStation.Recording.List.v5"]["reply"]["data"]["recordings"][0]
-    rec["archived_folder"] = "Camera"
-    out = sc.scrub(raw)
-    assert [c["newName"] for c in out[CAMERA_LIST]["reply"]["data"]["cameras"]] == [
-        "Camera 2",
-        "Camera 1",
-    ]
-    assert "Camera 1 2" not in json.dumps(out)
+@pytest.mark.parametrize("name", ["1", "42", "Camera", "Cam", "Type", "jpg", "mp4"])
+def test_a_camera_named_like_a_word_of_the_fakes_is_refused(
+    sc: ModuleType, tmp_path: Path, name: str
+) -> None:
+    """'Camera 2 lost' would become 'Camera 1 2 lost', and every standalone 1 'Camera 1'."""
+    with pytest.raises(ValueError, match="Rename the camera"):
+        sc.scrub(_one_camera(name))
+    with pytest.raises(ValueError, match="can't be scrubbed"):
+        sc.scrub(_one_camera("Back Porch"), cameras=[name])
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(_one_camera(name)))
+    assert sc.main([str(src), str(out)]) == 2
+    assert not out.exists()
 
 
 def test_a_user_named_like_an_api_part_leaves_the_api_alone(sc: ModuleType) -> None:
@@ -664,6 +659,301 @@ def test_an_address_that_starts_another_gets_its_own_fake(sc: ModuleType) -> Non
 
 
 @pytest.mark.parametrize(
+    ("key", "value"),
+    [("ownerNick", "Кухня"), ("ownerNick", "居間"), ("cameraName", "Кухня"),
+     ("ownerName", "玄関"), ("name", "Zoë"), ("phone", "+1 312 555 0100"),
+     ("ownerNick", "12345"), ("mobile", "(312) 555-0100"), ("phone", "555")],
+)  # fmt: skip
+def test_check_reports_a_name_in_any_script_or_a_bare_number(
+    sc: ModuleType, key: str, value: str
+) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, key: value}]})}
+    assert sc.check(raw) == [f"unrecognized name {key}={value}"]
+
+
+@pytest.mark.parametrize("value", ["Camera 12", "user01", "7", "42", "FAKE01", "DiskStation"])
+def test_check_accepts_a_fake_or_a_short_number_in_a_name_field(sc: ModuleType, value: str) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, "deviceId": value}]})}
+    assert sc.check(raw) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("Garage", "Garage2 motion"), ("Garage", "xGarage"), ("Garage", "Garage2-20261201.mp4"),
+     ("Garage", "/volume1/surveillance/GarageCam"), ("Shed", "Shed2 motion")],
+)  # fmt: skip
+def test_check_reports_a_camera_name_inside_a_longer_word(
+    sc: ModuleType, tmp_path: Path, name: str, text: str
+) -> None:
+    """scrub leaves a camera name a letter or digit touches; check() mustn't let it through."""
+    raw = _one_camera(name, _ss("Recording", "List", {"recordings": [{"path": text}]}))
+    out = sc.scrub(raw)
+    assert text in json.dumps(out)
+    problems = sc.check(out, sc.raw_names(raw), [name])
+    assert [p for p in problems if p.startswith(f"camera name left: {name} ")], problems
+    src, dst = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(dst)]) == 1
+    assert not dst.exists()
+
+
+def test_a_three_letter_camera_name_inside_a_word_is_not_looked_for(sc: ModuleType) -> None:
+    """Below CAMERA_ANYWHERE characters a name is looked for only as a word: "Cam" is in
+    DSM's own "Camera"."""
+    raw = _one_camera("Den", _ss("Log", "List", {"log": [{"desc": "Den2 motion"}]}))
+    assert sc.check(sc.scrub(raw), sc.raw_names(raw), ["Den"]) == []
+
+
+def test_a_camera_name_in_a_label_parameter_is_found_at_each_escaping_level(
+    sc: ModuleType,
+) -> None:
+    name = 'Jane "Porch"'
+    once = json.dumps(name)  # the request parameter, JSON-quoted
+    label = "admin:SYNO.SurveillanceStation.Log.List.v3:" + json.dumps({"keyword": once})
+    raw = _one_camera(name)
+    raw[label] = {
+        "request": {"api": "SYNO.SurveillanceStation.Log", "keyword": once},
+        "reply": {"success": True, "data": {"log": []}},
+    }
+    out = sc.scrub(raw)
+    assert sc.check(out, sc.raw_names(raw), [name]) == []
+    # Left in the label, the name sits at the second level of escaping.
+    left = {label: {"request": {}, "reply": {}}}
+    assert any(p.startswith("camera name left") for p in sc.check(left, (), [name]))
+
+
+def test_a_camera_name_composed_one_way_and_decomposed_the_other_is_replaced(
+    sc: ModuleType,
+) -> None:
+    nfc, nfd = "Café Door", "Café Door"
+    raw = _one_camera(nfc, _ss("Log", "List", {"log": [{"desc": f"Camera [{nfd}] was viewed."}]}))
+    out = sc.scrub(raw)
+    assert out["admin:extra0"]["reply"]["data"]["log"][0]["desc"] == "Camera [Camera 1] was viewed."
+    assert sc.check(out, sc.raw_names(raw), [nfc]) == []
+    # check() compares composed forms, so a decomposed one left behind is still found.
+    out["admin:extra0"]["reply"]["data"]["log"][0]["desc"] = f"x{nfd}"
+    assert any(p.startswith("camera name left") for p in sc.check(out, (), [nfc]))
+
+
+def test_home_mode_phones_nested_values_and_coordinates_are_faked(sc: ModuleType) -> None:
+    phone = {
+        "name": "Jane phone",
+        "lat": 41.8781,
+        "lng": -87.6298,
+        "info": {"model": "Pixel 9 of Jane", "id": 55, "name": "Jane"},
+        "on": True,
+        "unset": 0,
+    }
+    raw = {"admin:x": _ss("HomeMode", "GetInfo", {"geo_mobiles": [phone]})}
+    problems = sc.check(raw)
+    for leaked in ("lat=41.8781", "lng=-87.6298", "model=Pixel 9 of Jane", "id=55"):
+        assert f"Home Mode device value {leaked}" in problems
+    assert "Home Mode device Jane phone" in problems
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"]["geo_mobiles"] == [
+        {
+            "name": "Device 01",
+            "lat": 1,
+            "lng": 1,
+            "info": {"model": "FAKE01", "id": 1, "name": "Device 01"},
+            "on": True,
+            "unset": 0,
+        }
+    ]
+    assert sc.check(out, sc.raw_names(raw)) == []
+
+
+@pytest.mark.parametrize(
+    ("api", "data", "leak"),
+    [
+        ("PTZ", {"presets": [{"id": 1, "name": "Preset Jane desk"}]}, "Preset Jane desk"),
+        ("HomeMode", {"geo_mobiles": [{"name": "Device of Jane"}]}, "Device of Jane"),
+        ("License", {"license": [{"key": "FAKEISH-REAL-KEY"}]}, "FAKEISH-REAL-KEY"),
+    ],
+)
+def test_a_real_value_that_starts_like_a_fake_is_still_real(
+    sc: ModuleType, tmp_path: Path, api: str, data: dict[str, Any], leak: str
+) -> None:
+    raw = {
+        "admin:a": _ss(api, "List", data),
+        "admin:b": _ss("Log", "List", {"log": [{"desc": f"saw {leak} here"}]}),
+    }
+    assert leak in sc.raw_names(raw)
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(out)]) == 1
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    ("data", "problem"),
+    [({"serial": "FAKE-ABC123"}, "identifier serial=FAKE-ABC123"),
+     ({"license": [{"key": "FAKE01X"}]}, "license key FAKE01X")],
+)  # fmt: skip
+def test_check_matches_fakes_exactly(sc: ModuleType, data: dict[str, Any], problem: str) -> None:
+    assert problem in sc.check({"admin:x": _ss("License", "Load", data)})
+
+
+def test_a_share_description_that_starts_like_a_fake_is_reported(sc: ModuleType) -> None:
+    raw = _raw()
+    raw["admin:SYNO.Core.Share.list.v1"]["reply"]["data"]["shares"] = [
+        {"name": "share01", "desc": "Description of Jane's files"}
+    ]
+    assert "share description of share01" in sc.check(raw)
+
+
+@pytest.mark.parametrize(
+    ("value", "scrubbed", "problem"),
+    [
+        ("rtsp://bob:hunter2@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.10:554/live",
+         "URL login bob:hunter2"),
+        ("http://bob@cam.example.org/m.jpg", "http://fakeuser@cam.example.org/m.jpg",
+         "URL login bob"),
+        ("mail jane.doe+cam@mail.example.org now", "mail user@example.com now",
+         "email address jane.doe+cam@mail.example.org"),
+    ],
+)  # fmt: skip
+def test_url_logins_and_email_addresses_are_faked_under_any_key(
+    sc: ModuleType, value: str, scrubbed: str, problem: str
+) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, "stream1": {"url": value}}]})}
+    assert problem in sc.check(raw)
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"]["cameras"][0]["stream1"]["url"] == scrubbed
+    assert sc.check(out) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "scrubbed"),
+    [("http://cam.example.net/video.cgi?user=jdoe&pwd=hunter2&fps=5",
+      "http://cam.example.net/video.cgi?user=FAKE&pwd=FAKE&fps=5"),
+     ("rtsp://jdoe:p@ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
+     ("see https://cam.example.net/a?mail=x@example.org", "see https://cam.example.net/a?mail=user@example.com"),
+     ("rtsp://admin:pa/ss@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.10:554/live"),
+     ("rtsp://admin:pa ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
+     ('rtsp://admin:pa"ss@cam.example.net/live', "rtsp://fakeuser:fakepass@cam.example.net/live"),
+     ("rtsp://admin:pa\\ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
+     ("http://cam.example.net/v.cgi?loginuse=admin&loginpas=s3cr3t",
+      "http://cam.example.net/v.cgi?loginuse=FAKE&loginpas=FAKE"),
+     ("http://cam.example.net/v.cgi?usr=admin&psw=s3cr3t", "http://cam.example.net/v.cgi?usr=FAKE&psw=FAKE"),
+     ("http://cam.example.net/v.cgi?user_name=admin&user_pwd=my pass",
+      "http://cam.example.net/v.cgi?user_name=FAKE&user_pwd=FAKE"),
+     ("http://cam.example.net/v.cgi?account=admin&key=k1", "http://cam.example.net/v.cgi?account=FAKE&key=FAKE"),
+     ("http://cam.example.net/v.cgi?mode=1&pagesize=10", "http://cam.example.net/v.cgi?mode=1&pagesize=10")],
+)  # fmt: skip
+def test_url_query_credentials_and_an_at_in_a_password_are_faked(
+    sc: ModuleType, value: str, scrubbed: str
+) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, "stream1": value}]})}
+    assert (sc.check(raw) == []) is (value == scrubbed)
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"]["cameras"][0]["stream1"] == scrubbed
+    assert sc.check(out) == []
+
+
+@pytest.mark.parametrize("sep", ["\n", "\t", "\r", " "])
+def test_values_after_a_json_escape_are_still_replaced(sc: ModuleType, sep: str) -> None:
+    """Matched in decoded strings: in JSON text, \\n puts a letter right before the value."""
+    data = {
+        "hostname": HOST,
+        "ip": f"line{sep}10.0.0.5",
+        "uuid": f"id{sep}{UUID_A}",
+        "host": f"host{sep}{HOST}",
+        "mail": f"to{sep}jane@mail.example.org",
+    }
+    request = {"api": "SYNO.Core.System.SystemHealth"}
+    raw = {"admin:x": {"request": request, "reply": {"success": True, "data": data}}}
+    problems = sc.check(raw)
+    assert {"private IP 10.0.0.5", f"UUID {UUID_A}", "email address jane@mail.example.org"} <= set(
+        problems
+    )
+    out = sc.scrub(raw)["admin:x"]["reply"]["data"]
+    assert out == {
+        "hostname": "NAS01",
+        "ip": f"line{sep}192.0.2.10",
+        "uuid": f"id{sep}00000000-0000-4000-8000-000000000001",
+        "host": f"host{sep}NAS01",
+        "mail": f"to{sep}user@example.com",
+    }
+    assert sc.check({"admin:x": {"request": {}, "reply": {"data": out}}}, [HOST]) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "scrubbed"),
+    [("10.0.0.1abc", "192.0.2.10abc"), ("cam_10.0.0.1 x", "cam_192.0.2.10 x"),
+     ("host10.0.0.1", "host192.0.2.10"),
+     (f"vol_{UUID_A}", "vol_00000000-0000-4000-8000-000000000001"),
+     ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "10.0.0.1.5"),
+     ("host.10.0.0.1", "host.192.0.2.10"), ("Connecting...10.0.0.1", "Connecting...192.0.2.10"),
+     (f"vol-{UUID_A}", "vol-00000000-0000-4000-8000-000000000001"),
+     (f"{UUID_A}-thumb.jpg", "00000000-0000-4000-8000-000000000001-thumb.jpg")],
+)  # fmt: skip
+def test_an_address_or_uuid_touching_a_letter_or_underscore_is_replaced(
+    sc: ModuleType, value: str, scrubbed: str
+) -> None:
+    """Edges aren't a word boundary, which doesn't hold between "_" or a letter and a digit.
+    A longer number isn't the address, though."""
+    raw = {"admin:x": _ss("Info", "GetInfo", {"a": value})}
+    assert (sc.check(raw) == []) is (value == scrubbed)
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"]["a"] == scrubbed
+    assert sc.check(out) == []
+
+
+def test_a_numeric_credential_is_faked(sc: ModuleType) -> None:
+    raw = {"admin:x": _ss("Camera", "GetInfo", {"password": 123456, "pwd": 0, "on": True})}
+    assert sc.check(raw) == ["identifier password=123456"]
+    out = sc.scrub(raw)["admin:x"]["reply"]["data"]
+    assert out == {"password": "FAKE01", "pwd": 0, "on": True}
+
+
+def test_a_share_description_holding_a_camera_name_is_faked(sc: ModuleType) -> None:
+    raw = _raw()
+    raw["admin:SYNO.Core.Share.list.v1"]["reply"]["data"]["shares"][0]["desc"] = "Front door"
+    raw[CAMERA_LIST] = _ss("Camera", "List", {"cameras": [{"id": 1, "newName": "Front"}]})
+    out = sc.scrub(raw)
+    shares = out["admin:SYNO.Core.Share.list.v1"]["reply"]["data"]["shares"]
+    assert shares[0]["desc"] == "Description 02"
+    assert sc.check(out, sc.raw_names(raw), ["Front"]) == []
+
+
+def test_main_round_trips_a_utf8_capture(sc: ModuleType, tmp_path: Path) -> None:
+    raw = _one_camera("Café Łódź")
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_bytes(json.dumps(raw, ensure_ascii=False).encode("utf-8"))
+    assert sc.main([str(src), str(out)]) == 0
+    assert "Caf" not in out.read_bytes().decode("utf-8")
+
+
+def test_a_label_account_is_mapped_or_reported(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    raw["jdoe:SYNO.SurveillanceStation.Camera.List.v9:x"] = raw.pop(CAMERA_LIST)
+    out = sc.scrub(raw)
+    assert "user02:SYNO.SurveillanceStation.Camera.List.v9:x" in out  # jdoe is user02
+    assert sc.check(out, sc.raw_names(raw)) == []
+    # An account no reply names: check() asks for a role label instead.
+    other = {"kpatel:SYNO.SurveillanceStation.Info.GetInfo.v8": _ss("Info", "GetInfo", {})}
+    assert sc.check(sc.scrub(other)) == [
+        "label account kpatel (label captures by role: admin or user)"
+    ]
+
+
+def test_entries_that_arent_objects_dont_crash(sc: ModuleType) -> None:
+    raw = {
+        "admin:a": _ss("Camera", "List", {"cameras": ["Garage", {"id": 2, "newName": "Shed"}]}),
+        "admin:b": {"request": {"api": "SYNO.Core.Share", "method": "list"}, "reply": None},
+        "admin:c": _ss("HomeMode", "GetInfo", {"geo_mobiles": None}),
+        "admin:d": {
+            "request": {"api": "SYNO.Core.Share", "method": "list"},
+            "reply": {"success": True, "data": {"shares": ["video", {"name": "Docs"}]}},
+        },
+    }
+    out = sc.scrub(raw)
+    assert out["admin:a"]["reply"]["data"]["cameras"][1]["newName"] == "Camera 1"
+    assert sc.check(out, sc.raw_names(raw), sc._cameras(raw)) == []
+
+
+@pytest.mark.parametrize(
     ("ip", "private"),
     [
         ("100.64.0.1", True),
@@ -709,3 +999,98 @@ def test_every_fixture_from_a_real_nas_is_named_realnas() -> None:
         and p.relative_to(ROOT).as_posix() not in LEGACY_REAL_NAS
     ]
     assert unnamed == [], f"name real-NAS fixtures *-realnas.json and scrub them: {unnamed}"
+
+
+def test_main_says_where_a_problem_is_and_what_to_do(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = _one_camera("Home", _ss("Log", "List", {"log": [{"desc": "HomeMode on"}]}))
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "camera name left: Home (in admin:extra0, key desc)" in err
+    assert "rename the camera in Surveillance Station" in err
+    assert not out.exists()
+
+
+def test_main_explains_a_short_host_name(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = {"admin:x": _ss("Info", "GetInfo", {"hostname": "box", "note": "box"})}
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 1
+    assert "host names under 4 characters aren't replaced" in capsys.readouterr().err
+
+
+def test_main_refuses_a_capture_that_isnt_an_object(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text("[]", encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 2
+    assert "a capture is a JSON object" in capsys.readouterr().err
+
+
+def test_a_null_api_in_a_request_doesnt_crash(sc: ModuleType) -> None:
+    raw = {"admin:x": {"request": {"api": None, "name": "s"}, "reply": {"success": True}}}
+    assert sc.check(sc.scrub(raw)) == []
+
+
+def test_a_camera_name_inside_a_fake_camera_name_is_not_reported(sc: ModuleType) -> None:
+    """check() takes the fakes out before looking: "era 1" is in the fake "Camera 1"."""
+    raw = _one_camera("era 1", _ss("Log", "List", {"log": [{"desc": "era 1 motion"}]}))
+    out = sc.scrub(raw)
+    assert '"desc": "Camera 1 motion"' in json.dumps(out)
+    assert sc.check(out, sc.raw_names(raw), ["era 1"]) == []
+
+
+def test_values_in_keys_and_label_parameters_are_faked(sc: ModuleType) -> None:
+    """Matched in every decoded string, keys and labels included."""
+    params = {"ip": json.dumps("10.0.0.5"), "host": json.dumps(HOST), "u": UUID_A}
+    label = "admin:SYNO.Core.System.SystemHealth.get.v1:" + json.dumps(params)
+    data = {"hostname": HOST, "10.0.0.6": {"rtsp://bob:hunter2@cam.example.net/x": 1}}
+    raw = {
+        label: {
+            "request": {"api": "SYNO.Core.System.SystemHealth"},
+            "reply": {"success": True, "data": data},
+        }
+    }
+    assert {"private IP 10.0.0.5", "private IP 10.0.0.6", f"UUID {UUID_A}"} <= set(sc.check(raw))
+    out = sc.scrub(raw)
+    text = json.dumps(out)
+    for real in ("10.0.0.5", "10.0.0.6", UUID_A, "hunter2"):
+        assert real not in text
+    assert HOST not in next(iter(out))
+    assert sc.check(out, [HOST]) == []
+
+
+@pytest.mark.parametrize(
+    "value", [f"{HOST}_backup", f"backup_{HOST}", f"{HOST}-1", f"{HOST}.local"]
+)
+def test_a_host_name_beside_an_underscore_or_dot_is_replaced(sc: ModuleType, value: str) -> None:
+    raw = {"admin:x": _ss("Info", "GetInfo", {"hostname": HOST, "note": value})}
+    note = sc.scrub(raw)["admin:x"]["reply"]["data"]["note"]
+    assert HOST not in note
+    assert "NAS01" in note
+
+
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe", None])
+def test_main_reports_an_unreadable_capture(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes | None
+) -> None:
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    if content is not None:
+        src.write_bytes(content)
+    assert sc.main([str(src), str(out)]) == 2
+    assert capsys.readouterr().err.startswith("Nothing written: can't read")
+
+
+def test_main_reports_an_unwritable_output(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "raw.json"
+    src.write_text("{}", encoding="utf-8")
+    assert sc.main([str(src), str(tmp_path / "no-such-folder" / "out.json")]) == 2
+    assert capsys.readouterr().err.startswith("Nothing written:")
