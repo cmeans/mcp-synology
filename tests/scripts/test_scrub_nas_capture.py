@@ -340,6 +340,161 @@ def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
     assert "real value left: jdoe" in problems
 
 
+CAMERA_LIST = "admin:SYNO.SurveillanceStation.Camera.List.v9"
+THIRD_PARTY = "admin:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1"
+
+
+def test_third_party_camera_list_names_cameras_by_cam_id(sc: ModuleType) -> None:
+    """ThirdParty.Camera List keys the ID as camId, as the real reply does."""
+    raw = _ss_raw()
+    del raw[CAMERA_LIST]
+    raw[THIRD_PARTY]["reply"]["data"]["cameras"] = [
+        {"camId": 7, "name": "Back Porch", "dsName": "Local host"},
+        {"camId": 2, "name": "Garage", "dsName": "Local host"},
+    ]
+    out = sc.scrub(raw)
+    assert "Back Porch" not in json.dumps(out)
+    assert [c["name"] for c in out[THIRD_PARTY]["reply"]["data"]["cameras"]] == [
+        "Camera 2",
+        "Camera 1",
+    ]
+    assert sc.check(out, sc.raw_names(raw)) == []
+
+
+def test_a_camera_is_numbered_by_its_lowest_id_and_failed_replies_are_ignored(
+    sc: ModuleType,
+) -> None:
+    raw = _ss_raw()
+    raw[THIRD_PARTY]["reply"]["data"]["cameras"] = [{"camId": 1, "name": "Back Porch"}]
+    raw["admin:SYNO.SurveillanceStation.Camera.List.v9:failed"] = {
+        "request": {"api": "SYNO.SurveillanceStation.Camera", "method": "List"},
+        "reply": {"success": False, "data": {"cameras": [{"id": 0, "newName": "Garage"}]}},
+    }
+    cams = sc.scrub(raw)[CAMERA_LIST]["reply"]["data"]["cameras"]
+    # Back Porch's lowest ID is 1 (ThirdParty), below Garage's 2; the failed reply's 0
+    # doesn't count.
+    assert [c["newName"] for c in cams] == ["Camera 1", "Camera 2"]
+
+
+@pytest.mark.parametrize(
+    ("api", "key"),
+    [("SYNO.SurveillanceStation.Info", "hostname"), ("SYNO.Core.Network", "server_name")],
+)
+def test_each_hostname_source_is_read_on_its_own(sc: ModuleType, api: str, key: str) -> None:
+    raw = {
+        "admin:x": {
+            "request": {"api": api, "method": "get"},
+            "reply": {"success": True, "data": {key: HOST, "note": f"{HOST} is up"}},
+        }
+    }
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"] == {key: "NAS01", "note": "NAS01 is up"}
+    assert f"hostname {HOST}" in sc.check(raw)
+    assert sc.check(out) == []
+
+
+@pytest.mark.parametrize(
+    "key", ["password", "passwd", "camPassWord", "pwd", "secret", "wifi_passphrase", "token",
+            "authKey", "api_key", "camPath"],
+)  # fmt: skip
+def test_credential_fields_are_faked(sc: ModuleType, key: str) -> None:
+    raw = {"admin:x": _ss("Camera", "GetInfo", {"cameras": [{"id": 1, key: "hunter2-xyz"}]})}
+    out = sc.scrub(raw)
+    assert out["admin:x"]["reply"]["data"]["cameras"][0][key].startswith("FAKE")
+    assert sc.check(raw) == [f"identifier {key}=hunter2-xyz"]
+
+
+def test_uuid_after_a_dot_is_still_replaced(sc: ModuleType) -> None:
+    raw = {"admin:x": _ss("Info", "GetInfo", {"lv": f"vg1.{UUID_A}", "lvm": f"vg.{LVM}"})}
+    out = sc.scrub(raw)
+    assert UUID_A not in json.dumps(out) and LVM not in json.dumps(out)
+    assert sc.check(out) == []
+
+
+def test_names_are_replaced_in_values_and_labels_not_in_keys(sc: ModuleType) -> None:
+    label = 'admin:SYNO.SurveillanceStation.Log.List.v3:{"keyword": "\\"Caf\\u00e9\\""}'
+    raw = {
+        CAMERA_LIST: _ss("Camera", "List", {"cameras": [{"id": 4, "newName": "Café"}]}),
+        "admin:SYNO.SurveillanceStation.Camera.Status.OneTime.v1": _ss(
+            "Camera.Status", "OneTime", {"CaféStatus": "[4 2 1]"}
+        ),
+        label: {
+            "request": {"api": "SYNO.SurveillanceStation.Log", "keyword": '"Caf\\u00e9"'},
+            "reply": {"success": True, "data": {"log": [{"desc": "Camera [Café] was viewed."}]}},
+        },
+    }
+    out = sc.scrub(raw)
+    assert out["admin:SYNO.SurveillanceStation.Camera.Status.OneTime.v1"]["reply"]["data"] == {
+        "CaféStatus": "[4 2 1]"  # a key: left as DSM wrote it
+    }
+    new_label = 'admin:SYNO.SurveillanceStation.Log.List.v3:{"keyword": "\\"Camera 1\\""}'
+    assert out[new_label]["request"]["keyword"] == '"Camera 1"'
+    assert out[new_label]["reply"]["data"]["log"][0]["desc"] == "Camera [Camera 1] was viewed."
+
+
+def test_a_user_name_inside_a_longer_word_is_left(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    log = raw["admin:SYNO.SurveillanceStation.Log.List.v3"]["reply"]["data"]["log"]
+    log.append({"user_name": "SYSTEM", "desc": "jdoes and jdoe-x are other words"})
+    out = sc.scrub(raw)["admin:SYNO.SurveillanceStation.Log.List.v3"]["reply"]["data"]["log"]
+    assert out[-1]["desc"] == "jdoes and jdoe-x are other words"
+
+
+def test_ptz_preset_names_are_faked(sc: ModuleType) -> None:
+    raw = {"admin:x": _ss("PTZ", "ListPreset", {"presets": [{"id": 1, "name": "Front gate"}]})}
+    assert sc.scrub(raw)["admin:x"]["reply"]["data"]["presets"] == [{"id": 1, "name": "Preset 01"}]
+    assert sc.check(raw) == ["unrecognized name name=Front gate"]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("name", "Back Porch"), ("username", "jdoe"), ("owner", "Jane"), ("deviceName", "Pixel"),
+     ("wifi_ssids", "Doe Family WiFi")],
+)  # fmt: skip
+def test_check_fails_closed_on_a_name_field_it_doesnt_know(
+    sc: ModuleType, key: str, value: str
+) -> None:
+    """A field a newer Surveillance Station adds is reported, not written unscrubbed."""
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, key: value}]})}
+    assert f"unrecognized name {key}={value}" in sc.check(sc.scrub(raw))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [{"dsName": "Local host"}, {"user_name": "SYSTEM"}, {"productName": "DiskStation"},
+     {"DSModelName": "DS1618+"}, {"VS360HDLoginMinVersion": "5.0.1"}, {"camName": "Camera 2"},
+     {"fileName": "Camera 2-20261201-2226217952-Cam-4-Type-0.jpg"}, {"userName": "admin"}],
+)  # fmt: skip
+def test_check_accepts_dsm_values_and_fakes_in_name_fields(
+    sc: ModuleType, data: dict[str, str]
+) -> None:
+    assert sc.check({"admin:x": _ss("Info", "GetInfo", data)}) == []
+
+
+def test_main_refuses_a_file_with_a_home_mode_value_left_in_text(
+    sc: ModuleType, tmp_path: Path
+) -> None:
+    raw = _ss_raw()
+    log = raw["admin:SYNO.SurveillanceStation.Log.List.v3"]["reply"]["data"]["log"]
+    log.append({"user_name": "SYSTEM", "desc": "Joined Doe Family WiFi"})
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(out)]) == 1
+    assert not out.exists()
+
+
+def test_main_replaces_a_camera_named_on_the_command_line(sc: ModuleType, tmp_path: Path) -> None:
+    raw = _ss_raw()
+    log = raw["admin:SYNO.SurveillanceStation.Log.List.v3"]["reply"]["data"]["log"]
+    log.append({"user_name": "SYSTEM", "desc": "Camera [Old Shed] was deleted."})
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(out), "--camera", "Old Shed"]) == 0
+    written = json.loads(out.read_text())
+    assert "Old Shed" not in json.dumps(written)
+    assert "Camera [Camera 3] was deleted." in json.dumps(written)
+
+
 def test_main_writes_only_a_clean_file(sc: ModuleType, tmp_path: Path) -> None:
     raw, out = tmp_path / "raw.json", tmp_path / "out.json"
     raw.write_text(json.dumps(_raw()))

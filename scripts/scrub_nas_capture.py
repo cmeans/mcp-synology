@@ -23,9 +23,10 @@ Surveillance Station captures (#238) add:
 
 - the hostname also from ``SYNO.SurveillanceStation.Info GetInfo`` and ``SYNO.Core.Network
   get`` (``server_name``);
-- camera names, from ``Camera List`` (``newName``) and ``ThirdParty.Camera List``
-  (``name``), plus ``--camera``: ``Camera N``, numbered by camera ID, wherever they appear
-  in a string (log text, recording folders and file names);
+- camera names, from ``Camera List`` (``newName``, ``id``) and ``ThirdParty.Camera List``
+  (``name``, ``camId``), plus ``--camera``: ``Camera N``, numbered by camera ID, wherever
+  they appear in a string value or a capture label (log text, recording folders and file
+  names), never in a key;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any string (``SYSTEM`` and the factory login ``admin`` stay);
 - a camera's stream path (``camPath``, which can hold its login) and any password or
@@ -33,7 +34,12 @@ Surveillance Station captures (#238) add:
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
   ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``: ``Device NN``, ``FAKENN``); unset
   values (an empty string, 0) stay unset;
-- license keys other than ``default`` (``License Load``): ``FAKE`` padded with digits.
+- license keys other than ``default`` (``License Load``): ``FAKE`` padded with digits;
+- PTZ preset names: ``Preset NN``.
+
+``check()`` also fails closed on Surveillance Station replies: any name-like field
+(``NAMEISH``) holding a value that is neither a fake nor one of DSM's own (``DSM_NAMES``)
+is reported, so a field a newer version adds isn't written unscrubbed.
 
 Run it on every real-NAS capture before writing it under ``tests/``, as
 ``<name>-realnas.json``: the guard test checks every file named that way, and fails on
@@ -42,6 +48,7 @@ any fixture that names a real Synology model without it. ``check()`` (used by
 that still looks real; given the raw names it also proves none of them is left.
 
     python scripts/scrub_nas_capture.py RAW.json OUT.json [--share NAME ...] [--hostname H]
+        [--camera NAME ...]
 """
 
 from __future__ import annotations
@@ -64,7 +71,11 @@ PRIVATE_IP = re.compile(
     r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
     r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b"
 )
-ID_KEY = re.compile(r"serial|unique_key|^macs?$|_macs?$|^mac_|^campath$|passw|token", re.IGNORECASE)
+ID_KEY = re.compile(
+    r"serial|unique_key|^macs?$|_macs?$|^mac_|^campath$|passw|pwd|secret|passphrase|token"
+    r"|auth_?key|api_?key",
+    re.IGNORECASE,
+)
 LABEL_NAME = re.compile(r'"name": "\\"(.*?)\\""')
 SS = "SYNO.SurveillanceStation."
 USER_KEYS = {"user_name", "userName"}
@@ -77,6 +88,13 @@ FAKE_HOSTS = {"NAS01", "VirtualDSM"}
 FAKE_CAMERA = re.compile(r"^Camera \d+$")
 FAKE_USER = re.compile(r"^user\d{2}$")
 FAKE_GEO = (12.3456, 65.4321)
+# What check() accepts in a Surveillance Station reply's name-like field: a fake, or one of
+# DSM's own values. Anything else is reported, so a field a newer version adds, or a name
+# under a key the rules don't know, fails the check rather than being written.
+NAMEISH = re.compile(r"name|user|owner|account|ssid|login|nick|phone|mobile|device", re.I)
+NOT_NAMEISH = {"DSModelName", "productName"}
+FAKE_MARK = re.compile(r"Camera \d+|\buser\d{2}\b|NAS01|Device \d{2}|SSID\d{2}|Preset \d{2}")
+DSM_NAMES = {"SYSTEM", "admin", "Local host", "DiskStation"}
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 
 
@@ -133,7 +151,10 @@ def _cameras(data: dict[str, Any]) -> dict[str, int]:
     for api, key in ((SS + "Camera", "newName"), (SS + "ThirdParty.Camera", "name")):
         for reply in _replies(data, api, "List"):
             for cam in reply.get("cameras") or []:
-                name, cid = cam.get(key), cam.get("id")
+                # Camera List says "id"; ThirdParty.Camera List says "camId".
+                name, cid = cam.get(key), cam.get("id", cam.get("camId"))
+                if isinstance(cid, str) and cid.isascii() and cid.isdigit():
+                    cid = int(cid)
                 if isinstance(name, str) and name and isinstance(cid, int):
                     named[name] = min(cid, named.get(name, cid))
     return named
@@ -198,7 +219,7 @@ def raw_names(data: dict[str, Any]) -> set[str]:
 
 
 def _scrub_surveillance(data: dict[str, Any]) -> None:
-    """Fake Home Mode's network, location and phones and the license keys, in place."""
+    """Fake Home Mode's network, location and phones, PTZ preset names and license keys."""
     for home in _replies(data, SS + "HomeMode"):
         if isinstance(home.get("wifi_ssid"), str) and home["wifi_ssid"]:
             home["wifi_ssid"] = "SSID01"
@@ -209,6 +230,10 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
                 for key, value in phone.items():
                     if isinstance(value, str) and value:
                         phone[key] = f"Device {i:02d}" if key == "name" else f"FAKE{i:02d}"
+    for ptz in _replies(data, SS + "PTZ"):
+        for i, preset in enumerate(ptz.get("presets") or [], 1):
+            if isinstance(preset, dict) and isinstance(preset.get("name"), str):
+                preset["name"] = f"Preset {i:02d}"
     keys: dict[str, str] = {}
 
     def on_key(key: str, value: Any) -> Any:
@@ -220,6 +245,42 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
     for entry in data.values():
         if isinstance(entry, dict) and (entry.get("request") or {}).get("api") == SS + "License":
             entry["reply"] = _walk(entry.get("reply"), on_key)
+
+
+def _forms(old: str, new: str) -> list[tuple[str, str]]:
+    """``old`` and ``new`` as written plainly and at each level of JSON escaping a value can
+    sit at (a JSON-quoted request parameter, and that parameter inside a capture label)."""
+    pairs = [(old, new)]
+    for _ in range(2):
+        old, new = json.dumps(old)[1:-1], json.dumps(new)[1:-1]
+        pairs.append((old, new))
+    return list(dict.fromkeys(pairs))
+
+
+def _rename(
+    data: dict[str, Any], cam_map: dict[str, str], user_map: dict[str, str]
+) -> dict[str, Any]:
+    """Camera names anywhere in a string (DSM builds folder and file names from them) and
+    account names as whole words, in values and capture labels, never in other keys."""
+    by_length = sorted(cam_map.items(), key=lambda kv: -len(kv[0]))
+    cams = [pair for old, new in by_length for pair in _forms(old, new)]
+    users = [
+        (re.compile(rf"(?<![\w-]){re.escape(o)}(?![\w-])"), n)
+        for old, new in user_map.items()
+        for o, n in _forms(old, new)
+    ]
+
+    def fix(text: str) -> str:
+        for old, new in cams:
+            text = text.replace(old, new)
+        for pattern, new in users:
+            text = pattern.sub(new, text)
+        return text
+
+    def on_value(key: str, value: Any) -> Any:
+        return fix(value) if isinstance(value, str) else value
+
+    return {fix(label): _walk(entry, on_value) for label, entry in data.items()}
 
 
 def scrub(
@@ -255,6 +316,7 @@ def scrub(
 
     data = _walk(data, on_scalar)
     _scrub_surveillance(data)
+    data = _rename(data, cam_map, user_map)
     # Descriptions: only in the share entries, so a value that merely equals one elsewhere
     # (DSM names a USB share after the stick's vendor) is left alone.
     for entry in data.values():
@@ -276,16 +338,10 @@ def scrub(
     # start of 10.0.0.100.
     if replacements:
         pattern = "|".join(re.escape(k) for k in sorted(replacements, key=len, reverse=True))
-        text = re.sub(rf"(?<![\w.])(?:{pattern})(?!\w)", lambda m: replacements[m[0]], text)
+        text = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: replacements[m[0]], text)
     for host in hosts:
         if len(host) >= 4:
             text = re.sub(rf"(?i)\b{re.escape(host)}\b", "NAS01", text)
-    # Camera names: anywhere in a string (DSM builds folder and file names from them);
-    # account names: as a whole word.
-    for old, new in sorted(cam_map.items(), key=lambda kv: -len(kv[0])):
-        text = text.replace(json.dumps(old)[1:-1], new)
-    for old, new in user_map.items():
-        text = re.sub(rf"(?<![\w-]){re.escape(json.dumps(old)[1:-1])}(?![\w-])", new, text)
 
     # Share names: a whole JSON string (a value or a key), a path segment, and each level
     # of JSON escaping a name can sit at (a JSON-quoted request parameter, and that
@@ -353,6 +409,23 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
 
     for reply in _replies(data, SS + "License"):
         _walk(reply, on_license)
+
+    def on_name(key: str, value: Any) -> Any:
+        if (
+            isinstance(value, str)
+            and value.strip()
+            and NAMEISH.search(key)
+            and key not in NOT_NAMEISH
+            and not key.endswith("Version")
+            and value not in DSM_NAMES
+            and not FAKE_MARK.search(value)
+        ):
+            problems.append(f"unrecognized name {key}={value}")
+        return value
+
+    for entry in data.values():
+        if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
+            _walk(entry.get("reply"), on_name)
     for value in real:
         escaped = json.dumps(value)[1:-1]
         if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", text) or (
