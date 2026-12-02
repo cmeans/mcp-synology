@@ -157,11 +157,209 @@ def test_check_reports_what_still_looks_real(sc: ModuleType) -> None:
     assert "real value left: Trips 2019-2024" in problems
 
 
+def _ss(api: str, method: str, data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "request": {"api": f"SYNO.SurveillanceStation.{api}", "method": method},
+        "reply": {"success": True, "data": data},
+    }
+
+
+def _ss_raw() -> dict[str, Any]:
+    """An invented Surveillance Station capture (#238): two cameras, a log, Home Mode."""
+    cameras = [
+        {"id": 7, "newName": "Back Porch", "userName": "camlogin", "ip": "10.9.8.7",
+         "mac": "AA:BB:CC:DD:EE:FF", "camPath": "cnRzcDovL3U6cEBoL3M="},
+        {"id": 2, "newName": "Garage", "userName": "admin", "ip": "10.9.8.6", "camPath": ""},
+    ]  # fmt: skip
+    recording = {
+        "camera_name": "Back Porch",
+        "folder": "/volume1/surveillance/Back Porch",
+        "filePath": "20261201PM/Back Porch-20261201-221759-1796185079688-7.mp4",
+        "archived_folder": "Garage",
+    }
+    return {
+        "admin:SYNO.SurveillanceStation.Info.GetInfo.v8": _ss(
+            "Info", "GetInfo", {"hostname": HOST, "serial": "1234ABC567", "cameraNumber": 2}
+        ),
+        "admin:SYNO.Core.Network.get.v1": {
+            "request": {"api": "SYNO.Core.Network", "method": "get"},
+            "reply": {"success": True, "data": {"server_name": HOST, "gateway": "10.9.8.1"}},
+        },
+        "admin:SYNO.SurveillanceStation.Camera.List.v9": _ss(
+            "Camera", "List", {"cameras": cameras}
+        ),
+        "admin:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1": _ss(
+            "ThirdParty.Camera", "List", {"cameras": [{"id": 7, "name": "Back Porch"}]}
+        ),
+        "admin:SYNO.SurveillanceStation.Recording.List.v5": _ss(
+            "Recording", "List", {"recordings": [recording]}
+        ),
+        "admin:SYNO.SurveillanceStation.Log.List.v3": _ss(
+            "Log",
+            "List",
+            {
+                "log": [
+                    {"user_name": "jdoe", "desc": "Camera [Back Porch] was viewed by jdoe."},
+                    {"user_name": "SYSTEM", "desc": "Camera [Garage] connection was lost."},
+                ]
+            },
+        ),
+        "admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1": _ss(
+            "HomeMode",
+            "GetInfo",
+            {
+                "wifi_ssid": "Doe Family WiFi",
+                "geo_lat": 41.8781,
+                "geo_lng": -87.6298,
+                "geo_radius": 100,
+                "geo_mobiles": [{"name": "Jane's Pixel", "id": "a1b2c3d4"}],
+            },
+        ),
+        "admin:SYNO.SurveillanceStation.License.Load.v2": _ss(
+            "License", "Load", {"license": [{"key": "ABCD-EFGH-IJKL-MNOP", "quota": 1}]}
+        ),
+    }
+
+
+def test_scrub_replaces_surveillance_identifiers(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    out = sc.scrub(raw)
+    text = json.dumps(out)
+    for real in (
+        "Back Porch",
+        "Garage",
+        HOST,
+        "1234ABC567",
+        "camlogin",
+        "jdoe",
+        "cnRzcDovL3U6cEBoL3M=",
+        "AA:BB:CC",
+        "Doe Family",
+        "41.8781",
+        "87.6298",
+        "Jane's Pixel",
+        "a1b2c3d4",
+        "ABCD-EFGH",
+    ):
+        assert real not in text, real
+    assert sc.check(out, sc.raw_names(raw)) == []
+
+
+def test_cameras_are_numbered_by_id_everywhere_they_appear(sc: ModuleType) -> None:
+    out = sc.scrub(_ss_raw())
+    cams = out["admin:SYNO.SurveillanceStation.Camera.List.v9"]["reply"]["data"]["cameras"]
+    # Sorted by id: Garage (2) is Camera 1, Back Porch (7) is Camera 2.
+    assert [(c["id"], c["newName"]) for c in cams] == [(7, "Camera 2"), (2, "Camera 1")]
+    assert cams[0]["userName"] == "user01"
+    assert cams[1]["userName"] == "admin"  # a camera's factory login name isn't private
+    assert cams[0]["camPath"].startswith("FAKE")
+    assert cams[1]["camPath"] == ""
+    rec = out["admin:SYNO.SurveillanceStation.Recording.List.v5"]["reply"]["data"]["recordings"][0]
+    assert rec == {
+        "camera_name": "Camera 2",
+        "folder": "/volume1/surveillance/Camera 2",
+        "filePath": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+        "archived_folder": "Camera 1",
+    }
+    log = out["admin:SYNO.SurveillanceStation.Log.List.v3"]["reply"]["data"]["log"]
+    assert log == [
+        {"user_name": "user02", "desc": "Camera [Camera 2] was viewed by user02."},
+        {"user_name": "SYSTEM", "desc": "Camera [Camera 1] connection was lost."},
+    ]
+    info = out["admin:SYNO.SurveillanceStation.Info.GetInfo.v8"]["reply"]["data"]
+    assert info["hostname"] == "NAS01"
+    assert info["serial"].startswith("FAKE")
+    network = out["admin:SYNO.Core.Network.get.v1"]["reply"]["data"]
+    assert network == {"server_name": "NAS01", "gateway": "192.0.2.10"}
+
+
+def test_a_camera_already_named_like_a_fake_keeps_its_number(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    cams = raw["admin:SYNO.SurveillanceStation.Camera.List.v9"]["reply"]["data"]["cameras"]
+    cams[0]["newName"] = "Camera 1"  # id 7; Garage (id 2) must not become Camera 1 too
+    raw["admin:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1"]["reply"]["data"]["cameras"][0][
+        "name"
+    ] = "Camera 1"
+    out = sc.scrub(raw)
+    names = [
+        c["newName"]
+        for c in out["admin:SYNO.SurveillanceStation.Camera.List.v9"]["reply"]["data"]["cameras"]
+    ]
+    assert names == ["Camera 1", "Camera 2"]
+
+
+def test_home_mode_location_network_and_devices_are_faked(sc: ModuleType) -> None:
+    out = sc.scrub(_ss_raw())
+    home = out["admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1"]["reply"]["data"]
+    assert home == {
+        "wifi_ssid": "SSID01",
+        "geo_lat": sc.FAKE_GEO[0],
+        "geo_lng": sc.FAKE_GEO[1],
+        "geo_radius": 100,
+        "geo_mobiles": [{"name": "Device 01", "id": "FAKE01"}],
+    }
+    lic = out["admin:SYNO.SurveillanceStation.License.Load.v2"]["reply"]["data"]["license"][0]
+    assert lic["key"].startswith("FAKE")
+
+
+def test_unset_home_mode_values_stay_unset(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    home = raw["admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1"]["reply"]["data"]
+    home.update(wifi_ssid="", geo_lat=0, geo_lng=0, geo_mobiles=[])
+    lic = raw["admin:SYNO.SurveillanceStation.License.Load.v2"]["reply"]["data"]["license"][0]
+    lic["key"] = "default"
+    out = sc.scrub(raw)
+    data = out["admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1"]["reply"]["data"]
+    assert (data["wifi_ssid"], data["geo_lat"], data["geo_lng"], data["geo_mobiles"]) == (
+        "",
+        0,
+        0,
+        [],
+    )
+    assert (
+        out["admin:SYNO.SurveillanceStation.License.Load.v2"]["reply"]["data"]["license"][0]["key"]
+        == "default"
+    )
+
+
+def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
+    raw = _ss_raw()
+    problems = sc.check(raw, sc.raw_names(raw))
+    assert "camera name Back Porch" in problems
+    assert "camera name Garage" in problems
+    assert f"hostname {HOST}" in problems
+    assert "identifier serial=1234ABC567" in problems
+    assert "identifier camPath=cnRzcDovL3U6cEBoL3M=" in problems
+    assert "user name camlogin" in problems
+    assert "user name jdoe" in problems
+    assert "Wi-Fi network Doe Family WiFi" in problems
+    assert "location 41.8781,-87.6298" in problems
+    assert "Home Mode device Jane's Pixel" in problems
+    assert "license key ABCD-EFGH-IJKL-MNOP" in problems
+    assert "real value left: Back Porch" in problems
+    assert "real value left: jdoe" in problems
+
+
 def test_main_writes_only_a_clean_file(sc: ModuleType, tmp_path: Path) -> None:
     raw, out = tmp_path / "raw.json", tmp_path / "out.json"
     raw.write_text(json.dumps(_raw()))
     assert sc.main([str(raw), str(out)]) == 0
     assert sc.check(json.loads(out.read_text())) == []
+
+
+def test_an_address_that_starts_another_gets_its_own_fake(sc: ModuleType) -> None:
+    raw = {
+        "admin:SYNO.Core.Network.get.v1": {
+            "request": {"api": "SYNO.Core.Network", "method": "get"},
+            "reply": {
+                "success": True,
+                "data": {"gateway": "10.0.0.10", "dns_primary": "10.0.0.100", "ip": "10.0.0.1"},
+            },
+        }
+    }
+    data = sc.scrub(raw)["admin:SYNO.Core.Network.get.v1"]["reply"]["data"]
+    # Sorted as text: 10.0.0.1, 10.0.0.10, 10.0.0.100.
+    assert data == {"gateway": "192.0.2.11", "dns_primary": "192.0.2.12", "ip": "192.0.2.10"}
 
 
 @pytest.mark.parametrize(
