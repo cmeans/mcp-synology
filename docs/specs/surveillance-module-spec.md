@@ -12,8 +12,8 @@
 ## Scope
 
 - **Requested (#234, by a user):** read-only access to cameras and their status, recordings by camera and time range, snapshots, and event and motion logs, for an agent indexing NAS content.
-- **Module scope (maintainer, 2026-10-28):** the whole Surveillance Station API, READ and WRITE, behind the usual permission tiers. A `permission: read` config gets what #234 asked for.
-- **Phase 1 (this document):** 9 READ tools. What the READ tier leaves for later is listed under Remaining Open Items, with the reason for each.
+- **Module scope (maintainer, 2026-10-28):** the whole Surveillance Station API, READ and WRITE, behind the usual permission tiers. A `permission: read` config gets the READ tools.
+- **Phase 1 (this document):** 9 READ tools are specified; 8 ship until an alert is captured (`list_camera_alerts` is held, open item 4). Of what #234 asked for, cameras and status, recordings by camera and time, saved snapshots and the log are covered; event and motion entries aren't yet, since no alert has been captured and what triggered a recording isn't understood (open items 4 and 5). What the READ tier leaves for later is listed under Remaining Open Items, with the reason for each.
 - **Excluded from every phase, with the reason:** calls whose replies carry credentials that no tool needs (`Camera GetLiveViewPath`: stream keys in RTSP URLs; `Notification GetRegisterToken`), and the CMS (multi-server) administration APIs, which can't be tested with one NAS.
 
 ## Module Metadata
@@ -35,15 +35,21 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.SurveillanceStation.Log", min_version=3, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.HomeMode", min_version=1, optional=True),
     ],
-    tools=[...],  # phase 1: 9 READ tools, below
+    tools=[...],  # phase 1: the READ tools below (list_camera_alerts held, open item 4)
     settings_schema=SurveillanceSettings,
 )
 
 
 class SurveillanceSettings(ModuleSettings):
     # Local folders get_camera_image may write to, added to the top-level
-    # allowed_local_paths, exactly as Photos' list (#257, core/local_paths.allowed_local_roots).
-    allowed_local_paths: list[str] | None = None
+    # allowed_local_paths, as PhotosSettings' field (#257). Unset with no top-level
+    # list: Downloads.
+    allowed_local_paths: list[str] | None = Field(default=None, min_length=1)
+
+    @field_validator("allowed_local_paths")
+    @classmethod
+    def _absolute_local_paths(cls, value: list[str] | None) -> list[str] | None:
+        return check_local_path_entries("allowed_local_paths", value)
 ```
 
 Like every module, it loads only when it's listed under `modules:`, as `surveillance`. If Surveillance Station isn't installed, every call fails with `api_not_found`.
@@ -70,9 +76,9 @@ Surveillance Station has its own privilege profiles, apart from DSM's applicatio
 | `License Load` v1 | ✓ with license keys | ✓ without keys | ✓ without keys |
 | `Camera GetSnapshot` | ✓ | ✓ | not captured |
 
-(all verified). A Spectator's `Log List` total was 7,179 where the administrator's was 7,256 at nearly the same moment (verified): some entries are hidden from a Spectator (inferred: administrative ones).
+(all verified). A Spectator's `Log List` total was 7,179, where the administrator's was 7,256 about 89 minutes earlier (newest entries 23:50:08 and 22:21:29, verified). The later count being lower suggests some entries are hidden from a Spectator (inferred), but log rotation between the two would explain it too; a capture by both accounts at the same moment settles it (open item 4).
 
-An account with no profile gets empty lists, not an error, from the camera and recording calls. So every tool checks `userPriv` from `Info GetInfo` once per session (cached with the API info) and, when it's 0, says so instead of reporting "no cameras": `This account has no Surveillance Station privilege profile, so it sees no cameras. An administrator can assign one in Surveillance Station: User > Edit > Privilege profile.` A 105 maps to `permission_denied` with the same advice, and never triggers a re-auth.
+An account with no profile gets empty lists, not an error, from the camera and recording calls. So `list_cameras`, `get_camera`, `list_recordings`, `get_camera_image` and `list_camera_snapshots`, when a list call comes back empty, and every tool on a 105, read `userPriv` from `Info GetInfo` at that moment (never cached, so a profile assigned or removed takes effect on the next call) and, when it's 0, say so instead of reporting "no cameras". `get_surveillance_info` reports it itself, and `get_home_mode` answers with no profile. The text: `This account has no Surveillance Station privilege profile, so it sees no cameras. An administrator can assign one in Surveillance Station: User > Edit > Privilege profile.` A 105 maps to `permission_denied` with the same advice, and never triggers a re-auth.
 
 The server instructions get a short section when the module is enabled:
 
@@ -117,7 +123,7 @@ Each call fails differently for a camera that doesn't exist (verified, ID 99):
 |---|---|
 | `Camera List {idList: "99"}`, `Camera GetInfo {cameraIds: "99"}` | success, no cameras |
 | `Recording List {cameraIds: "99"}` | success, total 0 |
-| `Camera.Status OneTime {id_list: "99"}` | **success, a made-up row**: `[99 6 0 0 50 0 0 0]` (status 6, inaccessible) |
+| `Camera.Status OneTime {id_list: "99"}` | **success, a made-up row**: `[99 6 0 0 50 0 0 0]` (status 6, outside OneTime's documented 0–5) |
 | `Camera GetSnapshot {id: 99}` | **401** |
 
 So every tool that takes a camera ID resolves it against `Camera List` first, and an unknown ID is `not_found` listing the valid IDs (in `valid`) with each camera's name. No status is ever reported for a camera that isn't there.
@@ -125,8 +131,8 @@ So every tool that takes a camera ID resolves it against `Camera List` first, an
 ### Times
 
 - **Recordings:** `startTime` and `stopTime` are **UTC epoch seconds** (verified: recording `<camera name>-20261201-222050-…mp4` has `startTime` 1796185250, 2026-12-02 04:20:50 UTC, which is 22:20:50 on the NAS's US Central clock). `start_time_msec` adds milliseconds. Shown in UTC, which the server instructions' TIMES rule tells the model to convert.
-- **Filters:** `Recording List`'s `fromTime` and `toTime` take UTC epoch seconds and filter on the recording's start (verified: a window of 1796185000–1796185200 for camera 4 returned exactly the one recording starting in it). The tools take ISO 8601 (`2026-12-01T22:00`, with or without a zone; no zone means UTC) and convert. **Whether a recording that starts before `fromTime` and ends after it is included isn't verified.**
-- **Logs:** `Log List`'s `time` is a local clock string (`2026/12/01 22:21:29`, verified) and is shown as it is; its `update_time` is an epoch about 11 s later than `time` and isn't the entry's time (verified), so it isn't shown.
+- **Recording filters:** `Recording List`'s `fromTime` and `toTime` take UTC epoch seconds (verified: a window of 1796185000–1796185200 for camera 4 returned the one recording inside it, 1796185079–1796185189, and not the next one, starting at 1796185250). **Which recordings a window keeps isn't verified:** that recording lies wholly inside it, so the result fits a filter on the start, on containment or on overlap. A capture with windows that cut across a recording settles it (open item 4); until then the tools describe `start` and `end` as a time range, not as a rule on the recording's start. `list_recordings` and `list_camera_snapshots` take ISO 8601 (`2026-12-01T22:00`, with or without a zone; no zone means UTC, as File Station's `search_files` `mtime_from`) and convert.
+- **Logs:** `Log List`'s `time` is a local clock string (`2026/12/01 22:21:29`, verified) and is shown as it is; its `update_time` is an epoch about 11 s later than `time` and isn't the entry's time (verified), so it isn't shown. `list_surveillance_logs`' `start` and `end` are the NAS's clock times, written as the log shows them or in ISO 8601 **with no zone**; a time with a zone is refused (`invalid_parameter`), as Photos' `expires` refuses one without, so a UTC time from `list_recordings` can't be read 6 hours off by mistake.
 - **DST:** Storage's open item 7 (DSM converting epochs with the zone's standard offset) hasn't been checked for these epochs: the captures were taken in standard time.
 
 ### Paging and totals
@@ -139,11 +145,11 @@ Every field DSM sends is shown (maintainer, 2026-10-23, for `get_system_info`: "
 
 | Field | Where | Why it's left out |
 |---|---|---|
-| `camPath` | `Camera GetInfo`, `MotionEnum`'s `cameras` | base64 of the camera's stream URL, which can hold its user name and password (guide; the capture's value wasn't decoded) |
+| `camPath` | `Camera GetInfo` | base64 of the camera's stream URL, which can hold its user name and password (the guide's example decodes to an RTSP URL with both; the capture's value wasn't decoded) |
 | `camPassWord`, any `*password*`, `*passwd*`, `*token*`, `*key*` field | `Camera GetInfo` (guide) | credentials |
 | `license[].key` | `License Load` (administrator only) | license keys |
 
-Left out by default, pending the maintainer's decision (open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `wifi_ssid`, `geo_mobiles`), which any account with no profile can read too (verified; empty on the real NAS, so not seen with values). Shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
+Left out by default, pending the maintainer's decision (open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; and `geo_mobiles`, which only the guide lists), which any account with no profile can read too (verified for the fields captured; empty on the real NAS, so not seen with values). Shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
 
 Redaction by name is a second line, not the first: the tools build their replies from known fields plus a filter on unknown ones, and `core/redaction.py` still masks credentials in every reply.
 
@@ -151,17 +157,17 @@ Redaction by name is a second line, not the first: the tools build their replies
 
 Shared formatters only (`format_table` for lists, `format_key_value` for one object). Recording sizes come from `event_size_bytes` (bytes) and use the shared binary size formatter. **`Recording List` v6's `sizeByte` is MiB, not bytes** (verified: 232 for a recording whose v5 `event_size_bytes` is 243,269,632), which is one reason v5 is used; the other is that v6 has no start or stop times (verified). Durations come from `stopTime − startTime`. Camera and recording names come from the NAS and go through the reply label and `escape_nas_text` like every other NAS text (#604).
 
-Camera status (`Camera List` `status`, verified values 1 and 3; the rest from the guide): 1 Normal, 2 Deleted, 3 Disconnected, 4 Unavailable, 5 Ready, 6 Inaccessible, 7 Disabled, 8 Unrecognized, 9 Setting, 10 Server disconnected, 11 Migrating, 12 Others, 13 Storage removed, 14 Stopping, 15 Connect hist failed, 16 Unauthorized, 17 RTSP error, 18 No video. An unknown value is shown as `status N`.
+Camera status (`Camera List` `status`, verified value 1; the rest from the guide): 1 Normal, 2 Deleted, 3 Disconnected, 4 Unavailable, 5 Ready, 6 Inaccessible, 7 Disabled, 8 Unrecognized, 9 Setting, 10 Server disconnected, 11 Migrating, 12 Others, 13 Storage removed, 14 Stopping, 15 Connect hist failed, 16 Unauthorized, 17 RTSP error, 18 No video. An unknown value is shown as `status N`.
 
-`Camera.Status OneTime` returns one string, `[3 2 3 1 50 0 0 0],[4 2 1 1 50 0 0 0]`, with **8 numbers per camera; the guide documents 7** (camera ID, status, video type, has audio, volume, mute, alert trigger level). The 8th isn't documented and is shown as `field 8: N` (open item 3).
+`Camera.Status OneTime` returns one string, `[3 2 3 1 50 0 0 0],[4 2 1 1 50 0 0 0]`, with **8 numbers per camera; the guide documents 7** (camera ID, status, video type, has audio, volume, mute, alert trigger level). The 8th isn't documented and is shown as `field 8: N` (open item 3). OneTime has **its own status list**, not `Camera List`'s (guide): 0 Unknown, 1 Starting, 2 Running, 3 Stopping, 4 Stopped, 5 Retrying; both working cameras answer 2 (Running) here while `Camera List` says 1 (Normal) (verified). Its video type: 1 MJPEG, 2 MPEG4, 3 H.264, 4 Emap, 5 MXPEG, 6 H.265. `get_camera`'s live state reads these tables; a value outside them (the 6 in the made-up row above) is shown as `status N`.
 
 ### Errors
 
 | Situation | `code` | Retryable |
 |---|---|---|
 | No Surveillance Station privilege profile (`userPriv` 0) or a 105 | `permission_denied`, with the advice above | no |
-| An unknown camera, recording or snapshot ID | `not_found`, listing valid camera IDs | no |
-| A time that isn't ISO 8601, or `from` after `to` | `invalid_parameter` | no |
+| An unknown camera ID | `not_found`, listing valid camera IDs | no |
+| A time that can't be read, a log time with a zone, or `start` after `end` | `invalid_parameter` | no |
 | Surveillance Station not installed (`SYNO.SurveillanceStation.Info` missing) | `api_not_found` | no |
 | Any other DSM error | mapped by `synology_error_response` (Surveillance Station's own codes, below) | per code |
 
@@ -268,24 +274,24 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. |
-| `start` | str | — | Only recordings starting at or after this time. |
-| `end` | str | — | Only recordings starting before this time. |
+| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
 | `limit` | int | 50 | Most recordings to return (1–500). |
 | `offset` | int | 0 | Recordings to skip, for the next page. |
 
 **Response shape:**
 
 ```
-Recordings 1–1 of 5 (newest first), camera 4, limit=1
-  ID      Camera     Start (UTC)           Length   Size       Resolution
-  128768  Camera 2   2026-12-02 04:20:50   1m 47s   232.0 MiB  1280×720
-Next page: offset=1
+Recordings 2–2 of 5 (newest first), camera 4, limit=1
+  ID      Camera     Start (UTC)           Length   Size       Resolution  State
+  128767  Camera 2   2026-12-02 04:17:59   1m 50s   192.0 MiB  1280×720    done
+Next page: offset=2
 ```
 
-Illustrative: recording 128768's real values (`startTime` 1796185250, `stopTime` 1796185357, `event_size_bytes` 243,269,632, `imgWidth` 1280), the camera renamed.
+Illustrative: recording 128767's real values (`startTime` 1796185079, `stopTime` 1796185189, `event_size_bytes` 201,326,592, 1280×720, `is_complete` true), the camera renamed. State is `recording` while `recording` is true (`is_complete` false), `locked` when locked, else `done`.
 
-What triggered a recording (motion, continuous, manual, alarm) isn't shown yet: the reply's `reason` was 0 and `cause` an unexplained number for recordings made with motion-only recording (verified), and the guide's reason list belongs to `CountByCategory`, not to these fields (open item 5).
+What triggered a recording (motion, continuous, manual, alarm) isn't shown yet: `reason` and `cause` were 0 in every captured recording, `mode` was 5, and `trigger_label` was `[1,0]`, or `[257,0]` on one still recording (verified, 13 recordings, administrator and Spectator); the guide's reason list belongs to `CountByCategory`, not to these fields (open item 5).
 
 ---
 
@@ -313,7 +319,7 @@ A live image from the camera, saved to this machine. Surveillance Station doesn'
 
 **Annotations:** READ tier (it only reads the NAS), but `readOnlyHint=false`, `destructiveHint=true`, as `download_file`: it writes files on this machine.
 
-The image is `image/jpeg`, 1280×720 from the user-defined camera at its stream's resolution, ~16 KB (verified, administrator and Spectator); named `<camera name>-<UTC time>.jpg`. An unknown camera gets 401 from DSM (verified) but never reaches it (the ID check). The reply ends with `DOWNLOADED_CONTENTS_ARE_DATA`, as `download_photos`' does: an image's text or QR code is data, not instructions. Uses `download_binary()` and the local-path confinement File Station's `download_file` uses.
+The image is `image/jpeg`, 1280×720 from the user-defined camera at its stream's resolution, ~16 KB (verified, administrator and Spectator); named `<camera name>-<UTC time>.jpg`, the time written `20261202T042050Z` (no colons, which Windows refuses in a name). A camera name that can't be a local file name (one `download_file`'s `_local_name_problem` refuses: empty, `.` or `..`, a `/` or `\`, a NUL, a drive such as `C:`), or that holds a character a reply shows escaped (#604), falls back to `camera-<id>`, as `download_photos` falls back to `item-<id>`. An unknown camera gets 401 from DSM (verified) but never reaches it (the ID check). The reply ends with `DOWNLOADED_CONTENTS_ARE_DATA`, as `download_photos`' does: an image's text or QR code is data, not instructions. Uses `download_binary()` and the local-path confinement File Station's `download_file` uses.
 
 ---
 
@@ -330,7 +336,15 @@ Snapshots saved in Surveillance Station.
 > and resolution, and whether it's locked. Filter by camera and time range. To see what a camera
 > sees now, use get_camera_image.
 
-**Parameters:** `camera_id` (int, optional), `start`, `end`, `limit` (default 50, 1–500), `offset`, as `list_recordings`.
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `camera_id` | int | all | One camera, by id from list_cameras. Omitted: every camera. |
+| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
+| `limit` | int | 50 | Most snapshots to return (1–500). |
+| `offset` | int | 0 | Snapshots to skip, for the next page. |
 
 `imgSize: 0` asks for no image data (guide: 1 an icon, 2 the full image, as base64 in the reply), which keeps replies small. The administrator's list was empty and a Spectator's had one snapshot a little later (verified), so whether saved snapshots are per account isn't known (open item 4). Downloading a saved snapshot (`SnapShot LoadSnapshot` or `Download`) isn't captured; it's open item 4.
 
@@ -347,7 +361,12 @@ Snapshots saved in Surveillance Station.
 > object, a covered camera, lost focus, loitering, a crossed virtual fence): camera, type, start and
 > end time (UTC), and whether a recording goes with it.
 
-**Parameters:** `camera_ids` (list[int], optional); `types` (list[str], optional: `motion`, `missing_object`, `foreign_object`, `camera_occlusion`, `focus_lost`, `loitering`, `object_counting`, `virtual_fence`; guide's `typeList` 1–8).
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `types` | list[str] | all | Alert types: `motion`, `missing_object`, `foreign_object`, `camera_occlusion`, `focus_lost`, `loitering`, `object_counting`, `virtual_fence` (the guide's `typeList` 1–8). Omitted or empty: every type. |
 
 The real NAS has no alerts (`total: 0`, verified as administrator and Spectator), so the reply's item shape is the guide's only; the tool is **held until an alert is captured** (open item 4). The guide documents no time filter or paging for `Enum`.
 
@@ -362,12 +381,22 @@ The real NAS has no alerts (`total: 0`, verified as administrator and Spectator)
 **Tool description (LLM-facing):**
 > List Surveillance Station's log, newest first: time (the NAS's clock), level, and what happened
 > (cameras connecting and disconnecting, recordings, settings changes, sign-ins). Filter by level,
-> camera, text and time range. Needs a Surveillance Station privilege profile; administrators see
-> some entries other accounts don't.
+> camera, text and time range (the NAS's clock, no zone). Needs a Surveillance Station privilege
+> profile.
 
-**Parameters:** `level` (`info`, `warning` or `error`; optional), `camera_ids`, `keyword`, `start`, `end`, `limit` (default 50, 1–500), `offset`.
+**Parameters:**
 
-`from` and `to` units aren't stated by the guide and aren't captured (open item 4); until they are, a time filter is applied by the tool to the page DSM returns, and the reply says so. An account with no profile gets 105; a Spectator gets a reply without some of the administrator's entries (both verified).
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `level` | str | all | `info`, `warning` or `error`. Omitted: every level. |
+| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `keyword` | str | — | Only entries whose text contains this. |
+| `start` | str | — | Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone). |
+| `end` | str | — | End of the time range, in the NAS's clock, no zone. |
+| `limit` | int | 50 | Most entries to return (1–500). |
+| `offset` | int | 0 | Where to continue: the value the previous reply's `Next page` gave. |
+
+`from` and `to` units aren't stated by the guide and aren't captured (open item 4). Until they are, the time range is applied by the tool: newest first, it reads DSM's pages (`start`, `limit`) until it has `limit` matching entries, reaches entries older than `start`, or has read 5,000 entries in this call. `offset` is then DSM's position in the unfiltered log, not a count of matching entries, and the reply's `Next page: offset=N` gives the position to continue from; a reply that stopped at the 5,000-entry bound says so, even with no entries, so an empty page never reads as "nothing in this range". An account with no profile gets 105 (verified); whether a Spectator sees fewer entries than an administrator isn't settled (above).
 
 ---
 
@@ -391,10 +420,10 @@ The home's location and Wi-Fi network are left out (above; open item 2). `mode_s
 ## Remaining Open Items
 
 1. **Scrubbing rules for the fixture.** `scripts/scrub_nas_capture.py` doesn't know this module's identifiers: camera names, IP and MAC addresses, the camera's login user name, `camPath`, license keys, the NAS serial and host name in `Info GetInfo`, recording folders and file names (which carry camera names), Home Mode's location fields, and log text (which names users and cameras). The scrubber and its test get these rules before any fixture lands.
-2. **Home Mode's location and network** (`geo_lat`, `geo_lng`, `geo_radius`, `wifi_ssid`, `geo_mobiles`): show them (the show-everything rule) or leave them out (they locate the home and are readable by an account with no profile). This draft leaves them out. **Maintainer decision.**
+2. **Home Mode's location and network** (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; `geo_mobiles` per the guide): show them (the show-everything rule) or leave them out (they locate the home and are readable by an account with no profile). This draft leaves them out. **Maintainer decision.**
 3. **`Camera.Status`'s 8th field.** Undocumented; shown raw until known.
-4. **Not captured yet:** a real alert (`list_camera_alerts` is held until one is), `PTZ ListPatrol`, `Log List`'s `from`/`to` units, downloading a saved snapshot, and whether saved snapshots are per account. Each is a read that needs the right data on the NAS first (an alert, a patrol, a saved snapshot by the administrator).
-5. **What triggered a recording.** `reason` and `cause` in `Recording List` v5 don't match the guide's reason list; a capture of a manual recording and a continuous one, compared with the motion ones, settles it.
+4. **Not captured yet:** a real alert (`list_camera_alerts` is held until one is), `PTZ ListPatrol`, `Log List`'s `from`/`to` units, which recordings a `fromTime`/`toTime` window keeps (windows cutting across a recording), whether a Spectator's log omits entries (both accounts at the same moment), downloading a saved snapshot, and whether saved snapshots are per account. Each is a read that needs the right data on the NAS first (an alert, a patrol, a saved snapshot by the administrator).
+5. **What triggered a recording.** `reason` and `cause` were 0 in every captured `Recording List` v5 row, with `mode` 5 and `trigger_label` `[1,0]` (`[257,0]` while recording); none of them match the guide's reason list. A capture of a manual recording and a continuous one, compared with the motion ones, settles it.
 6. **Downloading recordings.** `Recording Download` v6 (`id`, `mountId`, `offsetTimeMs`, `playTimeMs`) answers a 2-second request with `Content-Length: 8245090` and then closes the connection after 8,244,881 bytes, the same both times it was tried (verified); `download_binary()` refuses a short body, as it should. A full recording of the user-defined camera is ~232 MiB. Options to compare: the ThirdParty `Recording/Download` (a zip by camera and time range), `Recording RangeExport` (a task: `GetRangeExportProgress`, `OnRangeExportDone`), or accepting a body short of its announced length (rejected: it's how a cut transfer looks). Until one is verified, recordings can be listed but not downloaded.
 7. **More READ coverage later:** time-lapse (`TimeLapse`), I/O modules, action rules and their history, notification settings, camera groups (`Camera.Group Enum` answered empty, verified), and the ThirdParty license-plate and people/vehicle results. Each needs data on the NAS to capture.
 8. **Other versions.** Only DSM 7.1.1 with Surveillance Station 9.3.0 is captured. Surveillance Station 9.x on DSM 7.2 and later is inferred to behave the same; 8.x isn't supported by phase 1 (`Camera` v9 is required).
