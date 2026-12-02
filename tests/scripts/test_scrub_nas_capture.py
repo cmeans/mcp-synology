@@ -149,8 +149,8 @@ def test_check_reports_what_still_looks_real(sc: ModuleType) -> None:
     assert f"LVM UUID {LVM}" in problems
     assert "private IP 10.1.2.3" in problems
     assert "private IP 100.101.102.103" in problems
-    assert "identifier serial=ZZ99XX11" in problems
-    assert "identifier unique_key=abc123def0" in problems
+    assert "identifier serial=<value>" in problems
+    assert "identifier unique_key=<value>" in problems
     assert "share Holiday Videos" in problems
     assert "share usbshare1" in problems  # the USB entry's share_name
     assert "share description of Holiday Videos" in problems
@@ -330,8 +330,8 @@ def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
     assert "camera name Back Porch" in problems
     assert "camera name Garage" in problems
     assert f"hostname {HOST}" in problems
-    assert "identifier serial=1234ABC567" in problems
-    assert "identifier camPath=cnRzcDovL3U6cEBoL3M=" in problems
+    assert "identifier serial=<value>" in problems
+    assert "identifier camPath=<value>" in problems
     assert "user name camlogin" in problems
     assert "user name jdoe" in problems
     assert "Wi-Fi network Doe Family WiFi" in problems
@@ -403,7 +403,7 @@ def test_credential_fields_are_faked(sc: ModuleType, key: str) -> None:
     raw = {"admin:x": _ss("Camera", "GetInfo", {"cameras": [{"id": 1, key: "hunter2-xyz"}]})}
     out = sc.scrub(raw)
     assert out["admin:x"]["reply"]["data"]["cameras"][0][key].startswith("FAKE")
-    assert sc.check(raw) == [f"identifier {key}=hunter2-xyz"]
+    assert sc.check(raw) == [f"identifier {key}=<value>"]
 
 
 def test_uuid_after_a_dot_is_still_replaced(sc: ModuleType) -> None:
@@ -793,7 +793,7 @@ def test_a_real_value_that_starts_like_a_fake_is_still_real(
 
 @pytest.mark.parametrize(
     ("data", "problem"),
-    [({"serial": "FAKE-ABC123"}, "identifier serial=FAKE-ABC123"),
+    [({"serial": "FAKE-ABC123"}, "identifier serial=<value>"),
      ({"license": [{"key": "FAKE01X"}]}, "license key FAKE01X")],
 )  # fmt: skip
 def test_check_matches_fakes_exactly(sc: ModuleType, data: dict[str, Any], problem: str) -> None:
@@ -812,7 +812,7 @@ def test_a_share_description_that_starts_like_a_fake_is_reported(sc: ModuleType)
     ("value", "scrubbed", "problem"),
     [
         ("rtsp://bob:hunter2@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.10:554/live",
-         "URL login bob:hunter2"),
+         "URL login bob:<password>"),
         ("http://bob@cam.example.org/m.jpg", "http://fakeuser@cam.example.org/m.jpg",
          "URL login bob"),
         ("mail jane.doe+cam@mail.example.org now", "mail user@example.com now",
@@ -846,6 +846,18 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
      ("\u00fc-rtsp://jdoe:S3cretPw@cam.local/s", "\u00fc-rtsp://fakeuser:fakepass@cam.local/s"),
      ("http://h/v?user=jdoe&pwd=ab\"TailSecret&x=1", "http://h/v?user=FAKE&pwd=FAKE&x=1"),
      ("http://h/x.cgi?pwd=ab\"}cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
+     # QA r3: a value doesn't hide a later key (; ? or a second URL)
+     ("http://h/x?a=1;pwd=secret9", "http://h/x?a=1;pwd=FAKE"),
+     ("http://h/x?a=1?pwd=secret9", "http://h/x?a=1?pwd=FAKE"),
+     ("see http://h/x?a=1 and http://h2/y?pwd=secret9",
+      "see http://h/x?a=1 and http://h2/y?pwd=FAKE"),
+     ("GET /cgi?cmd=snap&res=hi; GET /login.cgi?user=bobby&pwd=secret9",
+      "GET /cgi?cmd=snap&res=hi; GET /login.cgi?user=FAKE&pwd=FAKE"),
+     # key and sid are whole words: sortKey, inside aren't credentials
+     ("http://h/x?sortKey=name&inside=1", "http://h/x?sortKey=name&inside=1"),
+     ("http://h/x?api_key=k9&sid=s9", "http://h/x?api_key=FAKE&sid=FAKE"),
+     # a key inside a credential's value is part of it
+     ("http://h/x?pwd=ab;user=cd&r=1", "http://h/x?pwd=FAKE&r=1"),
      ("http://h/x.cgi?pwd=ab\",cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
      ("http://h/x.cgi?pwd=ab\"]cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
      ("http://h/x.cgi?pwd=ab\\\"cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
@@ -908,7 +920,8 @@ def test_values_after_a_json_escape_are_still_replaced(sc: ModuleType, sep: str)
      (f"vol_{UUID_A}", "vol_00000000-0000-4000-8000-000000000001"),
      ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "192.0.2.10.5"),
      ("cam1.10.0.0.1", "cam1.192.0.2.10"), ("v2.10.0.0.1", "v2.192.0.2.10"),
-     ("10.0.0.1.10.0.0.1", "192.0.2.10.192.0.2.10"), ("1.110.0.0.1", "1.110.0.0.1"),
+     ("10.0.0.1.10.0.0.1", "192.0.2.10.192.0.2.10"),
+     ("route 10.0.0.10.0.0.5", "route 192.0.2.10.192.0.2.11"), ("1.110.0.0.1", "1.110.0.0.1"),
      ("host.10.0.0.1", "host.192.0.2.10"), ("Connecting...10.0.0.1", "Connecting...192.0.2.10"),
      (f"vol-{UUID_A}", "vol-00000000-0000-4000-8000-000000000001"),
      (f"{UUID_A}-thumb.jpg", "00000000-0000-4000-8000-000000000001-thumb.jpg")],
@@ -927,7 +940,7 @@ def test_an_address_or_uuid_touching_a_letter_or_underscore_is_replaced(
 
 def test_a_numeric_credential_is_faked(sc: ModuleType) -> None:
     raw = {"admin:x": _ss("Camera", "GetInfo", {"password": 123456, "pwd": 0, "on": True})}
-    assert sc.check(raw) == ["identifier password=123456"]
+    assert sc.check(raw) == ["identifier password=<value>"]
     out = sc.scrub(raw)["admin:x"]["reply"]["data"]
     assert out == {"password": "FAKE01", "pwd": 0, "on": True}
 
@@ -1124,7 +1137,7 @@ def test_main_reports_an_unwritable_output(
 @pytest.mark.parametrize(
     "token",
     ["a" * 40_000, "0123456789abcdef" * 2_500, "x@" + "a." * 20_000, "a_" * 20_000,
-     "a\u00e9" * 20_000, "?" + "pass" * 30_000],
+     "a\u00e9" * 20_000, "?" + "pass" * 30_000, "?pwd=" * 20_000],
 )  # fmt: skip
 def test_a_long_token_is_scanned_in_linear_time(sc: ModuleType, token: str) -> None:
     """QA r2: LOGIN's scheme had no left edge, so a run of letters was rescanned from each."""
@@ -1327,3 +1340,48 @@ def test_main_wont_overwrite_the_raw_capture_through_a_hard_link(
     os.link(src, link)
     assert sc.main([str(src), str(link)]) == 2
     assert "10.0.0.5" in src.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("key", "real"),
+    [("rtsp://bob:se\"cret@h/x", "se\"cret"), ("http://h/x?pwd=se\"cret", "se\"cret"),
+     ("rtsp://bob:se\\cret@h/x", "se\\cret")],
+)  # fmt: skip
+def test_a_reply_key_is_plain_text_not_json(sc: ModuleType, key: str, real: str) -> None:
+    """Only a capture label's parameters are JSON text: a quote or backslash in any other
+    key is a character of the value, faked with it."""
+    out = sc.scrub({"admin:x": _ss("Info", "GetInfo", {key: 1})})
+    assert not [k for k in sc._keys(out) if real in k or "cret" in k]
+    assert sc.check(out) == []
+    assert sc.check({"admin:x": _ss("Info", "GetInfo", {key: 1})}) != []
+
+
+def test_an_address_beside_a_fake_is_found(sc: ModuleType) -> None:
+    raw = {"admin:x": _ss("Info", "GetInfo", {"note": "x 192.0.2.10.0.0.5"})}
+    assert sc.check(raw) == ["private IP 10.0.0.5"]
+    out = sc.scrub(raw)
+    assert "10.0.0.5" not in json.dumps(out)
+    assert sc.check(out) == []
+
+
+def test_problem_lines_never_print_a_secret(sc: ModuleType) -> None:
+    raw = {
+        "admin:x": _ss(
+            "Info",
+            "GetInfo",
+            {
+                "u": "rtsp://bob:Hunter2pw@h/x",
+                "q": "http://h/x?pwd=Hunter2q",
+                "password": "Hunter2i",
+            },
+        )
+    }
+    problems = sc.check(raw, locate=True)
+    assert problems and not [p for p in problems if "Hunter2" in p]
+    assert "URL credential ?pwd=<value> (in admin:x, key q)" in problems
+
+
+def test_check_reads_a_label_account_for_an_email_address(sc: ModuleType) -> None:
+    raw = {"jane@corp.example:SYNO.X.get.v1": _ss("Info", "GetInfo", {})}
+    problems = sc.check(raw)
+    assert "email address jane@corp.example" in problems

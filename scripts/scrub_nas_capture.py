@@ -16,10 +16,13 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   found; in a capture label's parameters it also ends at the string's closing quote),
   whatever field holds it:
   ``fakeuser:fakepass@``; a query-string value under a key holding a credential word
-  (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``): ``FAKE``; and
+  (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``; ``key`` and
+  ``sid`` only as whole words) after ``?``, ``&`` or ``;``, to the next ``&``, ``#`` or
+  line break: ``FAKE``; and
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
-  and the hostname, never in JSON text, where an escape (``\\n``) would hide them;
+  and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
+  problem line names a credential and where it is, never its value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
@@ -32,8 +35,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   a whole word in any string, case-insensitively: ``NAS01``;
 - private IPv4 addresses (10/8, 172.16/12, 192.168/16, and 100.64/10, the carrier-grade
   NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1), as any four consecutive parts of
-  a run of dotted numbers (``cam1.10.0.0.5``, ``10.0.0.6.1``), never part of a longer
-  number (``110.0.0.1``). IPv6 addresses (ULA ``fd00::/8``,
+  a run of dotted numbers (``cam1.10.0.0.5``, ``10.0.0.6.1``, ``10.0.0.10.0.0.5``, whose
+  two overlapping addresses get their fakes joined), never part of a longer number
+  (``110.0.0.1``) or four parts that all belong to fakes. IPv6 addresses (ULA ``fd00::/8``,
   link-local ``fe80::/10``) aren't handled yet; none has appeared in a capture so far.
 
 Surveillance Station captures (#238) add:
@@ -95,7 +99,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable
 
 # Each kind's edges: what can't touch it for the match to be that value. Not \b, which
 # doesn't hold between "_" or a letter and a digit (cam_10.0.0.5, vol_<uuid>).
@@ -160,31 +164,43 @@ FAKE_LOGINS = {"fakeuser", "fakeuser:fakepass"}
 FAKE_EMAIL = "user@example.com"
 # A credential in a URL's query string (?user=...&pwd=...), as MJPEG-over-HTTP cameras take
 # it, whatever field holds the URL.
-# Every query item (one scan, linear); it's a credential when its key holds a credential
-# word anywhere (loginpas, user_pwd, psw, account). The value runs to the next item, spaces
-# and quotes included (in JSON text, to an unescaped quote too).
-QUERY_CREDENTIAL = re.compile(r"(?P<key>[?&;][^=&#\s?;]*=)(?P<value>[^&#\n]+)")
-QUERY_CREDENTIAL_JSON = re.compile(
-    r"(?P<key>[?&;][^=&#\s?;\"\\]*=)(?P<value>(?:[^&#\n\"\\]|\\[^\n])+)"
-)
+# Found by _query_credentials(): every key, in one linear scan; a credential when the key
+# holds a credential word (loginpas, user_pwd, psw, account; key and sid as whole words).
+QUERY_KEY = re.compile(r"[?&;](?P<name>[^=&#\s?;\"\\]*)=")
+QUERY_VALUE = re.compile(r"[^&#\n]*")
+QUERY_VALUE_JSON = re.compile(r"(?:[^&#\n\"\\]|\\[^\n])*")
 CREDENTIAL_WORD = re.compile(
-    r"pass|pwd|psw|pas|user|usr|login|account|token|secret|auth|key|sid", re.IGNORECASE
+    r"pass|pwd|psw|pas|user|usr|login|account|token|secret|auth"
+    r"|(?:^|[_-])(?:api_?)?key$|^_?sid$",
+    re.IGNORECASE,
 )
 
 
-def _credentials(text: str, in_json: bool) -> Iterator[re.Match[str]]:
-    """URL logins, email addresses and query-string credentials in ``text``."""
-    login, query = (LOGIN_JSON, QUERY_CREDENTIAL_JSON) if in_json else (LOGIN, QUERY_CREDENTIAL)
-    yield from login.finditer(text)
-    yield from (m for m in query.finditer(text) if CREDENTIAL_WORD.search(m["key"]))
+def _query_credentials(text: str, in_json: bool) -> list[tuple[int, int, int]]:
+    """Each query-string credential in ``text`` as (key start, value start, value end).
+
+    Every key is found (one scan; a key can't hold an ``=``, so no value hides a later
+    key), and each one holding a credential word takes the value after it, to the next
+    ``&``, ``#`` or line break (in JSON text, to an unescaped quote too). A key inside a
+    value already taken is part of that value, so the scan stays linear."""
+    value = QUERY_VALUE_JSON if in_json else QUERY_VALUE
+    found: list[tuple[int, int, int]] = []
+    end = 0
+    for m in QUERY_KEY.finditer(text):
+        if m.start() < end or not CREDENTIAL_WORD.search(m["name"]):
+            continue
+        v = value.match(text, m.end())
+        if v and v.end() > m.end():
+            found.append((m.start(), m.end(), v.end()))
+            end = v.end()
+    return found
 
 
 def _fake_credentials(text: str, in_json: bool) -> str:
-    login, query = (LOGIN_JSON, QUERY_CREDENTIAL_JSON) if in_json else (LOGIN, QUERY_CREDENTIAL)
-    text = login.sub(_fake_login, text)
-    return query.sub(
-        lambda m: m["key"] + "FAKE" if CREDENTIAL_WORD.search(m["key"]) else m[0], text
-    )
+    text = (LOGIN_JSON if in_json else LOGIN).sub(_fake_login, text)
+    for _, start, end in reversed(_query_credentials(text, in_json)):
+        text = text[:start] + "FAKE" + text[end:]
+    return text
 
 
 FAKE_UUID_STD = re.compile(r"^00000000-0000-4000-8000-\d{12}$")
@@ -244,26 +260,39 @@ class UnscrubbableCameraError(ScrubRefusedError):
 
 def _private_ips(s: str) -> list[tuple[int, int, str]]:
     """Each private address in ``s`` as (start, end, address): any four consecutive parts of
-    a run of dotted numbers, left to right, so one inside a longer run (10.0.0.6.1,
-    v2.192.168.1.7, 10.0.0.1.10.0.0.2) is found too. A number before or after it isn't
-    an address's own part, so a fake there (192.0.2.10.1) fails safe."""
+    a run of dotted numbers, so one inside a longer run (10.0.0.6.1, v2.192.168.1.7,
+    10.0.0.10.0.0.5, beside a fake: 192.0.2.10.0.0.5) is found too. Matches may overlap.
+    Only four parts that all belong to fakes aren't read as one (192.0.2.10.192.0.2.11
+    holds no 10.192.0.2)."""
     found = []
     for run in DOTTED_RUN.finditer(s):
         parts = run[0].split(".")
         starts = [run.start()]
         for part in parts[:-1]:
             starts.append(starts[-1] + len(part) + 1)
-        i = 0
-        while i + 4 <= len(parts):
-            ip = ".".join(parts[i : i + 4])
+        windows = [".".join(parts[i : i + 4]) for i in range(len(parts) - 3)]
+        faked = [False] * len(parts)
+        for i, ip in enumerate(windows):
             if FAKE_IP.fullmatch(ip):
-                i += 4  # a fake already: two side by side aren't read across (10.192.0.2)
-            elif PRIVATE_IP.fullmatch(ip):
+                faked[i : i + 4] = [True] * 4
+        for i, ip in enumerate(windows):
+            if PRIVATE_IP.fullmatch(ip) and not all(faked[i : i + 4]):
                 found.append((starts[i], starts[i] + len(ip), ip))
-                i += 4
-            else:
-                i += 1
     return found
+
+
+def _replace_ips(s: str, fakes: dict[str, str]) -> str:
+    """``s`` with each private address replaced by its fake; overlapping ones (10.0.0.10.0.0.5)
+    are replaced together, their fakes joined by a dot."""
+    groups: list[tuple[int, int, list[str]]] = []
+    for start, end, ip in _private_ips(s):
+        if groups and start < groups[-1][1]:
+            groups[-1] = (groups[-1][0], max(end, groups[-1][1]), [*groups[-1][2], ip])
+        else:
+            groups.append((start, end, [ip]))
+    for start, end, ips in reversed(groups):
+        s = s[:start] + ".".join(fakes.get(ip, ip) for ip in ips) + s[end:]
+    return s
 
 
 def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
@@ -664,13 +693,20 @@ def scrub(
         # by one, 10.0.0.10 would also rewrite the start of 10.0.0.100.
         for pattern in (UUID_STD, UUID_LVM):
             s = pattern.sub(lambda m: replacements.get(m[0], m[0]), s)
-        for start, end, ip in reversed(_private_ips(s)):
-            s = s[:start] + ips.get(ip, ip) + s[end:]
+        s = _replace_ips(s, ips)
         for host_re in hosts_re:
             s = host_re.sub("NAS01", s)
         return s
 
-    text = json.dumps(_map_strings(data, fix, lambda k: fix(k, in_json=True)), sort_keys=True)
+    def fix_label(label: str) -> str:
+        # Only a label's parameters are JSON text; its head and every other key are plain.
+        head, sep, params = label.partition(":{")
+        return fix(head) + sep + fix(params, in_json=True)
+
+    fixed = {fix_label(label): _map_strings(entry, fix) for label, entry in data.items()}
+    if len(fixed) != len(data):
+        raise ScrubRefusedError(_MERGED.format(len(data) - len(fixed)))
+    text = json.dumps(fixed, sort_keys=True)
 
     # Share names: a whole JSON string (a value or a key), a path segment, and each level
     # of JSON escaping a name can sit at (a JSON-quoted request parameter, and that
@@ -787,25 +823,33 @@ def check(
             return any(a == ip for _, _, a in _private_ips(value))
 
         problems.append(f"private IP {ip}{where(ip, holds)}")
-    keys = _keys(data)
-    for text, in_json in (("\n".join(_values(data)), False), ("\n".join(keys), True)):
-        for m in _credentials(text, in_json):
-            if "email" in m.re.groupindex and m["email"]:
+    # Only a capture label's parameters are JSON text; values, the other keys and labels'
+    # heads are plain. A secret is never printed: a problem line names it and where it is.
+    plain = _values(data) + [k for e in data.values() for k in _keys(e)]
+    plain += [label.partition(":{")[0] for label in data]
+    params = [label.partition(":{")[2] for label in data]
+    for text, in_json in (("\n".join(plain), False), ("\n".join(params), True)):
+        for m in (LOGIN_JSON if in_json else LOGIN).finditer(text):
+            if m["email"]:
                 if m["email"] != FAKE_EMAIL:
                     problems.append(f"email address {m['email']}{where(m['email'])}")
-            elif "login" in m.re.groupindex:
-                if m["login"] and m["login"] not in FAKE_LOGINS:
-                    problems.append(f"URL login {m['login']}{where(m['login'] + '@')}")
-            elif m["value"] != "FAKE":
-                problems.append(f"URL credential {m['key']}{m['value']}{where(m[0])}")
+            elif m["login"] and m["login"] not in FAKE_LOGINS:
+                user, colon, _ = m["login"].partition(":")
+                shown = user + (":<password>" if colon else "")
+                problems.append(f"URL login {shown}{where(m['login'] + '@')}")
+        for start, vstart, vend in _query_credentials(text, in_json):
+            if text[vstart:vend] != "FAKE":
+                problems.append(
+                    f"URL credential {text[start:vstart]}<value>{where(text[start:vend])}"
+                )
 
     def on_scalar(key: str, value: Any) -> Any:
         if _is_number(value) and value and ID_KEY.search(key):
-            problems.append(f"identifier {key}={value}")
+            problems.append(f"identifier {key}=<value>")
         if not isinstance(value, str) or not value.strip():
             return value
         if ID_KEY.search(key) and not FAKE_ID.fullmatch(value):
-            problems.append(f"identifier {key}={value}")
+            problems.append(f"identifier {key}=<value>")
         if key == "share_name" and not FAKE_SHARE.match(value):
             problems.append(f"share {value}")
         return value
