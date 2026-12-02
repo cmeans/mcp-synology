@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import sys
 import time
@@ -844,6 +845,14 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
      ("x=+rtsp://jdoe:S3cretPw@cam.local/s", "x=+rtsp://fakeuser:fakepass@cam.local/s"),
      ("\u00fc-rtsp://jdoe:S3cretPw@cam.local/s", "\u00fc-rtsp://fakeuser:fakepass@cam.local/s"),
      ("http://h/v?user=jdoe&pwd=ab\"TailSecret&x=1", "http://h/v?user=FAKE&pwd=FAKE&x=1"),
+     ("http://h/x.cgi?pwd=ab\"}cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
+     ("http://h/x.cgi?pwd=ab\",cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
+     ("http://h/x.cgi?pwd=ab\"]cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
+     ("http://h/x.cgi?pwd=ab\\\"cd&r=1", "http://h/x.cgi?pwd=FAKE&r=1"),
+     ("h/x?" + "a" * 70 + "_password=Secret123", "h/x?" + "a" * 70 + "_password=FAKE"),
+     ("h/x?password_" + "a" * 70 + "=Secret123", "h/x?password_" + "a" * 70 + "=FAKE"),
+     ("rtsp://a:b@cam-east/s1 failed, retry rtsp://c:d@cam-west/s2",
+      "rtsp://fakeuser:fakepass@cam-east/s1 failed, retry rtsp://fakeuser:fakepass@cam-west/s2"),
      ("rtsp://jdoe:pa://ss@cam.local/s", "rtsp://fakeuser:fakepass@cam.local/s"),
      ("log jane.doe@corp.com_2026.log", "log user@example.com_2026.log"),
      ("to jane@corp.com-x", "to user@example.com-x"),
@@ -1245,7 +1254,8 @@ def test_labels_that_a_rename_would_merge_are_refused(sc: ModuleType, labels: li
 
 
 @pytest.mark.parametrize("name", ["Preset 01", "FAKE01", "Device 01", "SSID01", "NAS01",
-                                  "Description 01", "user01"])  # fmt: skip
+                                  "Description 01", "user01", "Preset", "Device", "Description",
+                                  "SSID", "fakeuser", "example"])  # fmt: skip
 def test_a_camera_named_like_another_fake_is_refused(sc: ModuleType, name: str) -> None:
     with pytest.raises(sc.UnscrubbableCameraError):
         sc.scrub(_one_camera(name, _ss("Info", "GetInfo", {})))
@@ -1288,3 +1298,32 @@ def test_check_locates_an_address_by_the_search_that_found_it(sc: ModuleType) ->
         },
     }
     assert sc.check(raw, locate=True) == ["private IP 10.0.0.1 (in admin:SYNO.X.b.v1, key n)"]
+
+
+def test_a_label_keeps_its_structure_around_a_login_and_a_credential(sc: ModuleType) -> None:
+    """In a label (JSON text), a login and a query value end at the string's closing quote."""
+    params = {"u": "rtsp://a:b@h/s", "note": "x@y"}
+    label = "admin:SYNO.X.get.v1:" + json.dumps(params)
+    out = sc.scrub({label: _ss("Info", "GetInfo", {})})
+    fixed = {"u": "rtsp://fakeuser:fakepass@h/s", "note": "x@y"}
+    assert next(iter(out)) == "admin:SYNO.X.get.v1:" + json.dumps(fixed)
+    assert sc.check(out) == []
+
+
+@pytest.mark.parametrize(
+    "key", ["pass", "psk", "wifi_psk", "passcode", "pin", "credential", "wpa_key", "sharedKey"]
+)
+def test_more_names_a_secret_goes_by_are_faked(sc: ModuleType, key: str) -> None:
+    out = sc.scrub({"admin:x": _ss("HomeMode", "GetInfo", {key: "Hunter2Secret"})})
+    assert "Hunter2Secret" not in json.dumps(out)
+    assert sc.check(out) == []
+
+
+def test_main_wont_overwrite_the_raw_capture_through_a_hard_link(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, link = tmp_path / "raw.json", tmp_path / "link.json"
+    src.write_text('{"admin:x": {"request": {}, "reply": {"ip": "10.0.0.5"}}}', encoding="utf-8")
+    os.link(src, link)
+    assert sc.main([str(src), str(link)]) == 2
+    assert "10.0.0.5" in src.read_text(encoding="utf-8")

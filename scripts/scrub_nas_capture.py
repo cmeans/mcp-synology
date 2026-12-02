@@ -5,13 +5,16 @@ must not carry anything that identifies that NAS or its contents. This replaces,
 recognizable fakes of the same shape (the same fake everywhere a value appears):
 
 - identifiers in fields named like ``serial``, ``unique_key``, ``mac``/``macs`` or
-  ``macAddr``, and credentials in fields named like a password, passphrase, secret, token,
-  auth key, API key or license key, or ``camPath`` (a camera's stream URL, which can hold
-  its login) (strings, numbers, or lists of them): ``FAKE`` padded with digits;
+  ``macAddr``, and credentials in fields named like a password (``pass``, ``passcode``),
+  passphrase, PIN, PSK, secret, token, credential, auth, API, license, WPA, shared or
+  private key, or ``camPath`` (a camera's stream URL, which can hold its login) (strings,
+  numbers, or lists of them): ``FAKE`` padded with digits. A secret under another name
+  isn't found;
 - the login in any URL (``rtsp://<user>:<password>@``, up to the last ``@`` before the
   host: a password may hold an ``@``, ``/``, ``://``, space, quote or backslash, though not
-  a ``?`` or a line break, and a login over 256 characters isn't found), whatever field
-  holds it:
+  a ``?`` or a line break, or a space then another URL; a login over 256 characters isn't
+  found; in a capture label's parameters it also ends at the string's closing quote),
+  whatever field holds it:
   ``fakeuser:fakepass@``; a query-string value under a key holding a credential word
   (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``): ``FAKE``; and
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
@@ -41,8 +44,9 @@ Surveillance Station captures (#238) add:
   composed and decomposed forms), in string values and the parameters of capture labels
   (log text, recording folders and file names), never in a key, an ``api`` or ``method``
   value, or a label's API part. A camera named ``Camera``, only digits, a capture role,
-  ``SYSTEM``, ``DiskStation``, ``Local host``, another fake's name or a word DSM writes
-  into file names (``FILE_WORDS``) is refused: those are words of the fakes or of DSM's
+  ``SYSTEM``, ``DiskStation``, ``Local host``, another fake's name or a word of one
+  (``Preset``, ``Device``, ``SSID``) or a word DSM writes into file names (``FILE_WORDS``)
+  is refused: those are words of the fakes or of DSM's
   own text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
@@ -91,7 +95,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
 # Each kind's edges: what can't touch it for the match to be that value. Not \b, which
 # doesn't hold between "_" or a letter and a digit (cam_10.0.0.5, vol_<uuid>).
@@ -116,7 +120,8 @@ FAKE_IP = re.compile(r"192\.0\.2\.\d{1,3}")
 DOTTED_RUN = re.compile(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)+")
 ID_KEY = re.compile(
     r"serial|unique_key|^macs?$|_macs?$|^mac_|mac_?addr|^campath$|passw|pwd|secret|passphrase"
-    r"|token|auth_?key|api_?key|licen[cs]e_?key",
+    r"|token|auth_?key|api_?key|licen[cs]e_?key|^pass$|psk|passcode|credential|^pin$"
+    r"|(?:wpa|shared|private)_?key",
     re.IGNORECASE,
 )
 LABEL_NAME = re.compile(r'"name": "\\"(.*?)\\""')
@@ -133,26 +138,54 @@ LABEL_ROLES = {"admin", "user"}
 # otherwise take the URL's host as its login) or a line break, or run past 256 characters.
 # A scheme is at most 32 characters, as core/redaction.py's (#465): unbounded, a long run
 # of letters was scanned once from each of its letters.
-LOGIN = re.compile(
-    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]{0,31}://)(?P<login>[^?\n]{1,256})"
-    r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
-    r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
-    r"(?![A-Za-z0-9])"
-)
+# In JSON text (a capture label's parameters, where a key holds one), a login or a query
+# value also ends at an unescaped quote, which closes the JSON string; an escape (\") is
+# part of it. A login never runs across a space before another URL (a log line naming two).
+_NOT_NEXT_URL = r"(?!\s[A-Za-z][A-Za-z0-9+.-]{0,31}://)"
+
+
+def _login_pattern(char: str) -> re.Pattern[str]:
+    return re.compile(
+        r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]{0,31}://)"
+        rf"(?P<login>(?:{_NOT_NEXT_URL}{char}){{1,256}})"
+        r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
+        r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
+        r"(?![A-Za-z0-9])"
+    )
+
+
+LOGIN = _login_pattern(r"[^?\n]")
+LOGIN_JSON = _login_pattern(r"(?:[^?\n\"\\]|\\[^\n])")
 FAKE_LOGINS = {"fakeuser", "fakeuser:fakepass"}
 FAKE_EMAIL = "user@example.com"
 # A credential in a URL's query string (?user=...&pwd=...), as MJPEG-over-HTTP cameras take
 # it, whatever field holds the URL.
-# A key holding a credential word anywhere (loginpas, user_pwd, psw, account), the parts
-# around it bounded so a long run of credential words is scanned in linear time; the value
-# runs to the next item, spaces and quotes included, but not past a quote that closes a JSON
-# string (a capture label's parameter: `\"` or `"` then `,`, `}`, `]` or the end).
-QUERY_CREDENTIAL = re.compile(
-    r"(?P<key>[?&;][^=&#\s?;]{0,64}?(?:pass|pwd|psw|pas|user|usr|login|account|token|secret"
-    r"|auth|key|sid)[^=&#\s?;]{0,64}=)"
-    r"(?P<value>(?:[^&#\n\"\\]|\\(?!\")|\"(?![,}\]]|$))+)",
-    re.IGNORECASE,
+# Every query item (one scan, linear); it's a credential when its key holds a credential
+# word anywhere (loginpas, user_pwd, psw, account). The value runs to the next item, spaces
+# and quotes included (in JSON text, to an unescaped quote too).
+QUERY_CREDENTIAL = re.compile(r"(?P<key>[?&;][^=&#\s?;]*=)(?P<value>[^&#\n]+)")
+QUERY_CREDENTIAL_JSON = re.compile(
+    r"(?P<key>[?&;][^=&#\s?;\"\\]*=)(?P<value>(?:[^&#\n\"\\]|\\[^\n])+)"
 )
+CREDENTIAL_WORD = re.compile(
+    r"pass|pwd|psw|pas|user|usr|login|account|token|secret|auth|key|sid", re.IGNORECASE
+)
+
+
+def _credentials(text: str, in_json: bool) -> Iterator[re.Match[str]]:
+    """URL logins, email addresses and query-string credentials in ``text``."""
+    login, query = (LOGIN_JSON, QUERY_CREDENTIAL_JSON) if in_json else (LOGIN, QUERY_CREDENTIAL)
+    yield from login.finditer(text)
+    yield from (m for m in query.finditer(text) if CREDENTIAL_WORD.search(m["key"]))
+
+
+def _fake_credentials(text: str, in_json: bool) -> str:
+    login, query = (LOGIN_JSON, QUERY_CREDENTIAL_JSON) if in_json else (LOGIN, QUERY_CREDENTIAL)
+    text = login.sub(_fake_login, text)
+    return query.sub(
+        lambda m: m["key"] + "FAKE" if CREDENTIAL_WORD.search(m["key"]) else m[0], text
+    )
+
 
 FAKE_UUID_STD = re.compile(r"^00000000-0000-4000-8000-\d{12}$")
 FAKE_UUID_LVM = re.compile(r"^FAKE00(?:-0000){5}-\d{6}$")
@@ -187,7 +220,10 @@ NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
 # word ("Cam" is in DSM's own "Camera").
 CAMERA_ANYWHERE = 4
 # Camera names that can't be scrubbed: words of the fakes and of DSM's own text.
-UNSCRUBBABLE_CAMERA = re.compile(r"\d+|Camera|SYSTEM|admin|user|DiskStation|Local host")
+UNSCRUBBABLE_CAMERA = re.compile(
+    r"\d+|Camera|SYSTEM|admin|user|DiskStation|Local host"
+    r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share"
+)
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 
 
@@ -239,15 +275,19 @@ def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
     return fn(key, o)
 
 
-def _map_strings(o: Any, fn: Callable[[str], str]) -> Any:
-    """Rebuild ``o`` with ``fn`` applied to every string in it, dict keys included."""
+def _map_strings(
+    o: Any, fn: Callable[[str], str], key_fn: Callable[[str], str] | None = None
+) -> Any:
+    """Rebuild ``o`` with ``fn`` applied to every string in it, and ``key_fn`` (or ``fn``)
+    to every dict key."""
     if isinstance(o, dict):
-        out = {fn(k): _map_strings(v, fn) for k, v in o.items()}
+        kf = key_fn or fn
+        out = {kf(k): _map_strings(v, fn, key_fn) for k, v in o.items()}
         if len(out) != len(o):
             raise ScrubRefusedError(_MERGED.format(len(o) - len(out)))
         return out
     if isinstance(o, list):
-        return [_map_strings(x, fn) for x in o]
+        return [_map_strings(x, fn, key_fn) for x in o]
     return fn(o) if isinstance(o, str) else o
 
 
@@ -261,6 +301,15 @@ def _strings(o: Any) -> list[str]:
 
     _map_strings(o, note)
     return found
+
+
+def _values(o: Any) -> list[str]:
+    """Every string value in ``o``, at any depth (no keys)."""
+    if isinstance(o, dict):
+        return [v for x in o.values() for v in _values(x)]
+    if isinstance(o, list):
+        return [v for x in o for v in _values(x)]
+    return [o] if isinstance(o, str) else []
 
 
 def _keys(o: Any) -> list[str]:
@@ -609,8 +658,8 @@ def scrub(
         if len(h) >= 4
     ]
 
-    def fix(s: str) -> str:
-        s = QUERY_CREDENTIAL.sub(lambda m: m["key"] + "FAKE", LOGIN.sub(_fake_login, s))
+    def fix(s: str, in_json: bool = False) -> str:
+        s = _fake_credentials(s, in_json)
         # Each match whole, by the same pattern that found it: replaced as plain text one
         # by one, 10.0.0.10 would also rewrite the start of 10.0.0.100.
         for pattern in (UUID_STD, UUID_LVM):
@@ -621,7 +670,7 @@ def scrub(
             s = host_re.sub("NAS01", s)
         return s
 
-    text = json.dumps(_map_strings(data, fix), sort_keys=True)
+    text = json.dumps(_map_strings(data, fix, lambda k: fix(k, in_json=True)), sort_keys=True)
 
     # Share names: a whole JSON string (a value or a key), a path segment, and each level
     # of JSON escaping a name can sit at (a JSON-quoted request parameter, and that
@@ -738,14 +787,17 @@ def check(
             return any(a == ip for _, _, a in _private_ips(value))
 
         problems.append(f"private IP {ip}{where(ip, holds)}")
-    for m in LOGIN.finditer(strings):
-        if m["email"] and m["email"] != FAKE_EMAIL:
-            problems.append(f"email address {m['email']}{where(m['email'])}")
-        elif m["login"] and m["login"] not in FAKE_LOGINS:
-            problems.append(f"URL login {m['login']}{where(m['login'] + '@')}")
-    for m in QUERY_CREDENTIAL.finditer(strings):
-        if m["value"] != "FAKE":
-            problems.append(f"URL credential {m['key']}{m['value']}{where(m[0])}")
+    keys = _keys(data)
+    for text, in_json in (("\n".join(_values(data)), False), ("\n".join(keys), True)):
+        for m in _credentials(text, in_json):
+            if "email" in m.re.groupindex and m["email"]:
+                if m["email"] != FAKE_EMAIL:
+                    problems.append(f"email address {m['email']}{where(m['email'])}")
+            elif "login" in m.re.groupindex:
+                if m["login"] and m["login"] not in FAKE_LOGINS:
+                    problems.append(f"URL login {m['login']}{where(m['login'] + '@')}")
+            elif m["value"] != "FAKE":
+                problems.append(f"URL credential {m['key']}{m['value']}{where(m[0])}")
 
     def on_scalar(key: str, value: Any) -> Any:
         if _is_number(value) and value and ID_KEY.search(key):
@@ -842,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hostname", action="append", default=[], help="another hostname to replace")
     ap.add_argument("--camera", action="append", default=[], help="another camera name to replace")
     args = ap.parse_args(argv)
-    if args.out.exists() and args.out.resolve() == args.raw.resolve():
+    if args.out.exists() and args.raw.exists() and args.out.samefile(args.raw):
         print("Nothing written: the output would overwrite the raw capture.", file=sys.stderr)
         return 2
     try:
