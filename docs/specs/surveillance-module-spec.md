@@ -150,7 +150,7 @@ Every field DSM sends is shown (maintainer, 2026-10-23, for `get_system_info`: "
 | `camPassWord`, any `*password*`, `*passwd*`, `*token*` field | `Camera GetInfo` and `Camera List` replies (guide: `camPassWord` comes only with GetInfo's detail flags, which phase 1 doesn't send) | credentials |
 | `license[].key` | `License Load` (administrator only) | license keys |
 
-Left out by default, pending the maintainer's decision (open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; and `geo_mobiles`, which only the guide lists), which any account with no profile can read too (verified for the fields captured; no location is set on the real NAS: `geo_lat`/`geo_lng` 0, no SSID, `geo_radius` and `geo_delay_time` at their defaults, so not seen with real values). Shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
+Shown, by the maintainer's decision (2026-12-02, open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; and `geo_mobiles`, which only the guide lists), though any account with no profile can read them too (verified for the fields captured; no location is set on the real NAS: `geo_lat`/`geo_lng` 0, no SSID, `geo_radius` and `geo_delay_time` at their defaults, so not seen with real values). They follow the show-everything rule: they're the NAS owner's own settings, and the coordinates locate the home no more closely than its street address. Also shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
 
 Redaction by name is a second line, not the first: the tools build their replies from known fields plus a filter on unknown ones, and `core/redaction.py` still masks credentials in every reply.
 
@@ -413,14 +413,14 @@ The real NAS has no alerts (`total: 0`, verified as administrator and Spectator)
 
 **Parameters:** None.
 
-The home's location and Wi-Fi network are left out (above; open item 2). `mode_schedule_next_time` is −1 when there's no next switch (guide; verified −1 with the schedule on). `last_update_time` is in microseconds (verified: 1793638804474778).
+The home's location (latitude, longitude, geofence radius and delay) and Wi-Fi network are shown (above; open item 2). `mode_schedule_next_time` is −1 when there's no next switch (guide; verified −1 with the schedule on). `last_update_time` is in microseconds (verified: 1793638804474778).
 
 ---
 
 ## Remaining Open Items
 
 1. **Scrubbing rules for the fixture.** `scripts/scrub_nas_capture.py` doesn't know this module's identifiers: camera names, IP and MAC addresses, the camera's login user name, `camPath`, license keys, the NAS serial and host name in `Info GetInfo`, recording folders and file names (which carry camera names), Home Mode's location fields, and log text (which names users and cameras). The scrubber and its test get these rules before any fixture lands.
-2. **Home Mode's location and network** (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; `geo_mobiles` per the guide): show them (the show-everything rule) or leave them out (they locate the home and are readable by an account with no profile). This draft leaves them out. **Maintainer decision.**
+2. **Home Mode's location and network** (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; `geo_mobiles` per the guide): **decided (maintainer, 2026-12-02): shown**, by the show-everything rule. Still to capture: their shape with a location and SSID set (the real NAS has none).
 3. **`Camera.Status`'s 8th field.** Undocumented; shown raw until known.
 4. **Not captured yet:** a real alert (`list_camera_alerts` is held until one is), `PTZ ListPatrol`, `Log List`'s `from`/`to` units, which recordings a `fromTime`/`toTime` window keeps (windows cutting across a recording), whether a Spectator's log omits entries (both accounts at the same moment), `Log List`'s `level`, `cameraIds` (with the guide's `filterCamera`, which may be needed for `cameraIds` to apply) and `keyword` filters and its `time2String` ("no" may return epochs, which would change the log-time design), `SnapShot List`'s filters and order with two or more snapshots, recordings' lock state, downloading a saved snapshot, and whether saved snapshots are per account. Each is a read that needs the right data on the NAS first (an alert, a patrol, a saved snapshot by the administrator).
 5. **What triggered a recording.** `reason` and `cause` were 0 in every captured `Recording List` v5 row, with `mode` 5 and `trigger_label` `[1,0]` or `[257,0]` (both on finished recordings); none of them match the guide's reason list. A capture of a manual recording and a continuous one, compared with the motion ones, settles it.
