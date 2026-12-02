@@ -4,8 +4,10 @@ Captures from the maintainer's own NAS become test fixtures and spec examples, s
 must not carry anything that identifies that NAS or its contents. This replaces, with
 recognizable fakes of the same shape (the same fake everywhere a value appears):
 
-- identifiers in fields named like ``serial``, ``unique_key`` or ``mac``/``macs`` (strings,
-  or lists of strings): ``FAKE`` padded with digits;
+- identifiers in fields named like ``serial``, ``unique_key`` or ``mac``/``macs``, and
+  credentials in fields named like a password, passphrase, secret, token, auth key or API
+  key, or ``camPath`` (a camera's stream URL, which can hold its login) (strings, or lists
+  of strings): ``FAKE`` padded with digits;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
@@ -13,33 +15,35 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
 - shared-folder descriptions, in the share entries themselves: ``Description NN`` (empty
   ones stay empty; a description that happens to equal another field, such as a USB
   stick's vendor, leaves that field alone);
-- the hostname (from ``SYNO.Core.System.SystemHealth get``, plus ``--hostname``), as a
-  whole word in any string, case-insensitively: ``NAS01``;
+- the hostname (from ``SYNO.Core.System.SystemHealth get``, ``SYNO.Core.Network get``'s
+  ``server_name`` and ``SYNO.SurveillanceStation.Info GetInfo``, plus ``--hostname``), as
+  a whole word in any string, case-insensitively: ``NAS01``;
 - private IPv4 addresses (10/8, 172.16/12, 192.168/16, and 100.64/10, the carrier-grade
   NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1). IPv6 addresses (ULA ``fd00::/8``,
   link-local ``fe80::/10``) aren't handled yet; none has appeared in a capture so far.
 
 Surveillance Station captures (#238) add:
 
-- the hostname also from ``SYNO.SurveillanceStation.Info GetInfo`` and ``SYNO.Core.Network
-  get`` (``server_name``);
 - camera names, from ``Camera List`` (``newName``, ``id``) and ``ThirdParty.Camera List``
-  (``name``, ``camId``), plus ``--camera``: ``Camera N``, numbered by camera ID, wherever
-  they appear in a string value or a capture label (log text, recording folders and file
-  names), never in a key;
+  (``name``, ``camId``), plus ``--camera``: ``Camera N``, numbered by each camera's lowest
+  ID, in one pass wherever no letter or digit touches them, in string values and the
+  parameters of capture labels (log text, recording folders and file names), never in a
+  key, an ``api`` or ``method`` value, or a label's API part;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
-  also as a whole word in any string (``SYSTEM`` and the factory login ``admin`` stay);
-- a camera's stream path (``camPath``, which can hold its login) and any password or
-  token field: ``FAKE`` padded with digits, as identifiers are;
+  also as a whole word in any such string (``SYSTEM`` and the factory login ``admin`` stay);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
-  ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``: ``Device NN``, ``FAKENN``); unset
-  values (an empty string, 0) stay unset;
+  ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``: ``Device NN``, other values
+  ``FAKENN`` or the phone's number); unset values (an empty string, 0) stay unset;
 - license keys other than ``default`` (``License Load``): ``FAKE`` padded with digits;
 - PTZ preset names: ``Preset NN``.
 
-``check()`` also fails closed on Surveillance Station replies: any name-like field
-(``NAMEISH``) holding a value that is neither a fake nor one of DSM's own (``DSM_NAMES``)
-is reported, so a field a newer version adds isn't written unscrubbed.
+``check()`` also fails closed on Surveillance Station replies: in any name-like field
+(``NAMEISH``, a recording's ``comment`` included), once the fakes (``FAKE_MARK``) and DSM's
+own words (``DSM_NAMES``) are taken out, no word may be left but the few DSM writes into
+file names (``FILE_WORDS``). So a field a newer version adds, or a real name beside a
+fake, is reported rather than written. Still not handled: public IP addresses and DDNS or
+QuickConnect names (#805), and a name only in free text that no rule reads (a deleted
+camera's: pass it as ``--camera``).
 
 Run it on every real-NAS capture before writing it under ``tests/``, as
 ``<name>-realnas.json``: the guard test checks every file named that way, and fails on
@@ -86,15 +90,22 @@ FAKE_UUID_LVM = re.compile(r"^FAKE00(?:-0000){5}-\d{6}$")
 FAKE_SHARE = re.compile(r"^share\d{2}$")
 FAKE_HOSTS = {"NAS01", "VirtualDSM"}
 FAKE_CAMERA = re.compile(r"^Camera \d+$")
-FAKE_USER = re.compile(r"^user\d{2}$")
+FAKE_USER = re.compile(r"^user\d{2,}$")
 FAKE_GEO = (12.3456, 65.4321)
-# What check() accepts in a Surveillance Station reply's name-like field: a fake, or one of
-# DSM's own values. Anything else is reported, so a field a newer version adds, or a name
-# under a key the rules don't know, fails the check rather than being written.
-NAMEISH = re.compile(r"name|user|owner|account|ssid|login|nick|phone|mobile|device", re.I)
+# What check() accepts in a Surveillance Station reply's name-like field: once its fakes and
+# DSM's own words are taken out, no word may be left but the few DSM writes into file names.
+# So a field a newer version adds, a name under a key the rules don't know, or a real name
+# beside a fake ("Camera 1 and Jane's office") fails the check rather than being written.
+NAMEISH = re.compile(r"name|user|owner|account|ssid|login|nick|phone|mobile|device|comment", re.I)
 NOT_NAMEISH = {"DSModelName", "productName"}
-FAKE_MARK = re.compile(r"Camera \d+|\buser\d{2}\b|NAS01|Device \d{2}|SSID\d{2}|Preset \d{2}")
-DSM_NAMES = {"SYSTEM", "admin", "Local host", "DiskStation"}
+FAKE_MARK = re.compile(
+    r"Camera \d+|(?<![A-Za-z0-9])user\d{2,}(?![A-Za-z0-9])|NAS01|Device \d{2,}|SSID\d{2}"
+    r"|Preset \d{2,}|FAKE\d+"
+)
+DSM_NAMES = re.compile(r"\b(?:SYSTEM|admin|Local host|DiskStation)\b")
+# Words DSM itself writes into recording and snapshot file names (20261201PM/<camera>-...-7.mp4,
+# <camera>-...-Cam-4-Type-0.jpg).
+FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov"}
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 
 
@@ -192,8 +203,29 @@ def _home_mode_private(home: dict[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
+def _presets_and_keys(data: dict[str, Any]) -> set[str]:
+    """PTZ preset names and license keys other than ``default``."""
+    found: set[str] = set()
+    for ptz in _replies(data, SS + "PTZ"):
+        for preset in ptz.get("presets") or []:
+            name = preset.get("name") if isinstance(preset, dict) else None
+            if isinstance(name, str) and name.strip() and not name.startswith("Preset "):
+                found.add(name)
+
+    def note(key: str, value: Any) -> Any:
+        if key == "key" and isinstance(value, str) and value not in ("", "default"):
+            found.add(value)
+        return value
+
+    for reply in _replies(data, SS + "License"):
+        _walk(reply, note)
+    return {v for v in found if not v.startswith("FAKE")}
+
+
 def raw_names(data: dict[str, Any]) -> set[str]:
-    """Every share name, description and hostname a raw capture file holds.
+    """Every private string a raw capture file holds that check() looks for anywhere: share
+    names and descriptions, hostnames, camera and account names, Home Mode's Wi-Fi network
+    and phones, PTZ preset names and license keys.
 
     A description that DSM copied from another field (a USB share is described with the
     stick's vendor) isn't private and stays out.
@@ -207,14 +239,20 @@ def raw_names(data: dict[str, Any]) -> set[str]:
         return value
 
     _walk(data, note)
-    home = [v for r in _replies(data, SS + "HomeMode") for _, v in _home_mode_private(r)]
+    home = [
+        value
+        for reply in _replies(data, SS + "HomeMode")
+        for kind, value in _home_mode_private(reply)
+        if kind != "location"  # numbers: check() reports the pair itself
+    ]
     return (
         {s["name"] for s in entries if s.get("name")}
         | {s["desc"] for s in entries if s.get("desc") and s["desc"] not in elsewhere}
         | _hostnames(data)
         | (set(_cameras(data)) - {n for n in _cameras(data) if FAKE_CAMERA.match(n)})
         | _users(data)
-        | {v for v in home if "," not in v}
+        | set(home)
+        | _presets_and_keys(data)
     )
 
 
@@ -228,8 +266,12 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
         for i, phone in enumerate(home.get("geo_mobiles") or [], 1):
             if isinstance(phone, dict):
                 for key, value in phone.items():
-                    if isinstance(value, str) and value:
-                        phone[key] = f"Device {i:02d}" if key == "name" else f"FAKE{i:02d}"
+                    if key == "name" and isinstance(value, str) and value:
+                        phone[key] = f"Device {i:02d}"
+                    elif isinstance(value, str) and value:
+                        phone[key] = f"FAKE{i:02d}"
+                    elif isinstance(value, int) and not isinstance(value, bool) and value:
+                        phone[key] = i
     for ptz in _replies(data, SS + "PTZ"):
         for i, preset in enumerate(ptz.get("presets") or [], 1):
             if isinstance(preset, dict) and isinstance(preset.get("name"), str):
@@ -262,25 +304,35 @@ def _rename(
 ) -> dict[str, Any]:
     """Camera names anywhere in a string (DSM builds folder and file names from them) and
     account names as whole words, in values and capture labels, never in other keys."""
-    by_length = sorted(cam_map.items(), key=lambda kv: -len(kv[0]))
-    cams = [pair for old, new in by_length for pair in _forms(old, new)]
-    users = [
-        (re.compile(rf"(?<![\w-]){re.escape(o)}(?![\w-])"), n)
-        for old, new in user_map.items()
-        for o, n in _forms(old, new)
-    ]
+
+    def one_pass(mapping: dict[str, str], edge: str) -> Callable[[str], str]:
+        """Replace every name in one pass, longest first, never inside a longer word (so a
+        fake isn't replaced again, and `Cam` leaves `Camera` alone)."""
+        forms = dict(pair for old, new in mapping.items() for pair in _forms(old, new))
+        if not forms:
+            return lambda text: text
+        alts = "|".join(re.escape(o) for o in sorted(forms, key=len, reverse=True))
+        pattern = re.compile(rf"(?<!{edge})(?:{alts})(?!{edge})")
+        return lambda text: pattern.sub(lambda m: forms[m[0]], text)
+
+    # A camera name sits in DSM's file names between digits and dashes; an account name is
+    # a whole word.
+    cams = one_pass(cam_map, "[A-Za-z0-9]")
+    users = one_pass(user_map, r"[\w-]")
 
     def fix(text: str) -> str:
-        for old, new in cams:
-            text = text.replace(old, new)
-        for pattern, new in users:
-            text = pattern.sub(new, text)
-        return text
+        return users(cams(text))
 
     def on_value(key: str, value: Any) -> Any:
-        return fix(value) if isinstance(value, str) else value
+        # The API and method names are DSM's, never a camera's or a user's.
+        return fix(value) if isinstance(value, str) and key not in ("api", "method") else value
 
-    return {fix(label): _walk(entry, on_value) for label, entry in data.items()}
+    def fix_label(label: str) -> str:
+        # A label is <account>:<api>.<method>.v<N>[:<params>]; only the params are data.
+        head, sep, params = label.partition(":{")
+        return head + sep + fix(params) if sep else label
+
+    return {fix_label(label): _walk(entry, on_value) for label, entry in data.items()}
 
 
 def scrub(
@@ -417,8 +469,8 @@ def check(data: dict[str, Any], real: Iterable[str] = ()) -> list[str]:
             and NAMEISH.search(key)
             and key not in NOT_NAMEISH
             and not key.endswith("Version")
-            and value not in DSM_NAMES
-            and not FAKE_MARK.search(value)
+            and set(re.findall(r"[A-Za-z]+", DSM_NAMES.sub("", FAKE_MARK.sub("", value))))
+            - FILE_WORDS
         ):
             problems.append(f"unrecognized name {key}={value}")
         return value
