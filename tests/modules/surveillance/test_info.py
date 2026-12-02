@@ -1,0 +1,127 @@
+"""get_surveillance_info and get_home_mode against the real NAS's captures (#238)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from mcp_synology.core.errors import SynologyError, error_from_code
+from mcp_synology.core.surveillance_errors import SURVEILLANCE_ERROR_CODES, SurveillanceError
+from mcp_synology.modules.surveillance.helpers import schedule_lines, schedule_pairs
+from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
+from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, run, run_error
+
+
+class TestSurveillanceInfo:
+    async def test_administrator(self) -> None:
+        text, replay = await run(get_surveillance_info)
+        assert text.startswith("Surveillance Station 9.3.0-12143")
+        f = flat(text)
+        assert "Cameras: 2 added, up to 40 on this NAS" in f
+        assert "Licenses: 2 in use of 2 (1 license installed)" in f
+        assert "Your privilege: administrator" in f
+        assert "Model: DS1618+" in f
+        assert "privilege profile" not in f
+        # License Load at v1: v2 answers 103 (verified).
+        assert [q["version"] for q in replay.calls("License", "Load")] == ["1"]
+
+    async def test_spectator(self) -> None:
+        text, _ = await run(get_surveillance_info, persona="spectator")
+        assert "Your privilege: spectator (view only)" in flat(text)
+
+    async def test_no_profile_gets_the_advice(self) -> None:
+        text, _ = await run(get_surveillance_info, persona="noprofile")
+        assert "Your privilege: none" in flat(text)
+        assert text.rstrip().endswith("Privilege profile.")
+
+    async def test_license_keys_are_never_shown(self) -> None:
+        def with_key(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.License.Load.v1")
+            for lic in reply["data"]["license"]:
+                lic["key"] = "SECRETKEY-0000"
+            replay.answer({"api": f"{SS}.License", "method": "Load"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=with_key)
+        assert "SECRETKEY" not in text
+
+    async def test_license_error_is_a_note(self) -> None:
+        def deny(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.License", "method": "Load"}, err(105))
+
+        text, _ = await run(get_surveillance_info, setup=deny)
+        body, notes = text.split("Not shown:")
+        assert "Licenses:" not in body
+        assert "Licenses: this account's privilege profile doesn't allow it" in notes
+
+    async def test_not_installed(self) -> None:
+        error, replay = await run_error(get_surveillance_info, drop=(f"{SS}.Info",))
+        assert error["code"] == "api_not_found"
+        assert "isn't installed" in error["message"]
+        assert replay.seen == []
+
+
+class TestHomeMode:
+    async def test_real_nas(self) -> None:
+        text, _ = await run(get_home_mode)
+        f = flat(text)
+        assert "Home Mode: on" in f
+        assert "Last switched by: reason code 1" in f
+        assert "Schedule: on Plan: off, all week Next switch: none" in f
+        assert "One-time enable: not set" in f
+        assert "Own recording schedule: on Plan: continuous, all week" in f
+        # Unset location and network read as unset, never 0°, 0° or an empty name.
+        assert "Home location: not set" in f
+        assert "Wi-Fi network: not set" in f
+        assert "Geofence radius: 100 m" in f
+        assert "Last changed: 2026-11-02 17:00:04 UTC" in f
+
+    async def test_a_location_is_shown(self) -> None:
+        def located(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"].update(geo_lat=41.5, geo_lng=-87.25, wifi_ssid="SSID01")
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=located)
+        f = flat(text)
+        assert "41.5" in f and "-87.25" in f
+        assert "Wi-Fi network: SSID01" in f
+
+
+class TestSchedules:
+    def test_one_plan_all_week(self) -> None:
+        assert schedule_lines("2" * 336, {"2": "motion detection"}) == [
+            "motion detection, all week"
+        ]
+
+    def test_by_day(self) -> None:
+        day = "0" * 16 + "1" * 32
+        plan = day + "1" * 48 * 6
+        pairs = schedule_pairs("Plan", plan, {"0": "none", "1": "continuous"})
+        assert pairs[0] == ("Plan", "by day")
+        assert pairs[1] == ("  Sun", "00:00–08:00 none, 08:00–24:00 continuous")
+        assert pairs[2] == ("  Mon", "00:00–24:00 continuous")
+        assert len(pairs) == 8
+
+    @pytest.mark.parametrize("plan", ["", "1" * 335, "9" * 336, None])
+    def test_unreadable(self, plan: Any) -> None:
+        (line,) = schedule_lines(plan, {"1": "continuous"})
+        assert line.startswith("unreadable")
+
+
+class TestErrorDispatch:
+    @pytest.mark.parametrize("code", sorted(SURVEILLANCE_ERROR_CODES))
+    def test_surveillance_codes(self, code: int) -> None:
+        e = error_from_code(code, f"{SS}.Camera")
+        assert isinstance(e, SurveillanceError)
+        assert e.code == code
+        assert e.error_code == SURVEILLANCE_ERROR_CODES[code][0]
+        assert e.suggestion
+
+    def test_other_apis_keep_their_mapping(self) -> None:
+        assert not isinstance(error_from_code(401, "SYNO.FileStation.List"), SurveillanceError)
+
+    def test_common_codes_stay_common(self) -> None:
+        e = error_from_code(105, f"{SS}.Camera")
+        assert isinstance(e, SynologyError)
+        assert not isinstance(e, SurveillanceError)

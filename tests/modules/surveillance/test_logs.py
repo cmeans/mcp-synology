@@ -1,0 +1,124 @@
+"""list_surveillance_logs: the tool reads DSM's pages and filters them itself (#238)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+
+from mcp_synology.modules.surveillance import logs
+from mcp_synology.modules.surveillance.logs import list_surveillance_logs
+from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, run, run_error
+
+NEWEST = datetime(2026, 12, 1, 22, 0, 0)
+
+
+def entry(i: int, **kw: Any) -> dict[str, Any]:
+    """The i-th newest entry, one minute apart; camera 4's on even, NAS-wide on odd."""
+    base = {
+        "id": 10_000 - i,
+        "time": (NEWEST - timedelta(minutes=i)).strftime("%Y/%m/%d %H:%M:%S"),
+        "type": 2 if i % 5 == 0 else 1,
+        "desc": f"Camera [Camera 2] was viewed. ({i})" if i % 2 == 0 else f"Sign-in ({i})",
+        "user_name": "user01",
+        "logGrp": 2 if i % 2 == 0 else 1,
+        "item_id": 4 if i % 2 == 0 else 0,
+    }
+    base.update(kw)
+    return base
+
+
+def log_of(n: int) -> Any:
+    entries = [entry(i) for i in range(n)]
+
+    def answer(query: dict[str, str]) -> dict[str, Any]:
+        start, limit = int(query["start"]), int(query["limit"])
+        return ok({"log": entries[start : start + limit], "total": n})
+
+    def setup(replay: Replay) -> None:
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, answer)
+
+    return setup
+
+
+async def test_the_captured_log_is_read() -> None:
+    real = captured("admin", f'{SS}.Log.List.v3:{{"limit": 5, "start": 0}}')
+
+    def setup(replay: Replay) -> None:
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, real)
+
+    text, replay = await run(list_surveillance_logs, limit=5, setup=setup)
+    assert text.startswith("Surveillance Station log (5 entries, newest first, NAS time)")
+    assert "Next page: offset=5" in text
+    (query,) = replay.calls("Log", "List")
+    assert query["version"] == "3"
+    assert (query["start"], query["limit"]) == ("0", "500")
+
+
+async def test_a_page_and_the_next() -> None:
+    text, _ = await run(list_surveillance_logs, limit=10, setup=log_of(100))
+    assert "(10 entries" in text
+    assert text.rstrip().endswith("Next page: offset=10")
+    text, _ = await run(list_surveillance_logs, limit=10, offset=10, setup=log_of(100))
+    assert "Camera [Camera 2] was viewed. (10)" in text
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "check"),
+    [
+        ({"level": "warning"}, lambda e: e["type"] == 2),
+        ({"camera_ids": [4]}, lambda e: e["item_id"] == 4),
+        ({"keyword": "SIGN-IN"}, lambda e: "Sign-in" in e["desc"]),
+    ],
+)
+async def test_filters(kwargs: dict[str, Any], check: Any) -> None:
+    text, _ = await run(list_surveillance_logs, limit=500, setup=log_of(60), **kwargs)
+    shown = {e["desc"] for e in (entry(i) for i in range(60)) if check(e)}
+    hidden = {e["desc"] for e in (entry(i) for i in range(60)) if not check(e)}
+    assert all(d in text for d in shown)
+    assert not any(d in text for d in hidden)
+
+
+async def test_time_range_stops_at_start() -> None:
+    text, replay = await run(
+        list_surveillance_logs,
+        start="2026/12/01 21:50:00",
+        end="2026-12-01T21:55",
+        setup=log_of(2000),
+    )
+    f = flat(text)
+    assert "(6 entries" in f  # 21:55 to 21:50
+    assert "Next page" not in f
+    assert len(replay.calls("Log", "List")) == 1
+
+
+async def test_the_read_bound_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(logs, "MAX_READ", 30)
+    monkeypatch.setattr(logs, "PAGE", 10)
+    text, replay = await run(list_surveillance_logs, keyword="nothing matches", setup=log_of(100))
+    assert "No log entries" in text
+    assert "stopped at this call's limit of 30 entries read" in text
+    assert "Next page: offset=30" in text
+    assert len(replay.calls("Log", "List")) == 3
+
+
+async def test_a_zone_is_refused() -> None:
+    error, replay = await run_error(list_surveillance_logs, start="2026-12-01T22:00Z")
+    assert error["code"] == "invalid_parameter"
+    assert error["param"] == "start"
+    assert replay.seen == []
+
+
+async def test_bad_level() -> None:
+    error, _ = await run_error(list_surveillance_logs, level="debug")
+    assert error["valid"] == ["info", "warning", "error"]
+
+
+async def test_no_profile() -> None:
+    def deny(replay: Replay) -> None:
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, err(105))
+
+    error, replay = await run_error(list_surveillance_logs, persona="noprofile", setup=deny)
+    assert error["code"] == "permission_denied"
+    assert "no Surveillance Station privilege profile" in error["message"]

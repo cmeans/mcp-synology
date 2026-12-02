@@ -71,6 +71,8 @@ modules:
         - ~/Torrents        # default, so ~/Downloads is listed to keep it
   storage:
     enabled: true  # read-only (no write tools); needs a DSM administrator account
+  surveillance:
+    enabled: true  # read-only; the account needs a Surveillance Station privilege profile
 
 logging:
   level: debug

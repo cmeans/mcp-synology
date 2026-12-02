@@ -60,6 +60,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Synology Photos](#synology-photos) | `photos` | 4 · Most | 15 · Most | Any, with the Photos privilege | 7.1 – 7.4.1 (favorites and concepts: 7.2.2+) |
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
 | [Storage](#storage) | `storage` | 11 · Most | — | Admin only | 7.1 – 7.4.1 |
+| [Surveillance Station](#surveillance-station) | `surveillance` | 8 · Partial | — | Any, with a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -68,6 +69,7 @@ What's not covered, in short (each module's section has the full list):
 - **Synology Photos:** timeline and similar-photo views, video streaming, Shared Space folder permissions, face-level People edits, guest uploads to photo requests, changing Photos' own settings.
 - **Download Station:** BT search, RSS feeds, choosing files inside a torrent, editing a torrent's trackers, settings other than speed limits and the default destination.
 - **Storage:** no WRITE tools (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings, TRIM or snapshot changes); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
+- **Surveillance Station:** no WRITE tools (no camera, recording, Home Mode or PTZ changes); no alerts list, recording downloads or live streams, and no Central Management System.
 
 ## Quick start
 
@@ -417,6 +419,38 @@ modules:
 
 Spec: [`docs/specs/storage-module-spec.md`](docs/specs/storage-module-spec.md).
 
+### Surveillance Station
+
+See Surveillance Station's cameras, recordings, saved snapshots, log and Home Mode, and save what a camera sees right now. Needs the **Surveillance Station** package.
+
+- **READ:** `get_surveillance_info`, `list_cameras`, `get_camera`, `list_recordings`, `get_camera_image`, `list_camera_snapshots`, `list_surveillance_logs`, `get_home_mode`
+- **WRITE:** none
+
+```yaml
+modules:
+  surveillance:
+    enabled: true           # no write tools, so no permission is needed
+    settings:               # optional
+      # allowed_local_paths:  # default: your Downloads folder
+      #   - ~/Downloads
+```
+
+**Settings:**
+
+| Setting | Default | Accepted | What it does |
+|---|---|---|---|
+| `allowed_local_paths` | your Downloads folder | local folders | Local folders `get_camera_image` saves images to. See [Local paths](#local-paths). |
+
+**Tools.** Start with `get_surveillance_info`: the version, the cameras and licenses, and the account's own privilege in Surveillance Station. Cameras are named by their id from `list_cameras`. Recording and snapshot times are UTC; log times are the NAS's own clock. `get_camera_image` saves a JPEG on this machine (the reply says where); Surveillance Station doesn't keep it. A camera's password and stream address are never shown.
+
+**Accounts.** Surveillance Station has its own privilege profiles (**Surveillance Station → User → Privilege Profile**), apart from DSM's: an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
+
+**DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
+
+**Not covered:** no WRITE tools: no camera, recording, Home Mode, PTZ or settings changes. No list of alerts (not yet captured), recording downloads, live streams or Central Management System.
+
+Spec: [`docs/specs/surveillance-module-spec.md`](docs/specs/surveillance-module-spec.md).
+
 ## Features
 
 - **Interactive setup**: guided configuration that creates your config, stores credentials, handles 2FA, and prints the JSON for your MCP client
@@ -489,7 +523,7 @@ Use `https: true` unless the NAS is on a network you trust: with plain HTTP, the
 
 ### Local paths
 
-`upload_file`, `download_file`, `upload_photos`, `download_photos` and `create_download`'s torrent files only use local folders listed in `allowed_local_paths`, by default your Downloads folder:
+`upload_file`, `download_file`, `upload_photos`, `download_photos`, `get_camera_image` and `create_download`'s torrent files only use local folders listed in `allowed_local_paths`, by default your Downloads folder:
 
 ```yaml
 allowed_local_paths:   # top level: for every module
@@ -497,7 +531,7 @@ allowed_local_paths:   # top level: for every module
   - ~/Pictures/nas
 ```
 
-- Set it at the top level for every module, or in a module's settings (File Station, Synology Photos and Download Station each have their own list).
+- Set it at the top level for every module, or in a module's settings (File Station, Synology Photos, Download Station and Surveillance Station each have their own list).
 - A module's own list adds to the top-level list when that's set. Without a top-level list, it **replaces** the Downloads default, so include `~/Downloads` if you still want it.
 - Symlinks and `..` are resolved first, so they can't lead outside. `create_download` reads only `.torrent` and `.nzb` files.
 - `["/"]` allows everything (macOS and Linux).

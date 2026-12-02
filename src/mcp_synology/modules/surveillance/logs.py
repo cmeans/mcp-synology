@@ -1,0 +1,171 @@
+"""list_surveillance_logs: Surveillance Station's log, filtered by the tool.
+
+``Log List``'s own filters (``level``, ``cameraIds`` with ``filterCamera``, ``keyword``,
+``from``, ``to``) aren't captured, and the guide doesn't give ``from``/``to``'s units, so
+the tool reads DSM's pages (newest first) and filters them itself (spec, list_surveillance_
+logs): until it has ``limit`` matching entries, reaches entries older than ``start``, or has
+read ``MAX_READ`` entries in this call.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from mcp_synology.core.errors import ErrorCode
+from mcp_synology.core.formatting import error_response, format_table
+from mcp_synology.modules.surveillance.helpers import (
+    LOG_TIME,
+    as_dict,
+    call,
+    check_order,
+    check_range,
+    dicts,
+    parse_nas_clock,
+    resolve_cameras,
+)
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+MAX_READ = 5000
+PAGE = 500
+# Log entry `type` (guide, Log CountByCategory's log_type and List's `level`).
+LEVELS = {"info": 1, "warning": 2, "error": 3}
+LEVEL_NAMES = {v: k for k, v in LEVELS.items()}
+# logGrp 2 marks a camera's entries, with the camera's id in item_id (inferred from the
+# captures: "Camera [<name>] was viewed." is logGrp 2, item_id 4 for camera 4).
+CAMERA_GROUP = 2
+
+
+def _level_name(value: object) -> str:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return LEVEL_NAMES.get(value, f"type {value}")
+    return "—"
+
+
+def _entry_time(entry: dict[str, Any]) -> datetime | None:
+    try:
+        return datetime.strptime(str(entry.get("time")), LOG_TIME)  # noqa: DTZ007 - NAS clock
+    except ValueError:
+        return None
+
+
+def _matches(
+    entry: dict[str, Any], level: int | None, cameras: set[int], keyword: str | None
+) -> bool:
+    if level is not None and entry.get("type") != level:
+        return False
+    if cameras and not (entry.get("logGrp") == CAMERA_GROUP and entry.get("item_id") in cameras):
+        return False
+    return not keyword or keyword.casefold() in str(entry.get("desc") or "").casefold()
+
+
+async def list_surveillance_logs(
+    client: DsmClient,
+    level: str | None = None,
+    camera_ids: list[int] | None = None,
+    keyword: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> str:
+    op = "List Surveillance Station logs"
+    check_range(op, "limit", limit, 1, 500)
+    check_range(op, "offset", offset, 0, None)
+    want_level = None
+    if level:
+        if level not in LEVELS:
+            error_response(
+                ErrorCode.INVALID_PARAMETER,
+                f"{op} failed: level must be info, warning or error.",
+                retryable=False,
+                param="level",
+                value=level,
+                valid=list(LEVELS),
+            )
+        want_level = LEVELS[level]
+    t_from, t_to = parse_nas_clock(op, start, param="start"), parse_nas_clock(op, end, param="end")
+    check_order(op, t_from, t_to)
+    ids = list(dict.fromkeys(camera_ids or []))
+    if ids:
+        await resolve_cameras(client, op, "camera_ids", ids)
+    cams = set(ids)
+
+    found: list[dict[str, Any]] = []
+    position, read, total = offset, 0, None
+    reached_start = bounded = False
+    while len(found) < limit:
+        if read >= MAX_READ:
+            bounded = True
+            break
+        page = min(PAGE, MAX_READ - read)
+        data = as_dict(await call(client, op, "Log", "List", {"start": position, "limit": page}))
+        if isinstance(data.get("total"), int):
+            total = data["total"]
+        entries = dicts(data.get("log"))
+        if not entries:
+            break
+        for entry in entries:
+            position += 1
+            read += 1
+            when = _entry_time(entry)
+            if when is not None and t_from is not None and when < t_from:
+                reached_start = True
+                break
+            if when is not None and t_to is not None and when > t_to:
+                continue
+            if _matches(entry, want_level, cams, keyword):
+                found.append(entry)
+                if len(found) >= limit:
+                    break
+        if reached_start or len(entries) < page:
+            break
+    more = not reached_start and total is not None and position < total
+    filters = []
+    if level:
+        filters.append(f"level {level}")
+    if ids:
+        filters.append("camera " + ", ".join(str(i) for i in ids))
+    if keyword:
+        filters.append(f"text {keyword!r}")
+    if start:
+        filters.append(f"from {t_from:%Y/%m/%d %H:%M:%S}" if t_from else "")
+    if end:
+        filters.append(f"to {t_to:%Y/%m/%d %H:%M:%S}" if t_to else "")
+    shown = ", ".join(f for f in filters if f)
+    lines = []
+    if found:
+        rows = [
+            [
+                str(e.get("time") or "—"),
+                _level_name(e.get("type")),
+                str(e.get("user_name") or "—"),
+                str(e.get("desc") or "—"),
+            ]
+            for e in found
+        ]
+        title = f"Surveillance Station log ({len(found)} entries, newest first, NAS time)"
+        lines.append(
+            format_table(
+                ["Time", "Level", "User", "What happened"],
+                rows,
+                title=title + (f", {shown}" if shown else ""),
+            )
+        )
+    else:
+        lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")
+    read_note = f"Read {read:,} entries from offset {offset}" + (
+        f" of {total:,}" if total is not None else ""
+    )
+    if bounded:
+        lines.append(
+            f"{read_note}: stopped at this call's limit of {MAX_READ:,} entries read, so older "
+            "entries weren't checked."
+        )
+    if more:
+        lines.append(f"Next page: offset={position}")
+    elif shown:
+        lines.append(f"{read_note}.")
+    return "\n\n".join(lines)

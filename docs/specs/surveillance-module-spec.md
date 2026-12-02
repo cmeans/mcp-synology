@@ -1,13 +1,13 @@
 # Surveillance Station Module — Tool Specifications
 
-> **Version:** 0.1 (draft) | **Updated:** 2026-12-02. Written before the code (#238) from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
+> **Version:** 0.2 | **Updated:** 2026-12-02. Phase 1 implemented (#238): 8 READ tools. Written before the code from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
 > **Parent doc:** `docs/specs/architecture.md`
 >
 > **Verified on:** a real NAS only: a DS1618+ on DSM 7.1.1 with Surveillance Station 9.3.0-12143 and two cameras (a D-Link DCS-5029L, a supported pan/tilt model, and a user-defined MJPEG-over-HTTP camera), read-only, as three accounts: an administrator, a non-admin user with Surveillance Station's All-Object Spectator profile, and the same user before it had any Surveillance Station privilege. Surveillance Station can't run on vdsm (below). Request shapes come from Synology's Surveillance Station Web API guide (version 3.11, 2021, the legacy API; and the 9.3.0 OpenAPI document of the newer ThirdParty API), then each call was sent and its reply recorded. A claim marked **verified** has a capture; **inferred** marks a reading of evidence that no capture proves outright; **guide** marks what only the guide says.
 >
 > **Fixtures:** to be added with the code as `tests/modules/surveillance/fixtures/dsm-7.1.1-ss-9.3.0-realnas.json`, scrubbed with `scripts/scrub_nas_capture.py`, which has this module's rules (open item 1). The raw captures stay outside the repo, and so do the captured images: a live image shows the inside of the maintainer's home, so tests use a stand-in JPEG they build.
 >
-> Kept in sync with the code by `tests/test_module_specs.py` once the module is registered: tool headings, permission tiers, parameter names and the exact LLM-facing descriptions must match what ships. While `list_camera_alerts` is held (open item 4), its section moves out of the numbered tool list when the other 8 ship, so the headings match the registered tools.
+> Kept in sync with the code by `tests/test_module_specs.py` once the module is registered: tool headings, permission tiers, parameter names and the exact LLM-facing descriptions must match what ships. While `list_camera_alerts` is held (open item 4), its section is outside the numbered tool list (Held, below), so the headings match the registered tools.
 
 ## Scope
 
@@ -176,7 +176,7 @@ Surveillance Station's own codes (guide; the captures saw 401 and 117): 400 exec
 
 ---
 
-## READ Tier Tools (9 tools)
+## READ Tier Tools (8 tools)
 
 ### 1. `get_surveillance_info`
 
@@ -242,7 +242,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 
 **Permission tier:** READ
 
-**DSM API:** `Camera List` v9 (to resolve the ID, and the camera's stream, `stream1`, and recording schedule, `recordSchedule`); `Camera GetInfo` v8 with `cameraIds` only (adds the account's privileges on the camera: `privilege`, `blLiveviewPriv`, `blAudioPriv`, `ownerDsId`; its `camPath` is dropped); `Camera.Status OneTime` v1; `Camera.Event MotionEnum` v1; `PTZ ListPreset` v6 when the camera supports PTZ
+**DSM API:** `Camera List` v9 (to resolve the ID, and the camera's stream, `stream1`, and recording schedule, `recordSchedule`); `Camera GetInfo` v8 with `cameraIds` only (adds the account's privileges on the camera: `privilege`, `blLiveviewPriv`, `blAudioPriv`, `ownerDsId`; its `camPath` is dropped); `Camera.Status OneTime` v1; `Camera.Event MotionEnum` v1; `PTZ ListPreset` v6 (every camera: `Camera List` has no PTZ capability field, verified)
 
 **Tool description (LLM-facing):**
 > Get everything about one camera: what list_cameras shows plus its live connection state, stream
@@ -256,7 +256,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 |---|---|---|---|
 | `camera_id` | int | (required) | The camera's id, as list_cameras shows it. |
 
-`MotionEnum`'s `MDParam.source` is −1 disabled, 0 by the camera, 1 by Surveillance Station (guide). `PTZ ListPreset` returned one preset for the D-Link (verified); a camera without PTZ isn't sent it (whether it would answer an error isn't verified). Patrols (`PTZ ListPatrol`) aren't captured (open item 4).
+`MotionEnum`'s `MDParam.source` is −1 disabled, 0 by the camera, 1 by Surveillance Station (guide). `PTZ ListPreset` returned one preset for the D-Link (verified). `Camera List` v9 has no field saying whether a camera has PTZ (verified), so every camera is asked; an error from one without PTZ becomes a note, as an optional section's does (what it answers isn't captured). `GetInfo`, `OneTime` and `MotionEnum` are optional sections too: an error from any of them leaves its lines out with a note. `Camera.Status OneTime`'s `CamStatus` row is read with its own lists (guide): status 0 unknown, 1 starting, 2 running, 3 stopping, 4 stopped, 5 retrying; video 1 MJPEG, 2 MPEG4, 3 H.264, 4 Emap, 5 MXPEG, 6 H.265; then audio, volume, mute and the alert trigger level, and the undocumented 8th number shown as `field 8: N` (open item 3). `MDParam.region` is summarized as how many of its cells are on, not printed. Patrols (`PTZ ListPatrol`) aren't captured (open item 4).
 
 ---
 
@@ -284,7 +284,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 **Response shape:**
 
 ```
-Recordings 2–2 of 2 (newest first), camera 4, offset=1, limit=1
+Recordings 2–2 of 2 (newest first), camera 4
   ID      Camera     Start (UTC)           End (UTC)             Length   Size       Resolution  State
   128767  Camera 2   2026-12-02 04:17:59   2026-12-02 04:19:49   1m 50s   192.0 MiB  1280×720    done
 ```
@@ -332,7 +332,7 @@ Snapshots saved in Surveillance Station.
 **DSM API:** `Camera List` v9 (to resolve the ID); `SnapShot List` v1 (`start`, `limit`, `from`, `to`, `camId`, `imgSize: 0`; only `start`, `limit` and `imgSize` captured, the rest from the guide)
 
 **Tool description (LLM-facing):**
-> List snapshots saved in Surveillance Station, newest first: id, camera, time taken (UTC), size
+> List snapshots saved in Surveillance Station: id, camera, time taken (UTC), size
 > and resolution. Filter by camera and time range. To see what a camera
 > sees now, use get_camera_image.
 
@@ -350,29 +350,7 @@ Snapshots saved in Surveillance Station.
 
 ---
 
-### 7. `list_camera_alerts`
-
-**Permission tier:** READ
-
-**DSM API:** `Camera List` v9 (to resolve IDs); `Alert Enum` v1 (`camIdList`, `typeList`, `lock`)
-
-**Tool description (LLM-facing):**
-> List Surveillance Station's alert events (motion and analytics alerts such as a missing or foreign
-> object, a covered camera, lost focus, loitering, a crossed virtual fence): camera, type, start and
-> end time (UTC), and whether a recording goes with it.
-
-**Parameters:**
-
-| Name | Type | Default | Description |
-|---|---|---|---|
-| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
-| `types` | list[str] | all | Alert types: `motion`, `missing_object`, `foreign_object`, `camera_occlusion`, `focus_lost`, `loitering`, `object_counting`, `virtual_fence` (the guide's `typeList` 1–8). Omitted or empty: every type. |
-
-The real NAS has no alerts (`total: 0`, verified as administrator and Spectator), so the reply's item shape is the guide's only; the tool is **held until an alert is captured** (open item 4). The guide documents no time filter or paging for `Enum`.
-
----
-
-### 8. `list_surveillance_logs`
+### 7. `list_surveillance_logs`
 
 **Permission tier:** READ
 
@@ -396,25 +374,50 @@ The real NAS has no alerts (`total: 0`, verified as administrator and Spectator)
 | `limit` | int | 50 | Most entries to return (1–500). |
 | `offset` | int | 0 | Where to continue: the value the previous reply's `Next page` gave. |
 
-`from` and `to` units aren't stated by the guide and aren't captured (open item 4). Until they are, the time range is applied by the tool: newest first, it reads DSM's pages (`start`, `limit`) until it has `limit` matching entries, reaches entries older than `start`, or has read 5,000 entries in this call. `offset` is then DSM's position in the unfiltered log, not a count of matching entries, and the reply's `Next page: offset=N` gives the position to continue from; a reply that stopped at the 5,000-entry bound says so, even with no entries, so an empty page never reads as "nothing in this range". An account with no profile gets 105 (verified); whether a Spectator sees fewer entries than an administrator isn't settled (above).
+`from` and `to` units aren't stated by the guide and aren't captured (open item 4). Until they are, the time range is applied by the tool: newest first, it reads DSM's pages (`start`, `limit`) until it has `limit` matching entries, reaches entries older than `start`, or has read 5,000 entries in this call. The other filters are applied the same way, to the entries read: `level` by the entry's `type` (1 info, 2 warning, 3 error, guide), a camera by `item_id` on entries with `logGrp` 2 (inferred: the captured "camera was viewed" entries are `logGrp` 2 with the camera's ID in `item_id`; an entry about a camera with another `logGrp` isn't matched), `keyword` as text in `desc`, case ignored. `offset` is then DSM's position in the unfiltered log, not a count of matching entries, and the reply's `Next page: offset=N` gives the position to continue from; a reply that stopped at the 5,000-entry bound says so, even with no entries, so an empty page never reads as "nothing in this range". An account with no profile gets 105 (verified); whether a Spectator sees fewer entries than an administrator isn't settled (above).
 
 ---
 
-### 9. `get_home_mode`
+### 8. `get_home_mode`
 
 **Permission tier:** READ
 
 **DSM API:** `HomeMode GetInfo` v1
 
 **Tool description (LLM-facing):**
-> Get Surveillance Station's Home Mode: whether it's on and why (manually, by schedule or by
-> location), its schedule and next switch, what it changes while on (recording schedule,
-> notifications, streaming, action rules, which cameras), and the home location, geofence and
-> Wi-Fi network used to switch it by location.
+> Get Surveillance Station's Home Mode: whether it's on, its schedule and next switch, what it
+> changes while on (recording schedule, notifications, streaming, action rules, which cameras),
+> and the home location, geofence and Wi-Fi network used to switch it by location.
 
 **Parameters:** None.
 
-The home's location (latitude, longitude, geofence radius and delay) and Wi-Fi network are shown (above; open item 2). `geo_radius` is in meters (guide); `geo_delay_time`'s unit isn't stated (seconds inferred: the guide's example and the real NAS both have 60). **Unset values:** `geo_lat` and `geo_lng` both 0, an empty `wifi_ssid`, and `onetime_enable_time` / `onetime_disable_time` 0 are shown as `not set`, never as a location at 0°, 0° or a time at the epoch (inferred: all are 0 or empty on the real NAS, which has no location or one-time switch set). `mode_schedule_next_time` is −1 when there's no next switch (guide; verified −1 with the schedule on). `last_update_time` is in microseconds (verified: 1793638804474778).
+The home's location (latitude, longitude, geofence radius and delay) and Wi-Fi network are shown (above; open item 2). `geo_radius` is in meters (guide); `geo_delay_time`'s unit isn't stated (seconds inferred: the guide's example and the real NAS both have 60). **Unset values:** `geo_lat` and `geo_lng` both 0, an empty `wifi_ssid`, and `onetime_enable_time` / `onetime_disable_time` 0 are shown as `not set`, never as a location at 0°, 0° or a time at the epoch (inferred: all are 0 or empty on the real NAS, which has no location or one-time switch set). `mode_schedule_next_time` is −1 when there's no next switch (guide; verified −1 with the schedule on). `last_update_time` is in microseconds (verified: 1793638804474778). Why it last switched (`reason`) is shown as its number: the guide gives no values for it, so the description doesn't promise manual, schedule or location. A schedule string is 48 half-hour digits a day, 7 days (336 digits), read Sunday first (inferred); `recordSchedule`'s digits are 0 none, 1 continuous, 2 motion detection, 3 and 4 custom detection 1 and 2 (guide).
+
+---
+
+## Held Tools
+
+### `list_camera_alerts` (held)
+
+Specified, not registered: held until an alert is captured (open item 4).
+
+**Permission tier:** READ
+
+**DSM API:** `Camera List` v9 (to resolve IDs); `Alert Enum` v1 (`camIdList`, `typeList`, `lock`)
+
+**Tool description (LLM-facing):**
+> List Surveillance Station's alert events (motion and analytics alerts such as a missing or foreign
+> object, a covered camera, lost focus, loitering, a crossed virtual fence): camera, type, start and
+> end time (UTC), and whether a recording goes with it.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `types` | list[str] | all | Alert types: `motion`, `missing_object`, `foreign_object`, `camera_occlusion`, `focus_lost`, `loitering`, `object_counting`, `virtual_fence` (the guide's `typeList` 1–8). Omitted or empty: every type. |
+
+The real NAS has no alerts (`total: 0`, verified as administrator and Spectator), so the reply's item shape is the guide's only; the tool is **held until an alert is captured** (open item 4). The guide documents no time filter or paging for `Enum`.
 
 ---
 

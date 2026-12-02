@@ -1,0 +1,515 @@
+"""Surveillance Station helpers: DSM calls, privilege checks, camera IDs, times, formatting.
+
+Every call is a GET pinned to the version the real-NAS captures used
+(docs/specs/surveillance-module-spec.md, "Request encoding and versions"). Surveillance
+Station has its own privilege profiles: an account without one gets empty camera lists,
+not an error, so an empty list is checked against ``Info GetInfo``'s ``userPriv`` before
+it's reported.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, NoReturn
+
+from mcp_synology.core.errors import ErrorCode, SynologyError
+from mcp_synology.core.formatting import (
+    error_response,
+    format_size,
+    synology_error_response,
+)
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+logger = logging.getLogger(__name__)
+
+SS = "SYNO.SurveillanceStation."
+INFO_API = SS + "Info"
+CAMERA_API = SS + "Camera"
+
+# Each call's version, as the captures used it (never the NAS's highest: License Load
+# answers 103 at v2).
+VERSIONS: dict[tuple[str, str], int] = {
+    ("Info", "GetInfo"): 8,
+    ("Camera", "List"): 9,
+    ("Camera", "GetSnapshot"): 9,
+    ("Camera", "GetInfo"): 8,
+    ("Camera.Status", "OneTime"): 1,
+    ("Camera.Event", "MotionEnum"): 1,
+    ("License", "Load"): 1,
+    ("SnapShot", "List"): 1,
+    ("HomeMode", "GetInfo"): 1,
+    ("Recording", "List"): 5,
+    ("Log", "List"): 3,
+    ("PTZ", "ListPreset"): 6,
+}
+
+NO_PROFILE = (
+    "This account has no Surveillance Station privilege profile, so it sees no cameras. An "
+    "administrator can assign one in Surveillance Station: User > Edit > Privilege profile."
+)
+NOT_INSTALLED = (
+    "Install Surveillance Station from Package Center, or check that it's running on the NAS."
+)
+
+# userPriv (Info GetInfo): verified 0, 1 and 4; 2 from the guide.
+PRIVILEGES = {
+    0: "none (no Surveillance Station privilege profile)",
+    1: "administrator",
+    2: "manager",
+    4: "spectator (view only)",
+}
+
+# Camera List `status` (verified 1; the rest from the guide).
+CAMERA_STATUS = {
+    1: "normal",
+    2: "deleted",
+    3: "disconnected",
+    4: "unavailable",
+    5: "ready",
+    6: "inaccessible",
+    7: "disabled",
+    8: "unrecognized",
+    9: "setting",
+    10: "server disconnected",
+    11: "migrating",
+    12: "others",
+    13: "storage removed",
+    14: "stopping",
+    15: "connect hist failed",
+    16: "unauthorized",
+    17: "RTSP error",
+    18: "no video",
+}
+
+# Camera List `videoCodec` (guide).
+CODECS = {0: "unknown", 1: "MJPEG", 2: "MPEG4", 3: "H.264", 5: "MXPEG", 6: "H.265", 7: "H.264+"}
+
+# Fields that can hold a credential: never shown, in any tool, for any account.
+SECRET_KEYS = ("password", "passwd", "token", "campath", "secret")
+
+
+def is_secret(key: str) -> bool:
+    lowered = key.lower()
+    return any(s in lowered for s in SECRET_KEYS)
+
+
+def api_name(short: str) -> str:
+    return SS + short
+
+
+def require_installed(client: DsmClient, operation: str, api: str) -> None:
+    """``api_not_found`` when Surveillance Station (or this API of it) isn't there."""
+    if INFO_API not in client._api_cache:
+        error_response(
+            ErrorCode.API_NOT_FOUND,
+            f"{operation} failed: Surveillance Station isn't installed on this NAS.",
+            retryable=False,
+            suggestion=NOT_INSTALLED,
+        )
+    if api not in client._api_cache:
+        error_response(
+            ErrorCode.API_NOT_FOUND,
+            f"{operation} failed: {api} isn't available in this Surveillance Station.",
+            retryable=False,
+            suggestion="It may need a newer Surveillance Station; check Package Center.",
+        )
+
+
+async def raw_call(
+    client: DsmClient, short: str, method: str, params: dict[str, Any] | None = None
+) -> Any:
+    """One request at its pinned version; DSM errors are raised as they are."""
+    return await client.request(
+        api_name(short), method, version=VERSIONS[(short, method)], params=params
+    )
+
+
+async def user_priv(client: DsmClient) -> int | None:
+    """This account's privilege level right now (never cached), or None if unreadable."""
+    try:
+        data = await raw_call(client, "Info", "GetInfo")
+    except SynologyError as e:
+        logger.debug("Info GetInfo failed while checking userPriv: %s", e)
+        return None
+    value = data.get("userPriv") if isinstance(data, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def refuse_no_profile(operation: str) -> NoReturn:
+    error_response(
+        ErrorCode.PERMISSION_DENIED,
+        f"{operation} failed: {NO_PROFILE}",
+        retryable=False,
+        suggestion="An administrator assigns a privilege profile in Surveillance Station.",
+    )
+
+
+async def refuse_permission(client: DsmClient, operation: str) -> NoReturn:
+    """A 105: no profile at all, or a profile that doesn't allow this."""
+    if await user_priv(client) == 0:
+        refuse_no_profile(operation)
+    error_response(
+        ErrorCode.PERMISSION_DENIED,
+        f"{operation} failed: this account's Surveillance Station privilege profile doesn't "
+        "allow it (DSM error 105).",
+        retryable=False,
+        suggestion=(
+            "An administrator can change the account's privilege profile in Surveillance "
+            "Station: User > Edit > Privilege profile."
+        ),
+    )
+
+
+async def call(
+    client: DsmClient,
+    operation: str,
+    short: str,
+    method: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """A call the tool can't do without: any DSM error fails the tool. A 105 never
+    re-authenticates (the client's rule) and becomes ``permission_denied``."""
+    require_installed(client, operation, api_name(short))
+    try:
+        return await raw_call(client, short, method, params)
+    except SynologyError as e:
+        if e.code == 105:
+            await refuse_permission(client, operation)
+        synology_error_response(operation, e)
+
+
+async def optional(
+    client: DsmClient,
+    notes: list[str],
+    label: str,
+    short: str,
+    method: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """A section the tool can do without: on any DSM error, None and a note."""
+    if api_name(short) not in client._api_cache:
+        notes.append(f"{label}: not available in this Surveillance Station")
+        return None
+    try:
+        return await raw_call(client, short, method, params)
+    except SynologyError as e:
+        logger.debug("%s %s/%s failed: %s", label, short, method, e)
+        if e.code == 105:
+            notes.append(f"{label}: this account's privilege profile doesn't allow it")
+        elif e.code == 103:
+            notes.append(f"{label}: not available in this Surveillance Station version")
+        else:
+            why = f"DSM error {e.code}" if e.code is not None else type(e).__name__
+            notes.append(f"{label}: couldn't be read ({why})")
+        return None
+
+
+def dicts(value: object) -> list[dict[str, Any]]:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def as_dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+async def list_all_cameras(client: DsmClient, operation: str) -> list[dict[str, Any]]:
+    """Every camera this account can see (Camera List v9, which sends no total)."""
+    data = await call(client, operation, "Camera", "List")
+    return dicts(as_dict(data).get("cameras"))
+
+
+async def cameras_or_refuse(client: DsmClient, operation: str) -> list[dict[str, Any]]:
+    """The cameras, refusing when the list is empty because the account has no profile."""
+    cams = await list_all_cameras(client, operation)
+    if not cams and await user_priv(client) == 0:
+        refuse_no_profile(operation)
+    return cams
+
+
+def camera_label(cam: dict[str, Any]) -> str:
+    return f"{cam.get('id')} ({cam.get('newName') or cam.get('name') or '?'})"
+
+
+def check_camera_id(operation: str, param: str, value: object) -> int:
+    """A camera id as the tool takes it: a whole number, not a boolean."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: {param} must be a camera id (a whole number) from list_cameras.",
+            retryable=False,
+            param=param,
+        )
+    return value
+
+
+async def resolve_cameras(
+    client: DsmClient, operation: str, param: str, ids: list[int]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the cameras asked for, every camera), checked against Camera List first.
+
+    Surveillance Station answers an unknown id with an empty list, an invented status row
+    or a 401, depending on the call (spec, "Unknown camera IDs"), so it's never sent one.
+    """
+    for value in ids:
+        check_camera_id(operation, param, value)
+    cams = await cameras_or_refuse(client, operation)
+    by_id = {c.get("id"): c for c in cams}
+    unknown = [i for i in dict.fromkeys(ids) if i not in by_id]
+    if unknown:
+        valid = [str(c.get("id")) for c in cams]
+        shown = ", ".join(camera_label(c) for c in cams) if cams else "none"
+        what = ", ".join(str(i) for i in unknown)
+        error_response(
+            ErrorCode.NOT_FOUND,
+            f"{operation} failed: no camera with id {what} in Surveillance Station. "
+            f"Cameras: {shown}.",
+            retryable=False,
+            param=param,
+            value=unknown[0] if len(unknown) == 1 else unknown,
+            valid=valid,
+            suggestion="Use an id from list_cameras.",
+        )
+    return [by_id[i] for i in dict.fromkeys(ids)], cams
+
+
+def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:
+    if isinstance(value, bool) or value < low or (high is not None and value > high):
+        accepted = f"{low}–{high:,}" if high is not None else f"{low} or more"
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: {param} must be {accepted}.",
+            retryable=False,
+            param=param,
+            value=value,
+        )
+
+
+# --- times ------------------------------------------------------------------------
+
+
+def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoReturn:
+    error_response(
+        ErrorCode.INVALID_PARAMETER,
+        f"{operation} failed: {param} isn't a time this tool reads ({expected}).",
+        retryable=False,
+        param=param,
+        value=value,
+    )
+
+
+def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
+    """An ISO 8601 time as UTC epoch seconds; no zone means UTC (as search_files)."""
+    if value is None or not value.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip())
+    except ValueError:
+        _invalid_time(operation, param, value, "ISO 8601, e.g. 2026-12-01T22:00")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return int(dt.timestamp())
+
+
+LOG_TIME = "%Y/%m/%d %H:%M:%S"
+
+
+def parse_nas_clock(operation: str, value: str | None, *, param: str) -> datetime | None:
+    """A NAS clock time with no zone: ``2026/12/01 22:00:00`` or ISO 8601 without a zone.
+
+    A time with a zone is refused, so a UTC time from list_recordings can't be read
+    hours off by mistake (spec, "Times").
+    """
+    if value is None or not value.strip():
+        return None
+    text = value.strip()
+    for fmt in (LOG_TIME, "%Y/%m/%d %H:%M", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(text, fmt)  # noqa: DTZ007 - the NAS's own clock
+        except ValueError:
+            pass
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        _invalid_time(
+            operation, param, value, "the NAS's clock, 2026/12/01 22:00:00 or 2026-12-01T22:00"
+        )
+    if dt.tzinfo is not None:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: {param} is a time in the NAS's own clock, with no zone; "
+            "this one has a zone.",
+            retryable=False,
+            param=param,
+            value=value,
+            suggestion=(
+                "Give the NAS's local time without a zone (the log shows it that way), "
+                "e.g. 2026-12-01T22:00."
+            ),
+        )
+    return dt
+
+
+def check_order(operation: str, start: object, end: object) -> None:
+    if start is not None and end is not None and start > end:  # type: ignore[operator]
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: start is after end.",
+            retryable=False,
+            param="start",
+        )
+
+
+def utc(epoch: object) -> str:
+    """UTC epoch seconds as '2026-12-02 04:17:59'; anything else is '—'."""
+    if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) and epoch > 0:
+        return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
+    return "—"
+
+
+def utc_stamp(epoch: float) -> str:
+    """For a file name: '20261202T042050Z' (no colons, which Windows refuses)."""
+    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def duration(seconds: object) -> str:
+    """'1m 50s', '30m 0s', '1h 2m 3s'."""
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
+        return "—"
+    s = int(seconds)
+    h, rest = divmod(s, 3600)
+    m, sec = divmod(rest, 60)
+    if h:
+        return f"{h}h {m}m {sec}s"
+    if m:
+        return f"{m}m {sec}s"
+    return f"{sec}s"
+
+
+def size(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "—"
+    return format_size(int(value))
+
+
+def value_text(value: object) -> str:
+    """Any other field's value, as DSM sent it."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, separators=(", ", ": "), ensure_ascii=False)
+    if value == "" or value is None:
+        return "—"
+    return str(value)
+
+
+def other_fields(obj: dict[str, Any], known: set[str], prefix: str = "") -> list[tuple[str, str]]:
+    """Every field not already shown, under its own name, credentials left out."""
+    return [
+        (f"{prefix}{key}", value_text(value))
+        for key, value in obj.items()
+        if key not in known and not is_secret(key)
+    ]
+
+
+def notes_block(notes: list[str]) -> str:
+    return "\n".join(["", "Not shown:", *(f"  - {n}" for n in notes)]) if notes else ""
+
+
+def named(table: dict[int, str], value: object) -> str:
+    """A number DSM sends as its name, or 'status N' when the table doesn't have it."""
+    if isinstance(value, int) and not isinstance(value, bool) and value in table:
+        return table[value]
+    return f"status {value}"
+
+
+def codec(value: object) -> str:
+    if isinstance(value, int) and not isinstance(value, bool) and value in CODECS:
+        return CODECS[value]
+    return f"codec {value}"
+
+
+def brand_model(cam: dict[str, Any]) -> str:
+    text = " ".join(str(cam.get(k) or "").strip() for k in ("vendor", "model")).strip()
+    return text or "—"
+
+
+def address(cam: dict[str, Any]) -> str:
+    ip, port = cam.get("ip"), cam.get("port")
+    if not ip:
+        return "—"
+    return f"{ip}:{port}" if port not in (None, "", 0) else str(ip)
+
+
+def kept(cam: dict[str, Any]) -> str:
+    """'30 days', '10 GB', both, or 'no limit' (spec, list_cameras)."""
+    parts = []
+    if cam.get("enableRecordingKeepDays"):
+        parts.append(f"{cam.get('recordingKeepDays')} days")
+    if cam.get("enableRecordingKeepSize"):
+        parts.append(f"{cam.get('recordingKeepSize')} GB")
+    return ", ".join(parts) or "no limit"
+
+
+def pre_post(cam: dict[str, Any]) -> str:
+    return f"{cam.get('preRecordTime', '—')} s / {cam.get('postRecordTime', '—')} s"
+
+
+# --- schedules ----------------------------------------------------------------------
+
+_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+# A camera's recordSchedule digits (guide, Camera List v9: 48 × 7 half-hours).
+RECORD_TYPES = {
+    "0": "no recording",
+    "1": "continuous",
+    "2": "motion detection",
+    "3": "custom detection 1",
+    "4": "custom detection 2",
+}
+# Home Mode's mode_schedule: 1 is Home Mode on (inferred: the guide defines only the
+# recording schedule's digits).
+HOME_TYPES = {"0": "off", "1": "on"}
+
+
+def _clock(slot: int) -> str:
+    return f"{slot // 2:02d}:{30 * (slot % 2):02d}"
+
+
+def schedule_lines(plan: object, types: dict[str, str]) -> list[str]:
+    """A weekly half-hour plan (48 digits a day, Sunday first: inferred from DSM's other
+    weekly plans) as one line for a plan that's the same all week, else one per day with
+    its runs ('00:00–08:00 motion detection, 08:00–24:00 continuous')."""
+    text = str(plan or "")
+    if len(text) != 48 * 7 or not set(text) <= set(types):
+        return [f"unreadable ({len(text)} digits, expected {48 * 7})"]
+    if len(set(text)) == 1:
+        return [f"{types[text[0]]}, all week"]
+    lines = []
+    for day, name in enumerate(_DAYS):
+        slots = text[day * 48 : (day + 1) * 48]
+        runs, start = [], 0
+        for i in range(1, 49):
+            if i == 48 or slots[i] != slots[start]:
+                end = "24:00" if i == 48 else _clock(i)
+                runs.append(f"{_clock(start)}–{end} {types[slots[start]]}")
+                start = i
+        lines.append(f"{name}: {', '.join(runs)}")
+    return lines
+
+
+def schedule_pairs(
+    label: str, plan: object, types: dict[str, str], indent: str = "  "
+) -> list[tuple[str, str]]:
+    """``schedule_lines`` as key-value pairs: one plan for the whole week on the label's own
+    line, else ``by day`` and a line per day, keyed by the day."""
+    lines = schedule_lines(plan, types)
+    if len(lines) == 1:
+        return [(label, lines[0])]
+    pairs = [(label, "by day")]
+    for line in lines:
+        day, _, runs = line.partition(": ")
+        pairs.append((f"{indent}{day}", runs))
+    return pairs

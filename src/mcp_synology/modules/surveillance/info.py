@@ -1,0 +1,185 @@
+"""get_surveillance_info and get_home_mode."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from mcp_synology.core.formatting import format_key_value
+from mcp_synology.modules.surveillance.helpers import (
+    HOME_TYPES,
+    NO_PROFILE,
+    PRIVILEGES,
+    RECORD_TYPES,
+    as_dict,
+    call,
+    dicts,
+    notes_block,
+    optional,
+    other_fields,
+    schedule_pairs,
+    utc,
+    value_text,
+)
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+_INFO_KNOWN = {"version", "cameraNumber", "maxCameraSupport", "userPriv", "DSModelName", "serial"}
+_LICENSE_KNOWN = {"key_used", "key_total", "license_num", "license", "success"}
+
+
+def version_text(version: object) -> str:
+    v = as_dict(version)
+    if not v:
+        return value_text(version)
+    text = ".".join(str(v.get(k, "?")) for k in ("major", "minor", "small"))
+    return f"{text}-{v['build']}" if v.get("build") else text
+
+
+def privilege_text(level: object) -> str:
+    if isinstance(level, int) and not isinstance(level, bool) and level in PRIVILEGES:
+        return PRIVILEGES[level]
+    return f"level {level}"
+
+
+def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Each installed license, its key never shown (spec, "What's shown")."""
+    pairs = []
+    for i, lic in enumerate(licenses, 1):
+        fields = ", ".join(
+            f"{k}: {value_text(v)}" for k, v in lic.items() if k != "key" and "key" not in k
+        )
+        pairs.append((f"  License {i}", fields or "—"))
+    return pairs
+
+
+async def get_surveillance_info(client: DsmClient) -> str:
+    op = "Get Surveillance Station info"
+    info = as_dict(await call(client, op, "Info", "GetInfo"))
+    notes: list[str] = []
+    lic = await optional(client, notes, "Licenses", "License", "Load")
+    pairs: list[tuple[str, str]] = [
+        (
+            "Cameras",
+            f"{info.get('cameraNumber', '—')} added, up to "
+            f"{info.get('maxCameraSupport', '—')} on this NAS",
+        ),
+    ]
+    if isinstance(lic, dict):
+        installed = lic.get("license_num", "—")
+        pairs.append(
+            (
+                "Licenses",
+                f"{lic.get('key_used', '—')} in use of {lic.get('key_total', '—')} "
+                f"({installed} license{'' if installed == 1 else 's'} installed)",
+            )
+        )
+        pairs.extend(_license_rows(dicts(lic.get("license"))))
+    pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
+    pairs.append(("Model", value_text(info.get("DSModelName"))))
+    pairs.append(("Serial", value_text(info.get("serial"))))
+    pairs.extend(other_fields(info, _INFO_KNOWN))
+    if isinstance(lic, dict):
+        pairs.extend(other_fields(lic, _LICENSE_KNOWN, prefix="license: "))
+    text = format_key_value(
+        pairs, title=f"Surveillance Station {version_text(info.get('version'))}"
+    )
+    if info.get("userPriv") == 0:
+        text += "\n\n" + NO_PROFILE
+    return text + notes_block(notes)
+
+
+# Home Mode fields shown with a label of their own; the rest follow under their names.
+_HOME_KNOWN = {
+    "on", "reason", "mode_schedule_on", "mode_schedule", "mode_schedule_next_time",
+    "onetime_enable_on", "onetime_enable_time", "onetime_disable_on", "onetime_disable_time",
+    "rec_schedule_on", "rec_schedule", "notify_on", "streaming_on", "stream_profile",
+    "actrule_on", "actrules", "cameras", "io_modules", "geo_lat", "geo_lng", "geo_radius",
+    "geo_delay_time", "wifi_ssid", "geo_mobiles", "last_update_time", "notify_event_list",
+}  # fmt: skip
+
+
+def _on_off(value: object) -> str:
+    return "on" if value is True else "off" if value is False else value_text(value)
+
+
+def _all_or_list(value: object) -> str:
+    """'-1' is every item (guide's example: cameras '-1'; inferred to mean all)."""
+    return "all" if str(value) == "-1" else value_text(value)
+
+
+def _epoch_or_unset(value: object) -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return f"{utc(value)} UTC"
+    return "not set"
+
+
+def _one_time(on: object, at: object) -> str:
+    """A one-time switch: ``not set`` with no time, else whether it's on and when."""
+    when = _epoch_or_unset(at)
+    if when == "not set":
+        return "not set" if not on else "on, no time set"
+    return f"{_on_off(on)}, at {when}"
+
+
+async def get_home_mode(client: DsmClient) -> str:
+    op = "Get Home Mode"
+    home = as_dict(await call(client, op, "HomeMode", "GetInfo"))
+    pairs: list[tuple[str, str]] = [
+        ("Home Mode", _on_off(home.get("on"))),
+        # The guide gives `reason` only as "Reason for the last switching of home mode",
+        # without its values, so the code is shown as DSM sends it.
+        ("Last switched by", f"reason code {value_text(home.get('reason'))}"),
+    ]
+    nxt = home.get("mode_schedule_next_time")
+    sched_on = home.get("mode_schedule_on")
+    pairs.append(("Schedule", _on_off(sched_on)))
+    if sched_on:
+        pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
+        pairs.append(("  Next switch", "none" if nxt in (-1, None) else f"{utc(nxt)} UTC"))
+    for which in ("enable", "disable"):
+        if f"onetime_{which}_on" in home:
+            pairs.append(
+                (
+                    f"One-time {which}",
+                    _one_time(home.get(f"onetime_{which}_on"), home.get(f"onetime_{which}_time")),
+                )
+            )
+    pairs.append(("While on", ""))
+    pairs.append(("  Own recording schedule", _on_off(home.get("rec_schedule_on"))))
+    if home.get("rec_schedule_on"):
+        pairs += schedule_pairs("    Plan", home.get("rec_schedule"), RECORD_TYPES, indent="      ")
+    pairs.append(("  Notifications", _on_off(home.get("notify_on"))))
+    events = home.get("notify_event_list")
+    if isinstance(events, list):
+        pairs.append(("    Notification events", f"{len(events)} set"))
+    pairs.append(
+        (
+            "  Streaming profile",
+            f"{_on_off(home.get('streaming_on'))} ({value_text(home.get('stream_profile'))})",
+        )
+    )
+    pairs.append(("  Action rules", f"{_on_off(home.get('actrule_on'))} "
+                  f"({_all_or_list(home.get('actrules'))})"))  # fmt: skip
+    pairs.append(("  Cameras", _all_or_list(home.get("cameras"))))
+    pairs.append(("  I/O modules", _all_or_list(home.get("io_modules"))))
+
+    lat, lng = home.get("geo_lat"), home.get("geo_lng")
+    pairs.append(("Home location", "not set" if not lat and not lng else f"{lat}, {lng}"))
+    pairs.append(("  Geofence radius", f"{value_text(home.get('geo_radius'))} m"))
+    pairs.append(("  Geofence delay", f"{value_text(home.get('geo_delay_time'))} s"))
+    pairs.append(("Wi-Fi network", value_text(home.get("wifi_ssid")) if home.get("wifi_ssid")
+                  else "not set"))  # fmt: skip
+    for i, mobile in enumerate(dicts(home.get("geo_mobiles")), 1):
+        pairs.append(
+            (
+                f"Phone {i}",
+                ", ".join(f"{k}: {value_text(v)}" for k, v in mobile.items()) or "—",
+            )
+        )
+    updated = home.get("last_update_time")
+    if isinstance(updated, int) and not isinstance(updated, bool) and updated > 0:
+        # Microseconds (verified: 1793638804474778).
+        pairs.append(("Last changed", f"{utc(updated / 1_000_000)} UTC"))
+    pairs.extend(other_fields(home, _HOME_KNOWN))
+    return format_key_value(pairs, title="Home Mode")

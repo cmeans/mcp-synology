@@ -572,6 +572,21 @@ def error_from_code(code: int, api_name: str = "", errors: object = None) -> Syn
                 error_code=error_code,
             )
 
+    if api_name.startswith("SYNO.SurveillanceStation"):
+        from mcp_synology.core.surveillance_errors import (  # noqa: PLC0415
+            SURVEILLANCE_ERROR_CODES,
+            SurveillanceError,
+        )
+
+        if code in SURVEILLANCE_ERROR_CODES:
+            error_code, message, suggestion = SURVEILLANCE_ERROR_CODES[code]
+            return SurveillanceError(
+                _with_detail(message, errors),
+                code=code,
+                suggestion=suggestion,
+                error_code=error_code,
+            )
+
     # Download Station codes (400-series for SYNO.DownloadStation.*)
     # Deferred import to avoid a circular dependency: downloadstation_errors
     # imports from this module (errors.py), so we cannot import it at module top.
