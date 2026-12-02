@@ -8,8 +8,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   ``macAddr``, and credentials in fields named like a password, passphrase, secret, token,
   auth key, API key or license key, or ``camPath`` (a camera's stream URL, which can hold
   its login) (strings, numbers, or lists of them): ``FAKE`` padded with digits;
-- the login in any URL (``rtsp://<user>:<password>@``; a password may hold an ``@``, ``/``,
-  space, quote or backslash, though not a ``?``), whatever field holds it:
+- the login in any URL (``rtsp://<user>:<password>@``, up to the last ``@`` before the
+  host: a password may hold an ``@``, ``/``, ``://``, space, quote or backslash, though not
+  a ``?`` or a line break), whatever field holds it:
   ``fakeuser:fakepass@``; a query-string value under a key holding a credential word
   (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``): ``FAKE``; and
   email addresses: ``user@example.com``. Each is
@@ -26,7 +27,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   ``server_name`` and ``SYNO.SurveillanceStation.Info GetInfo``, plus ``--hostname``), as
   a whole word in any string, case-insensitively: ``NAS01``;
 - private IPv4 addresses (10/8, 172.16/12, 192.168/16, and 100.64/10, the carrier-grade
-  NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1). IPv6 addresses (ULA ``fd00::/8``,
+  NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1), as any four consecutive parts of
+  a run of dotted numbers (``cam1.10.0.0.5``, ``10.0.0.6.1``), never part of a longer
+  number (``110.0.0.1``). IPv6 addresses (ULA ``fd00::/8``,
   link-local ``fe80::/10``) aren't handled yet; none has appeared in a capture so far.
 
 Surveillance Station captures (#238) add:
@@ -36,8 +39,9 @@ Surveillance Station captures (#238) add:
   ID, in one pass wherever no letter or digit touches them (as written, and in Unicode's
   composed and decomposed forms), in string values and the parameters of capture labels
   (log text, recording folders and file names), never in a key, an ``api`` or ``method``
-  value, or a label's API part. A camera named ``Camera``, only digits or a word DSM writes
-  into file names (``FILE_WORDS``) is refused: those are words of the fakes or of DSM's own
+  value, or a label's API part. A camera named ``Camera``, only digits, a capture role,
+  ``SYSTEM``, ``DiskStation``, ``Local host`` or a word DSM writes into file names
+  (``FILE_WORDS``) is refused: those are words of the fakes or of DSM's own
   text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
@@ -92,9 +96,6 @@ if TYPE_CHECKING:
 # doesn't hold between "_" or a letter and a digit (cam_10.0.0.5, vol_<uuid>).
 UUID_STD_EDGES = (r"(?<![0-9A-Fa-f])", r"(?![0-9A-Fa-f])")
 UUID_LVM_EDGES = (r"(?<![0-9A-Za-z])", r"(?![0-9A-Za-z])")
-# An address isn't part of a longer number (110.0.0.1, 10.0.0.1.5), but a "." or "-"
-# before it is only punctuation (host.10.0.0.5, Connecting...10.0.0.5).
-IP_EDGES = (r"(?<!\d)(?<!\d\.)", r"(?!\.?\d)")
 UUID_STD = re.compile(
     UUID_STD_EDGES[0]
     + r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -103,10 +104,15 @@ UUID_STD = re.compile(
 UUID_LVM = re.compile(
     UUID_LVM_EDGES[0] + r"[0-9A-Za-z]{6}(?:-[0-9A-Za-z]{4}){5}-[0-9A-Za-z]{6}" + UUID_LVM_EDGES[1]
 )
+# One address, four parts; found by _private_ips() in a run of dotted numbers.
 PRIVATE_IP = re.compile(
-    IP_EDGES[0] + r"(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
-    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}" + IP_EDGES[1]
+    r"(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
+    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}"
 )
+FAKE_IP = re.compile(r"192\.0\.2\.\d{1,3}")
+# A run of dotted numbers, whole: what a letter, a "_" or punctuation ends (cam1.10.0.0.5
+# is the run 1.10.0.0.5; 110.0.0.1 is one run, never 10.0.0.1).
+DOTTED_RUN = re.compile(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)+")
 ID_KEY = re.compile(
     r"serial|unique_key|^macs?$|_macs?$|^mac_|mac_?addr|^campath$|passw|pwd|secret|passphrase"
     r"|token|auth_?key|api_?key|licen[cs]e_?key",
@@ -120,15 +126,17 @@ KEPT_USERS = {"SYSTEM", "admin"}
 LABEL_ROLES = {"admin", "user"}
 # A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
 # host is never read as an email address's domain.
-# A login runs to the @ before the host: the first @ followed by a host with no @ in it,
-# so a password may hold an @, a /, a space, a quote or a backslash (all malformed unless
-# percent-encoded, but a hand-typed camera URL can have them). It can't hold a ? (the
-# query, where an email address would otherwise take the URL's host as its login) or
-# reach past 256 characters or into another URL.
+# A login runs to the last @ before the host (a password may hold an @, a /, a ://, a
+# space, a quote or a backslash: all malformed unless percent-encoded, but a hand-typed
+# camera URL can have them). It can't hold a ? (the query, where an email address would
+# otherwise take the URL's host as its login) or a line break, or run past 256 characters.
+# A scheme starts where no scheme character is before it: without that left edge, a long
+# run of letters is scanned once from each of its letters.
 LOGIN = re.compile(
-    r"(?P<scheme>[A-Za-z][\w+.-]*://)(?P<login>(?:(?!://)[^?\n]){1,256}?)"
+    r"(?P<scheme>(?<![A-Za-z0-9+.-])[A-Za-z][\w+.-]*://)(?P<login>[^?\n]{1,256})"
     r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
-    r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])"
+    r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
+    r"(?![A-Za-z0-9])"
 )
 FAKE_LOGINS = {"fakeuser", "fakeuser:fakepass"}
 FAKE_EMAIL = "user@example.com"
@@ -138,7 +146,7 @@ FAKE_EMAIL = "user@example.com"
 # runs to the next item, spaces and quotes included.
 QUERY_CREDENTIAL = re.compile(
     r"(?P<key>[?&;][^=&#\s?;]*?(?:pass|pwd|psw|pas|user|usr|login|account|token|secret|auth"
-    r"|key|sid)[^=&#\s?;]*=)(?P<value>[^&#\n]+)",
+    r"|key|sid)[^=&#\s?;]*=)(?P<value>[^&#\n\"]+)",
     re.IGNORECASE,
 )
 
@@ -175,12 +183,40 @@ NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
 # word ("Cam" is in DSM's own "Camera").
 CAMERA_ANYWHERE = 4
 # Camera names that can't be scrubbed: words of the fakes and of DSM's own text.
-UNSCRUBBABLE_CAMERA = re.compile(r"\d+|Camera")
+UNSCRUBBABLE_CAMERA = re.compile(r"\d+|Camera|SYSTEM|admin|user|DiskStation|Local host")
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 
 
-class UnscrubbableCameraError(ValueError):
+class ScrubRefusedError(ValueError):
+    """The capture can't be scrubbed as it is: nothing is written."""
+
+
+class UnscrubbableCameraError(ScrubRefusedError):
     """A camera's name is a word the fakes or DSM's own text use."""
+
+
+def _private_ips(s: str) -> list[tuple[int, int, str]]:
+    """Each private address in ``s`` as (start, end, address): any four consecutive parts of
+    a run of dotted numbers, left to right, so one inside a longer run (10.0.0.6.1,
+    v2.192.168.1.7, 10.0.0.1.10.0.0.2) is found too. A number before or after it isn't
+    an address's own part, so a fake there (192.0.2.10.1) fails safe."""
+    found = []
+    for run in DOTTED_RUN.finditer(s):
+        parts = run[0].split(".")
+        starts = [run.start()]
+        for part in parts[:-1]:
+            starts.append(starts[-1] + len(part) + 1)
+        i = 0
+        while i + 4 <= len(parts):
+            ip = ".".join(parts[i : i + 4])
+            if FAKE_IP.fullmatch(ip):
+                i += 4  # a fake already: two side by side aren't read across (10.192.0.2)
+            elif PRIVATE_IP.fullmatch(ip):
+                found.append((starts[i], starts[i] + len(ip), ip))
+                i += 4
+            else:
+                i += 1
+    return found
 
 
 def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
@@ -195,7 +231,15 @@ def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
 def _map_strings(o: Any, fn: Callable[[str], str]) -> Any:
     """Rebuild ``o`` with ``fn`` applied to every string in it, dict keys included."""
     if isinstance(o, dict):
-        return {fn(k): _map_strings(v, fn) for k, v in o.items()}
+        out = {fn(k): _map_strings(v, fn) for k, v in o.items()}
+        if len(out) != len(o):
+            raise ScrubRefusedError(
+                f"{len(o) - len(out)} key(s) would become the same as another once scrubbed"
+                " (two capture labels, or two keys in one reply, that differ only in a login,"
+                " a credential, an address or a name), and one would be lost: capture them"
+                " under labels that differ otherwise."
+            )
+        return out
     if isinstance(o, list):
         return [_map_strings(x, fn) for x in o]
     return fn(o) if isinstance(o, str) else o
@@ -211,6 +255,15 @@ def _strings(o: Any) -> list[str]:
 
     _map_strings(o, note)
     return found
+
+
+def _keys(o: Any) -> list[str]:
+    """Every dict key in ``o``, at any depth."""
+    if isinstance(o, dict):
+        return [k for k, v in o.items() for k in (k, *_keys(v))]
+    if isinstance(o, list):
+        return [k for x in o for k in _keys(x)]
+    return []
 
 
 def _fake_login(m: re.Match[str]) -> str:
@@ -447,7 +500,7 @@ def _rename(
 
     # A camera name sits in DSM's file names between digits and dashes; an account name is
     # a whole word.
-    cams = one_pass(cam_map, "[A-Za-z0-9]")
+    cams = one_pass(cam_map, r"[^\W_]")
     users = one_pass(user_map, r"[\w-]")
 
     def fix(text: str) -> str:
@@ -490,10 +543,10 @@ def scrub(
     )
     if refused:
         raise UnscrubbableCameraError(
-            f"camera names {refused} can't be scrubbed: 'Camera', numbers and the words DSM"
-            " writes into file names are words of the fakes or of DSM's own text, so replacing"
-            " them would garble the file. Rename the camera in Surveillance Station and"
-            " capture again."
+            f"camera names {refused} can't be scrubbed: 'Camera', numbers, the capture roles,"
+            " DSM's own account and host words and the words DSM writes into file names are"
+            " words of the fakes or of DSM's own text, so replacing them would garble the"
+            " file. Rename the camera in Surveillance Station and capture again."
         )
     extra = sorted(set(cameras) - set(by_id))
     cam_order = sorted(by_id, key=lambda n: (by_id[n], n)) + extra
@@ -533,8 +586,8 @@ def scrub(
         replacements[m] = f"00000000-0000-4000-8000-{len(replacements) + 1:012d}"
     for i, m in enumerate(sorted({u for s in strings for u in UUID_LVM.findall(s)}), 1):
         replacements[m] = f"FAKE00-0000-0000-0000-0000-0000-{i:06d}"
-    for i, m in enumerate(sorted({a for s in strings for a in PRIVATE_IP.findall(s)}), 10):
-        replacements[m] = f"192.0.2.{i}"
+    addresses = sorted({ip for s in strings for _, _, ip in _private_ips(s)})
+    ips = {ip: f"192.0.2.{i}" for i, ip in enumerate(addresses, 10)}
     # Not \b, which doesn't hold between "_" and a letter (<host>_backup).
     hosts_re = [
         re.compile(rf"(?i)(?<![A-Za-z0-9]){re.escape(h)}(?![A-Za-z0-9])")
@@ -546,8 +599,10 @@ def scrub(
         s = QUERY_CREDENTIAL.sub(lambda m: m["key"] + "FAKE", LOGIN.sub(_fake_login, s))
         # Each match whole, by the same pattern that found it: replaced as plain text one
         # by one, 10.0.0.10 would also rewrite the start of 10.0.0.100.
-        for pattern in (UUID_STD, UUID_LVM, PRIVATE_IP):
+        for pattern in (UUID_STD, UUID_LVM):
             s = pattern.sub(lambda m: replacements.get(m[0], m[0]), s)
+        for start, end, ip in reversed(_private_ips(s)):
+            s = s[:start] + ips.get(ip, ip) + s[end:]
         for host_re in hosts_re:
             s = host_re.sub("NAS01", s)
         return s
@@ -568,26 +623,29 @@ def scrub(
     return scrubbed
 
 
-def _locator(data: dict[str, Any]) -> Callable[[str], str]:
+def _locator(data: dict[str, Any]) -> Callable[..., str]:
     """A function giving where a text first appears, as `` (in <label>, key <key>)``, so a
-    problem line says where to look in a capture of many replies (empty when not found)."""
+    problem line says where to look in a capture of many replies (empty when not found).
+    It looks where check() does: a label's parameters (never its account or API part),
+    values but ``api`` and ``method``, and keys; with ``pattern``, by that pattern."""
     places: list[tuple[str, str, str]] = []
     for label, entry in data.items():
-        places.append((label, "", label))
+        places.append((label, "", label.partition(":{")[2]))
 
         def note(key: str, value: Any, label: str = label) -> Any:
-            if isinstance(value, str):
+            if isinstance(value, str) and key not in ("api", "method"):
                 places.append((label, key, value))
             return value
 
         _walk(entry, note)
-        for k in _strings(entry):
+        for k in _keys(entry):
             places.append((label, k, k))
 
-    def where(text: str) -> str:
+    def where(text: str, pattern: re.Pattern[str] | None = None) -> str:
         for label, key, value in places:
-            if text in value:
-                return f" (in {label}, key {key})" if key else f" (in the label {label})"
+            if pattern.search(value) if pattern else text in value:
+                where = f"key {key}" if key else "its parameters"
+                return f" (in {label}, {where})"
         return ""
 
     return where
@@ -628,7 +686,11 @@ def check(
     # Each decoded string (keys and labels too) on a line of its own: in JSON text an
     # escape (\n) puts a letter right before what follows it.
     strings = "\n".join(_strings(data))
-    where = _locator(data) if locate else (lambda _text: "")
+
+    def no_place(_text: str, _pattern: re.Pattern[str] | None = None) -> str:
+        return ""
+
+    where = _locator(data) if locate else no_place
     problems += [
         f"UUID {u}{where(u)}" for u in set(UUID_STD.findall(strings)) if not FAKE_UUID_STD.match(u)
     ]
@@ -637,7 +699,9 @@ def check(
         for u in set(UUID_LVM.findall(strings))
         if not FAKE_UUID_LVM.match(u)
     ]
-    problems += [f"private IP {ip}{where(ip)}" for ip in set(PRIVATE_IP.findall(strings))]
+    for ip in sorted({a for _, _, a in _private_ips(strings)}):
+        whole = re.compile(r"(?<![\d.])" + re.escape(ip) + r"(?!\.?\d)")
+        problems.append(f"private IP {ip}{where(ip, whole)}")
     for m in LOGIN.finditer(strings):
         if m["email"] and m["email"] != FAKE_EMAIL:
             problems.append(f"email address {m['email']}{where(m['email'])}")
@@ -724,22 +788,30 @@ def check(
             problems.append(
                 f"camera name left: {name}{where(name)} (looked for anywhere, inside longer"
                 " words too; scrub replaces it only where no letter or digit touches it:"
-                " rename the camera in Surveillance Station and capture again)"
+                " rename the camera in Surveillance Station and capture again, or, for a"
+                " deleted camera, edit the raw capture by hand)"
             )
     return sorted(set(problems))
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap = argparse.ArgumentParser(
+        description=(__doc__ or "").splitlines()[0],
+        epilog="Exit status: 0 written; 1 still looks real, nothing written; 2 refused"
+        " (unreadable, malformed or unscrubbable capture), nothing written.",
+    )
     ap.add_argument("raw", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--share", action="append", default=[], help="another share name to replace")
     ap.add_argument("--hostname", action="append", default=[], help="another hostname to replace")
     ap.add_argument("--camera", action="append", default=[], help="another camera name to replace")
     args = ap.parse_args(argv)
+    if args.out.exists() and args.out.resolve() == args.raw.resolve():
+        print("Nothing written: the output would overwrite the raw capture.", file=sys.stderr)
+        return 2
     try:
         raw = json.loads(args.raw.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print(f"Nothing written: can't read {args.raw}: {e}", file=sys.stderr)
         return 2
     if not isinstance(raw, dict):
@@ -748,14 +820,19 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    extra = set(args.share) | set(args.hostname) | set(args.camera)
     try:
         data = scrub(raw, args.share, args.hostname, args.camera)
-    except UnscrubbableCameraError as e:
+        cameras = set(_cameras(raw)) | set(args.camera)
+        problems = check(data, raw_names(raw) | extra, cameras, locate=True)
+    except ScrubRefusedError as e:
         print(f"Nothing written: {e}", file=sys.stderr)
         return 2
-    extra = set(args.share) | set(args.hostname) | set(args.camera)
-    cameras = set(_cameras(raw)) | set(args.camera)
-    problems = check(data, raw_names(raw) | extra, cameras, locate=True)
+    except (AttributeError, TypeError, KeyError, RecursionError) as e:
+        # A reply or request of an unexpected shape (a string for a request, a number for
+        # a share's name): refused, never a traceback an agent can't tell from a refusal.
+        print(f"Nothing written: malformed capture ({type(e).__name__}: {e})", file=sys.stderr)
+        return 2
     short = {h for h in _hostnames(raw) | set(args.hostname) if len(h) < 4}
     problems = [
         p + " (host names under 4 characters aren't replaced: rename the NAS, or replace it"

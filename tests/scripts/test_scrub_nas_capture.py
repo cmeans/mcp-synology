@@ -9,6 +9,7 @@ import importlib.util
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -521,7 +522,11 @@ def test_a_short_camera_name_leaves_dsm_text_and_api_names_alone(sc: ModuleType,
     assert sc.check(out, sc.raw_names(raw), [name]) == []
 
 
-@pytest.mark.parametrize("name", ["1", "42", "Camera", "Cam", "Type", "jpg", "mp4"])
+@pytest.mark.parametrize(
+    "name",
+    ["1", "42", "Camera", "Cam", "Type", "jpg", "mp4", "SYSTEM", "admin", "user", "DiskStation",
+     "Local host"],
+)  # fmt: skip
 def test_a_camera_named_like_a_word_of_the_fakes_is_refused(
     sc: ModuleType, tmp_path: Path, name: str
 ) -> None:
@@ -833,6 +838,10 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
      ("rtsp://admin:pa ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ('rtsp://admin:pa"ss@cam.example.net/live', "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ("rtsp://admin:pa\\ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
+     ("rtsp://u:p@w/x@h:554/s", "rtsp://fakeuser:fakepass@h:554/s"),
+     ("rtsp://jdoe:pa://ss@cam.local/s", "rtsp://fakeuser:fakepass@cam.local/s"),
+     ("log jane.doe@corp.com_2026.log", "log user@example.com_2026.log"),
+     ("to jane@corp.com-x", "to user@example.com-x"),
      ("http://cam.example.net/v.cgi?loginuse=admin&loginpas=s3cr3t",
       "http://cam.example.net/v.cgi?loginuse=FAKE&loginpas=FAKE"),
      ("http://cam.example.net/v.cgi?usr=admin&psw=s3cr3t", "http://cam.example.net/v.cgi?usr=FAKE&psw=FAKE"),
@@ -883,7 +892,9 @@ def test_values_after_a_json_escape_are_still_replaced(sc: ModuleType, sep: str)
     [("10.0.0.1abc", "192.0.2.10abc"), ("cam_10.0.0.1 x", "cam_192.0.2.10 x"),
      ("host10.0.0.1", "host192.0.2.10"),
      (f"vol_{UUID_A}", "vol_00000000-0000-4000-8000-000000000001"),
-     ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "10.0.0.1.5"),
+     ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "192.0.2.10.5"),
+     ("cam1.10.0.0.1", "cam1.192.0.2.10"), ("v2.10.0.0.1", "v2.192.0.2.10"),
+     ("10.0.0.1.10.0.0.1", "192.0.2.10.192.0.2.10"), ("1.110.0.0.1", "1.110.0.0.1"),
      ("host.10.0.0.1", "host.192.0.2.10"), ("Connecting...10.0.0.1", "Connecting...192.0.2.10"),
      (f"vol-{UUID_A}", "vol-00000000-0000-4000-8000-000000000001"),
      (f"{UUID_A}-thumb.jpg", "00000000-0000-4000-8000-000000000001-thumb.jpg")],
@@ -1094,3 +1105,84 @@ def test_main_reports_an_unwritable_output(
     src.write_text("{}", encoding="utf-8")
     assert sc.main([str(src), str(tmp_path / "no-such-folder" / "out.json")]) == 2
     assert capsys.readouterr().err.startswith("Nothing written:")
+
+
+@pytest.mark.parametrize("token", ["a" * 40_000, "0123456789abcdef" * 2_500, "x@" + "a." * 20_000])
+def test_a_long_token_is_scanned_in_linear_time(sc: ModuleType, token: str) -> None:
+    """QA r2: LOGIN's scheme had no left edge, so a run of letters was rescanned from each."""
+    start = time.perf_counter()
+    raw = {"admin:x": _ss("Info", "GetInfo", {"blob": token})}
+    sc.check(sc.scrub(raw))
+    assert time.perf_counter() - start < 2
+
+
+def test_labels_that_would_merge_are_refused(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = {
+        f"admin:SYNO.SurveillanceStation.Camera.Save.v9:{json.dumps({'url': url})}": _ss(
+            "Camera", "Save", {}
+        )
+        for url in ("rtsp://a:b@cam.example.net/s", "rtsp://c:d@cam.example.net/s")
+    }
+    with pytest.raises(sc.ScrubRefusedError):
+        sc.scrub(raw)
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    assert sc.main([str(src), str(out)]) == 2
+    assert "would become the same as another" in capsys.readouterr().err
+
+
+def test_a_query_value_stops_at_a_quote(sc: ModuleType) -> None:
+    label = "admin:SYNO.X.get.v1:" + json.dumps({"u": "http://h/v?pwd=s3cr3t"})
+    out = sc.scrub({label: _ss("Info", "GetInfo", {})})
+    assert next(iter(out)) == "admin:SYNO.X.get.v1:" + json.dumps({"u": "http://h/v?pwd=FAKE"})
+
+
+def test_a_problem_is_located_where_check_looked(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Not in a label's API part, which check() never searches; an address by itself."""
+    raw = _one_camera(
+        "Mode",
+        _ss("Log", "List", {"log": [{"desc": "HomeModeX on", "ip": "10.0.0.15"}]}),
+    )
+    raw["admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1"] = _ss("HomeMode", "GetInfo", {})
+    where = sc._locator(sc.scrub(raw))
+    assert where("Mode") == " (in admin:extra0, key desc)"
+    assert where("10.0.0.1", re.compile(r"(?<![\d.])10\.0\.0\.1(?!\.?\d)")) == ""
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['{"a:x": {"request": "oops"}}', '{"a:x": {"request": ["x"]}}',
+     '{"a:SYNO.Core.Share.list.v1": {"request": {"api": "SYNO.Core.Share"}, '
+     '"reply": {"success": true, "data": {"shares": [{"name": "s", "desc": ["x"]}]}}}}',
+     '{"a:x": {"request": {}, "reply": ' + "[" * 100_000 + "]" * 100_000 + "}}"],
+)  # fmt: skip
+def test_main_refuses_a_malformed_capture_with_exit_2(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    src, out = tmp_path / "raw.json", tmp_path / "out.json"
+    src.write_text(content, encoding="utf-8")
+    assert sc.main([str(src), str(out)]) in (1, 2)  # refused, never a traceback
+    assert capsys.readouterr().err.startswith(("Nothing written:", "Still looks real"))
+    assert not out.exists()
+
+
+def test_main_wont_overwrite_the_raw_capture(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "raw.json"
+    src.write_text("{}", encoding="utf-8")
+    assert sc.main([str(src), str(src)]) == 2
+    assert src.read_text(encoding="utf-8") == "{}"
+    assert "would overwrite the raw capture" in capsys.readouterr().err
+
+
+def test_a_camera_name_touching_a_non_ascii_letter_is_left_and_reported(sc: ModuleType) -> None:
+    """The edge is any Unicode letter or digit: Gartené isn't garbled to Camera 1é."""
+    raw = _one_camera("Garten", _ss("Log", "List", {"log": [{"desc": "Gartené x"}]}))
+    out = sc.scrub(raw)
+    assert out["admin:extra0"]["reply"]["data"]["log"][0]["desc"] == "Gartené x"
+    assert [p for p in sc.check(out, sc.raw_names(raw), ["Garten"]) if "camera name left" in p]
