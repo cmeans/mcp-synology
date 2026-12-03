@@ -977,7 +977,7 @@ def test_a_label_account_is_mapped_or_reported(sc: ModuleType) -> None:
     # An account no reply names: check() asks for a role label instead.
     other = {"kpatel:SYNO.SurveillanceStation.Info.GetInfo.v8": _ss("Info", "GetInfo", {})}
     assert sc.check(sc.scrub(other)) == [
-        "label account kpatel (label captures by role: admin or user)"
+        "label account kpatel (label captures by role: admin, noprofile, spectator, user)"
     ]
 
 

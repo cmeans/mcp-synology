@@ -176,7 +176,7 @@ class TestImageName:
             "COM¹",
             "Front.",
             "Front ",
-            "rep‮ort",
+            "rep\u202eort",
             "x" * 240,
             None,
         ],

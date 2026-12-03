@@ -161,7 +161,9 @@ SS = "SYNO.SurveillanceStation."
 USER_KEYS = {"user_name", "userName"}
 KEPT_USERS = {"SYSTEM", "admin"}
 # A capture label is <account>:<api>...: captures are labeled by role, never by login name.
-LABEL_ROLES = {"admin", "user"}
+# The capture scripts write admin and user; a module's merged fixture names its personas
+# (Surveillance Station's: spectator, a Spectator profile; noprofile, no profile).
+LABEL_ROLES = {"admin", "user", "spectator", "noprofile"}
 # A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
 # host isn't read as an email address's domain, except after an email that ran into the URL's
 # scheme (`jane@web.de://bob@cam.example.net/`): the first pass then fakes the login as an
@@ -1145,7 +1147,8 @@ def check(
     for label, entry in data.items():
         account, colon, _ = label.partition(":")
         if colon and account not in LABEL_ROLES and not FAKE_USER.match(account):
-            problems.append(f"label account {account} (label captures by role: admin or user)")
+            roles = ", ".join(sorted(LABEL_ROLES))
+            problems.append(f"label account {account} (label captures by role: {roles})")
         req = (entry.get("request") or {}) if isinstance(entry, dict) else {}
         head = label.partition(":{")[0]
         names = LABEL_NAME.findall(label) if "SYNO.Core.Share" in head else []
