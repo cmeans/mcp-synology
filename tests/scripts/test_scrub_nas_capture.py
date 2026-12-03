@@ -2108,6 +2108,8 @@ def test_scrub_itself_refuses_a_blank_share_or_host(sc: ModuleType, arg: str) ->
         (13125550123, True),
         (1234567, True),
         (5551234567.0, True),
+        (-5551234, True),
+        (-555123, False),
         (1024, False),
         (1024.0, False),
         (12.5, False),
@@ -2151,4 +2153,21 @@ def test_a_share_named_like_a_capture_key_is_refused_even_where_the_capture_lack
     sc: ModuleType, name: str
 ) -> None:
     with pytest.raises(sc.ScrubRefusedError, match="also keys in the capture"):
+        sc.scrub({"admin:x": {}}, shares=[name])
+
+
+def test_a_phone_number_from_a_json_number_is_never_printed(sc: ModuleType) -> None:
+    data = {
+        "admin:SYNO.SurveillanceStation.Foo.List.v1": _ss("Foo", "List", {"mobile": 5551234567})
+    }
+    assert [p for p in sc.check(data) if "unrecognized" in p] == [
+        "unrecognized name mobile=<value>"
+    ]
+
+
+@pytest.mark.parametrize("name", ["admin", "user", "SYSTEM"])
+def test_a_share_named_like_an_account_dsm_writes_is_refused(sc: ModuleType, name: str) -> None:
+    """pre-QA r26: such a share renamed the accounts too, and the check then failed with
+    misleading lines."""
+    with pytest.raises(sc.ScrubRefusedError, match="also account names"):
         sc.scrub({"admin:x": {}}, shares=[name])

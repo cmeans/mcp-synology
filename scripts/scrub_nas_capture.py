@@ -35,8 +35,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
   (``/volume1/<share>/...``) or a JSON-quoted request parameter, capture labels included (a
-  share named like a key in the capture, or a blank ``--share`` or ``--hostname``, is
-  refused);
+  share named like a key in the capture or like an account DSM writes (a capture role,
+  ``SYSTEM``, ``admin``), or a blank ``--share`` or ``--hostname``, is refused, so a share
+  named ``data`` can't be scrubbed: rename it on the NAS);
 - shared-folder descriptions, in the share entries themselves: ``Description NN`` (empty
   ones stay empty; a description that happens to equal another field, such as a USB
   stick's vendor, leaves that field alone);
@@ -847,8 +848,16 @@ def scrub(
         raise ScrubRefusedError(
             f"shared folder names {structural} are also keys in the capture; renaming them"
             " would rename those keys too, and the check would then miss what they hold."
-            " Rename the shared folder on the NAS and capture again, or replace the name in"
-            " the raw capture's values and paths only, never in its keys."
+            " Rename the shared folder on the NAS and capture again, or replace the name by"
+            " hand in the raw capture's values, paths and capture labels' parameters, never"
+            " in a key."
+        )
+    accounts = sorted(set(names) & (LABEL_ROLES | KEPT_USERS))
+    if accounts:
+        raise ScrubRefusedError(
+            f"shared folder names {accounts} are also account names DSM writes (the capture"
+            " roles, SYSTEM, admin); renaming them would rename those accounts too. Rename"
+            " the shared folder on the NAS and capture again."
         )
     share_map = {n: f"share{i:02d}" for i, n in enumerate(names, 1)}
     descs = sorted({s["desc"] for s in entries if s.get("desc")})
@@ -1157,10 +1166,9 @@ def check(
     def on_name(key: str, value: Any) -> Any:
         if isinstance(value, float) and value.is_integer():
             value = int(value)
-        if (
-            isinstance(value, int)  # a bool is 1 digit: never a phone number
-            and len(str(abs(value))) >= PHONE_DIGITS
-        ):
+        # A whole number this long may be a phone number: checked as its digits, never printed.
+        from_number = isinstance(value, int) and len(str(abs(value))) >= PHONE_DIGITS
+        if from_number:  # a bool is 1 digit: never a phone number
             value = str(value)
         if (
             not isinstance(value, str)
@@ -1180,7 +1188,12 @@ def check(
             )
             # A URL, a key=value or a login with no scheme (`bob:pw@cam`) may hold a password
             # the scrub couldn't parse.
-            if SECRET_WORD.search(key) or ID_KEY.search(key) or any(m in value for m in MASKED):
+            if (
+                from_number
+                or SECRET_WORD.search(key)
+                or ID_KEY.search(key)
+                or any(m in value for m in MASKED)
+            ):
                 value = "<value>"
             shown_key = key
             for secret in secrets:
