@@ -1099,6 +1099,40 @@ class TestRound17:
         assert "appeared while saving" not in error["message"]
 
 
+class TestRound18:
+    """Pre-QA round 18 on the module PR."""
+
+    def test_a_list_under_a_path_field_is_masked(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import other_fields
+
+        pairs = dict(other_fields({"pathList": ["/x;apiKey=S9", "/y&wpa_key=S10"]}, set()))
+        assert "S9" not in pairs["pathList"] and "S10" not in pairs["pathList"]
+
+    async def test_the_serial_is_shown(self) -> None:
+        text, _ = await run(get_surveillance_info)
+        assert "FAKE000000003" in text
+
+    async def test_a_missing_local_folder(self, tmp_path: Path) -> None:
+        error, replay = await run_error(
+            get_camera_image, camera_id=4, dest_folder=str(tmp_path / "gone"),
+            allowed_roots=[tmp_path],
+        )  # fmt: skip
+        assert error["code"] == "not_found"
+        assert not replay.calls("Camera", "GetSnapshot")
+
+    async def test_a_file_that_appears_while_saving(self, tmp_path: Path) -> None:
+        from mcp_synology.core.client import DsmClient
+
+        async def appeared(*_a: object, **_k: object) -> int:
+            raise FileExistsError
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(DsmClient, "download_binary", appeared)
+            error, _ = await run_error(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
+        assert error["code"] == "already_exists"
+        assert "appeared while saving" in error["message"]
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
