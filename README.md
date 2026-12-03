@@ -649,7 +649,7 @@ mcp-synology --revert 0.10.0                # Roll back to a specific version
 | 7.4.1-90080 Update 1 | Virtual DSM, in CI | The same |
 | 7.1.1-42962 Update 9 | A real NAS | Each release candidate's live test: AI clients driving the tools, as administrator, regular, read-only and restricted users ([how](docs/live-testing.md)) |
 
-A virtual DSM ([virtual-dsm](https://github.com/vdsm/virtual-dsm)) has the DSM packages the modules use (Synology Photos, Download Station, Snapshot Replication), but no physical disks or storage pools. The Storage module's disk and pool replies were written from captures of the real NAS. Surveillance Station can't be installed on a virtual DSM, so its module is tested only against captures of the real NAS.
+A virtual DSM ([virtual-dsm](https://github.com/vdsm/virtual-dsm)) has the DSM packages the modules use (Synology Photos, Download Station, Snapshot Replication), but no physical disks or storage pools. The Storage module's disk and pool replies were written from captures of the real NAS. Surveillance Station can't be installed on a virtual DSM, so its module's tests run against captures of the real NAS.
 
 ### Tested clients
 
