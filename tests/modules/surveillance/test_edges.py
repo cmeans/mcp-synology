@@ -1560,9 +1560,17 @@ class TestQaRound1:
 
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        began = time.monotonic()
-        mask_reply(unit * 30_000)  # quadratic took ~11 s at this size; linear ~0.1 s
-        assert time.monotonic() - began < 2.0
+        def took(count: int) -> float:  # the best of three, against a busy runner
+            best = float("inf")
+            for _ in range(3):
+                began = time.monotonic()
+                mask_reply(unit * count)
+                best = min(best, time.monotonic() - began)
+            return best
+
+        # Linear time: four times the text takes about four times as long; quadratic would take
+        # sixteen (it took ~11 s at 30,000 units). A ratio, not a time, so a slow runner passes.
+        assert took(40_000) < 8 * took(10_000) + 0.05
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
         from mcp_synology.modules.surveillance.cameras import _row
