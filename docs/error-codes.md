@@ -133,11 +133,15 @@ Common causes:
 - Download Station: the account has no Download Station application privilege,
   or the operation needs a Download Station manager/admin (`set_download_config`,
   and the weekly plan and limited-speed rates in `get_schedule` / `set_schedule`).
+  For `set_download_config` mcp-synology refuses on its own, because DSM answers
+  "success" to non-managers while ignoring the change.
 - Storage: Storage Manager answers only a DSM administrator, so every storage tool
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
-  For `set_download_config` mcp-synology refuses on its own, because DSM answers
-  "success" to non-managers while ignoring the change.
+- Surveillance Station: the account has no Surveillance Station privilege profile (its
+  profiles are its own, apart from DSM's), or the profile doesn't allow this camera or
+  call. An administrator assigns one in **Surveillance Station: User > Edit > Privilege
+  profile**; the error says when the account has none.
 - Synology Photos (DSM codes 160, 801, 803): **160** means the account has no Synology
   Photos application privilege; **801** that Shared Space is off or the account has no
   access to it (DSM uses one code for both); **803** that the account has Shared Space
@@ -165,7 +169,7 @@ Fix:
    then grant the account access); 803 by a Shared Space manager, who grants folder
    permissions in Synology Photos.
 
-**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`).**
+**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`, `get_camera_image`'s `dest_folder`).**
 The same code, with no DSM error number, means mcp-synology refused a local path outside
 the allowed folders before contacting the NAS. The message lists them. Use a path inside
 one of them, or list the folder in `allowed_local_paths`: at the top level of the config
@@ -187,6 +191,8 @@ Common causes:
 - Storage: `SYNO.Storage.CGI.Storage` (Storage Manager) is missing, or `list_snapshots`
   is asked on a NAS without the **Snapshot Replication** package. A storage section whose
   API is missing doesn't fail its tool: it's listed under "Not shown" instead.
+- Surveillance Station: the package isn't installed or isn't running (install it from
+  Package Center). It can't run on a virtual DSM.
 
 Fix:
 
@@ -197,6 +203,9 @@ Fix:
    by `SYNO.API.Info`, which shows exactly which APIs the NAS reports.
 4. If the API should exist but is not listed, restart the relevant package via
    **Package Center → [package] → Action → Stop / Run**, or reboot the NAS.
+5. After installing or starting a package, restart mcp-synology (in Claude Desktop, quit
+   and reopen it): the server reads the NAS's API list once, when it first connects, so a
+   package added later isn't seen until then.
 
 ## not_supported
 
@@ -256,6 +265,10 @@ Common causes:
   `valid` field lists the ones that are (`get_disk` takes `sda`, `/dev/sda` or `Drive 1`;
   `get_volume` takes `/volume1` or `volume_1`; `list_snapshots` takes a shared folder's
   name, in any case).
+- For Surveillance Station tools: a camera ID this account doesn't see in
+  `list_cameras` (checked before any call: Surveillance Station would answer an
+  unknown camera with an empty list or an invented row; `valid` lists the IDs), or
+  Surveillance Station's 414 (some events don't exist) or 418 (the object doesn't exist).
 
 Fix:
 
@@ -420,6 +433,10 @@ Common causes:
   DSM call, so a malformed handle never reaches the NAS.
 - `file_task` with `action="stop"` and no handle (or an empty one). Stopping
   needs a handle; nothing is listed or stopped.
+- Surveillance Station tools: a time it can't read (ISO 8601 for recordings and
+  snapshots, before 1970 or after 9999 refused; the NAS's clock, no zone, for logs),
+  start after end, a camera ID that isn't a whole number, or Surveillance Station's
+  401 (it rejected a parameter).
 
 Fix:
 
@@ -607,7 +624,9 @@ Common causes:
   made (`ConnectError`, `ConnectTimeout`, no connection free, or a proxy that
   didn't open one, such as a 407 or a 502 answer to its CONNECT), nothing was
   transferred. (Photos' `upload_photos` and `download_photos` report a
-  stalled item on its own row and stop the call.)
+  stalled item on its own row and stop the call.) Surveillance Station's
+  `get_camera_image` is answered the same way, each wait bounded at 30 s, which
+  isn't a setting; nothing is saved.
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
@@ -708,13 +727,15 @@ names the API and method and the Content-Type (for example
 text/html).`), never the page itself. It's `retryable=true`, except for a
 `create_download`, which may still have been applied. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
-Downloads (`download_file`, `download_photos`) check too: DSM never sends a
+Downloads (`download_file`, `download_photos`, `get_camera_image`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
 nothing is written; neither is JSON that isn't DSM's error envelope (#292). Nor is
 any status but 200 (a proxy's redirect, a 204: "the answer wasn't a DSM reply (HTTP
 302); nothing was written."), a body that isn't the length it announced, or a
 `download_file` body shorter than the size DSM reported for the file ("the answer
-was 10 bytes for a file DSM reported as 1,000 bytes; nothing was saved."); a small body of a type DSM doesn't send files as is checked for DSM's
+was 10 bytes for a file DSM reported as 1,000 bytes; nothing was saved."), or an
+empty camera image ("Surveillance Station sent no image for camera 4; nothing was
+saved.", retryable); a small body of a type DSM doesn't send files as is checked for DSM's
 error envelope, and an envelope there is that DSM error. In each case the local
 file that was there is kept as it was (#642).
 `file_task` reports either case as "Check task failed for `<handle>`: …", or for
@@ -764,6 +785,8 @@ Otherwise:
    incomplete there too, the issue is on the NAS side, not in mcp-synology.
 4. Run `mcp-synology check -v --config <your config file>` and reproduce the call — the debug log shows
    the raw DSM response, which usually tells you which field is missing.
+
+**Surveillance Station** answers with its own codes, each reported as `unavailable`: the camera is disabled (402), the CMS server can't be reached or is closed (405, 407), a license is needed (412), or the platform's maximum is reached (413). The message names the code; enable the camera, check CMS, or add a license in Surveillance Station.
 
 ---
 
@@ -848,3 +871,5 @@ Fix:
    in DSM's own File Station, then retry with the destination share-relative
    (`video/TV/New show`) (#296). A `/volume1/...` real path gets the same 403:
    pass the path share-relative instead.
+
+**Surveillance Station's 400** (it couldn't carry out the request) is reported as `dsm_error`: check Surveillance Station on the NAS (its log, the camera's state); it isn't marked retryable.

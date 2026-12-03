@@ -43,6 +43,7 @@ SECTIONS = {
     "photos": "Synology Photos",
     "downloadstation": "Download Station",
     "storage": "Storage",
+    "surveillance": "Surveillance Station",
 }
 
 _TABLE_ROW = re.compile(r"^\| \[[^\]]+\]\(#[^)]+\) \| `([a-z]+)` \| ([^|]+) \| ([^|]+) \|", re.M)

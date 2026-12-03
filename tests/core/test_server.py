@@ -1649,6 +1649,7 @@ class TestWithheldToolsNotice:
                 "downloadstation": {"enabled": True, "permission": "write"},
                 "photos": {"enabled": True, "permission": "write"},
                 "storage": {"enabled": True},
+                "surveillance": {"enabled": True},
             }
         )
         assert "PERMISSIONS" not in text
@@ -1721,6 +1722,16 @@ class TestWithheldToolsNotice:
         assert "get_storage_overview" in on
         off = self._instructions(modules={"filestation": {"enabled": True}})
         assert "\n\nSTORAGE:\n" not in off
+
+    def test_surveillance_section_only_when_it_is_enabled(self) -> None:
+        """#238: SURVEILLANCE STATION says how cameras and times are named."""
+        on = self._instructions(modules={"surveillance": {"enabled": True}})
+        assert "\n\nSURVEILLANCE STATION:\n" in on
+        assert "log times are the NAS's own clock" in on
+        assert "get_camera_image only saves inside these folders" in on
+        off = self._instructions(modules={"filestation": {"enabled": True}})
+        assert "SURVEILLANCE STATION:" not in off
+        assert "get_camera_image" not in off.split("PERMISSIONS:")[0]
 
     def test_disabled_module_is_told_to_enable_not_add(self) -> None:
         """QA on #156: a module listed with ``enabled: false`` is already under
@@ -1856,6 +1867,7 @@ ALL_MODULES: dict[str, Any] = {
     "downloadstation": {"enabled": True, "permission": "write"},
     "photos": {"enabled": True, "permission": "write"},
     "storage": {"enabled": True},
+    "surveillance": {"enabled": True},
 }
 
 
@@ -2230,7 +2242,7 @@ class TestServedSchemas:
 
     async def test_client_sees_no_titles_or_null_unions(self) -> None:
         tools, _ = await _served(create_server(make_test_config(modules=ALL_MODULES)))
-        assert len(tools) == 59
+        assert len(tools) == 67
         for tool in tools:
             for node in _walk(tool.input_schema):
                 if isinstance(node, dict):
@@ -2759,7 +2771,9 @@ class TestInstructionComments:
 # instead of "Only use these tools when the user refers to".
 # +124 by #802 (0.12.2rc1 live test, step 7w): photo_share_link's description says every
 # action changes sharing and where to read it (list_photo_collections' Shared column).
-PAYLOAD_BUDGET_CHARS = 63_836
+# +5,547 by the Surveillance Station module (#238): its 8 READ tools, the SURVEILLANCE STATION
+# section and get_camera_image's LOCAL PATHS line.
+PAYLOAD_BUDGET_CHARS = 69_383
 
 
 class TestPayloadBudget:

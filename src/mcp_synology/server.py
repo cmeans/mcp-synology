@@ -49,6 +49,7 @@ from mcp_synology.modules import downloadstation as _downloadstation_mod
 from mcp_synology.modules import filestation as _filestation_mod
 from mcp_synology.modules import photos as _photos_mod
 from mcp_synology.modules import storage as _storage_mod
+from mcp_synology.modules import surveillance as _surveillance_mod
 from mcp_synology.modules import system as _system_mod
 
 if TYPE_CHECKING:
@@ -142,6 +143,7 @@ _MODULE_REGISTRY: dict[str, ModuleType] = {
     "filestation": _filestation_mod,
     "photos": _photos_mod,
     "storage": _storage_mod,
+    "surveillance": _surveillance_mod,
     "system": _system_mod,
 }
 
@@ -230,8 +232,9 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     )
 
 
-# File Station transfers with a setting of their own for each wait (#784). These are the only
-# transfer errors that reach a reply: Photos' upload_photos and download_photos report a
+# File Station transfers with a setting of their own for each wait (#784). These and
+# Surveillance Station's get_camera_image (its live image's wait is fixed, not a setting) are
+# the transfer errors that reach a reply: Photos' upload_photos and download_photos report a
 # network error on the item's own row and stop the call, and a Download Station .torrent
 # upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError or
 # DsmUnavailableError, saying DSM may still have applied it).
@@ -288,7 +291,7 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
             "slow to answer."
         )
     else:
-        # A fallback: no transfer without a setting reaches a reply today (see above).
+        # A transfer with no setting: get_camera_image's live image (see above).
         limit = (
             f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
             "Try again shortly; if it keeps happening, the NAS may be busy."
@@ -708,7 +711,7 @@ def _validation_error_response(tool: str, error: ValidationError, accepted: set[
             else _VALIDATION_MESSAGES.get(err["type"], "has a value of the wrong type or form")
         )
         if err["type"] == "value_error" and field.endswith(("_id", "_ids")):
-            # Only `_photo_id`'s refusal (a value that isn't an ID); "must be a list" and
+            # Only `modules.whole_id`'s refusal (a value that isn't an ID); "must be a list" and
             # "must be text" stay as they are (pre-QA r6 on #615: a bare ID for an ID list was
             # told to go in the name list).
             # The likeliest mistake since #615's split: a name in an ID field. Name its twin
@@ -1508,6 +1511,7 @@ def _local_paths_notice(
     from mcp_synology.modules.downloadstation import DownloadStationSettings
     from mcp_synology.modules.filestation import FileStationSettings
     from mcp_synology.modules.photos import PhotosSettings
+    from mcp_synology.modules.surveillance import SurveillanceSettings
 
     def folders(heading: str, roots: list[Path]) -> str:
         # As replies write a local path (#697), one a line when there are two or more (#693).
@@ -1565,6 +1569,16 @@ def _local_paths_notice(
                     roots,
                 )
             )
+        elif mod_name == "surveillance" and "get_camera_image" in allowed:
+            sv = given if isinstance(given, SurveillanceSettings) else SurveillanceSettings()
+            roots = allowed_local_roots(
+                sv.allowed_local_paths,
+                shared_paths=config.allowed_local_paths,
+                module="surveillance",
+            )
+            lines.append(
+                folders("get_camera_image only saves inside these folders (or below them)", roots)
+            )
     if not lines:
         return ""
     return (
@@ -1615,6 +1629,19 @@ STORAGE:
 The storage tools read Storage Manager, which answers only a DSM administrator account; with
 any other account each one returns permission_denied. For any question about disks, RAID or
 free space, start with get_storage_overview."""
+
+
+_SURVEILLANCE_NOTICE = """
+
+SURVEILLANCE STATION:
+Cameras are named by their id (list_cameras). Recordings and logs can be long: filter by camera
+and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Images
+from cameras are written to this machine's allowed local folders, never shown in the reply."""
+
+
+def _surveillance_notice(plan: _ModulePlan) -> str:
+    """How Surveillance Station's tools name cameras and times, when it's enabled (#238)."""
+    return _SURVEILLANCE_NOTICE if any(name == "surveillance" for name, *_ in plan) else ""
 
 
 def _downloadstation_notice(plan: _ModulePlan) -> str:
@@ -2048,6 +2075,7 @@ def create_server(config: AppConfig) -> MCPServer:
         instructions += _photos_notice(plan)
         instructions += _downloadstation_notice(plan)
         instructions += _storage_notice(plan)
+        instructions += _surveillance_notice(plan)
         instructions += _withheld_tools_notice(config, plan)
         local_paths = _local_paths_notice(config, plan, settings)
         if local_paths:

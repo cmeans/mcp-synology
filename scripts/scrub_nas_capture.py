@@ -73,8 +73,8 @@ Surveillance Station captures (#238) add:
   own text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
-  the factory login ``admin`` stay; an account named ``user``, the other capture role, is
-  refused);
+  the factory login ``admin`` stay; an account named like another capture role, ``user``,
+  ``spectator`` or ``noprofile``, is refused);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
   ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``, nested values too: names
   ``Device NN``, other text ``FAKENN``, numbers the phone's number); unset values (an empty
@@ -161,7 +161,9 @@ SS = "SYNO.SurveillanceStation."
 USER_KEYS = {"user_name", "userName"}
 KEPT_USERS = {"SYSTEM", "admin"}
 # A capture label is <account>:<api>...: captures are labeled by role, never by login name.
-LABEL_ROLES = {"admin", "user"}
+# The capture scripts write admin and user; a module's merged fixture names its personas
+# (Surveillance Station's: spectator, a Spectator profile; noprofile, no profile).
+LABEL_ROLES = {"admin", "user", "spectator", "noprofile"}
 # A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
 # host isn't read as an email address's domain, except after an email that ran into the URL's
 # scheme (`jane@web.de://bob@cam.example.net/`): the first pass then fakes the login as an
@@ -293,8 +295,12 @@ MASKED = ("://", "=", "@")
 CAMERA_ANYWHERE = 4
 # Camera names that can't be scrubbed: words of the fakes and of DSM's own text.
 UNSCRUBBABLE_CAMERA = re.compile(
-    r"\d+|Camera|SYSTEM|admin|user|DiskStation|Local host"
-    r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share"
+    r"\d+|Camera|SYSTEM|DiskStation|Local host"
+    r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share|"
+    + "|".join(sorted(LABEL_ROLES)),
+    # Case ignored: the replace pass rewrites the name in any text, so a camera named `camera`
+    # or `System` would garble DSM's own words as `Camera` would (pre-QA r2 on the module PR).
+    re.IGNORECASE,
 )
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 
@@ -1145,7 +1151,8 @@ def check(
     for label, entry in data.items():
         account, colon, _ = label.partition(":")
         if colon and account not in LABEL_ROLES and not FAKE_USER.match(account):
-            problems.append(f"label account {account} (label captures by role: admin or user)")
+            roles = ", ".join(sorted(LABEL_ROLES))
+            problems.append(f"label account {account} (label captures by role: {roles})")
         req = (entry.get("request") or {}) if isinstance(entry, dict) else {}
         head = label.partition(":{")[0]
         names = LABEL_NAME.findall(label) if "SYNO.Core.Share" in head else []

@@ -1,0 +1,6991 @@
+{
+ "_api_info": {
+  "SYNO.SurveillanceStation.ActionRule": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AddOns": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Alert": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Alert.Setting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Analytics.Setting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AppCenter": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Archiving.Pull": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Archiving.Push": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AudioOut": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AudioPattern": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AxisAcsCtrler": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.AxisAcsCtrler.Search": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.C2": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.C2.Encryption": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.DsSearch": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.Failover": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.GetDsStatus": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.Site": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.SlavedsList": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CMS.SlavedsWizard": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera": {
+   "max_version": 9,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.BatAddByText": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Event": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Export": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Group": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Import": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Integration": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Intercom": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Schedule.CustomDetection": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Search": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Status": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Synocam": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.VolEval": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Camera.Wizard": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.CameraCap": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.DetectionEvent": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.DigitalOutput": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.DualAuth": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Emap": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Emap.FavorView": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Emap.GeoMap": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Emap.Group": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Emap.Image": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Encryption": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Event": {
+   "max_version": 5,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Event.Export": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Event.Mount": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Event.Mount.Wizard": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.EventCenter.Event": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ExternalDevice.IFTTT": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ExternalDevice.Storage.USB": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ExternalDevice.Webhook": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ExternalEvent": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ExternalRecording": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.Archive": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.CMS": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.GlobalSetting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.Result": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.Simulator": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Face.UnknownFaceGrouping": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Fisheye": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.GlobalSearch": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Help": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.HomeMode": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.HomeMode.Mobile": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Hybrid": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IOModule": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IOModule.Search": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IPSpeaker": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IPSpeaker.Broadcast": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IPSpeaker.Group": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IPSpeaker.Search": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.Analytics": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.Archive": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.CountingTaskGroup": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.License": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.LicensePlate": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.LicensePlate.Result": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.Recording": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.Report": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.Simulator": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.IVA.TaskGroup": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Info": {
+   "max_version": 8,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Info.InstallVs": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Info.VsOperation": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.JoystickSetting": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Layout": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Layout.Item": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.License": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.LocalDisplay": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Log": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.MobileCam": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification": {
+   "max_version": 8,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.Email": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.Filter": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.MobileSetting": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.PushService": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.SMS": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.SMS.ServiceProvider": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.Schedule": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.Snapshot": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Notification.Webhook": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PTZ": {
+   "max_version": 6,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PTZ.Patrol": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PTZ.Preset": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PersonalSettings.Image": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PersonalSettings.Layout": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.PersonalSettings.Photo": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Player": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Player.LiveviewSrc": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Preload": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording": {
+   "max_version": 6,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.Bookmark": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.Export": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.Mount": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.Mount.Wizard": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.Reindex": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Recording.ShareRecording": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.RecordingPicker": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ReportCenter": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Share": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.SnapShot": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Sort": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Stream": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Stream.VideoStreaming": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Devices": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Event": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Search": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Setting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch.Log": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch.Network": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch.Poe": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch.Threshold": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Switch.Switch.Time": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.System": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.TaskQueue": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.Bookmark": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.Camera": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.Cms": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.Emap": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.License": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.LicensePlate.Database": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.LicensePlate.Event": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.PeopleCounting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.PeopleVehicle": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.Recording": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.SnapShot": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.SynocamCounting": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.ThirdParty.UnknownFaceGrouping": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.TimeLapse": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.TimeLapse.Recording": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Transactions.Device": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Transactions.Transaction": {
+   "max_version": 2,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.UserPrivilege": {
+   "max_version": 3,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.VLM.Caption": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.VideoStreaming": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.Webhook": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  },
+  "SYNO.SurveillanceStation.YoutubeLive": {
+   "max_version": 1,
+   "min_version": 1,
+   "path": "entry.cgi",
+   "request_format": "JSON"
+  }
+ },
+ "admin:SYNO.Core.Network.get.v1": {
+  "reply": {
+   "data": {
+    "arp_ignore": true,
+    "dns_manual": true,
+    "dns_primary": "192.0.2.12",
+    "dns_secondary": "8.8.8.8",
+    "enable_windomain": false,
+    "gateway": "192.0.2.11",
+    "gateway_info": {
+     "ifname": "ovs_eth0",
+     "ip": "192.0.2.15",
+     "mask": "255.255.255.0",
+     "status": "connected",
+     "type": "ovseth",
+     "use_dhcp": false
+    },
+    "ipv4_first": false,
+    "multi_gateway": true,
+    "server_name": "NAS01",
+    "v6gateway": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.Core.Network",
+   "method": "get",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Alert.Enum.v1:{\"camIdList\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "auInfo": {
+     "cms": null,
+     "deleteByRecordId": {
+      "data": []
+     },
+     "serverAction": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "timestamp": 1460315037,
+     "volumeAction": null
+    },
+    "history": [],
+    "recCntTmstmp": {
+     "0": 2546629665602
+    },
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Alert",
+   "camIdList": "3,4",
+   "method": "Enum",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Camera.Event.MotionEnum.v1:{\"camId\": 4}": {
+  "reply": {
+   "data": {
+    "DVAParam": null,
+    "MDParam": {
+     "camRoi": {
+      "channel": "",
+      "type": 0
+     },
+     "enhanceMDWithPD": {
+      "value": false
+     },
+     "history": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 90
+     },
+     "keep": true,
+     "mode": 0,
+     "objectSize": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 50
+     },
+     "percentage": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 50
+     },
+     "region": "000000000000000000000000000000000000000001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100000000000000000000000000000000000000000",
+     "relatedEvents": [],
+     "sensitivity": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": true,
+      "value": 90
+     },
+     "shortLiveSecond": {
+      "camCap": false,
+      "ssCap": true,
+      "value": 0
+     },
+     "source": 1,
+     "synocam_det_region": "",
+     "threshold": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": true,
+      "value": 10
+     }
+    },
+    "PDParam": {
+     "keep": true,
+     "sensitivity": {
+      "cap": false,
+      "maxValue": 0,
+      "minValue": 0,
+      "value": 0
+     },
+     "source": -1,
+     "triggerMotion": false
+    }
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Event",
+   "camId": 4,
+   "method": "MotionEnum",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 3,
+      "ownerDsId": 0,
+      "privilege": 31
+     },
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 4,
+      "ownerDsId": 0,
+      "privilege": 31
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "3,4",
+   "method": "GetInfo",
+   "version": 8
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"4\"}": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 4,
+      "ownerDsId": 0,
+      "privilege": 31
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "4",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "3"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"99\"}": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "99",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetSnapshot.v9:{\"_bin\": \"snap-cam4\", \"id\": 4}": {
+  "reply": {
+   "binary_bytes": 16078,
+   "file": "snap-cam4-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "id": "4",
+   "method": "GetSnapshot",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetSnapshot.v9:{\"_bin\": \"snap-cam99\", \"id\": 99}": {
+  "reply": {
+   "error": {
+    "code": 401,
+    "text": "Unknown error (code 401)",
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "id": "99",
+   "method": "GetSnapshot",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.Group.Enum.v1": {
+  "reply": {
+   "data": {
+    "allCamGrpInfo": [],
+    "data": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Group",
+   "method": "Enum",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Camera.List.v9": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "DINum": 1,
+      "DONum": 0,
+      "addedTime": 0,
+      "audioCodec": 2,
+      "channel": "1",
+      "connectionOverSSL": true,
+      "dsId": 0,
+      "dsName": "Local host",
+      "enableLowProfile": true,
+      "enableRecordingKeepDays": true,
+      "enableRecordingKeepSize": false,
+      "enableSRTP": false,
+      "fov": "16:9",
+      "highProfileStreamNo": 1,
+      "id": 3,
+      "idOnRecServer": 0,
+      "ip": "192.0.2.13",
+      "lowProfileStreamNo": 1,
+      "mac": "FAKE0000000000001",
+      "mediumProfileStreamNo": 1,
+      "model": "DCS-5029L",
+      "newName": "Camera 1",
+      "port": 443,
+      "postRecordTime": 5,
+      "preRecordTime": 5,
+      "recordPrefix": "",
+      "recordSchedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "recordTime": 30,
+      "recordingKeepDays": 30,
+      "recordingKeepSize": "10",
+      "status": 1,
+      "stream1": {
+       "bitrateCtrl": 1,
+       "constantBitrate": "1024",
+       "fps": 15,
+       "quality": "5",
+       "resolution": "1280x720"
+      },
+      "tvStandard": 1,
+      "userName": "admin",
+      "vendor": "D-Link",
+      "videoCodec": 3,
+      "videoMode": ""
+     },
+     {
+      "DINum": 0,
+      "DONum": 0,
+      "addedTime": 0,
+      "audioCodec": 6,
+      "channel": "1",
+      "connectionOverSSL": false,
+      "dsId": 0,
+      "dsName": "Local host",
+      "enableLowProfile": true,
+      "enableRecordingKeepDays": true,
+      "enableRecordingKeepSize": false,
+      "enableSRTP": false,
+      "fov": "",
+      "highProfileStreamNo": 1,
+      "id": 4,
+      "idOnRecServer": 0,
+      "ip": "192.0.2.14",
+      "lowProfileStreamNo": 1,
+      "mac": "FAKE02",
+      "mediumProfileStreamNo": 1,
+      "model": "Define",
+      "newName": "Camera 2",
+      "port": 8080,
+      "postRecordTime": 5,
+      "preRecordTime": 5,
+      "recordPrefix": "",
+      "recordSchedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "recordTime": 30,
+      "recordingKeepDays": 10,
+      "recordingKeepSize": "10",
+      "status": 1,
+      "stream1": {
+       "bitrateCtrl": 0,
+       "constantBitrate": "1000",
+       "fps": 0,
+       "quality": "",
+       "resolution": "640x480"
+      },
+      "tvStandard": 0,
+      "userName": "user01",
+      "vendor": "User",
+      "videoCodec": 1,
+      "videoMode": ""
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "method": "List",
+   "version": 9
+  },
+  "step": "3"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.List.v9:{\"idList\": \"99\"}": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "idList": "99",
+   "method": "List",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.Status.OneTime.v1:{\"id_list\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "CamStatus": "[3 2 3 1 50 0 0 0],[4 2 1 1 50 0 0 0]"
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Status",
+   "id_list": "3,4",
+   "method": "OneTime",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Camera.Status.OneTime.v1:{\"id_list\": \"99\"}": {
+  "reply": {
+   "data": {
+    "CamStatus": "[99 6 0 0 50 0 0 0]"
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Status",
+   "id_list": "99",
+   "method": "OneTime",
+   "version": 1
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Event.List.v5:{\"cameraIds\": \"4\", \"limit\": 3, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185250915,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128768,
+      "eventSize": 1464,
+      "event_size_bytes": 1535115264,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 5944,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128768,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128768",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185250,
+      "start_time_msec": 1796185250915,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185897,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387179,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796185898",
+    "total": 2
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Event",
+   "cameraIds": "4",
+   "limit": 3,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "3"
+ },
+ "admin:SYNO.SurveillanceStation.Event.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185250915,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128768,
+      "eventSize": 232,
+      "event_size_bytes": 243269632,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 981,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128768,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128768",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185250,
+      "start_time_msec": 1796185250915,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185357,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387179,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796184897152,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128766,
+      "eventSize": 40,
+      "event_size_bytes": 41943040,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 6895,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128766,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-221456-1796184896786-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-221456-1796184896786-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128766",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796184896,
+      "start_time_msec": 1796184896786,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185357,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387173,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796183096930,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128765,
+      "eventSize": 128,
+      "event_size_bytes": 134217728,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 26931,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128765,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-214456-1796183096561-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-214456-1796183096561-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128765",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796183096,
+      "start_time_msec": 1796183096561,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796184897,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387171,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796181296487,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128764,
+      "eventSize": 120,
+      "event_size_bytes": 125829120,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 26952,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128764,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-211456-1796181296218-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-211456-1796181296218-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128764",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796181296,
+      "start_time_msec": 1796181296218,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796183096,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387168,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796185362",
+    "total": 1448
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Event",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  }
+ },
+ "admin:SYNO.SurveillanceStation.HomeMode.GetInfo.v1": {
+  "reply": {
+   "data": {
+    "actrule_on": false,
+    "actrules": "-1",
+    "cameras": "-1",
+    "custom1_det": 1,
+    "custom1_det_arr": [
+     1,
+     0
+    ],
+    "custom1_dev_event_attr": "0000000000000",
+    "custom1_di": 1,
+    "custom2_det": 1,
+    "custom2_det_arr": [
+     1,
+     0
+    ],
+    "custom2_dev_event_attr": "0000000000000",
+    "custom2_di": 1,
+    "dual_rec_off": false,
+    "geo_delay_time": 60,
+    "geo_lat": 0,
+    "geo_lng": 0,
+    "geo_radius": 100,
+    "io_modules": "-1",
+    "last_update_time": 1793638804474778,
+    "mode_schedule": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "mode_schedule_next_time": -1,
+    "mode_schedule_on": true,
+    "notify_event_list": [
+     {
+      "eventGroupType": 2,
+      "eventType": 3,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 4,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 5,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 7,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 10,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 11,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 12,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 14,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 15,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 22,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 23,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 24,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 25,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 26,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 27,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 28,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 29,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 32,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 35,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 36,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 37,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 38,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 39,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 40,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 41,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 42,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 43,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 44,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 45,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 62,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 63,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 64,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 65,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 66,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 82,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 83,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 90,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 102,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 106,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 107,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 108,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 109,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 110,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 111,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 112,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 113,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 114,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 115,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 116,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 117,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 118,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 119,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 120,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 121,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 122,
+      "filter": 5
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 123,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 124,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 125,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 126,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 127,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 128,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 129,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 130,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 131,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 132,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 133,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 134,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 135,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 136,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 137,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 138,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 139,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 140,
+      "filter": 1
+     }
+    ],
+    "notify_on": true,
+    "on": true,
+    "onetime_disable_on": false,
+    "onetime_disable_time": 0,
+    "onetime_enable_on": false,
+    "onetime_enable_time": 0,
+    "reason": 1,
+    "rec_sch_custom_det_app_list": [
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     }
+    ],
+    "rec_schedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    "rec_schedule_on": true,
+    "stream_profile": "1,1,1,1,1,1,0",
+    "streaming_on": false,
+    "wifi_ssid": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.HomeMode",
+   "method": "GetInfo",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Info.GetInfo.v8": {
+  "reply": {
+   "data": {
+    "CMSMinVersion": "9.3.0-12143",
+    "DSModelName": "DS1618+",
+    "SvsClientMinVersion": "2.1.3-2474",
+    "VS360HDLoginMinVersion": "5.0.1-6253",
+    "VS960HDMinVersion": "3.0.1-3254",
+    "cameraNumber": 2,
+    "defaultWallpaperCount": 2,
+    "enableVideoRelay": false,
+    "hostname": "NAS01",
+    "inaAdvancedPriv": 0,
+    "isBeta": false,
+    "isLicenseEnough": 1,
+    "is_beta": false,
+    "liscenseNumber": 2,
+    "maxCameraSupport": 40,
+    "maxlanport": "8",
+    "path": "/webman/3rdparty/SurveillanceStation/",
+    "pluginHelperVersion": "",
+    "productName": "DiskStation",
+    "remindQuickconnectTunnel": true,
+    "reportURL": "deprecated",
+    "serial": "FAKE000000003",
+    "serviceVolSize": 37522.56000137329,
+    "strInaAdvancedPriv": "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "timezone": "Central",
+    "timezoneTZDB": "Canada/Central",
+    "uid": 1031,
+    "unique": "synology_denverton_1618+",
+    "userPriv": 1,
+    "version": {
+     "build": "12143",
+     "major": "9",
+     "minor": "3",
+     "small": "0"
+    },
+    "webPluginVersion": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Info",
+   "method": "GetInfo",
+   "version": 8
+  }
+ },
+ "admin:SYNO.SurveillanceStation.License.Load.v1": {
+  "reply": {
+   "data": {
+    "blCMSLosthost": true,
+    "keyPostponedCnt": 0,
+    "key_max": 40,
+    "key_total": 2,
+    "key_used": 2,
+    "license": [
+     {
+      "expired_date": 0,
+      "id": 0,
+      "install_date": 0,
+      "isExpired": false,
+      "isMigrated": false,
+      "key": "default",
+      "ownerDsId": 0,
+      "quota": 2
+     }
+    ],
+    "license_num": 1,
+    "localAcsCnt": 0,
+    "localCamCnt": 2,
+    "localIOCnt": 0,
+    "localKeyTotal": 2,
+    "localSpeakerCnt": 0,
+    "localTransCnt": 0,
+    "slaveDsCnt": 0,
+    "success": true
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.License.Load.v2": {
+  "reply": {
+   "error": {
+    "code": 103
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 2
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Log.List.v3:{\"limit\": 5, \"start\": 0}": {
+  "reply": {
+   "data": {
+    "log": [
+     {
+      "blRecDetail": false,
+      "desc": "[IP Camera] was closed.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8837,
+      "item_id": 0,
+      "logGrp": 0,
+      "logLevel": 321913528,
+      "time": "2026/12/01 22:21:29",
+      "type": 1,
+      "update_time": 1796185300,
+      "user_name": "user02"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 2] was viewed.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8836,
+      "item_id": 4,
+      "logGrp": 2,
+      "logLevel": 321913529,
+      "time": "2026/12/01 22:21:12",
+      "type": 1,
+      "update_time": 1796185280,
+      "user_name": "user02"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 2] connection was restored.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8835,
+      "item_id": 4,
+      "logGrp": 2,
+      "logLevel": 321912864,
+      "time": "2026/12/01 22:20:53",
+      "type": 1,
+      "update_time": 1796185260,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 2] connection was lost.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8834,
+      "item_id": 4,
+      "logGrp": 2,
+      "logLevel": 321912857,
+      "time": "2026/12/01 22:19:49",
+      "type": 3,
+      "update_time": 1796185202,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 2] is disconnected and trying to reconnect.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8833,
+      "item_id": 4,
+      "logGrp": 2,
+      "logLevel": 321913532,
+      "time": "2026/12/01 22:19:49",
+      "type": 2,
+      "update_time": 1796185200,
+      "user_name": "SYSTEM"
+     }
+    ],
+    "recCntData": null,
+    "success": true,
+    "timestamp": "1796185362",
+    "total": 7256
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Log",
+   "limit": 5,
+   "method": "List",
+   "start": 0,
+   "version": 3
+  }
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 3}": {
+  "reply": {
+   "data": {
+    "cameraId": 3,
+    "homeBindPosition": -1,
+    "offset": 0,
+    "presets": [
+     {
+      "blFromCamera": false,
+      "id": 4,
+      "name": "Preset 01",
+      "position": -1,
+      "speed": 3,
+      "type": 1
+     }
+    ],
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "ListPreset",
+   "version": 6
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Recording.Download.v6:{\"_bin\": \"rec-128767-2s\", \"id\": 128767, \"mountId\": 0, \"offsetTimeMs\": 0, \"playTimeMs\": 2000}": {
+  "reply": {
+   "error": {
+    "code": null,
+    "text": "peer closed connection without sending complete message body (received 8244881 bytes, expected 8245090)",
+    "type": "RemoteProtocolError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "id": "128767",
+   "method": "Download",
+   "mountId": "0",
+   "offsetTimeMs": "0",
+   "playTimeMs": "2000",
+   "version": 6
+  },
+  "step": "5"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.Download.v6:{\"_bin\": \"rec-unknown\", \"id\": 999999999, \"mountId\": 0, \"offsetTimeMs\": 0, \"playTimeMs\": 2000}": {
+  "reply": {
+   "error": {
+    "code": 117,
+    "text": "Unknown error (code 117)",
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "id": "999999999",
+   "method": "Download",
+   "mountId": "0",
+   "offsetTimeMs": "0",
+   "playTimeMs": "2000",
+   "version": 6
+  },
+  "step": "5"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796191325",
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "fromTime": 1796185000,
+   "limit": 50,
+   "method": "List",
+   "offset": 0,
+   "toTime": 1796185200,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"limit\": 1, \"offset\": 1}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188850001,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128772,
+      "eventSize": 3200,
+      "event_size_bytes": 3355443200,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16865,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128772,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128772",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188850,
+      "start_time_msec": 1796188850001,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190650,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387196,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 1,
+    "timestamp": "1796191325",
+    "total": 5
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "limit": 1,
+   "method": "List",
+   "offset": 1,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"limit\": 500, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185250915,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128768,
+      "eventSize": 1488,
+      "event_size_bytes": 1560281088,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 6027,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128768,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128768",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185250,
+      "start_time_msec": 1796185250915,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185907,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387179,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796185912",
+    "total": 2
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "limit": 500,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "3b"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"99\", \"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [],
+    "offset": 0,
+    "timestamp": "1796191326",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "99",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185250915,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128768,
+      "eventSize": 232,
+      "event_size_bytes": 243269632,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 981,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128768,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128768",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185250,
+      "start_time_msec": 1796185250915,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185357,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387179,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796184897152,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128766,
+      "eventSize": 40,
+      "event_size_bytes": 41943040,
+      "filePrefix": "Camera 1",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 6895,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128766,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-221456-1796184896786-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-221456-1796184896786-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128766",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796184896,
+      "start_time_msec": 1796184896786,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796185357,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387173,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796183096930,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128765,
+      "eventSize": 128,
+      "event_size_bytes": 134217728,
+      "filePrefix": "Camera 1",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 26931,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128765,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-214456-1796183096561-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-214456-1796183096561-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128765",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796183096,
+      "start_time_msec": 1796183096561,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796184897,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387171,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796181296487,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128764,
+      "eventSize": 120,
+      "event_size_bytes": 125829120,
+      "filePrefix": "Camera 1",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 26952,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128764,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-211456-1796181296218-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-211456-1796181296218-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128764",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796181296,
+      "start_time_msec": 1796181296218,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796183096,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387168,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796185361",
+    "total": 1448
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  }
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v6:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "height": 720,
+      "id": 128767,
+      "locked": false,
+      "sizeByte": 192,
+      "videoCodec": 1,
+      "width": 1280
+     }
+    ],
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "fromTime": 1796185000,
+   "limit": 50,
+   "method": "List",
+   "offset": 0,
+   "toTime": 1796185200,
+   "version": 6
+  },
+  "step": "4"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v6:{\"cameraIds\": \"4\", \"limit\": 3, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "height": 720,
+      "id": 128768,
+      "locked": false,
+      "sizeByte": 1464,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "height": 720,
+      "id": 128767,
+      "locked": false,
+      "sizeByte": 192,
+      "videoCodec": 1,
+      "width": 1280
+     }
+    ],
+    "total": 2
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "limit": 3,
+   "method": "List",
+   "offset": 0,
+   "version": 6
+  },
+  "step": "3"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.List.v6:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-222050-1796185250915-7.mp4",
+      "height": 720,
+      "id": 128768,
+      "locked": false,
+      "sizeByte": 232,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "height": 720,
+      "id": 128767,
+      "locked": false,
+      "sizeByte": 192,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 3,
+      "cameraName": "Camera 1",
+      "filePath": "20261201PM/Camera 1-20261201-221456-1796184896786-7.mp4",
+      "height": 720,
+      "id": 128766,
+      "locked": false,
+      "sizeByte": 40,
+      "videoCodec": 3,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 3,
+      "cameraName": "Camera 1",
+      "filePath": "20261201PM/Camera 1-20261201-214456-1796183096561-7.mp4",
+      "height": 720,
+      "id": 128765,
+      "locked": false,
+      "sizeByte": 128,
+      "videoCodec": 3,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 3,
+      "cameraName": "Camera 1",
+      "filePath": "20261201PM/Camera 1-20261201-211456-1796181296218-7.mp4",
+      "height": 720,
+      "id": 128764,
+      "locked": false,
+      "sizeByte": 120,
+      "videoCodec": 3,
+      "width": 1280
+     }
+    ],
+    "total": 1448
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 6
+  }
+ },
+ "admin:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 3, \"start\": 0}": {
+  "reply": {
+   "data": {
+    "auInfo": {
+     "cms": null,
+     "deleteByRecordId": {
+      "data": []
+     },
+     "serverAction": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "timestamp": 1460315037,
+     "volumeAction": null
+    },
+    "data": [],
+    "recCntData": {
+     "recCnt": {
+      "date": {
+       "-1": 0
+      }
+     },
+     "total": 0
+    },
+    "timestamp": "1796185362",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.SnapShot",
+   "imgSize": 0,
+   "limit": 3,
+   "method": "List",
+   "start": 0,
+   "version": 1
+  }
+ },
+ "admin:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "camId": 3,
+      "dsId": 0,
+      "dsName": "Local host",
+      "ip": "192.0.2.13",
+      "mac": "FAKE0000000000001",
+      "model": "DCS-5029L",
+      "name": "Camera 1",
+      "status": "Normal",
+      "statusId": 1,
+      "vendor": "D-Link"
+     },
+     {
+      "camId": 4,
+      "dsId": 0,
+      "dsName": "Local host",
+      "ip": "192.0.2.14",
+      "mac": "FAKE02",
+      "model": "Define",
+      "name": "Camera 2",
+      "status": "Normal",
+      "statusId": 1,
+      "vendor": "User"
+     }
+    ],
+    "total": 2
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.ThirdParty.Camera",
+   "method": "List",
+   "version": 1
+  },
+  "step": "3"
+ },
+ "noprofile:SYNO.Core.Network.get.v1": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.Core.Network",
+   "method": "get",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Alert.Enum.v1:{\"camIdList\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "auInfo": {
+     "cms": null,
+     "deleteByRecordId": {
+      "data": []
+     },
+     "serverAction": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "timestamp": 1460315037,
+     "volumeAction": null
+    },
+    "history": [],
+    "recCntTmstmp": {
+     "0": 2546658628285
+    },
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Alert",
+   "camIdList": "3,4",
+   "method": "Enum",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Camera.Event.MotionEnum.v1:{\"camId\": 4}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Event",
+   "camId": 4,
+   "method": "MotionEnum",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "3,4",
+   "method": "GetInfo",
+   "version": 8
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Camera.Group.Enum.v1": {
+  "reply": {
+   "data": {
+    "allCamGrpInfo": [],
+    "data": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Group",
+   "method": "Enum",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Camera.List.v9": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "method": "List",
+   "version": 9
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Camera.Status.OneTime.v1:{\"id_list\": \"3,4\"}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Status",
+   "id_list": "3,4",
+   "method": "OneTime",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Event.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [],
+    "offset": 0,
+    "timestamp": "1796185391",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Event",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.HomeMode.GetInfo.v1": {
+  "reply": {
+   "data": {
+    "actrule_on": false,
+    "actrules": "-1",
+    "cameras": "-1",
+    "custom1_det": 1,
+    "custom1_det_arr": [
+     1,
+     0
+    ],
+    "custom1_dev_event_attr": "0000000000000",
+    "custom1_di": 1,
+    "custom2_det": 1,
+    "custom2_det_arr": [
+     1,
+     0
+    ],
+    "custom2_dev_event_attr": "0000000000000",
+    "custom2_di": 1,
+    "dual_rec_off": false,
+    "geo_delay_time": 60,
+    "geo_lat": 0,
+    "geo_lng": 0,
+    "geo_radius": 100,
+    "io_modules": "-1",
+    "last_update_time": 1793638804474778,
+    "mode_schedule": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "mode_schedule_next_time": -1,
+    "mode_schedule_on": true,
+    "notify_event_list": [
+     {
+      "eventGroupType": 2,
+      "eventType": 3,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 4,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 5,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 7,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 10,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 11,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 12,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 14,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 15,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 22,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 23,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 24,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 25,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 26,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 27,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 28,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 29,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 32,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 35,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 36,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 37,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 38,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 39,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 40,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 41,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 42,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 43,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 44,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 45,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 62,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 63,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 64,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 65,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 66,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 82,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 83,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 90,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 102,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 106,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 107,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 108,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 109,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 110,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 111,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 112,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 113,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 114,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 115,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 116,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 117,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 118,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 119,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 120,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 121,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 122,
+      "filter": 5
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 123,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 124,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 125,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 126,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 127,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 128,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 129,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 130,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 131,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 132,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 133,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 134,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 135,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 136,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 137,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 138,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 139,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 140,
+      "filter": 1
+     }
+    ],
+    "notify_on": true,
+    "on": true,
+    "onetime_disable_on": false,
+    "onetime_disable_time": 0,
+    "onetime_enable_on": false,
+    "onetime_enable_time": 0,
+    "reason": 1,
+    "rec_sch_custom_det_app_list": [
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     }
+    ],
+    "rec_schedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    "rec_schedule_on": true,
+    "stream_profile": "1,1,1,1,1,1,0",
+    "streaming_on": false,
+    "wifi_ssid": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.HomeMode",
+   "method": "GetInfo",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Info.GetInfo.v8": {
+  "reply": {
+   "data": {
+    "CMSMinVersion": "9.3.0-12143",
+    "DSModelName": "DS1618+",
+    "SvsClientMinVersion": "2.1.3-2474",
+    "VS360HDLoginMinVersion": "5.0.1-6253",
+    "VS960HDMinVersion": "3.0.1-3254",
+    "cameraNumber": 2,
+    "defaultWallpaperCount": 2,
+    "enableVideoRelay": false,
+    "hostname": "NAS01",
+    "inaAdvancedPriv": 9223372036854775807,
+    "isBeta": false,
+    "isLicenseEnough": 1,
+    "is_beta": false,
+    "liscenseNumber": 2,
+    "maxCameraSupport": 40,
+    "maxlanport": "8",
+    "path": "/webman/3rdparty/SurveillanceStation/",
+    "pluginHelperVersion": "",
+    "productName": "DiskStation",
+    "remindQuickconnectTunnel": true,
+    "reportURL": "deprecated",
+    "serial": "FAKE000000003",
+    "serviceVolSize": 37522.56000137329,
+    "strInaAdvancedPriv": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    "timezone": "Central",
+    "timezoneTZDB": "Canada/Central",
+    "uid": 1027,
+    "unique": "synology_denverton_1618+",
+    "userPriv": 0,
+    "version": {
+     "build": "12143",
+     "major": "9",
+     "minor": "3",
+     "small": "0"
+    },
+    "webPluginVersion": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Info",
+   "method": "GetInfo",
+   "version": 8
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.License.Load.v1": {
+  "reply": {
+   "data": {
+    "blCMSLosthost": true,
+    "keyPostponedCnt": 0,
+    "key_max": 40,
+    "key_total": 2,
+    "key_used": 2,
+    "license_num": 1,
+    "localAcsCnt": 0,
+    "localCamCnt": 2,
+    "localIOCnt": 0,
+    "localKeyTotal": 2,
+    "localSpeakerCnt": 0,
+    "localTransCnt": 0,
+    "slaveDsCnt": 0,
+    "success": true
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.License.Load.v2": {
+  "reply": {
+   "error": {
+    "code": 103
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 2
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Log.List.v3:{\"limit\": 5, \"start\": 0}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Log",
+   "limit": 5,
+   "method": "List",
+   "start": 0,
+   "version": 3
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 3}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "ListPreset",
+   "version": 6
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Recording.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [],
+    "offset": 0,
+    "timestamp": "1796185391",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.Recording.List.v6:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [],
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 6
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 3, \"start\": 0}": {
+  "reply": {
+   "data": {
+    "data": [],
+    "timestamp": "\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.SnapShot",
+   "imgSize": 0,
+   "limit": 3,
+   "method": "List",
+   "start": 0,
+   "version": 1
+  }
+ },
+ "noprofile:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1": {
+  "reply": {
+   "data": {
+    "cameras": [],
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.ThirdParty.Camera",
+   "method": "List",
+   "version": 1
+  }
+ },
+ "spectator:SYNO.Core.Network.get.v1": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.Core.Network",
+   "method": "get",
+   "version": 1
+  },
+  "step": "1"
+ },
+ "spectator:SYNO.SurveillanceStation.Alert.Enum.v1:{\"camIdList\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "auInfo": {
+     "cms": null,
+     "deleteByRecordId": {
+      "data": []
+     },
+     "serverAction": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "timestamp": 1460315041,
+     "volumeAction": null
+    },
+    "history": [],
+    "recCntTmstmp": {
+     "0": 2552444015187
+    },
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Alert",
+   "camIdList": "3,4",
+   "method": "Enum",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.Event.MotionEnum.v1:{\"camId\": 4}": {
+  "reply": {
+   "data": {
+    "DVAParam": null,
+    "MDParam": {
+     "camRoi": {
+      "channel": "",
+      "type": 0
+     },
+     "enhanceMDWithPD": {
+      "value": false
+     },
+     "history": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 90
+     },
+     "keep": true,
+     "mode": 0,
+     "objectSize": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 50
+     },
+     "percentage": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": false,
+      "value": 50
+     },
+     "region": "000000000000000000000000000000000000000001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100111111111111111111111111111111111111110011111111111111111111111111111111111111001111111111111111111111111111111111111100000000000000000000000000000000000000000",
+     "relatedEvents": [],
+     "sensitivity": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": true,
+      "value": 90
+     },
+     "shortLiveSecond": {
+      "camCap": false,
+      "ssCap": true,
+      "value": 0
+     },
+     "source": 1,
+     "synocam_det_region": "",
+     "threshold": {
+      "camCap": false,
+      "maxValue": 99,
+      "minValue": 1,
+      "ssCap": true,
+      "value": 10
+     }
+    },
+    "PDParam": {
+     "keep": true,
+     "sensitivity": {
+      "cap": false,
+      "maxValue": 0,
+      "minValue": 0,
+      "value": 0
+     },
+     "source": -1,
+     "triggerMotion": false
+    }
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Event",
+   "camId": 4,
+   "method": "MotionEnum",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 3,
+      "ownerDsId": 0,
+      "privilege": 31
+     },
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 4,
+      "ownerDsId": 0,
+      "privilege": 31
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "3,4",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"4\"}": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "blAudioPriv": true,
+      "blLiveviewPriv": true,
+      "camPath": "",
+      "id": 4,
+      "ownerDsId": 0,
+      "privilege": 31
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "4",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "3"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"99\"}": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraIds": "99",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.GetSnapshot.v9:{\"_bin\": \"snap-cam4\", \"id\": 4}": {
+  "reply": {
+   "binary_bytes": 16074,
+   "file": "snap-cam4-user.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "id": "4",
+   "method": "GetSnapshot",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.GetSnapshot.v9:{\"_bin\": \"snap-cam99\", \"id\": 99}": {
+  "reply": {
+   "error": {
+    "code": 401,
+    "text": "Unknown error (code 401)",
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "id": "99",
+   "method": "GetSnapshot",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.Group.Enum.v1": {
+  "reply": {
+   "data": {
+    "allCamGrpInfo": [],
+    "data": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Group",
+   "method": "Enum",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.List.v9": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "DINum": 1,
+      "DONum": 0,
+      "addedTime": 0,
+      "audioCodec": 2,
+      "channel": "1",
+      "connectionOverSSL": true,
+      "dsId": 0,
+      "dsName": "Local host",
+      "enableLowProfile": true,
+      "enableRecordingKeepDays": true,
+      "enableRecordingKeepSize": false,
+      "enableSRTP": false,
+      "fov": "16:9",
+      "highProfileStreamNo": 1,
+      "id": 3,
+      "idOnRecServer": 0,
+      "ip": "192.0.2.13",
+      "lowProfileStreamNo": 1,
+      "mac": "FAKE0000000000001",
+      "mediumProfileStreamNo": 1,
+      "model": "DCS-5029L",
+      "newName": "Camera 1",
+      "port": 443,
+      "postRecordTime": 5,
+      "preRecordTime": 5,
+      "recordPrefix": "",
+      "recordSchedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "recordTime": 30,
+      "recordingKeepDays": 30,
+      "recordingKeepSize": "10",
+      "status": 1,
+      "stream1": {
+       "bitrateCtrl": 1,
+       "constantBitrate": "1024",
+       "fps": 15,
+       "quality": "5",
+       "resolution": "1280x720"
+      },
+      "tvStandard": 1,
+      "userName": "admin",
+      "vendor": "D-Link",
+      "videoCodec": 3,
+      "videoMode": ""
+     },
+     {
+      "DINum": 0,
+      "DONum": 0,
+      "addedTime": 0,
+      "audioCodec": 6,
+      "channel": "1",
+      "connectionOverSSL": false,
+      "dsId": 0,
+      "dsName": "Local host",
+      "enableLowProfile": true,
+      "enableRecordingKeepDays": true,
+      "enableRecordingKeepSize": false,
+      "enableSRTP": false,
+      "fov": "",
+      "highProfileStreamNo": 1,
+      "id": 4,
+      "idOnRecServer": 0,
+      "ip": "192.0.2.14",
+      "lowProfileStreamNo": 1,
+      "mac": "FAKE02",
+      "mediumProfileStreamNo": 1,
+      "model": "Define",
+      "newName": "Camera 2",
+      "port": 8080,
+      "postRecordTime": 5,
+      "preRecordTime": 5,
+      "recordPrefix": "",
+      "recordSchedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "recordTime": 30,
+      "recordingKeepDays": 10,
+      "recordingKeepSize": "10",
+      "status": 1,
+      "stream1": {
+       "bitrateCtrl": 0,
+       "constantBitrate": "1000",
+       "fps": 0,
+       "quality": "",
+       "resolution": "640x480"
+      },
+      "tvStandard": 0,
+      "userName": "user01",
+      "vendor": "User",
+      "videoCodec": 1,
+      "videoMode": ""
+     }
+    ]
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "method": "List",
+   "version": 9
+  },
+  "step": "3"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.List.v9:{\"idList\": \"99\"}": {
+  "reply": {
+   "data": {
+    "cameras": []
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "idList": "99",
+   "method": "List",
+   "version": 9
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.Status.OneTime.v1:{\"id_list\": \"3,4\"}": {
+  "reply": {
+   "data": {
+    "CamStatus": "[3 2 3 1 50 0 0 0],[4 2 1 1 50 0 0 0]"
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Status",
+   "id_list": "3,4",
+   "method": "OneTime",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Camera.Status.OneTime.v1:{\"id_list\": \"99\"}": {
+  "reply": {
+   "data": {
+    "CamStatus": "[99 6 0 0 50 0 0 0]"
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera.Status",
+   "id_list": "99",
+   "method": "OneTime",
+   "version": 1
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Event.List.v5:{\"cameraIds\": \"4\", \"limit\": 3, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796190650066,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128774,
+      "eventSize": 1352,
+      "event_size_bytes": 1417674752,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 5253,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128774,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128774",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796190650,
+      "start_time_msec": 1796190650066,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796191180,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387198,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188850001,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128772,
+      "eventSize": 3200,
+      "event_size_bytes": 3355443200,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16865,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128772,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128772",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188850,
+      "start_time_msec": 1796188850001,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190650,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387196,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796187050058,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128770,
+      "eventSize": 3480,
+      "event_size_bytes": 3649044480,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16836,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128770,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128770",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796187050,
+      "start_time_msec": 1796187050058,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796188850,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387190,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796191180",
+    "total": 5
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Event",
+   "cameraIds": "4",
+   "limit": 3,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "3"
+ },
+ "spectator:SYNO.SurveillanceStation.Event.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796190650066,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128774,
+      "eventSize": 1328,
+      "event_size_bytes": 1392508928,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 5154,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128774,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128774",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796190650,
+      "start_time_msec": 1796190650066,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796191170,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387198,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796190297680,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128773,
+      "eventSize": 64,
+      "event_size_bytes": 67108864,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 12380,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128773,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-234456-1796190296689-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-234456-1796190296689-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128773",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796190296,
+      "start_time_msec": 1796190296689,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796191170,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387195,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188850001,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128772,
+      "eventSize": 3200,
+      "event_size_bytes": 3355443200,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16865,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128772,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128772",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188850,
+      "start_time_msec": 1796188850001,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190650,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387196,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188497366,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128771,
+      "eventSize": 104,
+      "event_size_bytes": 109051904,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 22077,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128771,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-231456-1796188496226-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-231456-1796188496226-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128771",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188496,
+      "start_time_msec": 1796188496226,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190296,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387193,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796187050058,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128770,
+      "eventSize": 3480,
+      "event_size_bytes": 3649044480,
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16836,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128770,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128770",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796187050,
+      "start_time_msec": 1796187050058,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796188850,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387190,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796191176",
+    "total": 1450
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Event",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.HomeMode.GetInfo.v1": {
+  "reply": {
+   "data": {
+    "actrule_on": false,
+    "actrules": "-1",
+    "cameras": "-1",
+    "custom1_det": 1,
+    "custom1_det_arr": [
+     1,
+     0
+    ],
+    "custom1_dev_event_attr": "0000000000000",
+    "custom1_di": 1,
+    "custom2_det": 1,
+    "custom2_det_arr": [
+     1,
+     0
+    ],
+    "custom2_dev_event_attr": "0000000000000",
+    "custom2_di": 1,
+    "dual_rec_off": false,
+    "geo_delay_time": 60,
+    "geo_lat": 0,
+    "geo_lng": 0,
+    "geo_radius": 100,
+    "io_modules": "-1",
+    "last_update_time": 1793638804474778,
+    "mode_schedule": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "mode_schedule_next_time": -1,
+    "mode_schedule_on": true,
+    "notify_event_list": [
+     {
+      "eventGroupType": 2,
+      "eventType": 3,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 4,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 5,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 7,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 10,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 11,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 12,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 14,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 15,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 22,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 23,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 24,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 25,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 26,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 6,
+      "eventType": 27,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 28,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 29,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 32,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 35,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 36,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 37,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 38,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 39,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 40,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 41,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 42,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 43,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 8,
+      "eventType": 44,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 45,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 62,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 63,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 64,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 65,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 66,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 82,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 13,
+      "eventType": 83,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 90,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 1,
+      "eventType": 102,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 106,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 107,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 14,
+      "eventType": 108,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 109,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 110,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 111,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 112,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 113,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 114,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 115,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 116,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 117,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 118,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 119,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 120,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 121,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 122,
+      "filter": 5
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 123,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 124,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 125,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 126,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 127,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 128,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 129,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 130,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 131,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 132,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 133,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 134,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 135,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 2,
+      "eventType": 136,
+      "filter": 0
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 137,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 138,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 139,
+      "filter": 1
+     },
+     {
+      "eventGroupType": 15,
+      "eventType": 140,
+      "filter": 1
+     }
+    ],
+    "notify_on": true,
+    "on": true,
+    "onetime_disable_on": false,
+    "onetime_disable_time": 0,
+    "onetime_enable_on": false,
+    "onetime_enable_time": 0,
+    "reason": 1,
+    "rec_sch_custom_det_app_list": [
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     },
+     {
+      "custom1_app_det": 0,
+      "custom2_app_det": 0
+     }
+    ],
+    "rec_schedule": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    "rec_schedule_on": true,
+    "stream_profile": "1,1,1,1,1,1,0",
+    "streaming_on": false,
+    "wifi_ssid": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.HomeMode",
+   "method": "GetInfo",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Info.GetInfo.v8": {
+  "reply": {
+   "data": {
+    "CMSMinVersion": "9.3.0-12143",
+    "DSModelName": "DS1618+",
+    "SvsClientMinVersion": "2.1.3-2474",
+    "VS360HDLoginMinVersion": "5.0.1-6253",
+    "VS960HDMinVersion": "3.0.1-3254",
+    "cameraNumber": 2,
+    "defaultWallpaperCount": 2,
+    "enableVideoRelay": false,
+    "hostname": "NAS01",
+    "inaAdvancedPriv": 9041569974669265248,
+    "isBeta": false,
+    "isLicenseEnough": 1,
+    "is_beta": false,
+    "liscenseNumber": 2,
+    "maxCameraSupport": 40,
+    "maxlanport": "8",
+    "path": "/webman/3rdparty/SurveillanceStation/",
+    "pluginHelperVersion": "",
+    "productName": "DiskStation",
+    "remindQuickconnectTunnel": true,
+    "reportURL": "deprecated",
+    "serial": "FAKE000000003",
+    "serviceVolSize": 37522.56000137329,
+    "strInaAdvancedPriv": "00000110100100111111111111101011001111111101100001011110101111111111111111110011",
+    "timezone": "Central",
+    "timezoneTZDB": "Canada/Central",
+    "uid": 1027,
+    "unique": "synology_denverton_1618+",
+    "userPriv": 4,
+    "version": {
+     "build": "12143",
+     "major": "9",
+     "minor": "3",
+     "small": "0"
+    },
+    "webPluginVersion": ""
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Info",
+   "method": "GetInfo",
+   "version": 8
+  },
+  "step": "1"
+ },
+ "spectator:SYNO.SurveillanceStation.License.Load.v1": {
+  "reply": {
+   "data": {
+    "blCMSLosthost": true,
+    "keyPostponedCnt": 0,
+    "key_max": 40,
+    "key_total": 2,
+    "key_used": 2,
+    "license_num": 1,
+    "localAcsCnt": 0,
+    "localCamCnt": 2,
+    "localIOCnt": 0,
+    "localKeyTotal": 2,
+    "localSpeakerCnt": 0,
+    "localTransCnt": 0,
+    "slaveDsCnt": 0,
+    "success": true
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.License.Load.v2": {
+  "reply": {
+   "error": {
+    "code": 103
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.License",
+   "method": "Load",
+   "version": 2
+  },
+  "step": "1"
+ },
+ "spectator:SYNO.SurveillanceStation.Log.List.v3:{\"limit\": 5, \"start\": 0}": {
+  "reply": {
+   "data": {
+    "log": [
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 1] connection was restored.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8857,
+      "item_id": 3,
+      "logGrp": 2,
+      "logLevel": 321913533,
+      "time": "2026/12/01 23:50:08",
+      "type": 1,
+      "update_time": 1796190613,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 1] is disconnected and trying to reconnect.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8856,
+      "item_id": 3,
+      "logGrp": 2,
+      "logLevel": 321913532,
+      "time": "2026/12/01 23:49:49",
+      "type": 2,
+      "update_time": 1796190611,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 1] connection was restored.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8855,
+      "item_id": 3,
+      "logGrp": 2,
+      "logLevel": 321913533,
+      "time": "2026/12/01 23:34:17",
+      "type": 1,
+      "update_time": 1796189662,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 1] is disconnected and trying to reconnect.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8854,
+      "item_id": 3,
+      "logGrp": 2,
+      "logLevel": 321913532,
+      "time": "2026/12/01 23:34:00",
+      "type": 2,
+      "update_time": 1796189660,
+      "user_name": "SYSTEM"
+     },
+     {
+      "blRecDetail": false,
+      "desc": "Camera [Camera 1] connection was restored.",
+      "detail_id": 0,
+      "dsId": 0,
+      "id": 8853,
+      "item_id": 3,
+      "logGrp": 2,
+      "logLevel": 321913533,
+      "time": "2026/12/01 23:25:27",
+      "type": 1,
+      "update_time": 1796189132,
+      "user_name": "SYSTEM"
+     }
+    ],
+    "recCntData": null,
+    "success": true,
+    "timestamp": "1796191176",
+    "total": 7179
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Log",
+   "limit": 5,
+   "method": "List",
+   "start": 0,
+   "version": 3
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 3}": {
+  "reply": {
+   "data": {
+    "cameraId": 3,
+    "homeBindPosition": -1,
+    "offset": 0,
+    "presets": [
+     {
+      "blFromCamera": false,
+      "id": 4,
+      "name": "Preset 01",
+      "position": -1,
+      "speed": 3,
+      "type": 1
+     }
+    ],
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "ListPreset",
+   "version": 6
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796185079688,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128767,
+      "eventSize": 192,
+      "event_size_bytes": 201326592,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 1015,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128767,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128767",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796185079,
+      "start_time_msec": 1796185079688,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796185189,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387176,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796191328",
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "fromTime": 1796185000,
+   "limit": 50,
+   "method": "List",
+   "offset": 0,
+   "toTime": 1796185200,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"limit\": 1, \"offset\": 1}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188850001,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128772,
+      "eventSize": 3200,
+      "event_size_bytes": 3355443200,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16865,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128772,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128772",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188850,
+      "start_time_msec": 1796188850001,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190650,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387196,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 1,
+    "timestamp": "1796191328",
+    "total": 5
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "limit": 1,
+   "method": "List",
+   "offset": 1,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"99\", \"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [],
+    "offset": 0,
+    "timestamp": "1796191329",
+    "total": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "99",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "events": [
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796190650066,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128774,
+      "eventSize": 1328,
+      "event_size_bytes": 1392508928,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 5154,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128774,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128774",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796190650,
+      "start_time_msec": 1796190650066,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796191170,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387198,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796190297680,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128773,
+      "eventSize": 64,
+      "event_size_bytes": 67108864,
+      "filePrefix": "Camera 1",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 12380,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128773,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": false,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-234456-1796190296689-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-234456-1796190296689-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128773",
+      "recording": true,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796190296,
+      "start_time_msec": 1796190296689,
+      "status": 1,
+      "status_flags": 0,
+      "stopTime": 1796191170,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387195,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188850001,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128772,
+      "eventSize": 3200,
+      "event_size_bytes": 3355443200,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16865,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128772,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128772",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188850,
+      "start_time_msec": 1796188850001,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190650,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387196,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 1",
+      "audioCodec": "PCMU",
+      "audio_format": "PCMU",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796188497366,
+      "cameraId": 3,
+      "camera_name": "Camera 1",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128771,
+      "eventSize": 104,
+      "event_size_bytes": 109051904,
+      "filePrefix": "Camera 1",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 1",
+      "for_rotation_only": false,
+      "frameCount": 22077,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128771,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 1-20261201-231456-1796188496226-7.mp4",
+      "path": "20261201PM/Camera 1-20261201-231456-1796188496226-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128771",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796188496,
+      "start_time_msec": 1796188496226,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796190296,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       1,
+       0
+      ],
+      "update_time": 387193,
+      "videoCodec": "H.264",
+      "video_display_type": 0,
+      "video_type": 3,
+      "volume": 50
+     },
+     {
+      "archId": 0,
+      "archived": false,
+      "archived_folder": "Camera 2",
+      "audioCodec": "",
+      "audio_format": "",
+      "blG726LE": false,
+      "blSetPrefix": false,
+      "bookmark": null,
+      "bookmarkCount": 0,
+      "c2_event": false,
+      "camIdOnRecServer": 0,
+      "cam_side_end_time_msec": 0,
+      "cam_side_start_time_msec": 1796187050058,
+      "cameraId": 4,
+      "camera_name": "Camera 2",
+      "cause": 0,
+      "closing": false,
+      "comment": "",
+      "commentOnHost": "",
+      "customLabel": 0,
+      "customLabelOnHost": 0,
+      "deleted": false,
+      "dsId": 0,
+      "dual_rec_mode": 0,
+      "encrypt_key_id": 0,
+      "eventId": 128770,
+      "eventSize": 3480,
+      "event_size_bytes": 3649044480,
+      "filePrefix": "Camera 2",
+      "fisheyeParam": {},
+      "fisheye_origin_view": false,
+      "fisheye_type": {},
+      "folder": "/volume1/surveillance/Camera 2",
+      "for_rotation_only": false,
+      "frameCount": 16836,
+      "has_patch_edge": false,
+      "hybrid_event": false,
+      "id": 128770,
+      "idOnRecServer": 0,
+      "imgHeight": 720,
+      "imgWidth": 1280,
+      "is_complete": true,
+      "markAsDel": false,
+      "mode": 5,
+      "mountId": 0,
+      "mountSrcDsId": 0,
+      "mount_type": 0,
+      "mute": false,
+      "name": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "path": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "profile_types": 7,
+      "reason": 0,
+      "rec_group": 0,
+      "recordId": "0_128770",
+      "recording": false,
+      "resoH": 720,
+      "resoW": 1280,
+      "startTime": 1796187050,
+      "start_time_msec": 1796187050058,
+      "status": 0,
+      "status_flags": 0,
+      "stopTime": 1796188850,
+      "systemLabel": 0,
+      "systemLabelAttr": {},
+      "trigger_label": [
+       257,
+       0
+      ],
+      "update_time": 387190,
+      "videoCodec": "MJPEG",
+      "video_display_type": 0,
+      "video_type": 1,
+      "volume": 50
+     }
+    ],
+    "offset": 0,
+    "timestamp": "1796191176",
+    "total": 1450
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v6:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-221759-1796185079688-7.mp4",
+      "height": 720,
+      "id": 128767,
+      "locked": false,
+      "sizeByte": 192,
+      "videoCodec": 1,
+      "width": 1280
+     }
+    ],
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "fromTime": 1796185000,
+   "limit": 50,
+   "method": "List",
+   "offset": 0,
+   "toTime": 1796185200,
+   "version": 6
+  },
+  "step": "4"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v6:{\"cameraIds\": \"4\", \"limit\": 3, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "height": 720,
+      "id": 128774,
+      "locked": false,
+      "sizeByte": 1352,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "height": 720,
+      "id": 128772,
+      "locked": false,
+      "sizeByte": 3200,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "height": 720,
+      "id": 128770,
+      "locked": false,
+      "sizeByte": 3480,
+      "videoCodec": 1,
+      "width": 1280
+     }
+    ],
+    "total": 5
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "cameraIds": "4",
+   "limit": 3,
+   "method": "List",
+   "offset": 0,
+   "version": 6
+  },
+  "step": "3"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.List.v6:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "data": {
+    "dsId": 0,
+    "recordings": [
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-235050-1796190650066-7.mp4",
+      "height": 720,
+      "id": 128774,
+      "locked": false,
+      "sizeByte": 1328,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 3,
+      "cameraName": "Camera 1",
+      "filePath": "20261201PM/Camera 1-20261201-234456-1796190296689-7.mp4",
+      "height": 720,
+      "id": 128773,
+      "locked": false,
+      "sizeByte": 64,
+      "videoCodec": 3,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-232050-1796188850001-7.mp4",
+      "height": 720,
+      "id": 128772,
+      "locked": false,
+      "sizeByte": 3200,
+      "videoCodec": 1,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 3,
+      "cameraName": "Camera 1",
+      "filePath": "20261201PM/Camera 1-20261201-231456-1796188496226-7.mp4",
+      "height": 720,
+      "id": 128771,
+      "locked": false,
+      "sizeByte": 104,
+      "videoCodec": 3,
+      "width": 1280
+     },
+     {
+      "audioCodec": 0,
+      "cameraId": 4,
+      "cameraName": "Camera 2",
+      "filePath": "20261201PM/Camera 2-20261201-225050-1796187050058-7.mp4",
+      "height": 720,
+      "id": 128770,
+      "locked": false,
+      "sizeByte": 3480,
+      "videoCodec": 1,
+      "width": 1280
+     }
+    ],
+    "total": 1450
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 6
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 3, \"start\": 0}": {
+  "reply": {
+   "data": {
+    "auInfo": {
+     "cms": null,
+     "deleteByRecordId": {
+      "data": []
+     },
+     "serverAction": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "timestamp": 1460315041,
+     "volumeAction": null
+    },
+    "data": [
+     {
+      "byteSize": 706615,
+      "camId": 4,
+      "camName": "Camera 2",
+      "createdTm": 1796185581,
+      "displayTm": 1796185581,
+      "fileName": "Camera 2-20261201-2226217952-Cam-4-Type-0.jpg",
+      "height": 720,
+      "id": 3,
+      "imageData": "",
+      "lastModifiedTm": 1796185581,
+      "locked": false,
+      "markAsDel": false,
+      "modifiedCnt": 0,
+      "recordId": "0_3",
+      "type": 0,
+      "update_time": 1796185583,
+      "videoTm": 1796185581,
+      "width": 1280
+     }
+    ],
+    "recCntData": {
+     "recCnt": {
+      "date": {
+       "-1": 1,
+       "2026/12/02": {
+        "-1": 1,
+        "am": 1,
+        "pm": 0
+       }
+      }
+     },
+     "total": 1
+    },
+    "timestamp": "1796191177",
+    "total": 1
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.SnapShot",
+   "imgSize": 0,
+   "limit": 3,
+   "method": "List",
+   "start": 0,
+   "version": 1
+  },
+  "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1": {
+  "reply": {
+   "data": {
+    "cameras": [
+     {
+      "camId": 3,
+      "dsId": 0,
+      "dsName": "Local host",
+      "ip": "192.0.2.13",
+      "mac": "FAKE0000000000001",
+      "model": "DCS-5029L",
+      "name": "Camera 1",
+      "status": "Normal",
+      "statusId": 1,
+      "vendor": "D-Link"
+     },
+     {
+      "camId": 4,
+      "dsId": 0,
+      "dsName": "Local host",
+      "ip": "192.0.2.14",
+      "mac": "FAKE02",
+      "model": "Define",
+      "name": "Camera 2",
+      "status": "Normal",
+      "statusId": 1,
+      "vendor": "User"
+     }
+    ],
+    "total": 2
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.ThirdParty.Camera",
+   "method": "List",
+   "version": 1
+  },
+  "step": "3"
+ }
+}

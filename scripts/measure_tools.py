@@ -51,6 +51,7 @@ modules:
   downloadstation: {enabled: true, permission: write}
   photos: {enabled: true, permission: write}
   storage: {enabled: true}
+  surveillance: {enabled: true}
 """
 
 

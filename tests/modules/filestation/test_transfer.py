@@ -2152,6 +2152,7 @@ class TestLocalPathsShown:
             # written (an f-string, a `path_list` item), not under another loop name.
             "core/local_paths.py": {"value", "path", "refused", "resolved", "entry", "r"},
             "modules/downloadstation/tasks.py": {"torrent_file_path", "path", "raw"},
+            "modules/surveillance/cameras.py": {"dest", "dest_folder", "local_dir"},
             "server.py": {"r", "root"},
         }
         allowed: set[tuple[str, str, str]] = set()
