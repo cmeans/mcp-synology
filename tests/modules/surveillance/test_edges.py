@@ -1673,7 +1673,11 @@ class TestQaRound1:
 
     @pytest.mark.parametrize(
         ("user", "desc", "secret"),
-        [("pin", "=4321 set", "4321"), ("session", ": abc123 started", "abc123")],
+        [
+            ("pin", "=4321 set", "4321"),
+            ("session", ": abc123 started", "abc123"),
+            ("pwd=", "a*b", "*"),
+        ],
     )
     def test_a_log_keyword_cant_find_what_the_user_column_masks(
         self, user: str, desc: str, secret: str
