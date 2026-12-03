@@ -1163,6 +1163,57 @@ class TestRound19:
         assert len(replay.calls("Log", "List")) == 2
 
 
+class TestRound20:
+    """Pre-QA round 20 on the module PR."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            'user=admin password="SEKRITQ1"',
+            "pwd='SEKRITQ2'",
+            'http://192.0.2.5/video.cgi?user=admin&pwd="SEKRITQ3"',
+            "?user=admin&p%61ss=SEKRITQ4",
+            'cfg pwd="SEKRITQ5"',
+        ],
+    )
+    async def test_quoted_and_encoded_credentials_in_a_log_line(self, text: str) -> None:
+        def log(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Log", "method": "List"},
+                ok({"log": [{"id": 1, "time": "2026/11/01 01:00:00", "type": 1, "desc": text}],
+                    "total": 1}),
+            )  # fmt: skip
+
+        shown, _ = await run(list_surveillance_logs, setup=log)
+        assert "SEKRITQ" not in shown
+        assert '***"' not in shown and "***'" not in shown
+
+    async def test_home_mode_plans_show_with_the_schedules_off(self) -> None:
+        def home(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"]["mode_schedule_on"] = False
+            reply["data"]["rec_schedule_on"] = False
+            reply["data"]["mode_schedule_next_time"] = 1796185250
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=home)
+        assert "Next switch" in text and "2026" in text
+        assert text.count("Plan") >= 2
+
+    @pytest.mark.parametrize("when", ["2026-11-01T01:00:00Z"])
+    async def test_start_equal_to_end_is_accepted(self, when: str) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [], "total": 0})
+            )
+
+        await run(list_recordings, start=when, end=when, setup=answer)
+        await run(
+            list_surveillance_logs, start="2026-11-01T01:00:00", end="2026-11-01T01:00:00",
+            setup=_log(["2026/11/01 01:00:00"]),
+        )  # fmt: skip
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

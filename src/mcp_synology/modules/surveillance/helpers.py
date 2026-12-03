@@ -16,6 +16,7 @@ import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
+from urllib.parse import unquote
 
 import httpx
 
@@ -127,14 +128,20 @@ _TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
 # costs at most 32 steps a letter (pre-QA r16); no lookbehind, which missed a URL right after a
 # digit or `-` (`1rtsp://…?pushServiceKey=`, pre-QA r17).
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
-_REPLY_ITEM = re.compile(r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)=([^\s&#;,)\]'\"]*)")
+_REPLY_ITEM = re.compile(
+    r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)="
+    r"(\"[^\"]*\"|'[^']*'|[^\s&#;,)\]'\"]*)"  # a quoted value whole (pre-QA r20)
+)
+# What a pass leaves when a value was quoted: `pwd=***"x"` (a URL ends at the quote).
+_MASKED_THEN_QUOTED = re.compile(r"=\*\*\*(\"[^\"]*\"|'[^']*')")
 
 
 _Handler = TypeVar("_Handler", bound=Callable[..., Awaitable[str]])
 
 
 def _fold(key: object) -> str:
-    return str(key).lower().replace("_", "").replace("-", "")
+    # Percent-decoded first: `p%61ss` is `pass` (pre-QA r20).
+    return unquote(str(key)).lower().replace("_", "").replace("-", "")
 
 
 def _credential_term(name: str) -> bool:
@@ -171,7 +178,7 @@ def mask_reply(text: str) -> str:
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    return _REPLY_ITEM.sub(
+    text = _REPLY_ITEM.sub(
         # A value already masked (`***`, `***/a.mp4`) keeps its tail (pre-QA r15).
         lambda m: (
             m[0]
@@ -180,6 +187,7 @@ def mask_reply(text: str) -> str:
         ),
         text,
     )
+    return _MASKED_THEN_QUOTED.sub("=***", text)
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).

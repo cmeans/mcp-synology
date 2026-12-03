@@ -155,9 +155,9 @@ async def get_home_mode(client: DsmClient) -> str:
     nxt = home.get("mode_schedule_next_time")
     sched_on = home.get("mode_schedule_on")
     pairs.append(("Schedule", _on_off(sched_on)))
-    if sched_on:
-        pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
-        pairs.append(("  Next switch", _next_switch(nxt)))
+    # Shown whether the schedule is on or off: every field DSM sends is (spec; pre-QA r20).
+    pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
+    pairs.append(("  Next switch", _next_switch(nxt)))
     for which in ("enable", "disable"):
         if f"onetime_{which}_on" in home:
             pairs.append(
@@ -168,8 +168,7 @@ async def get_home_mode(client: DsmClient) -> str:
             )
     pairs.append(("While on", ""))
     pairs.append(("  Own recording schedule", _on_off(home.get("rec_schedule_on"))))
-    if home.get("rec_schedule_on"):
-        pairs += schedule_pairs("    Plan", home.get("rec_schedule"), RECORD_TYPES, indent="      ")
+    pairs += schedule_pairs("    Plan", home.get("rec_schedule"), RECORD_TYPES, indent="      ")
     pairs.append(("  Notifications", _on_off(home.get("notify_on"))))
     events = home.get("notify_event_list")
     if isinstance(events, list):
