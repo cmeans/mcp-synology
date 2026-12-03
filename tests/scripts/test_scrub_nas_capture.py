@@ -1919,6 +1919,15 @@ def test_an_unrecognized_names_key_never_shows_a_license_key(sc: ModuleType) -> 
             )
         }
     )
+    short = {
+        "admin:SYNO.SurveillanceStation.Foo.List.v1": _ss(
+            "Foo", "List", {"name_AB12": "Garage Bob"}
+        )
+    }
+    assert [p for p in sc.check(short, secrets={"AB12"}, locate=True) if "unrecognized" in p] == [
+        "unrecognized name name_<license key>=Garage Bob"
+        " (in admin:SYNO.SurveillanceStation.Foo.List.v1, a key)"
+    ]
     lines = [p for p in sc.check(data, secrets={LICENSE}, locate=True) if "unrecognized" in p]
     assert lines == [
         "unrecognized name name_<license key>=Garage Bob"
@@ -1989,7 +1998,7 @@ def test_a_license_key_of_eight_characters_is_looked_for_inside_a_word(
     assert bool(sc.check(data, {key}, secrets={key})) is reported
 
 
-def test_masking_a_short_license_key_leaves_the_line_readable(sc: ModuleType) -> None:
+def test_license_keys_are_masked_in_one_pass(sc: ModuleType) -> None:
     """pre-QA r22: each key was replaced as plain text, one after another, so a key like
     `key` garbled every line and a mask's own words."""
     line = "real value left: key (in admin:SYNO.X.v1, key key)"
@@ -1998,6 +2007,8 @@ def test_masking_a_short_license_key_leaves_the_line_readable(sc: ModuleType) ->
     )
     assert sc.mask_license_keys(f"a{LICENSE}b", {LICENSE}) == "a<license key>b"
     assert sc.mask_license_keys("keyword key", {"key"}) == "keyword <license key>"
+    # A key that starts another is masked after it, never in its tail.
+    assert sc.mask_license_keys("ABCD1234EFGH", {"ABCD1234", "ABCD1234EFGH"}) == "<license key>"
 
 
 def test_a_refusal_never_prints_a_license_key(

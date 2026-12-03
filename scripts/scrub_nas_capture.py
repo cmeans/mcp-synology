@@ -152,7 +152,10 @@ KEPT_USERS = {"SYSTEM", "admin"}
 # A capture label is <account>:<api>...: captures are labeled by role, never by login name.
 LABEL_ROLES = {"admin", "user"}
 # A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
-# host is never read as an email address's domain.
+# host isn't read as an email address's domain, except after an email that ran into the URL's
+# scheme (`jane@web.de://bob@cam.example.net/`): the first pass then fakes the login as an
+# email, host and all. Nothing is left, but the host reads `example.com`. Two emails joined
+# with no separator (`a@x.de-b@y.com`) leave the second: the first one's end is no left edge.
 # A login runs to the last @ before the host (a password may hold an @, a /, a ://, a
 # space, a quote or a backslash: all malformed unless percent-encoded, but a hand-typed
 # camera URL can have them). It can't hold a ? (the query, where an email address would
