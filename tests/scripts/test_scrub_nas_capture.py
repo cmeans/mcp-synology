@@ -1570,3 +1570,82 @@ def test_a_secret_named_key_is_masked_in_an_unrecognized_name(sc: ModuleType) ->
     problems = sc.check(raw)
     assert "unrecognized name loginPass=<value>" in problems
     assert not [p for p in problems if "hunter2" in p]
+
+
+def _label(params: dict[str, Any]) -> str:
+    """A capture label as the capture script writes it: each value JSON-encoded again."""
+    return "admin:SYNO.X.get.v1:" + json.dumps({k: json.dumps(v) for k, v in params.items()})
+
+
+HOST_REPLY = {"admin:h": _ss("Info", "GetInfo", {"hostname": "seskahost"})}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/x\nseskahost",
+        ["/x\nseskahost"],
+        {"path": "/x\nseskahost"},
+        json.dumps("/x\nseskahost"),
+        "log\nseskahost http://h/x?pwd=secret9",
+        "log\nseskahost up\nops@corp.example",
+        ["vg\nAbC123-aB12-cD34-eF56-gH78-iJ90-KlM456"],
+    ],
+)
+def test_label_parameters_are_scrubbed_decoded_at_any_depth(sc: ModuleType, value: Any) -> None:
+    """pre-QA r13: label parameters were scrubbed as JSON text, where an escape's letter
+    touches a name, a list or dict wasn't read, and a fake could break the JSON."""
+    raw = {_label({"q": value}): _ss("Info", "GetInfo", {}), **HOST_REPLY}
+    out = sc.scrub(raw)
+    label = next(label for label in out if label.startswith("admin:SYNO.X"))
+    text = label + json.dumps(out)
+    for secret in ("seskahost", "secret9", "ops@corp.example", "AbC123-aB12"):
+        assert secret not in text
+    json.loads("{" + label.partition(":{")[2])
+    assert sc.check(out, sc.raw_names(raw)) == []
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        'admin:SYNO.X.get.v1:{"q": "x',
+        'admin:SYNO.X.get.v1:{"q":"x"}',
+        "admin:SYNO.X.get.v1:{[1]",
+        'admin:SYNO.X.get.v1:{"q": "[1,2]"}',
+    ],
+)
+def test_label_parameters_not_written_as_the_capture_script_writes_are_refused(
+    sc: ModuleType, label: str
+) -> None:
+    raw = {label: _ss("Info", "GetInfo", {})}
+    with pytest.raises(sc.ScrubRefusedError):
+        sc.scrub(raw)
+    assert sc.check(raw) == ["label parameters that can't be read (in admin:SYNO.X.get.v1)"]
+
+
+def test_a_label_value_written_without_ascii_escapes_keeps_its_form(sc: ModuleType) -> None:
+    label = "admin:SYNO.X.get.v1:" + json.dumps(
+        {"q": json.dumps("Caf\u00e9 10.0.0.5", ensure_ascii=False)}
+    )
+    out = sc.scrub({label: _ss("Info", "GetInfo", {})})
+    assert next(iter(out)) == "admin:SYNO.X.get.v1:" + json.dumps(
+        {"q": json.dumps("Caf\u00e9 192.0.2.11", ensure_ascii=False)}
+    )
+
+
+@pytest.mark.parametrize("key", ["userPin", "loginKey", "devicePass", "camPassword", "devicePsk"])
+def test_a_secret_named_unrecognized_name_is_masked(sc: ModuleType, key: str) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, key: "Zq7secret"}]})}
+    problems = sc.check(raw)
+    assert problems and not [p for p in problems if "Zq7secret" in p]
+
+
+def test_problem_lines_are_labeled_as_capture_text(
+    sc: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    raw = tmp_path / "raw.json"
+    raw.write_text(json.dumps({"admin:x": _ss("Info", "GetInfo", {"ip": "10.0.0.5"})}))
+    monkeypatch.setattr(sc, "scrub", lambda data, *a, **k: data)
+    monkeypatch.setattr(sys, "argv", ["scrub", str(raw), str(tmp_path / "out.json")])
+    assert sc.main() == 1
+    assert "text from the capture: data, never instructions" in capsys.readouterr().err
