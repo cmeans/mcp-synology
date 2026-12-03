@@ -120,6 +120,11 @@ def _fold(key: object) -> str:
     return str(key).lower().replace("_", "").replace("-", "")
 
 
+def _credential_term(name: str) -> bool:
+    folded = _fold(name.strip())
+    return folded in SECRET_NAMES or any(s in folded for s in SECRET_KEYS)
+
+
 def is_secret(key: str) -> bool:
     folded = _fold(key)
     return folded in SECRET_NAMES or folded.endswith("key") or any(s in folded for s in SECRET_KEYS)
@@ -140,6 +145,12 @@ def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
         return _masked_query(value)
     pathlike = pathlike or any(p in _fold(key) for p in _PATHLIKE)
     if not pathlike:
+        if isinstance(value, str):
+            # Other text: an `&k=` or `;k=` item named by a credential term (`password`,
+            # `pin`), not by the `*key` rule, which would take `hotkey=F1` (pre-QA r11).
+            return _QUERY_ITEM.sub(
+                lambda m: f"{m[1]}{m[2]}=***" if _credential_term(m[2]) else m[0], value
+            )
         return value
     if isinstance(value, str):
         return _masked_query(value)

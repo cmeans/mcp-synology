@@ -175,7 +175,7 @@ async def list_surveillance_logs(
                     break
         page_end = page_start + len(entries)
         if not new_in_page and len(found) < limit:
-            # DSM sent only entries this call already read: reading on would repeat them
+            # DSM sent only entries this call already read: reading on may only repeat them
             # up to MAX_READ (pre-QA r9).
             repeated = True
             break

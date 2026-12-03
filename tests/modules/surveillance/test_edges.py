@@ -782,6 +782,48 @@ class TestRound10:
         assert "restart mcp-synology" in error["suggestion"]
 
 
+class TestRound11:
+    """Pre-QA round 11 on the module PR."""
+
+    def test_credential_items_in_other_text(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import other_fields
+
+        pairs = dict(other_fields({
+            "streamOpt": "host/live;user=admin;password=hunter2",
+            "rtspOpt": "user=admin&password=hunter2",
+            "lock": "a; pin =1234",
+            "note": "Front door; hotkey=F1",
+        }, set()))  # fmt: skip
+        assert "hunter2" not in pairs["streamOpt"] and "user=admin" in pairs["streamOpt"]
+        assert "hunter2" not in pairs["rtspOpt"]
+        assert "1234" not in pairs["lock"]
+        assert pairs["note"] == "Front door; hotkey=F1"
+
+    def test_a_path_fields_items_without_a_question_mark(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import other_fields
+
+        pairs = dict(other_fields(
+            {"stream9": {"path": "/live;user=a;secretkey=hunter3"},
+             "streamPath": "/live;apikey=hunter4"},
+            set(),
+        ))  # fmt: skip
+        assert "hunter3" not in pairs["stream9"]
+        assert "hunter4" not in pairs["streamPath"]
+
+    def test_a_long_multibyte_camera_name_falls_back(self) -> None:
+        name = image_name("é" * 120, 4, "20261202T042050Z")
+        assert name.startswith("camera-4-")
+
+    async def test_a_boolean_privilege_isnt_no_profile(self) -> None:
+        def odd(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, err(105))
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, ok({"userPriv": False}))
+
+        error, _ = await run_error(list_recordings, setup=odd)
+        assert "no Surveillance Station privilege profile" not in error["message"]
+        assert "privilege profile doesn't allow it" in error["message"]
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
