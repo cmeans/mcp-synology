@@ -90,7 +90,8 @@ any fixture that names a real Synology model without it. ``check()`` (used by
 ``tests/scripts/test_scrub_nas_capture.py`` on every real-NAS fixture) fails on anything
 that still looks real. Given the raw names (``raw_names()``), it also reports any of them
 left as a whole word, and one whose JSON form is escaped (non-ASCII, a quote, a backslash)
-anywhere in the file's JSON text, even inside a longer word; given the raw camera names,
+anywhere in the file's JSON text, even inside a longer word, as is a license key of eight
+characters or more; given the raw camera names,
 any camera name of four characters or more left anywhere in a value, even inside a longer
 word (``GarageCam``, which scrub leaves), so such a file isn't written. An account name
 inside a longer word (``jdoe2``, and ``jdoe-laptop`` or ``user_jdoe_x``: ``-`` and ``_``
@@ -168,10 +169,12 @@ def _login_pattern(char: str) -> re.Pattern[str]:
         rf"(?P<login>(?:{_NOT_NEXT_URL}{char}){{1,256}})"
         r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
         r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
-        # Its domain ends at a non-letter, or where a URL's scheme starts (an address glued to
-        # one: `bob@mail.comrtsp://bob:pw@cam` would otherwise take the scheme and leave the
-        # login).
-        r"(?:(?![A-Za-z0-9])(?!://)|(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://))"
+        # Its domain ends at a non-letter. Before `://` it gives back letters until a scheme
+        # can start after it (`bob@mail.comrtsp://bob:pw@cam` becomes
+        # `user@example.comp://fakeuser:fakepass@cam`: the login is still matched), or keeps a
+        # two-letter top-level domain it can't shorten (`jane@web.de://`).
+        r"(?:(?![A-Za-z0-9])(?!://)|(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://)"
+        r"|(?<=\.[A-Za-z]{2})(?=://))"
     )
 
 
@@ -212,7 +215,9 @@ def _query_credentials(text: str) -> list[tuple[int, int, int]]:
 
 
 def _fake_credentials(text: str) -> str:
-    text = LOGIN.sub(_fake_login, text)
+    # Twice: an email faked right before `://` (`jane@web.de://bob:pw@cam`) leaves no scheme
+    # for the login after it until the fake gives back its last letter as one.
+    text = LOGIN.sub(_fake_login, LOGIN.sub(_fake_login, text))
     return _splice(text, [(start, end, "FAKE") for _, start, end in _query_credentials(text)])
 
 
@@ -255,6 +260,9 @@ FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov
 WORD = re.compile(r"[^\W\d_]+")
 # A number that could be a phone's or a numeric name, in a field that holds nothing else.
 NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
+# check() looks for a license key this long anywhere, even inside a word; a shorter one
+# only as a whole word (a key like `2024` would match a date).
+LICENSE_ANYWHERE = 8
 # In an unrecognized name, what may hold a password the scrub could not parse.
 MASKED = ("://", "=", "@")
 # check() looks for a camera name this long anywhere in a value, a shorter one only as a
@@ -995,11 +1003,12 @@ def check(
 
     ``real`` adds known private strings (from ``raw_names()`` of the raw file), any
     occurrence of which as a whole word is a problem (one whose JSON form is escaped,
-    anywhere in the JSON text, even inside a longer word). ``cameras`` adds the raw file's camera
+    anywhere in the JSON text, even inside a longer word, as is one of ``secrets`` of
+    ``LICENSE_ANYWHERE`` characters or more). ``cameras`` adds the raw file's camera
     names: one of ``CAMERA_ANYWHERE`` characters or more is a problem anywhere in a value,
     even inside a longer word. With ``locate``, a problem found in text says where: the
     first capture label and key holding it. ``secrets`` (the raw file's license keys,
-    from ``license_keys()``) are never printed: a problem line shows ``<license key>``.
+    from ``license_keys()``) are never printed: any problem line shows ``<license key>``.
     """
     problems: list[str] = []
     # A real value written escaped (non-ASCII, a quote, a backslash) is looked for in the
@@ -1146,7 +1155,7 @@ def check(
                 escaped != value and (escaped in json_text or escaped in text or escaped in strings)
             )
             # A license key outside License replies isn't faked: anywhere, even in a word.
-            or (value in secrets and escaped in json_text)
+            or (value in secrets and len(value) >= LICENSE_ANYWHERE and escaped in json_text)
         ):
             shown = "<license key>" if value in secrets else value
             problems.append(f"real value left: {shown}{where(value)}")
@@ -1161,6 +1170,9 @@ def check(
                 " rename the camera in Surveillance Station and capture again, or, for a"
                 " deleted camera, edit the raw capture by hand)"
             )
+    # A license key is never printed, whatever line or place holds it.
+    for secret in sorted(secrets, key=len, reverse=True):
+        problems = [p.replace(secret, "<license key>") for p in problems]
     return sorted(set(problems))
 
 

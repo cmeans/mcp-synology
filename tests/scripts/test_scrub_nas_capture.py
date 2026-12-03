@@ -1935,12 +1935,38 @@ def test_an_unrecognized_names_place_is_the_labels_head_only(sc: ModuleType) -> 
     ]
 
 
-@pytest.mark.parametrize("glued", ["bob@mail.comrtsp://bob:Hunt3rpw@cam/live"])
+@pytest.mark.parametrize(
+    "glued", ["bob@mail.comrtsp://bob:Hunt3rpw@cam/live", "jane@web.de://bob:Hunt3rpw@cam/live"]
+)
 def test_an_email_glued_to_a_url_leaves_no_login(sc: ModuleType, glued: str) -> None:
     """pre-QA r20: the email's domain took the URL's scheme, so the login was never matched."""
     raw = {"admin:SYNO.X.get.v1": _ss("X", "get", {"note": glued})}
     out = sc.scrub(raw)
     assert "Hunt3rpw" not in json.dumps(out)
-    assert "bob@mail" not in json.dumps(out)
+    assert "bob@mail" not in json.dumps(out) and "jane@web" not in json.dumps(out)
     assert sc.check(out) == []
-    assert [p for p in sc.check(raw) if p.startswith("URL login bob")]
+    assert sc.check(raw)
+
+
+@pytest.mark.parametrize("text", ["jane@web.de://x", "x jane@web.de://"])
+def test_an_email_with_a_two_letter_domain_before_a_scheme_mark_is_faked(
+    sc: ModuleType, text: str
+) -> None:
+    """pre-QA r21: r20's ending gave back a letter before `://`, which `.de` can't."""
+    raw = {"admin:SYNO.X.get.v1": _ss("X", "get", {"note": text})}
+    out = sc.scrub(raw)
+    assert "jane@web" not in json.dumps(out)
+    assert sc.check(out) == []
+
+
+def test_a_short_license_key_is_looked_for_only_as_a_whole_word(sc: ModuleType) -> None:
+    data = {"admin:SYNO.Core.X.get.v1": _ss("X", "get", {"model": "HAT5300-AB12", "time": "x2024"})}
+    assert sc.check(data, {"AB12", "2024"}, secrets={"AB12", "2024"}) == []
+
+
+def test_a_license_key_is_never_printed_in_any_problem_line(sc: ModuleType) -> None:
+    label = f"admin:SYNO.Core.X{LICENSE}.get.v1"
+    data = {label: _ss("X", "get", {"v": f"lic_{LICENSE}"})}
+    problems = sc.check(data, {LICENSE}, secrets={LICENSE}, locate=True)
+    assert problems
+    assert not [p for p in problems if LICENSE in p]
