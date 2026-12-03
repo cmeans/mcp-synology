@@ -150,6 +150,9 @@ _COLON_NAME = re.compile(
 # string methods, never a regex that backtracks: each character is looked at a few times
 # (pre-QA r29: `,a:` repeated was quadratic).
 _WORD = re.compile(r"\S+")
+# Where a URL's scheme starts inside a word: the word is read piece by piece from there, so a
+# login before a URL that has its own (masked) login is read apart from it (pre-QA r34).
+_SCHEME_START = re.compile(r"(?=(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://)")
 _HOST_START = re.compile(r"[\w\[]")
 
 
@@ -243,7 +246,7 @@ def mask_reply(text: str) -> str:
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    text = _WORD.sub(lambda m: _mask_bare_login(m[0]), text)
+    text = _WORD.sub(lambda m: "".join(map(_mask_bare_login, _SCHEME_START.split(m[0]))), text)
     return _mask_items(_mask_items(text), _COLON_NAME)
 
 
@@ -514,7 +517,8 @@ async def cameras_or_refuse(client: DsmClient, operation: str) -> list[dict[str,
 
 def camera_label(cam: dict[str, Any]) -> str:
     # Errors are raised past ``masked``, so a name in one is masked here (pre-QA r13).
-    return mask_reply(f"{cam.get('id')} ({cam.get('newName') or cam.get('name') or '?'})")
+    name = cam.get("newName") or cam.get("name")
+    return mask_reply(f"{text(cam.get('id'))} ({text(name) if name else '?'})")
 
 
 def check_camera_id(operation: str, param: str, value: object) -> int:
@@ -736,6 +740,14 @@ def size(value: object) -> str:
         return str(value)
 
 
+def text(value: object) -> str:
+    """A DSM value in a fixed column: a dict or list as ``value_text`` writes it, credential
+    members left out (a field DSM might send as an object one day, pre-QA r34), '—' for none."""
+    if isinstance(value, (dict, list)):
+        return value_text(value)
+    return "—" if value is None or value == "" else str(value)
+
+
 def value_text(value: object) -> str:
     """Any other field's value, as DSM sent it."""
     if isinstance(value, bool):
@@ -765,7 +777,7 @@ def named(table: dict[int, str], value: object, unknown: str = "status") -> str:
         return table[value]
     if value is None:
         return "—"
-    return f"{unknown} {value}" if unknown else str(value)
+    return f"{unknown} {text(value)}" if unknown else text(value)
 
 
 def codec(value: object) -> str:
@@ -773,16 +785,17 @@ def codec(value: object) -> str:
 
 
 def brand_model(cam: dict[str, Any]) -> str:
-    text = " ".join(str(cam.get(k) or "").strip() for k in ("vendor", "model")).strip()
-    return text or "—"
+    shown = " ".join(text(cam.get(k)).strip() for k in ("vendor", "model") if cam.get(k))
+    return shown.strip() or "—"
 
 
 def address(cam: dict[str, Any]) -> str:
     ip, port = cam.get("ip"), cam.get("port")
     if not ip:
         return "—"
-    host = f"[{ip}]" if ":" in str(ip) else str(ip)  # IPv6 in brackets, as a URL writes it
-    return f"{host}:{port}" if port not in (None, "", 0) else str(ip)
+    ip_text = text(ip)
+    host = f"[{ip_text}]" if ":" in ip_text and isinstance(ip, str) else ip_text  # IPv6, as a URL
+    return f"{host}:{text(port)}" if port not in (None, "", 0) else ip_text
 
 
 def kept(cam: dict[str, Any]) -> str:

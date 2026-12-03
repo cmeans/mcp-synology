@@ -17,6 +17,7 @@ from mcp_synology.modules.surveillance.helpers import (
     refuse_no_profile,
     resolve_cameras,
     size,
+    text,
     user_priv,
     utc,
     value_text,
@@ -57,12 +58,12 @@ def _recording_row(rec: dict[str, Any]) -> list[str]:
     w, h = rec.get("resoW") or rec.get("imgWidth"), rec.get("resoH") or rec.get("imgHeight")
     return [
         value_text(rec.get("id")),
-        str(rec.get("camera_name") or rec.get("cameraId") or "—"),
+        text(rec.get("camera_name") or rec.get("cameraId")),
         utc(start),
         "—" if running else utc(stop),
         duration(length) + (" so far" if running and length is not None else ""),
         size(rec.get("event_size_bytes")),
-        f"{w}×{h}" if w and h else "—",
+        f"{text(w)}×{text(h)}" if w and h else "—",
         "recording" if running else "done",
     ]
 
@@ -217,12 +218,12 @@ async def list_camera_snapshots(
     rows = [
         [
             value_text(s.get("id")),
-            str(s.get("camName") or s.get("camId") or "—"),
+            text(s.get("camName") or s.get("camId")),
             utc(s.get("createdTm")),
             size(s.get("byteSize")),
             _dimensions(s),
             "yes" if s.get("locked") else "no",
-            str(s.get("fileName") or "—"),
+            text(s.get("fileName")),
         ]
         for s in snaps
     ]

@@ -46,6 +46,7 @@ from mcp_synology.modules.surveillance.helpers import (
     resolve_cameras,
     schedule_pairs,
     shown_items,
+    text,
     utc_stamp,
     value_text,
 )
@@ -59,7 +60,7 @@ logger = logging.getLogger(__name__)
 def _row(cam: dict[str, Any]) -> list[str]:
     return [
         value_text(cam.get("id")),
-        str(cam.get("newName") or "—"),
+        text(cam.get("newName")),
         named(CAMERA_STATUS, cam.get("status")),
         brand_model(cam),
         address(cam),
@@ -121,9 +122,9 @@ def _stream(stream: object) -> str:
     s = as_dict(stream)
     if not s:
         return value_text(stream)
-    lead = [str(s.get("resolution") or "—")]
+    lead = [text(s.get("resolution"))]
     if s.get("fps"):
-        lead.append(f"{s['fps']} fps")
+        lead.append(f"{text(s['fps'])} fps")
     rest = ", ".join(
         f"{k}: {value_text(v)}" for k, v in shown_items(s) if k not in ("resolution", "fps")
     )
@@ -193,7 +194,7 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     ptz = await optional(client, notes, "PTZ presets", "PTZ", "ListPreset", {"cameraId": camera_id})
 
     pairs: list[tuple[str, str]] = [
-        ("ID", str(cam.get("id"))),
+        ("ID", text(cam.get("id"))),
         ("Status", named(CAMERA_STATUS, cam.get("status"))),
     ]
     live = live_state(as_dict(status).get("CamStatus"), camera_id) if status else None
@@ -222,7 +223,7 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
         pairs.extend(other_fields(as_dict(ptz), _PTZ_KNOWN, prefix="PTZ "))
     pairs.extend(other_fields(cam, _CAMERA_KNOWN))
     name = cam.get("newName")
-    title = f"Camera {camera_id} ({name})" if name else f"Camera {camera_id}"
+    title = f"Camera {camera_id} ({text(name)})" if name else f"Camera {camera_id}"
     return format_key_value(pairs, title=title) + notes_block(notes)
 
 

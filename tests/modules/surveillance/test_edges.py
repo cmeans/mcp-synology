@@ -1475,6 +1475,12 @@ class TestQaRound1:
             ('("pwd")=hunter2', "hunter2"),
             ("{'password'}: hunter2", "hunter2"),
             ("password]]=hunter2", "hunter2"),
+            ('cfg[["pwd"]]=hunter2', "hunter2"),
+            ("cfg (['pwd')]: hunter2", "hunter2"),
+            ("Stream admin:hunter2@192.0.2.5/live,rtsp://admin:pw3@192.0.2.6/live", "hunter2"),
+            ("Stream admin:hunter2@192.0.2.5/live,rtsp://admin:pw3@192.0.2.6/live", "pw3"),
+            ("Stream admin:hunter2@192.0.2.5/live?next=http://u:p@example.com/", "hunter2"),
+            ("Stream admin:hunter2@192.0.2.5;http://u:p@192.0.2.6/", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1583,6 +1589,35 @@ class TestQaRound1:
 
         text, _ = await run(list_surveillance_logs, setup=setup)
         assert "first entry" in text
+
+    def test_a_snapshot_with_no_camera_is_kept_under_a_camera(self) -> None:
+        from mcp_synology.modules.surveillance.recordings import _snapshot_matches
+
+        assert _snapshot_matches({"createdTm": 1796185250}, 4, None, None)
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            {"newName": {"pushServiceKey": "S3CRET"}},
+            {"status": {"key": "S3CRET"}},
+            {"vendor": {"wpa_key": "S3CRET"}},
+            {"ip": "192.0.2.13", "port": {"license_key": "S3CRET"}},
+        ],
+    )
+    def test_an_object_in_a_camera_column_leaves_credentials_out(self, row: dict[str, Any]) -> None:
+        from mcp_synology.modules.surveillance.cameras import _row
+
+        assert "S3CRET" not in " ".join(_row({"id": 1, **row}))
+
+    def test_an_object_in_a_log_or_recording_column_leaves_credentials_out(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import text
+        from mcp_synology.modules.surveillance.recordings import _recording_row
+
+        assert text({"wpa_key": "S3CRET", "a": 1}) == '{"a": 1}'
+        row = _recording_row(
+            {"camera_name": {"wpa_key": "S3CRET"}, "resoW": {"key": "S3CRET"}, "resoH": 1}
+        )
+        assert "S3CRET" not in " ".join(row)
 
     async def test_a_snapshots_null_id(self) -> None:
         def page(replay: Replay) -> None:

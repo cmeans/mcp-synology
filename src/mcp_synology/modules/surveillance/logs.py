@@ -30,6 +30,7 @@ from mcp_synology.modules.surveillance.helpers import (
     masked,
     parse_nas_clock,
     resolve_cameras,
+    text,
 )
 
 if TYPE_CHECKING:
@@ -214,10 +215,10 @@ async def list_surveillance_logs(
     if found:
         rows = [
             [
-                str(e.get("time") or "—"),
+                text(e.get("time")),
                 _level_name(e.get("type")),
-                str(e.get("user_name") or "—"),
-                str(e.get("desc") or "—"),
+                text(e.get("user_name")),
+                text(e.get("desc")),
             ]
             for e in found
         ]
