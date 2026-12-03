@@ -97,6 +97,19 @@ def is_secret(key: str) -> bool:
     return any(s in lowered for s in SECRET_KEYS)
 
 
+def shown_items(obj: dict[str, Any]) -> list[tuple[str, Any]]:
+    """A dict's fields that may be shown: a credential's never is, in any tool (spec)."""
+    return [(k, v) for k, v in obj.items() if not is_secret(k)]
+
+
+def _without_secrets(value: object) -> object:
+    if isinstance(value, dict):
+        return {k: _without_secrets(v) for k, v in value.items() if not is_secret(str(k))}
+    if isinstance(value, list):
+        return [_without_secrets(v) for v in value]
+    return value
+
+
 def api_name(short: str) -> str:
     return SS + short
 
@@ -399,8 +412,8 @@ def value_text(value: object) -> str:
     """Any other field's value, as DSM sent it."""
     if isinstance(value, bool):
         return "yes" if value else "no"
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, separators=(", ", ": "), ensure_ascii=False)
+    if isinstance(value, (dict, list)):  # credentials left out at any depth
+        return json.dumps(_without_secrets(value), separators=(", ", ": "), ensure_ascii=False)
     if value == "" or value is None:
         return "—"
     return str(value)

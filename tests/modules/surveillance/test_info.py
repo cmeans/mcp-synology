@@ -45,6 +45,24 @@ class TestSurveillanceInfo:
         text, _ = await run(get_surveillance_info, setup=with_key)
         assert "SECRETKEY" not in text
 
+    async def test_credentials_in_licenses_and_phones_are_never_shown(self) -> None:
+        """pre-QA r1 (PR B): a license's token and a Home Mode phone's were shown."""
+
+        def with_secrets(replay: Replay) -> None:
+            lic = captured("admin", f"{SS}.License.Load.v1")
+            for entry in lic["data"]["license"]:
+                entry["apiToken"] = "hunter2-license"
+            replay.answer({"api": f"{SS}.License", "method": "Load"}, lic)
+            home = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            home["data"]["geo_mobiles"] = [{"name": "Device 01", "token": "hunter2-phone"}]
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, home)
+
+        text, _ = await run(get_surveillance_info, setup=with_secrets)
+        assert "hunter2" not in text
+        text, _ = await run(get_home_mode, setup=with_secrets)
+        assert "hunter2" not in text
+        assert "Device 01" in text
+
     async def test_license_error_is_a_note(self) -> None:
         def deny(replay: Replay) -> None:
             replay.answer({"api": f"{SS}.License", "method": "Load"}, err(105))

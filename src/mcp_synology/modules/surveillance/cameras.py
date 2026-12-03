@@ -42,6 +42,7 @@ from mcp_synology.modules.surveillance.helpers import (
     refuse_permission,
     resolve_cameras,
     schedule_pairs,
+    shown_items,
     utc_stamp,
     value_text,
 )
@@ -119,7 +120,7 @@ def _stream(stream: object) -> str:
     if s.get("fps"):
         lead.append(f"{s['fps']} fps")
     rest = ", ".join(
-        f"{k}: {value_text(v)}" for k, v in s.items() if k not in ("resolution", "fps")
+        f"{k}: {value_text(v)}" for k, v in shown_items(s) if k not in ("resolution", "fps")
     )
     return ", ".join(lead) + (f" ({rest})" if rest else "")
 
@@ -154,7 +155,7 @@ def motion_lines(data: object) -> list[tuple[str, str]]:
     known = {"source", "sensitivity", "threshold", "percentage", "objectSize", "history",
              "shortLiveSecond", "region"}  # fmt: skip
     pairs.extend(other_fields(md, known, prefix="  "))
-    for key, value in d.items():
+    for key, value in shown_items(d):
         if key != "MDParam" and value is not None:
             pairs.append((f"  {key}", value_text(value)))
     return pairs

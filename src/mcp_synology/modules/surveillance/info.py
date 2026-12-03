@@ -17,6 +17,7 @@ from mcp_synology.modules.surveillance.helpers import (
     optional,
     other_fields,
     schedule_pairs,
+    shown_items,
     utc,
     value_text,
 )
@@ -47,7 +48,7 @@ def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
     pairs = []
     for i, lic in enumerate(licenses, 1):
         fields = ", ".join(
-            f"{k}: {value_text(v)}" for k, v in lic.items() if k != "key" and "key" not in k
+            f"{k}: {value_text(v)}" for k, v in shown_items(lic) if "key" not in k.lower()
         )
         pairs.append((f"  License {i}", fields or "—"))
     return pairs
@@ -174,7 +175,7 @@ async def get_home_mode(client: DsmClient) -> str:
         pairs.append(
             (
                 f"Phone {i}",
-                ", ".join(f"{k}: {value_text(v)}" for k, v in mobile.items()) or "—",
+                ", ".join(f"{k}: {value_text(v)}" for k, v in shown_items(mobile)) or "—",
             )
         )
     updated = home.get("last_update_time")

@@ -115,14 +115,21 @@ class TestGetCamera:
             reply = captured("admin", f"{SS}.Camera.List.v9")
             for cam in reply["data"]["cameras"]:
                 cam["password"] = "hunter2-camera"
+                # pre-QA r1 (PR B): a stream's, MotionEnum's and a nested credential were shown.
+                cam["stream1"] = {"resolution": "640x480", "fps": 15, "password": "hunter2-stream"}
+                cam["extra"] = {"inner": [{"apiToken": "hunter2-deep"}]}
             replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
             info = captured("admin", f'{SS}.Camera.GetInfo.v8:{{"cameraIds": "3,4"}}')
             for cam in info["data"]["cameras"]:
                 cam["camPath"] = "rtsp://u:p@192.0.2.9/stream"
             replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, info)
+            motion = captured("admin", f'{SS}.Camera.Event.MotionEnum.v1:{{"camId": 4}}')
+            motion["data"]["apiToken"] = "hunter2-motion"
+            replay.answer({"api": f"{SS}.Camera.Event", "method": "MotionEnum"}, motion)
 
         text, _ = await run(get_camera, camera_id=4, setup=secret)
         assert "hunter2" not in text
+        assert "640x480" in text  # the stream itself is still shown
         assert "rtsp://" not in text
         assert "camPath" not in text
 
