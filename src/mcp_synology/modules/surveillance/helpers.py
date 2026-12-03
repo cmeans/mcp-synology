@@ -195,8 +195,10 @@ async def user_priv(client: DsmClient) -> int | None:
     """This account's privilege level right now (never cached), or None if unreadable."""
     try:
         data = await raw_call(client, "Info", "GetInfo")
-    except SynologyError as e:
-        logger.debug("Info GetInfo failed while checking userPriv: %s", e)
+    except (SynologyError, httpx.TransportError) as e:
+        # Unreadable, so the caller's general answer stands: a timeout here never replaces
+        # the 105 or the empty list it's explaining (pre-QA r8).
+        logger.debug("Info GetInfo failed while checking userPriv: %r", e)
         return None
     value = data.get("userPriv") if isinstance(data, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
@@ -233,13 +235,19 @@ async def call(
     short: str,
     method: str,
     params: dict[str, Any] | None = None,
+    *,
+    stall_raises: bool = False,
 ) -> Any:
     """A call the tool can't do without: any DSM error fails the tool. A 105 never
-    re-authenticates (the client's rule) and becomes ``permission_denied``."""
+    re-authenticates (the client's rule) and becomes ``permission_denied``. With
+    ``stall_raises``, a proxy's stall (``proxy_stall``) is raised as it is, for a caller
+    that keeps what it has read (the log's later pages)."""
     require_installed(client, operation, api_name(short))
     try:
         return await raw_call(client, short, method, params)
     except SynologyError as e:
+        if stall_raises and proxy_stall(e):
+            raise
         if e.code == 105:
             await refuse_permission(client, operation)
         synology_error_response(operation, e)
@@ -272,7 +280,10 @@ async def optional(
         elif e.code in (103, 104):
             notes.append(f"{label}: not available in this Surveillance Station version")
         else:
-            notes.append(f"{label}: couldn't be read ({failure(e)})")
+            # A proxy's 502/503/504 or its own page is how a proxy reports the same stall
+            # (#282): nothing more is sent, as for no answer (pre-QA r8, as Storage).
+            stall = _STALLED if proxy_stall(e) else ""
+            notes.append(f"{label}: couldn't be read ({failure(e)}){stall}")
         return None
     except httpx.TransportError as e:
         # The error's type only, never its text.
@@ -284,8 +295,25 @@ async def optional(
         return None
 
 
-# A request that never reached DSM: its note says the NAS couldn't be reached.
-_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+def proxy_stall(e: SynologyError) -> bool:
+    """A proxy's 502/503/504, or a page that isn't DSM's reply: the NAS behind it didn't
+    answer in time (#282). A reply DSM sent that can't be read safely isn't one."""
+    return (isinstance(e, DsmHttpError) and e.status in (502, 503, 504)) or (
+        isinstance(e, DsmReplyError) and e.retryable
+    )
+
+
+# A request that never reached DSM: its note says the NAS couldn't be reached. Storage's
+# list (#442 tracks one shared predicate).
+NOT_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+_NOT_SENT = NOT_SENT
 _STALLED = "; later sections weren't asked"
 _SKIPPED = " (the NAS didn't answer an earlier section)"
 _STALL_MARKS = (_STALLED, _SKIPPED)

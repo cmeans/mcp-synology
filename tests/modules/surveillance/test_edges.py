@@ -466,6 +466,149 @@ class TestRound7:
         assert "PTZ total" not in f and "PTZ offset" not in f and "PTZ cameraId" not in f
 
 
+def _paged_log(count: int, fail_from: int | None = None, error: Any = None) -> Any:
+    entries = [
+        {"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"entry {i}"}
+        for i in range(count)
+    ]
+
+    def setup(replay: Replay) -> None:
+        def answer(q: dict[str, str]) -> Any:
+            start, limit = int(q["start"]), int(q["limit"])
+            if fail_from is not None and start >= fail_from:
+                if isinstance(error, int):
+                    return error
+                raise error
+            return ok({"log": entries[start : start + limit], "total": count})
+
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, answer)
+
+    return setup
+
+
+class TestRound8:
+    """Pre-QA round 8 on the module PR."""
+
+    async def test_a_proxys_504_in_a_section_stops_the_rest(self) -> None:
+        def proxy(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, 504)
+
+        text, replay = await run(get_camera, camera_id=3, setup=proxy)
+        assert "couldn't be read (HTTP 504); later sections weren't asked" in text
+        assert replay.calls("PTZ", "ListPreset") == []
+
+    async def test_a_non_dsm_reply_in_a_section(self) -> None:
+        def page(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.PTZ", "method": "ListPreset"}, b"<html>login</html>")
+
+        text, _ = await run(get_camera, camera_id=3, setup=page)
+        assert "PTZ presets: couldn't be read (" in text
+
+    @pytest.mark.parametrize("error", [httpx.ConnectTimeout("t"), httpx.PoolTimeout("t")])
+    async def test_a_section_that_never_reached_the_nas(self, error: Exception) -> None:
+        def stall(replay: Replay) -> None:
+            per_camera()(replay)
+
+            def fail(q: dict[str, str]) -> Any:
+                raise error
+
+            replay.answer({"api": f"{SS}.PTZ", "method": "ListPreset"}, fail)
+
+        text, _ = await run(get_camera, camera_id=3, setup=stall)
+        assert f"PTZ presets: the NAS couldn't be reached ({type(error).__name__})" in text
+
+    async def test_a_missing_optional_api_is_a_note(self) -> None:
+        text, _ = await run(get_surveillance_info, drop=(f"{SS}.License",))
+        assert "Licenses: not available in this Surveillance Station" in text
+
+    async def test_a_missing_required_api_is_api_not_found(self) -> None:
+        error, _ = await run_error(list_surveillance_logs, drop=(f"{SS}.Log",))
+        assert error["code"] == "api_not_found"
+
+    @pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), 502, 504])
+    async def test_a_stall_after_the_first_page_keeps_what_was_found(
+        self, monkeypatch: pytest.MonkeyPatch, error: Any
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 10)
+        text, _ = await run(
+            list_surveillance_logs, keyword="entry 1", setup=_paged_log(50, 10, error)
+        )
+        assert "entry 1" in text  # page 1's match kept
+        assert "reading stopped at offset 10" in text
+        assert text.rstrip().endswith("Next page: offset=10")
+
+    async def test_a_stall_on_the_first_page_fails(self) -> None:
+        error, _ = await run_error(list_surveillance_logs, setup=_paged_log(50, 0, 504))
+        assert error["code"] != "ok"
+
+    async def test_the_read_stops_on_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 10)
+        monkeypatch.setattr(logs, "SCAN_SECONDS", 0.0)
+        text, replay = await run(list_surveillance_logs, keyword="nothing", setup=_paged_log(50))
+        assert len(replay.calls("Log", "List")) == 1
+        assert "this call's 0 s for reading the log ran out" in text
+        assert text.rstrip().endswith("Next page: offset=10")
+        assert logs.SCAN_SECONDS == 0.0
+        monkeypatch.undo()
+        assert logs.SCAN_SECONDS == 40.0
+
+    async def test_an_entry_pushed_onto_the_next_page_is_listed_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 3)
+        entries = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                   for i in range(6)]  # fmt: skip
+
+        def shifting(replay: Replay) -> None:
+            def answer(q: dict[str, str]) -> Any:
+                start = int(q["start"])
+                # Two new entries arrived after page 1: page 2 starts with page 1's last two.
+                rows = entries[start : start + 3] if start == 0 else entries[1:4]
+                return ok({"log": rows, "total": 8})
+
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, answer)
+
+        text, _ = await run(list_surveillance_logs, limit=4, setup=shifting)
+        assert flat(text).count(" e1 ") + flat(text).count(" e1\n") <= 1
+        assert text.count("e1") == 1
+        assert text.count("e3") == 1
+
+    async def test_a_timeout_reading_the_profile_keeps_the_105(self) -> None:
+        def deny(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, err(105))
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, _no_answer)
+
+        error, _ = await run_error(list_recordings, setup=deny)
+        assert error["code"] == "permission_denied"
+
+    @pytest.mark.parametrize(
+        ("value", "seconds"),
+        [(99_999_999_999, 99_999_999_999), (100_000_000_000, 100_000_000),
+         (99_999_999_999_999, 99_999_999_999.999), (100_000_000_000_000, 100_000_000)],
+    )  # fmt: skip
+    def test_epoch_units_at_each_threshold(self, value: int, seconds: float) -> None:
+        from mcp_synology.modules.surveillance.info import epoch_seconds
+
+        assert epoch_seconds(value) == pytest.approx(seconds)
+
+    async def test_other_home_mode_times_in_microseconds(self) -> None:
+        def home(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"]["mode_schedule_next_time"] = 1796185250123456
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=home)
+        assert "Next switch: 2026-12-02 04:20:50 UTC" in flat(text)
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

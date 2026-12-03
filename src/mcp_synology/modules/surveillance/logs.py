@@ -4,15 +4,19 @@
 ``from``, ``to``) aren't captured, and the guide doesn't give ``from``/``to``'s units, so
 the tool reads DSM's pages (newest first) and filters them itself (spec, list_surveillance_
 logs): until it has ``limit`` matching entries, reaches an entry more than ``CLOCK_MARGIN``
-older than ``start``, or has read ``MAX_READ`` entries in this call.
+older than ``start``, has read ``MAX_READ`` entries in this call, or has read for
+``SCAN_SECONDS`` (or the NAS stops answering after the first page: what was found is kept).
 """
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.errors import ErrorCode
+import httpx
+
+from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, format_table
 from mcp_synology.modules.surveillance.helpers import (
     LOG_TIME,
@@ -21,6 +25,7 @@ from mcp_synology.modules.surveillance.helpers import (
     check_order,
     check_range,
     dicts,
+    failure,
     parse_nas_clock,
     resolve_cameras,
 )
@@ -30,6 +35,9 @@ if TYPE_CHECKING:
 
 MAX_READ = 5000
 PAGE = 500
+# Reading the log stops starting pages after this long, under claude.ai's 60 s for a
+# tool call (pre-QA r8): what was found is returned, with the offset to go on from.
+SCAN_SECONDS = 40.0
 # The NAS's clock can run back: an hour on a daylight-saving night, less after an NTP
 # correction. Reading stops only past an entry this much older than `start`, so entries
 # written after the clock went back are still read (pre-QA r3 on the module PR).
@@ -104,13 +112,34 @@ async def list_surveillance_logs(
     untimed = 0  # entries a time range can't place: left out and counted (pre-QA r2)
     short_page = False
     page_end = offset  # where DSM's last page ended: entries before it not yet listed
+    # After the first page, a stall or this call's time ends the read with what was found
+    # and where to go on (pre-QA r8): never a failed call that loses the pages read.
+    interrupted: str | None = None
+    seen_ids: set[object] = set()  # entries pushed down a page by new ones (pre-QA r8)
+    began = time.monotonic()
     while len(found) < limit:
         if read >= MAX_READ:
             bounded = True
             break
+        if read and time.monotonic() - began >= SCAN_SECONDS:
+            interrupted = f"this call's {SCAN_SECONDS:.0f} s for reading the log ran out"
+            break
         page = min(PAGE, MAX_READ - read)
         page_start = position
-        data = as_dict(await call(client, op, "Log", "List", {"start": position, "limit": page}))
+        try:
+            reply = await call(
+                client, op, "Log", "List", {"start": position, "limit": page},
+                stall_raises=bool(read),
+            )  # fmt: skip
+        except httpx.TransportError as e:
+            if not read:
+                raise
+            interrupted = f"no answer from the NAS ({type(e).__name__})"
+            break
+        except SynologyError as e:  # only a proxy's stall after the first page
+            interrupted = f"the NAS didn't answer ({failure(e)})"
+            break
+        data = as_dict(reply)
         if isinstance(data.get("total"), int):
             total = data["total"]
         entries = dicts(data.get("log"))
@@ -120,6 +149,11 @@ async def list_surveillance_logs(
         for entry in entries:
             position += 1
             read += 1
+            entry_id = entry.get("id")
+            if entry_id is not None:
+                if entry_id in seen_ids:
+                    continue
+                seen_ids.add(entry_id)
             when = _entry_time(entry)
             if when is None and (t_from is not None or t_to is not None):
                 untimed += 1
@@ -145,7 +179,7 @@ async def list_surveillance_logs(
         not reached_start
         and position > offset
         and (position < total if total is not None else not short_page or position < page_end)
-    )
+    ) or interrupted is not None
     filters = []
     if level:
         filters.append(f"level {level}")
@@ -204,6 +238,8 @@ async def list_surveillance_logs(
             f"{read_note}: stopped at this call's limit of {MAX_READ:,} entries read, so older "
             "entries weren't checked."
         )
+    if interrupted:
+        lines.append(f"{read_note}: reading stopped at offset {position}, {interrupted}.")
     if reached_start and not found:
         lines.append(
             f"Reading stopped at offset {position - 1}: an entry more than an hour older than "
