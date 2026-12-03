@@ -24,15 +24,20 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 
+def _when(epoch: int) -> str:
+    """A filter's time; 1970-01-01 is a time here, not 'unset' as a 0 in DSM's reply is."""
+    return "1970-01-01 00:00:00 UTC" if epoch == 0 else utc(epoch)
+
+
 def _filters(camera_ids: list[int], start: int | None, end: int | None) -> str:
     parts = []
     if camera_ids:
         parts.append(f"camera{'s' if len(camera_ids) > 1 else ''} "
                      + ", ".join(str(i) for i in camera_ids))  # fmt: skip
     if start is not None:
-        parts.append(f"from {utc(start)}")
+        parts.append(f"from {_when(start)}")
     if end is not None:
-        parts.append(f"to {utc(end)}")
+        parts.append(f"to {_when(end)}")
     return ", ".join(parts)
 
 

@@ -99,7 +99,7 @@ MODULE_INFO = ModuleInfo(
                 "connection state, stream settings (resolution, frame rate, bitrate), recording "
                 "file length, motion detection settings (who detects it, sensitivity, "
                 "threshold), recording schedule, and PTZ presets if it can pan and tilt. Never "
-                "shows the camera's password or stream address."
+                "shows the camera's password or a stream's credentials."
             ),
             permission_tier=PermissionTier.READ,
         ),

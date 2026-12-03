@@ -203,6 +203,9 @@ Fix:
    by `SYNO.API.Info`, which shows exactly which APIs the NAS reports.
 4. If the API should exist but is not listed, restart the relevant package via
    **Package Center → [package] → Action → Stop / Run**, or reboot the NAS.
+5. After installing or starting a package, restart mcp-synology (in Claude Desktop, quit
+   and reopen it): the server reads the NAS's API list once, when it first connects, so a
+   package added later isn't seen until then.
 
 ## not_supported
 

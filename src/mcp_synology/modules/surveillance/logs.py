@@ -189,7 +189,9 @@ async def list_surveillance_logs(
         and position > offset
         and (position < total if total is not None else not short_page or position < page_end)
     ) or (interrupted is not None and (total is None or position < total))
-    more = more and not repeated
+    # A page of entries already read: new ones pushed them down. Older entries may still
+    # be unread, so DSM's total, when it sent one, still says whether to go on (pre-QA r10).
+    more = more and (not repeated or (total is not None and position < total))
     filters = []
     if level:
         filters.append(f"level {level}")
@@ -253,7 +255,7 @@ async def list_surveillance_logs(
     if repeated:
         lines.append(
             f"{read_note}: reading stopped at offset {position}: Surveillance Station sent "
-            "only entries already read, so reading on would repeat them."
+            "only entries already read (new entries may have pushed older ones down)."
         )
     if reached_start and not found:
         lines.append(
@@ -262,6 +264,6 @@ async def list_surveillance_logs(
         )
     if more:
         lines.append(f"Next page: offset={position}")
-    elif shown:
+    elif shown and not (repeated or interrupted or bounded):
         lines.append(f"{read_note}.")
     return "\n\n".join(lines)

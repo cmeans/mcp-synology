@@ -476,7 +476,7 @@ def _paged_log(count: int, fail_from: int | None = None, error: Any = None) -> A
         def answer(q: dict[str, str]) -> Any:
             start, limit = int(q["start"]), int(q["limit"])
             if fail_from is not None and start >= fail_from:
-                if isinstance(error, int):
+                if isinstance(error, (int, dict)):
                     return error
                 raise error
             return ok({"log": entries[start : start + limit], "total": count})
@@ -682,6 +682,104 @@ class TestRound9:
         text, _ = await run(get_camera, camera_id=4, setup=inject)
         assert "leakQ" not in text and "leakR" not in text
         assert "user=admin" in text
+
+
+class TestRound10:
+    """Pre-QA round 10 on the module PR."""
+
+    async def test_a_list_of_urls_has_its_credentials_masked(self) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["rtspAddresses"] = ["rtsp://cam/x?campsw=leakR&user=admin", ["/y?pwd=leakS"]]
+                cam["note"] = "Front door; hotkey=F1"
+                cam["streamPath"] = "rtsp://viewer:leakT@cam/live"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "leakR" not in text and "leakS" not in text and "leakT" not in text
+        assert "campsw=***" in text
+        assert "hotkey=F1" in text  # not a query: shown as DSM sent it
+
+    async def test_a_page_already_read_still_pages_on_by_the_total(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 3)
+        rows = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                for i in range(3)]  # fmt: skip
+
+        def same(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": 23}))
+
+        text, _ = await run(list_surveillance_logs, keyword="zzz", setup=same)
+        assert "new entries may have pushed older ones down" in text
+        assert text.rstrip().endswith("Next page: offset=6")
+        assert text.count("Read 6 entries") == 1
+
+    async def test_the_read_count_isnt_repeated_after_a_stop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 3)
+        rows = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                for i in range(3)]  # fmt: skip
+
+        def same(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows}))
+
+        text, _ = await run(list_surveillance_logs, keyword="zzz", setup=same)
+        assert text.count("Read 6 entries") == 1
+
+    async def test_the_scan_clock_includes_the_camera_check(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        clock = iter([0.0, 100.0, 100.0, 100.0, 100.0, 100.0])
+        monkeypatch.setattr(logs.time, "monotonic", lambda: next(clock, 100.0))
+        monkeypatch.setattr(logs, "PAGE", 10)
+        text, replay = await run(
+            list_surveillance_logs, camera_ids=[4], keyword="nothing", setup=_paged_log(50)
+        )
+        assert len(replay.calls("Log", "List")) == 1
+        assert "ran out" in text
+
+    async def test_a_dsm_error_on_a_later_page_fails_the_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 10)
+        error, _ = await run_error(
+            list_surveillance_logs, keyword="nothing", setup=_paged_log(50, 10, err(400))
+        )
+        assert error["code"] == "dsm_error"
+
+    def test_an_unreadable_dsm_reply_isnt_a_proxy_stall(self) -> None:
+        from mcp_synology.core.errors import DsmHttpError, DsmReplyError
+        from mcp_synology.modules.surveillance.helpers import proxy_stall
+
+        assert proxy_stall(DsmReplyError("proxy page"))
+        assert not proxy_stall(DsmReplyError("colliding keys", retryable=False))
+        assert proxy_stall(DsmHttpError("x", 503))
+        assert not proxy_stall(DsmHttpError("x", 500))
+
+    async def test_a_filter_from_1970(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [], "total": 0})
+            )
+
+        text, _ = await run(list_recordings, start="1970-01-01", setup=answer)
+        assert "from 1970-01-01 00:00:00 UTC" in text
+
+    async def test_not_installed_says_to_restart(self) -> None:
+        error, _ = await run_error(list_surveillance_logs, drop=(f"{SS}.Log", f"{SS}.Info"))
+        assert "restart mcp-synology" in error["suggestion"]
 
 
 class TestErrors:

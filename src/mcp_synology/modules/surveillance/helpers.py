@@ -61,7 +61,8 @@ NO_PROFILE = (
     "administrator can assign one in Surveillance Station: User > Edit > Privilege profile."
 )
 NOT_INSTALLED = (
-    "Install Surveillance Station from Package Center, or check that it's running on the NAS."
+    "Install Surveillance Station from Package Center, or check that it's running on the NAS, "
+    "then restart mcp-synology: it reads the NAS's list of APIs when it starts (pre-QA r10)."
 )
 
 # userPriv (Info GetInfo): verified 0, 1 and 4; 2 from the guide.
@@ -110,6 +111,9 @@ SECRET_NAMES = {"pass", "pin", "auth"}
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
 _QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;]*)")
+# Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
+# r10: `Front door; hotkey=F1` isn't one).
+_QUERY_START = re.compile(r"\?[^=&#;?]+=")
 
 
 def _fold(key: object) -> str:
@@ -132,7 +136,7 @@ def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
     """A path or URL field's text with any credential in its query masked: in a list or a
     dict under such a field too (``pathList``, ``urls: {main: …}``), at any depth; and any
     text holding a URL or a query, whatever its field is named (``rtspAddress``, pre-QA r9)."""
-    if isinstance(value, str) and ("://" in value or _QUERY_ITEM.search(value)):
+    if isinstance(value, str) and ("://" in value or _QUERY_START.search(value)):
         return _masked_query(value)
     pathlike = pathlike or any(p in _fold(key) for p in _PATHLIKE)
     if not pathlike:
@@ -152,6 +156,9 @@ def shown_items(obj: dict[str, Any]) -> list[tuple[str, Any]]:
 
 
 def _without_secrets(value: object) -> object:
+    if isinstance(value, str):
+        # A URL in a list or at any depth, whatever field holds it (pre-QA r10).
+        return _shown_value("", value)
     if isinstance(value, dict):
         return {
             k: _shown_value(k, _without_secrets(v))
