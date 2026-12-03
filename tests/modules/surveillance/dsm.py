@@ -37,7 +37,7 @@ SS = "SYNO.SurveillanceStation"
 # A stand-in for a camera image: a JPEG's start and end markers around a few bytes.
 JPEG = b"\xff\xd8\xff\xe0" + b"stand-in camera image" + b"\xff\xd9"
 
-Reply = dict[str, Any] | int | bytes | Callable[[dict[str, str]], Any]
+Reply = dict[str, Any] | int | bytes | httpx.Response | Callable[[dict[str, str]], Any]
 
 
 def _as_query(value: Any) -> str:
@@ -113,7 +113,11 @@ class Replay:
             if all(query.get(k) == v for k, v in match.items()):
                 if callable(reply):
                     return reply(query)
-                return reply if isinstance(reply, (int, bytes)) else copy.deepcopy(reply)
+                return (
+                    reply
+                    if isinstance(reply, (int, bytes, httpx.Response))
+                    else copy.deepcopy(reply)
+                )
         for request, reply in self.routes:
             if request == query:
                 return copy.deepcopy(reply)
@@ -126,6 +130,8 @@ class Replay:
             query.update(dict(httpx.QueryParams(request.content.decode())))
         self.seen.append(query)
         reply = self._reply(query)
+        if isinstance(reply, httpx.Response):
+            return reply  # a reply shaped by hand: headers, a short body
         if isinstance(reply, int):
             return httpx.Response(reply, text="<html>Bad Gateway</html>")
         if isinstance(reply, bytes):

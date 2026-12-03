@@ -123,9 +123,10 @@ _QUERY_START = re.compile(r"\?[^=&#;?]+=")
 # Other text: an item at the start or after `&`/`;` (pre-QA r12: `password=x&user=a`).
 _TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
 # A whole reply: URLs, and `name=value` items after a space, bracket, quote or separator.
-# The scheme starts where no scheme character comes before it, so a long run of letters with
-# no `://` is read once, not once a letter (pre-QA r16; core's _SCHEME bounds its own).
-_URL = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
+# The scheme is bounded as core's _SCHEME is ({0,31}), so a long run of letters with no `://`
+# costs at most 32 steps a letter (pre-QA r16); no lookbehind, which missed a URL right after a
+# digit or `-` (`1rtsp://…?pushServiceKey=`, pre-QA r17).
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 _REPLY_ITEM = re.compile(r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)=([^\s&#;,)\]'\"]*)")
 
 

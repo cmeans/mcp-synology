@@ -1037,6 +1037,68 @@ class TestRound16:
         assert "hunter2" not in shown and "abc" not in shown
 
 
+class TestRound17:
+    """Pre-QA round 17 on the module PR."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Stream 1rtsp://cam/live?pushServiceKey=S8 failed",
+            "-rtsp://cam/live?wpa_key=S8&a=1",
+            "x:1http://h/x?apiKey=S8",
+            "a" * 40 + "rtsp://cam/live?pushServiceKey=S8",
+        ],
+    )
+    def test_a_url_after_a_scheme_character_is_masked(self, text: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert "S8" not in mask_reply(text)
+
+    def test_runs_of_scheme_characters_stay_fast(self) -> None:
+        import time
+
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        for text in ("a1" * 100_000, "a.-+" * 50_000, ("b" * 31 + ":/") * 5_000):
+            began = time.monotonic()
+            mask_reply(text)
+            assert time.monotonic() - began < 2.0
+
+    @pytest.mark.parametrize(
+        ("answer", "said"),
+        [
+            (httpx.Response(200, headers={"Content-Type": "text/html"}, content=b"<html>login"),
+             "wasn't a DSM reply"),
+            (httpx.Response(200, headers={"Content-Type": "image/jpeg", "Content-Length": "10"},
+                            content=b"abc"),
+             "ended at"),
+        ],
+    )  # fmt: skip
+    async def test_other_reply_errors_arent_blamed_on_the_camera(
+        self, tmp_path: Path, answer: httpx.Response, said: str
+    ) -> None:
+        def reply(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, lambda _r: answer)
+
+        error, _ = await run_error(
+            get_camera_image, camera_id=4, setup=reply, allowed_roots=[tmp_path]
+        )
+        assert said in error["message"]
+        assert "sent no image" not in error["message"]
+        assert list(tmp_path.iterdir()) == []
+
+    async def test_a_dangling_link_at_the_name_is_already_there(self, tmp_path: Path) -> None:
+        from mcp_synology.modules.surveillance import cameras
+
+        name = "Camera 2-20261203T092729Z.jpg"
+        (tmp_path / name).symlink_to(tmp_path / "missing")
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(cameras, "image_name", lambda *_a: name)
+            error, _ = await run_error(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
+        assert error["code"] == "already_exists"
+        assert "appeared while saving" not in error["message"]
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
