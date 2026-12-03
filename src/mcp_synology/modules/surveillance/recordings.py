@@ -12,6 +12,7 @@ from mcp_synology.modules.surveillance.helpers import (
     check_range,
     dicts,
     duration,
+    masked,
     parse_utc,
     refuse_no_profile,
     resolve_cameras,
@@ -76,6 +77,7 @@ def _total(raw: object, offset: int, rows: list[Any], limit: int) -> tuple[int, 
     return (seen + 1 if len(rows) >= limit else seen), ""
 
 
+@masked
 async def list_recordings(
     client: DsmClient,
     camera_ids: list[int] | None = None,
@@ -122,6 +124,7 @@ async def list_recordings(
     return table
 
 
+@masked
 async def list_camera_snapshots(
     client: DsmClient,
     camera_id: int | None = None,

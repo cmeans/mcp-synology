@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from mcp_synology.modules.surveillance.cameras import get_camera, get_camera_image, image_name
+from mcp_synology.modules.surveillance.cameras import (
+    get_camera,
+    get_camera_image,
+    image_name,
+    list_cameras,
+)
 from mcp_synology.modules.surveillance.helpers import address, resolve_cameras, utc
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from mcp_synology.modules.surveillance.logs import list_surveillance_logs
@@ -822,6 +827,63 @@ class TestRound11:
         error, _ = await run_error(list_recordings, setup=odd)
         assert "no Surveillance Station privilege profile" not in error["message"]
         assert "privilege profile doesn't allow it" in error["message"]
+
+
+class TestRound12:
+    """Pre-QA round 12 on the module PR."""
+
+    def test_every_tool_handler_masks_its_reply(self) -> None:
+        import mcp_synology.modules.surveillance as module
+        from mcp_synology.modules.surveillance import cameras, info, logs, recordings
+
+        handlers = {}
+        for source in (cameras, info, logs, recordings):
+            handlers.update(vars(source))
+        for tool in module.MODULE_INFO.tools:
+            if tool.name == "list_camera_alerts":
+                continue
+            assert getattr(handlers[tool.name], "__masked__", False), tool.name
+
+    async def test_a_url_in_a_log_line_is_masked(self) -> None:
+        line = "Failed: http://10.0.0.5/video.cgi?user=admin&psw=SEKRIT1 (pwd=SEKRIT2)"
+
+        def log(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Log", "method": "List"},
+                ok({"log": [{"id": 1, "time": "2026/11/01 01:00:00", "type": 1, "desc": line}],
+                    "total": 1}),
+            )  # fmt: skip
+
+        text, _ = await run(list_surveillance_logs, setup=log)
+        assert "SEKRIT1" not in text and "SEKRIT2" not in text
+        assert "psw=***" in text and "user=admin" in text
+
+    async def test_a_url_in_a_camera_model_is_masked(self) -> None:
+        def inject(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["model"] = "rtsp://viewer:SEKRIT3@cam/live?campsw=SEKRIT4"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(list_cameras, setup=inject)
+        assert "SEKRIT3" not in text and "SEKRIT4" not in text
+
+    def test_a_credential_item_at_the_start_of_text(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply, other_fields
+
+        pairs = dict(other_fields(
+            {"rtspOpt": "password=hunter2&user=admin", "lock": "pwd=hunter3;user=a",
+             "note": "Front door; hotkey=F1"},
+            set(),
+        ))  # fmt: skip
+        assert "hunter2" not in pairs["rtspOpt"] and "user=admin" in pairs["rtspOpt"]
+        assert "hunter3" not in pairs["lock"]
+        assert pairs["note"] == "Front door; hotkey=F1"
+        assert mask_reply("Front door; hotkey=F1, tokens 3") == "Front door; hotkey=F1, tokens 3"
+
+    async def test_not_installed_advice_holds_no_review_tag(self) -> None:
+        error, _ = await run_error(list_surveillance_logs, drop=(f"{SS}.Log", f"{SS}.Info"))
+        assert "pre-QA" not in error["suggestion"]
 
 
 class TestErrors:

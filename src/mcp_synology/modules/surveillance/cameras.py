@@ -34,6 +34,7 @@ from mcp_synology.modules.surveillance.helpers import (
     codec,
     dicts,
     kept,
+    masked,
     named,
     notes_block,
     optional,
@@ -66,6 +67,7 @@ def _row(cam: dict[str, Any]) -> list[str]:
     ]
 
 
+@masked
 async def list_cameras(client: DsmClient) -> str:
     cams = await cameras_or_refuse(client, "List cameras")
     if not cams:
@@ -170,6 +172,7 @@ _CAMERA_KNOWN = {
 _PRIV_KEYS = ("privilege", "blLiveviewPriv", "blAudioPriv", "ownerDsId")
 
 
+@masked
 async def get_camera(client: DsmClient, camera_id: int) -> str:
     op = "Get camera"
     (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
@@ -268,6 +271,7 @@ def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
     return f"{f'camera-{camera_id}' if bad else name}{tail}"
 
 
+@masked
 async def get_camera_image(
     client: DsmClient,
     camera_id: int,

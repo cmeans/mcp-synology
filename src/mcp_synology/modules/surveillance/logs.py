@@ -26,6 +26,7 @@ from mcp_synology.modules.surveillance.helpers import (
     check_range,
     dicts,
     failure,
+    masked,
     parse_nas_clock,
     resolve_cameras,
 )
@@ -74,6 +75,7 @@ def _matches(
     return not keyword or keyword.casefold() in str(entry.get("desc") or "").casefold()
 
 
+@masked
 async def list_surveillance_logs(
     client: DsmClient,
     level: str | None = None,
@@ -196,7 +198,7 @@ async def list_surveillance_logs(
     if level:
         filters.append(f"level {level}")
     if ids:
-        filters.append("camera " + ", ".join(str(i) for i in ids))
+        filters.append(f"camera{'s' if len(ids) > 1 else ''} " + ", ".join(str(i) for i in ids))
     if keyword:
         filters.append(f"text {keyword!r}")
     if start:

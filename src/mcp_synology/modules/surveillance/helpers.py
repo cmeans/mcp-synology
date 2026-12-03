@@ -9,11 +9,13 @@ it's reported.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
 import httpx
 
@@ -62,7 +64,7 @@ NO_PROFILE = (
 )
 NOT_INSTALLED = (
     "Install Surveillance Station from Package Center, or check that it's running on the NAS, "
-    "then restart mcp-synology: it reads the NAS's list of APIs when it starts (pre-QA r10)."
+    "then restart mcp-synology: it reads the NAS's list of APIs when it starts."
 )
 
 # userPriv (Info GetInfo): verified 0, 1 and 4; 2 from the guide.
@@ -114,6 +116,14 @@ _QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;]*)")
 # Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
 # r10: `Front door; hotkey=F1` isn't one).
 _QUERY_START = re.compile(r"\?[^=&#;?]+=")
+# Other text: an item at the start or after `&`/`;` (pre-QA r12: `password=x&user=a`).
+_TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
+# A whole reply: URLs, and `name=value` items after a space, bracket, quote or separator.
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]*")
+_REPLY_ITEM = re.compile(r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)=([^\s&#;,)\]'\"]*)")
+
+
+_Handler = TypeVar("_Handler", bound=Callable[..., Awaitable[str]])
 
 
 def _fold(key: object) -> str:
@@ -134,7 +144,29 @@ def _masked_query(text: str) -> str:
     """``/video.cgi?user=admin&pwd=***``: each query item whose name is a credential's
     (``is_secret``), then the core redaction's own forms (userinfo, its key list)."""
     masked = _QUERY_ITEM.sub(lambda m: f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0], text)
-    return redact_secrets(masked)
+    return redact_secrets(masked, names=True)
+
+
+def mask_reply(text: str) -> str:
+    """A tool's whole reply with every URL's query credentials and login masked, and every
+    ``name=value`` item named by a credential term: the module's one point for text the
+    fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
+    text = _URL.sub(lambda m: _masked_query(m[0]), text)
+    return _REPLY_ITEM.sub(
+        lambda m: f"{m[1]}{m[2]}=***" if _credential_term(m[2]) and m[3] != "***" else m[0],
+        text,
+    )
+
+
+def masked(handler: _Handler) -> _Handler:
+    """Every tool handler's reply goes through ``mask_reply`` (guard: ``TestRound12``)."""
+
+    @functools.wraps(handler)
+    async def wrapper(*args: Any, **kwargs: Any) -> str:
+        return mask_reply(await handler(*args, **kwargs))
+
+    wrapper.__masked__ = True  # type: ignore[attr-defined]
+    return wrapper  # type: ignore[return-value]
 
 
 def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
@@ -148,7 +180,7 @@ def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
         if isinstance(value, str):
             # Other text: an `&k=` or `;k=` item named by a credential term (`password`,
             # `pin`), not by the `*key` rule, which would take `hotkey=F1` (pre-QA r11).
-            return _QUERY_ITEM.sub(
+            return _TEXT_ITEM.sub(
                 lambda m: f"{m[1]}{m[2]}=***" if _credential_term(m[2]) else m[0], value
             )
         return value
@@ -309,7 +341,7 @@ async def optional(
     except httpx.TransportError as e:
         # The error's type only, never its text.
         logger.debug("%s %s/%s got no answer: %r", label, short, method, e)
-        if isinstance(e, _NOT_SENT):
+        if isinstance(e, NOT_SENT):
             notes.append(f"{label}: the NAS couldn't be reached ({type(e).__name__}){_STALLED}")
         else:
             notes.append(f"{label}: no answer ({type(e).__name__}){_STALLED}")
@@ -334,7 +366,6 @@ NOT_SENT = (
     httpx.UnsupportedProtocol,
     httpx.LocalProtocolError,
 )
-_NOT_SENT = NOT_SENT
 _STALLED = "; later sections weren't asked"
 _SKIPPED = " (the NAS didn't answer an earlier section)"
 _STALL_MARKS = (_STALLED, _SKIPPED)

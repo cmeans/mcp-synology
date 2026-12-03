@@ -64,6 +64,7 @@ class TestListCameras:
         assert "3 Camera 1 normal D-Link DCS-5029L" in f
         assert "4 Camera 2 normal User Define" in f
         assert "H.264 5 s / 5 s 30 days" in f
+        assert "30 days, " not in f  # enableRecordingKeepSize false hides the size
         assert "MJPEG 5 s / 5 s 10 days" in f
         assert [q["version"] for q in replay.calls("Camera", "List")] == ["9"]
 

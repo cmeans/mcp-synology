@@ -13,6 +13,7 @@ from mcp_synology.modules.surveillance.helpers import (
     as_dict,
     call,
     dicts,
+    masked,
     named,
     notes_block,
     optional,
@@ -51,6 +52,7 @@ def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
     return pairs
 
 
+@masked
 async def get_surveillance_info(client: DsmClient) -> str:
     op = "Get Surveillance Station info"
     info = as_dict(await call(client, op, "Info", "GetInfo"))
@@ -131,6 +133,7 @@ def epoch_seconds(value: float) -> float:
     return value
 
 
+@masked
 async def get_home_mode(client: DsmClient) -> str:
     op = "Get Home Mode"
     home = as_dict(await call(client, op, "HomeMode", "GetInfo"))
