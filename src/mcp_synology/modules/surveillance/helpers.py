@@ -180,15 +180,22 @@ _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 _NAME_TAIL = re.compile(r"[^\w-]")
 # How core writes a control character in NAS text (`formatting.escape_controls`, #604): a line
 # break reaches the module as the two characters `\n`, so `a<LF>pin=1` arrives as `a\npin=1`.
-# Each counts as a break between words, not as part of the name (QA round 2 on #808).
+# Each counts as a break between words, not as part of the name (QA round 2 on #808), and an
+# item can start after one as after a space (pre-QA r43: `Zone [2]\npin=` too). A real backslash
+# before the same letters counts as well: core leaves those as they are. Kept equal to core's
+# `formatting._ANY_ESCAPE` by a test.
 _CORE_ESCAPE = re.compile(r"\\(?:n|r|x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})")
 
 
 def _mask_items(text: str, pattern: re.Pattern[str] = _ITEM_NAME) -> str:
     out: list[str] = []
     pos = 0
-    for m in pattern.finditer(text):
-        if m.start() < pos or not _credential_term(m[1]):
+    # Items are found in a copy with each core escape written as spaces of its length, so the
+    # copy's offsets are the text's and a name can start after one; never a lookbehind for
+    # them, which made the pattern quadratic (pre-QA r43).
+    scan = _CORE_ESCAPE.sub(lambda e: " " * len(e[0]), text)
+    for m in pattern.finditer(scan):
+        if m.start() < pos or not _credential_term(text[m.start(1) : m.end(1)]):
             continue
         if _ALREADY_MASKED.match(text, m.end()):
             continue

@@ -1705,13 +1705,33 @@ class TestQaRound1:
     )
     @pytest.mark.parametrize("sep", ["=", ": "])
     @pytest.mark.parametrize("brk", ["\n", "\r\n", "\u2028", "\x0c", "\u202e", "\x0b"])
-    def test_an_exact_name_on_a_new_line_is_masked(self, name: str, sep: str, brk: str) -> None:
+    @pytest.mark.parametrize(
+        "lead", ["Settings changed", "Motion (zone 1)", "Zone [2]", "Login failed:", "cfg{a}", ""]
+    )
+    def test_an_exact_name_on_a_new_line_is_masked(
+        self, name: str, sep: str, brk: str, lead: str
+    ) -> None:
         from mcp_synology.core.formatting import escape_controls
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        # As DSM's text reaches the module: core has written the break as an escape.
-        text = escape_controls(f"Settings changed{brk}{name}{sep}hunter2")
+        # As DSM's text reaches the module: core has written the break as an escape. Leads
+        # ending in a character no item starts after (`)`, `]`, `:`, `}`; pre-QA r43).
+        text = escape_controls(f"{lead}{brk}{name}{sep}hunter2")
         assert "hunter2" not in mask_reply(text)
+
+    @pytest.mark.parametrize(
+        "text", ["a\\npinned=yes", "x\\nspin=3", "x\\nOpinion: good", "C:\\new\\folder"]
+    )
+    def test_a_word_after_an_escape_is_read_as_a_word(self, text: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply(text) == text
+
+    def test_the_escape_pattern_is_cores(self) -> None:
+        from mcp_synology.core import formatting
+        from mcp_synology.modules.surveillance import helpers
+
+        assert helpers._CORE_ESCAPE.pattern == formatting._ANY_ESCAPE.pattern
 
     def test_a_log_keyword_matches_only_what_the_row_shows(self) -> None:
         from mcp_synology.modules.surveillance.logs import _matches
