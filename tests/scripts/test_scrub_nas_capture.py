@@ -1810,12 +1810,45 @@ def test_a_real_name_written_escaped_is_reported_where_it_touches_a_word(
 
 
 @pytest.mark.parametrize(
-    "value", ["rtsp://bob:pa?ssW0rd9@h/x", "rtsp://bob:pa\nss9@h/x", "?pwd =hunter2"]
+    "value",
+    [
+        "rtsp://bob:pa?ssW0rd9@h/x",
+        "rtsp://bob:pa\nss9@h/x",
+        "?pwd =hunter2",
+        "bob:hunter2@cam",
+    ],
 )
 def test_an_unrecognized_name_holding_a_url_or_key_value_is_never_printed(
     sc: ModuleType, value: str
 ) -> None:
     data = {"admin:SYNO.SurveillanceStation.X.get.v1": _ss("X", "get", {"deviceUrl": value})}
     problems = sc.check(data)
-    assert "unrecognized name deviceUrl=<value>" in problems
+    assert [p.split(" (")[0] for p in problems if p.startswith("unrecognized")] == [
+        "unrecognized name deviceUrl=<value>"
+    ]
     assert not [p for p in problems if "W0rd9" in p or "ss9" in p or "hunter2" in p]
+
+
+def test_unrecognized_names_masked_alike_stay_apart_by_where_they_are(sc: ModuleType) -> None:
+    """pre-QA r18: masked values under one key collapsed into a single line, with no place."""
+    data = {
+        f"admin:SYNO.SurveillanceStation.Recording.List.v{n}": _ss(
+            "Recording", "List", {"comment": f"rtsp://cam{n}/x jane"}
+        )
+        for n in (1, 2)
+    }
+    assert sorted(sc.check(data, locate=True)) == [
+        f"unrecognized name comment=<value> (in admin:SYNO.SurveillanceStation.Recording.List.v{n},"
+        " key comment)"
+        for n in (1, 2)
+    ]
+
+
+def test_only_a_label_json_dumps_wouldnt_write_is_told_to_capture_again(sc: ModuleType) -> None:
+    def refusal(label: str) -> str:
+        with pytest.raises(sc.ScrubRefusedError) as e:
+            sc.scrub({label: _ss("Info", "GetInfo", {})})
+        return str(e.value)
+
+    assert "capture it again" in refusal('admin:SYNO.X.get.v1:{"q": "[\\"10.0.0.5\\",\\"x\\"]"}')
+    assert "capture it again" not in refusal('admin:SYNO.X.get.v1:{"q": 1, "q": 2}')

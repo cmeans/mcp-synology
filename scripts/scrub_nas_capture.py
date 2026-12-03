@@ -89,11 +89,12 @@ Run it on every real-NAS capture before writing it under ``tests/``, as
 any fixture that names a real Synology model without it. ``check()`` (used by
 ``tests/scripts/test_scrub_nas_capture.py`` on every real-NAS fixture) fails on anything
 that still looks real. Given the raw names (``raw_names()``), it also reports any of them
-left as a whole word; given the raw camera names, any camera name of four characters or
-more left anywhere in a value, even inside a longer word (``GarageCam``, which scrub
-leaves), so such a file isn't written. An account name inside a longer word (``jdoe2``, and
-``jdoe-laptop`` or ``user_jdoe_x``: ``-`` and ``_`` join words) isn't reported: it's
-another word.
+left as a whole word, and one whose JSON form is escaped (non-ASCII, a quote, a backslash)
+anywhere in the file's JSON text, even inside a longer word; given the raw camera names,
+any camera name of four characters or more left anywhere in a value, even inside a longer
+word (``GarageCam``, which scrub leaves), so such a file isn't written. An account name
+inside a longer word (``jdoe2``, and ``jdoe-laptop`` or ``user_jdoe_x``: ``-`` and ``_``
+join words) isn't reported: it's another word.
 
     python scripts/scrub_nas_capture.py RAW.json OUT.json [--share NAME]... [--hostname H]...
         [--camera NAME]...
@@ -436,11 +437,13 @@ _TOO_DEEP = "a capture label's parameters are nested too deep to read"
 
 
 def _refused(head: str, why: str) -> ScrubRefusedError:
-    return ScrubRefusedError(
-        f"{why} (in {head}). Fix that label in the raw capture by hand, or capture it"
-        " again with each parameter passed as a list or object, which the capture script"
-        " writes with json.dumps."
-    )
+    fix = " Fix that label in the raw capture by hand"
+    if why == _LABEL_FORM:
+        fix += (
+            ", or capture it again with each parameter passed as a list or object, which the"
+            " capture script writes with json.dumps"
+        )
+    return ScrubRefusedError(f"{why} (in {head}).{fix}.")
 
 
 def _split_label(label: str) -> tuple[str, Any]:
@@ -986,7 +989,8 @@ def check(
     """Everything in a scrubbed file that still looks real (empty when clean).
 
     ``real`` adds known private strings (from ``raw_names()`` of the raw file), any
-    occurrence of which as a whole word is a problem. ``cameras`` adds the raw file's camera
+    occurrence of which as a whole word is a problem (one whose JSON form is escaped,
+    anywhere in the JSON text, even inside a longer word). ``cameras`` adds the raw file's camera
     names: one of ``CAMERA_ANYWHERE`` characters or more is a problem anywhere in a value,
     even inside a longer word. With ``locate``, a problem found in text says where: the
     first capture label and key holding it. ``secrets`` (the raw file's license keys,
@@ -1106,11 +1110,12 @@ def check(
             return value
         rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
         if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
-            if SECRET_WORD.search(key) or ID_KEY.search(key) or "://" in value or "=" in value:
+            place = where(value, value.__eq__)
+            if SECRET_WORD.search(key) or ID_KEY.search(key) or any(c in value for c in "=@/"):
                 value = "<value>"
             for secret in secrets:
                 value = value.replace(secret, "<license key>")
-            problems.append(f"unrecognized name {key}={value}")
+            problems.append(f"unrecognized name {key}={value}{place}")
         return value
 
     for entry in data.values():
