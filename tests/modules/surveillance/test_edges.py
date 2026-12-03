@@ -1483,6 +1483,13 @@ class TestQaRound1:
             ("Stream admin:hunter2@192.0.2.5;http://u:p@192.0.2.6/", "hunter2"),
             ("Stream user:hunter2@rtsp://192.0.2.5/live", "hunter2"),
             ("Login user:admin;password=P@ssw0rd failed", "ssw0rd"),
+            ("Login user:admin;password=P@ssw0rd failed", "admin"),
+            ("admin:hunter2;pwd=x@192.0.2.5", "hunter2"),
+            ("admin:hunter2&pwd=x@192.0.2.5/live", "hunter2"),
+            ("admin:hunter2,pin=1@192.0.2.5", "hunter2"),
+            ("admin:hunter2(pwd:x@192.0.2.5", "hunter2"),
+            ("admin:hunter2#token=1@192.0.2.5", "hunter2"),
+            ('admin:hunter2"pwd=1@192.0.2.5', "hunter2"),
             ("user:admin&password=P@ssw0rd", "ssw0rd"),
             ("login:admin,password=P@ssw0rd", "ssw0rd"),
             ("cfg:password=hun@ter2", "ter2"),
@@ -1644,6 +1651,8 @@ class TestQaRound1:
 
         shown = version_text({"major": {"wpa_key": "S3CRET"}, "minor": 3, "small": 0})
         assert "S3CRET" not in shown
+        built = version_text({"major": 9, "minor": 3, "small": 0, "build": {"wpa_key": "S3CRET"}})
+        assert "S3CRET" not in built
         assert version_text({"major": 9, "minor": 3, "small": 0, "build": 1}) == "9.3.0-1"
 
     def test_a_log_keyword_matches_only_what_the_row_shows(self) -> None:

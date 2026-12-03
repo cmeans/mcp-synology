@@ -246,14 +246,33 @@ def mask_reply(text: str) -> str:
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    # Items before logins: a login read first would take an item's name with it
-    # (`user:admin;password=P@ss` showed `ssw0rd`, pre-QA r36).
-    text = _mask_items(_mask_items(text), _COLON_NAME)
+    return "\n".join(map(_mask_line, text.split("\n")))
+
+
+def _mask_logins(text: str) -> str:
     # The whole word first (`user:pass@rtsp://…`), then each piece from a scheme on (pre-QA r35).
     return _WORD.sub(
         lambda m: "".join(map(_mask_bare_login, _SCHEME_START.split(_mask_bare_login(m[0])))),
         text,
     )
+
+
+def _mask_line(line: str) -> str:
+    """One line, its items and its logins masked. Either pass can take the other's anchor: a
+    login read first takes an item's name (`user:admin;password=P@ss`), an item read first
+    cuts a login's password short (`admin:hunter2;pwd=x@host`). So both orders are read, and
+    where they differ the line is masked from the first difference to its end (fails closed,
+    pre-QA r37)."""
+    items_first = _mask_logins(_mask_items(_mask_items(line), _COLON_NAME))
+    logins_first = _mask_items(_mask_items(_mask_logins(line)), _COLON_NAME)
+    if items_first == logins_first:
+        return items_first
+    same = 0
+    for a, b in zip(items_first, logins_first, strict=False):
+        if a != b:
+            break
+        same += 1
+    return f"{items_first[:same].rstrip('*')}***"
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
