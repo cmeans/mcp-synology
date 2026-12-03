@@ -753,8 +753,9 @@ def test_home_mode_phones_nested_values_and_coordinates_are_faked(sc: ModuleType
     }
     raw = {"admin:x": _ss("HomeMode", "GetInfo", {"geo_mobiles": [phone]})}
     problems = sc.check(raw)
-    for leaked in ("lat=41.8781", "lng=-87.6298", "model=Pixel 9 of Jane", "id=55"):
-        assert f"Home Mode device value {leaked}" in problems
+    for key in ("lat", "lng", "model", "id"):
+        assert f"Home Mode device value {key}=<value>" in problems
+    assert not [p for p in problems if "41.8781" in p or "Pixel 9" in p]
     assert "Home Mode device Jane phone" in problems
     out = sc.scrub(raw)
     assert out["admin:x"]["reply"]["data"]["geo_mobiles"] == [
@@ -1435,3 +1436,29 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
 
     took(1000)
     assert took(40_000) < 8 * took(10_000) + 0.2
+
+
+def test_the_locator_never_prints_a_label_parameter_or_a_secret_key(sc: ModuleType) -> None:
+    """pre-QA r10: where() printed the whole label, so a license key in its parameters
+    showed in full beside ``real value left: <license key>``; a key holding a URL login too."""
+    key = "ABCD-EFGH-IJKL-MNOP"
+    raw = {
+        f'admin:{sc.SS}License.Get.v1:{{"key": "{key}"}}': _ss(
+            "License", "Load", {"license": [{"key": key}]}
+        ),
+        "admin:y": _ss("Info", "GetInfo", {"rtsp://bob:Hunter2pw@h/x": 1}),
+    }
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
+    head = f"admin:{sc.SS}License.Get.v1"
+    assert f"real value left: <license key> (in {head}, its parameters)" in problems
+    assert "URL login bob:<password> (in admin:y, a key)" in problems
+    assert not [p for p in problems if key in p or "Hunter2" in p]
+
+
+def test_a_label_head_is_plain_text_not_json(sc: ModuleType) -> None:
+    """Only a label's parameters are JSON text: a quote in a URL password in its head is a
+    character of the password, faked with it."""
+    label = 'admin:rtsp://bob:se"cret@h/x'
+    out = sc.scrub({label: _ss("Info", "GetInfo", {})})
+    assert not [k for k in out if "cret" in k]
+    assert sc.check(out) == []

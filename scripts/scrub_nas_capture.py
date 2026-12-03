@@ -22,8 +22,8 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
   and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
-  problem line names a credential, license key or device token and where it is, never
-  its value;
+  problem line names a credential, a license key or a Home Mode device's value and where
+  it is (a label by its account and API), never the value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
@@ -773,11 +773,16 @@ def _unquoted(name: str) -> str:
     return name
 
 
+PLAIN_KEY = re.compile(r"[A-Za-z_][\w.-]{0,63}")
+
+
 def _locator(data: dict[str, Any]) -> Callable[..., str]:
     """A function giving where a text first appears, as `` (in <label>, key <key>)``, so a
     problem line says where to look in a capture of many replies (empty when not found).
     It looks where check() does: a label's parameters (never its account or API part),
-    values but ``api`` and ``method``, and keys; with ``found``, by that test."""
+    values but ``api`` and ``method``, and keys; with ``found``, by that test. It never
+    prints what could hold the secret it reports: a label is named by its account and API
+    only, and a key only when it's a plain name (``key camPath``), else ``a key``."""
     places: list[tuple[str, str, str]] = []
     for label, entry in data.items():
         places.append((label, "", label.partition(":{")[2]))
@@ -794,8 +799,13 @@ def _locator(data: dict[str, Any]) -> Callable[..., str]:
     def where(text: str, found: Callable[[str], bool] | None = None) -> str:
         for label, key, value in places:
             if found(value) if found else text in value:
-                where = f"key {key}" if key else "its parameters"
-                return f" (in {label}, {where})"
+                if not key:
+                    where = "its parameters"
+                elif PLAIN_KEY.fullmatch(key):
+                    where = f"key {key}"
+                else:
+                    where = "a key"
+                return f" (in {label.partition(':{')[0]}, {where})"
         return ""
 
     return where
@@ -913,7 +923,7 @@ def check(
     for home in _replies(data, SS + "HomeMode"):
         problems += [
             f"{kind} {value.partition('=')[0]}=<value>"
-            if kind == "Home Mode device value" and ID_KEY.search(value.partition("=")[0])
+            if kind == "Home Mode device value"
             else f"{kind} {value}"
             for kind, value in _home_mode_private(home)
         ]
