@@ -6,6 +6,7 @@ The sample data below is invented; never paste values from a real capture here.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import re
@@ -1469,13 +1470,15 @@ def test_a_quote_or_backslash_in_a_plain_query_key_is_a_character(
     sc: ModuleType, text: str
 ) -> None:
     """pre-QA r11: one key pattern for both modes skipped such a key in plain text."""
+    label = "admin:SYNO.X.get.v1:" + json.dumps({"note": json.dumps(text)})
     for raw in (
         {"admin:x": _ss("Info", "GetInfo", {"note": text})},
         {"admin:x": _ss("Info", "GetInfo", {text: 1})},
+        {label: _ss("Info", "GetInfo", {})},
     ):
         assert sc.check(raw) != []
         out = sc.scrub(raw)
-        assert "s3cr3t" not in json.dumps(out)
+        assert "s3cr3t" not in json.dumps(out) + "".join(out)
         assert sc.check(out) == []
 
 
@@ -1516,20 +1519,21 @@ def test_test_net_text_is_no_private_address(sc: ModuleType) -> None:
 
 
 def test_an_output_path_the_console_cannot_encode_is_escaped(
-    sc: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+    sc: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """pre-QA r11: on a cp1252 console the success line raised after the file was written,
     exiting 1, which the epilog says means nothing was written."""
     raw = tmp_path / "raw.json"
     raw.write_text(json.dumps({"admin:x": _ss("Info", "GetInfo", {"a": 1})}))
     out = tmp_path / "\u0432\u044b\u0432\u043e\u0434.json"
-    import io
-
-    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252")
     monkeypatch.setattr(sys, "stdout", stream)
     monkeypatch.setattr(sys, "argv", ["scrub", str(raw), str(out)])
     assert sc.main() == 0
     assert out.exists()
+    stream.flush()
+    assert b"\\u0432" in buffer.getvalue()
 
 
 def test_the_locator_never_names_a_key_holding_a_secret(sc: ModuleType) -> None:
@@ -1540,3 +1544,29 @@ def test_the_locator_never_names_a_key_holding_a_secret(sc: ModuleType) -> None:
     }
     problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
     assert "real value left: <license key> (in admin:a, a key)" in problems
+
+
+@pytest.mark.parametrize(
+    ("note", "left"),
+    [("log\nmyhostbox up", "myhostbox"), ("log\tmyhostbox", "myhostbox"),
+     ("vg\nAbC123-aB12-cD34-eF56-gH78-iJ90-KlM456", "AbC123-aB12-cD34-eF56-gH78-iJ90-KlM456")],
+)  # fmt: skip
+def test_a_name_after_an_escape_in_label_parameters_fails_closed(
+    sc: ModuleType, note: str, left: str
+) -> None:
+    """pre-QA r12: a label's parameters are JSON text, where an escape's letter touches what
+    follows it; the check reads them decoded, so the file is refused, never written as is."""
+    raw = {
+        "admin:SYNO.X.get.v1:" + json.dumps({"q": json.dumps(note)}): _ss("Info", "GetInfo", {}),
+        "admin:h": _ss("Info", "GetInfo", {"hostname": "myhostbox"}),
+    }
+    out = sc.scrub(raw)
+    left_in_a_label = any(left in label for label in out)
+    assert not left_in_a_label or sc.check(out, sc.raw_names(raw)) != []
+
+
+def test_a_secret_named_key_is_masked_in_an_unrecognized_name(sc: ModuleType) -> None:
+    raw = {"admin:x": _ss("Camera", "List", {"cameras": [{"id": 1, "loginPass": "hunter2"}]})}
+    problems = sc.check(raw)
+    assert "unrecognized name loginPass=<value>" in problems
+    assert not [p for p in problems if "hunter2" in p]

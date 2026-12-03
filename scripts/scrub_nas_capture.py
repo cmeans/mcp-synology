@@ -21,7 +21,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   line break: ``FAKE``; and
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
-  and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
+  and the hostname, never in JSON text, where an escape (``\\n``) would hide them; in a
+  capture label's parameters, which are JSON text, a host name, UUID or name right after
+  an escape isn't replaced, but the check reads them decoded and refuses the file. A
   problem line names a credential, a license key or a Home Mode device's value and where
   it is (a label by its account and API), never the value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
@@ -172,8 +174,10 @@ FAKE_EMAIL = "user@example.com"
 # it, whatever field holds the URL.
 # Found by _query_credentials(): every key, in one linear scan; a credential when the key
 # holds a credential word anywhere (loginpas, user_pwd, psw, account, privatekey, ssid).
+# A key naming a secret: its value is never printed in a problem line.
+SECRET_WORD = re.compile(r"pass|pwd|psw|secret|token|auth|cred", re.IGNORECASE)
 QUERY_KEY = re.compile(r"[?&;](?P<name>[^=&#\s?;]*)=")
-QUERY_KEY_JSON = re.compile(r"[?&;](?P<name>[^=&#\s?;\"\\]*)=")
+QUERY_KEY_JSON = re.compile(r"[?&;](?P<name>(?:[^=&#\s?;\"\\]|\\[^\n])*)=")
 QUERY_VALUE = re.compile(r"[^&#\n]*")
 QUERY_VALUE_JSON = re.compile(r"(?:[^&#\n\"\\]|\\[^\n])*")
 CREDENTIAL_WORD = re.compile(
@@ -343,6 +347,30 @@ def _strings(o: Any) -> list[str]:
         return s
 
     _map_strings(o, note)
+    return found
+
+
+def _label_param_strings(data: dict[str, Any]) -> list[str]:
+    """Every string in the capture labels' parameters, decoded: a value there is JSON text
+    (its own quotes escaped), so a name right after an escape (``\\n``) is only seen
+    decoded. Parameters that don't parse are left to the JSON-text rules."""
+    found: list[str] = []
+    for label in data:
+        head, sep, params = label.partition(":{")
+        if not sep:
+            continue
+        try:
+            decoded = json.loads("{" + params)
+        except ValueError:
+            continue
+        for value in _strings(decoded):
+            found.append(value)
+            try:
+                inner = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(inner, str):
+                found.append(inner)
     return found
 
 
@@ -783,7 +811,8 @@ def _locator(data: dict[str, Any], secrets: Iterable[str] = ()) -> Callable[...,
     It looks where check() does: a label's parameters (never its account or API part),
     values but ``api`` and ``method``, and keys; with ``found``, by that test. It never
     prints what could hold the secret it reports: a label is named by its account and API
-    only, and a key only when it's a plain name (``key camPath``), else ``a key``."""
+    only, and a key only when it's a plain name holding none of ``secrets`` (``key
+    camPath``), else ``a key``."""
     places: list[tuple[str, str, str]] = []
     for label, entry in data.items():
         places.append((label, "", label.partition(":{")[2]))
@@ -841,13 +870,14 @@ def check(
     occurrence of which as a whole word is a problem. ``cameras`` adds the raw file's camera
     names: one of ``CAMERA_ANYWHERE`` characters or more is a problem anywhere in a value,
     even inside a longer word. With ``locate``, a problem found in text says where: the
-    first capture label and key holding it.
+    first capture label and key holding it. ``secrets`` (the raw file's license keys,
+    from ``license_keys()``) are never printed: a problem line shows ``<license key>``.
     """
     problems: list[str] = []
     text = json.dumps(data)
     # Each decoded string (keys and labels too) on a line of its own: in JSON text an
     # escape (\n) puts a letter right before what follows it.
-    strings = "\n".join(_strings(data))
+    strings = "\n".join(_strings(data) + _label_param_strings(data))
 
     def no_place(_text: str, _found: Callable[[str], bool] | None = None) -> str:
         return ""
@@ -951,6 +981,8 @@ def check(
             return value
         rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
         if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
+            if SECRET_WORD.search(key):
+                value = "<value>"
             for secret in secrets:
                 value = value.replace(secret, "<license key>")
             problems.append(f"unrecognized name {key}={value}")
