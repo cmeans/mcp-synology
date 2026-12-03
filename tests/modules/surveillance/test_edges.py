@@ -1749,8 +1749,15 @@ class TestQaRound1:
     def test_a_name_read_both_ways_is_masked(self, text: str) -> None:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        # Masked at 75fe3f17 with the escape as written, and after it as a break (pre-QA r44).
+        # The token, password and pwd cases were masked at 75fe3f17, reading the escape as
+        # written; `a\npin` only since an escape reads as a break too (pre-QA r44, r45).
         assert "Zq9" not in mask_reply(text)
+
+    def test_an_escape_ends_the_last_word_of_a_name(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        # `\x0b` before the value: the name is `pass`, so the mask starts at its colon.
+        assert mask_reply("\\n\\npass:\\x0bZq9") == "\\n\\npass:***"
 
     def test_the_escape_pattern_is_cores(self) -> None:
         from mcp_synology.core import formatting
