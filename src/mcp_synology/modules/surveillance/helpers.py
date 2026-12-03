@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import math
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
@@ -132,18 +133,21 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 # (`k=pwd=1`, `msg="pwd=x"`). From its `=` to the line's end is masked (fail closed, pre-QA r22):
 # reading where a quoted value ends let a credential through three rounds running (r20 to r22),
 # and masking the rest of one line can hide only text, never show a credential.
-_ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", re.MULTILINE)
+_ITEM_NAME = re.compile(
+    r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)[ \t\u00a0]*=", re.MULTILINE
+)
 # The same with a colon (`password: x`, `{pwd:x}`, `"pwd": "x"`; QA r1 on #808): a name, an
 # optional closing quote, then `:` not starting `//`, so `rtsp://` is no item.
 _COLON_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":]+)[\"']?[ \t]*:(?!//)[ \t]*",
+    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"']?[ \t\u00a0]*"
+    r"[:\uff1a](?!//)[ \t\u00a0]*",
     re.MULTILINE,
 )
 # A login written without a scheme (`admin:pw@192.0.2.5:554/live`): its password masked.
-# It starts only where a word does (after a space, a quote, a bracket, `,`, `;`, `=` or the
-# text's start), so a long run is read once, not from each of its characters.
+# It starts only where a word does (after a space, a quote, a bracket, `,`, `;`, `=`, `/` or
+# the text's start: `//admin:x@host`), so a long run is read once, not from each of its characters.
 _BARE_LOGIN = re.compile(
-    r"(?<![^\s'\"()\[\]{}<>,;=])([^\s:@/'\"()\[\]{}<>,;=]+):([^\s@/'\"]+)@(?=[\w\[])"
+    r"(?<![^\s'\"()\[\]{}<>,;=/])([^\s:@/'\"()\[\]{}<>,;=]+):([^\s@/'\"]+)@(?=[\w\[])"
 )
 # A value the URL pass already masked keeps its tail (`pwd=***&x=1`, `***/a.mp4`; pre-QA r15).
 _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
@@ -449,7 +453,7 @@ NOT_SENT = (
 )
 _STALLED = "; later sections weren't asked"
 _NO_ANSWER = "the NAS didn't answer an earlier section"
-_UNREACHED = "DSM couldn't be reached for an earlier request"
+_UNREACHED = "the NAS couldn't be reached for an earlier request"
 
 
 def failure(e: SynologyError) -> str:
@@ -687,6 +691,8 @@ def duration(seconds: object) -> str:
     """'1m 50s', '30m 0s', '1h 2m 3s'."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
         return "—"
+    if not math.isfinite(seconds):  # JSON's Infinity, NaN: shown as sent, never int()'d
+        return str(seconds)
     s = int(seconds)
     h, rest = divmod(s, 3600)
     m, sec = divmod(rest, 60)
@@ -700,6 +706,8 @@ def duration(seconds: object) -> str:
 def size(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
+    if not math.isfinite(value):
+        return str(value)
     return format_size(int(value))
 
 

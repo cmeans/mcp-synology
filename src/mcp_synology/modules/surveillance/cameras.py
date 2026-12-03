@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 def _row(cam: dict[str, Any]) -> list[str]:
     return [
-        str(cam.get("id", "—")),
+        value_text(cam.get("id")),
         str(cam.get("newName") or "—"),
         named(CAMERA_STATUS, cam.get("status")),
         brand_model(cam),
@@ -234,7 +234,8 @@ def _preset(preset: dict[str, Any]) -> str:
     """``4: Preset 01 (blFromCamera: no, position: -1, speed: 3, type: 1)``: every field
     DSM sends (spec)."""
     rest = [f"{k}: {value_text(v)}" for k, v in shown_items(preset) if k not in ("id", "name")]
-    return f"{preset.get('id')}: {preset.get('name')}" + (f" ({', '.join(rest)})" if rest else "")
+    head = f"{value_text(preset.get('id'))}: {value_text(preset.get('name'))}"
+    return head + (f" ({', '.join(rest)})" if rest else "")
 
 
 # --- get_camera_image -------------------------------------------------------------------

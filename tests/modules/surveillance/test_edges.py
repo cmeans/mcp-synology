@@ -24,6 +24,8 @@ from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, 
 from tests.modules.surveillance.test_cameras import per_camera
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from mcp_synology.core.client import DsmClient
 
 
@@ -1441,6 +1443,11 @@ class TestQaRound1:
             ("cfg api_key: ABC123", "ABC123"),
             ('cfg {"pwd": "hunter2", "a": 1}', "hunter2"),
             ("Stream admin:hunter2@10.0.0.5:554/live", "hunter2"),
+            ("cfg password = hunter2", "hunter2"),
+            ("cfg password\u00a0: hunter2", "hunter2"),
+            ("cfg password\uff1a hunter2", "hunter2"),
+            ("Stream //admin:hunter2@192.0.2.5/live", "hunter2"),
+            ("Stream rtsp:/admin:hunter2@192.0.2.5/live", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1451,8 +1458,31 @@ class TestQaRound1:
     def test_ordinary_colons_stay(self) -> None:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        for text in ("at 10:30 ok", "rtsp://192.0.2.5:554/live", "Name: Camera 1", "a b:c@"):
+        for text in (
+            "at 10:30 ok",
+            "rtsp://192.0.2.5:554/live",
+            "Name: Camera 1",
+            "a b:c@",
+            "x = 1 ok",
+            "a == b",
+            "hotkey=F1",
+            "admin@192.0.2.5",
+            "[2001:db8::5]:554",
+        ):
             assert mask_reply(text) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "x#pwd=hunter2",  # _ITEM_NAME
+            "rtsp://192.0.2.5/a?b=1#pwd=hunter2",  # _QUERY_ITEM
+            "rtsp://192.0.2.5/a;b=1#pwd=hunter2/c",  # _PATH_ITEM
+        ],
+    )
+    def test_an_item_after_a_fragment_mark(self, text: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert "hunter2" not in mask_reply(text)
 
     async def test_after_an_unreached_section_later_notes_say_so(self) -> None:
         def stall(replay: Replay) -> None:
@@ -1460,7 +1490,7 @@ class TestQaRound1:
             replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, _refused)
 
         text, replay = await run(get_camera, camera_id=3, setup=stall)
-        assert "PTZ presets: not asked (DSM couldn't be reached for an earlier request)" in text
+        assert "PTZ presets: not asked (the NAS couldn't be reached for an earlier request)" in text
         assert "didn't answer" not in text
         assert replay.calls("PTZ", "ListPreset") == []
 
@@ -1480,7 +1510,50 @@ class TestQaRound1:
 
         cam = {"enableRecordingKeepDays": True, "recordingKeepDays": None}
         assert kept(cam) == "— days"
+        assert kept({"enableRecordingKeepSize": True, "recordingKeepSize": None}) == "— GB"
         assert pre_post({"preRecordTime": None}) == "— s / — s"
+
+    def test_null_preset_fields(self) -> None:
+        from mcp_synology.modules.surveillance.cameras import _preset
+
+        assert _preset({"id": None, "name": None}) == "—: —"
+
+    @pytest.mark.parametrize("value", [float("inf"), float("nan")])
+    def test_a_non_finite_number_is_shown_as_sent(self, value: float) -> None:
+        from mcp_synology.modules.surveillance.helpers import duration, size
+
+        assert duration(value) == str(value)
+        assert size(value) == str(value)
+
+    async def test_null_license_counts_and_location(self) -> None:
+        def answer(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.License.Load.v1")
+            for key in ("key_used", "key_total", "license_num"):
+                reply["data"][key] = None
+            replay.answer({"api": f"{SS}.License", "method": "Load"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=answer)
+        assert "None" not in text
+        assert "— in use of — (— licenses installed)" in text
+
+    @pytest.mark.parametrize(
+        ("updated", "shown"),
+        [
+            (1793638804474778.0, "2026-11-02 17:00:04 UTC"),
+            (0, "not set"),
+            ("soon", "soon"),
+        ],
+    )
+    async def test_last_update_time(self, updated: object, shown: str) -> None:
+        def answer(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"]["last_update_time"] = updated
+            reply["data"]["geo_lat"], reply["data"]["geo_lng"] = 41.0, None
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=answer)
+        assert f"Last changed: {shown}" in flat(text)
+        assert "41.0, —" in text
 
     @pytest.mark.parametrize(
         "key", ["authorization", "cookie", "sessionId", "pw", "passw", "auth_code", "secure_code"]
@@ -1505,7 +1578,46 @@ class TestQaRound1:
 
         text, _ = await run(list_recordings, camera_ids=[4], setup=answer)
         assert "Other cam" not in text
-        assert "1 of these rows were for other cameras and are left out." in text
+        assert "1 row Surveillance Station returned was for other cameras and is left out." in text
+
+    @staticmethod
+    def _recordings(rows: list[dict[str, Any]], total: int | None) -> Callable[[Replay], None]:
+        def answer(replay: Replay) -> None:
+            data: dict[str, Any] = {"events": rows}
+            if total is not None:
+                data["total"] = total
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, ok(data))
+
+        return answer
+
+    @staticmethod
+    def _row(cam: object, event: int) -> dict[str, Any]:
+        return {"eventId": event, "cameraId": cam, "camera_name": f"cam{event}",
+                "startTime": 1796185079, "stopTime": 1796185089}  # fmt: skip
+
+    async def test_a_last_page_all_for_other_cameras_offers_no_more(self) -> None:
+        rows = [self._row(9, 1), self._row(9, 2)]
+        text, _ = await run(list_recordings, camera_ids=[4], setup=self._recordings(rows, 2))
+        assert "2 rows Surveillance Station returned are for other cameras." in text
+        assert "offset=" not in text
+
+    async def test_a_page_all_for_other_cameras_offers_the_next(self) -> None:
+        rows = [self._row(9, 1)]
+        text, _ = await run(
+            list_recordings, camera_ids=[4], limit=1, setup=self._recordings(rows, 3)
+        )
+        assert "1 row Surveillance Station returned is for other cameras." in text
+        assert "Use offset=1 for more." in text
+
+    async def test_rows_without_a_camera_are_kept_and_counted_in_the_title(self) -> None:
+        rows = [self._row(None, 1), self._row(4, 2), self._row("9", 3), self._row("4", 4)]
+        text, _ = await run(list_recordings, camera_ids=[4], setup=self._recordings(rows, 4))
+        assert "Recordings 1–4" in text
+        assert "cam3" not in text
+        for kept in ("cam1", "cam2", "cam4"):
+            assert kept in text
+        assert "1 row Surveillance Station returned was for other cameras" in text
+        assert "offset=" not in text
 
     def test_required_versions_match_the_pins(self) -> None:
         import mcp_synology.modules.surveillance as module

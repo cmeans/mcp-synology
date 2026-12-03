@@ -19,6 +19,7 @@ from mcp_synology.modules.surveillance.helpers import (
     size,
     user_priv,
     utc,
+    value_text,
 )
 
 if TYPE_CHECKING:
@@ -33,8 +34,7 @@ def _when(epoch: int) -> str:
 def _filters(camera_ids: list[int], start: int | None, end: int | None) -> str:
     parts = []
     if camera_ids:
-        parts.append(f"camera{'s' if len(camera_ids) > 1 else ''} "
-                     + ", ".join(str(i) for i in camera_ids))  # fmt: skip
+        parts.append(_cameras(camera_ids))
     if start is not None:
         parts.append(f"from {_when(start)}")
     if end is not None:
@@ -107,8 +107,9 @@ async def list_recordings(
     total, of = _total(data.get("total"), offset, rows, limit)
     # Several cameras' filter isn't captured (spec open item 4): a row for another camera is
     # left out and counted, as the snapshot and log tools filter (QA r1 on #808).
-    recs = [r for r in rows if not ids or _camera_of(r) in (None, *ids)]
+    recs = [r for r in rows if not ids or _for_cameras(r, ids)]
     other = len(rows) - len(recs)
+    more = f" Use offset={offset + len(rows)} for more." if offset + len(rows) < total else ""
     filters = _filters(ids, t_from, t_to)
     if not recs:
         if total == 0:
@@ -116,9 +117,9 @@ async def list_recordings(
             return f"No recordings{f' ({filters})' if filters else ''}."
         if other:
             return (
-                f"No recordings for {_cameras(ids)} at offset {offset}: the {other} "
-                f"Surveillance Station returned are for other cameras. Use "
-                f"offset={offset + len(rows)} for more."
+                f"No recordings for {_cameras(ids)} at offset {offset}: "
+                f"{_rows(other)} Surveillance Station returned "
+                f"{'is' if other == 1 else 'are'} for other cameras.{more}"
             )
         return f"No recordings at offset {offset}{f' (there are {total})' if of else ''}."
     title = f"Recordings {offset + 1}–{offset + len(rows)}{of} (newest first)" + (
@@ -130,15 +131,31 @@ async def list_recordings(
         title=title,
     )
     if other:
-        table += f"\n\n{other} of these rows were for other cameras and are left out."
-    if offset + len(rows) < total:
-        table += f"\n\nUse offset={offset + len(rows)} for more."
+        table += (
+            f"\n\n{_rows(other)} Surveillance Station returned "
+            f"{'was' if other == 1 else 'were'} for other cameras and "
+            f"{'is' if other == 1 else 'are'} left out."
+        )
+    if more:
+        table += f"\n\n{more.strip()}"
     return table
 
 
-def _camera_of(rec: dict[str, Any]) -> int | None:
+def _for_cameras(rec: dict[str, Any], ids: list[int]) -> bool:
+    """A row with no camera ID is kept; any other (a number or its digits) must be one
+    asked for."""
     cam = rec.get("cameraId")
-    return cam if isinstance(cam, int) and not isinstance(cam, bool) else None
+    return cam is None or str(cam) in {str(i) for i in ids}
+
+
+def _dimensions(snap: dict[str, Any]) -> str:
+    if not snap.get("width"):
+        return "—"
+    return f"{value_text(snap.get('width'))}×{value_text(snap.get('height'))}"
+
+
+def _rows(n: int) -> str:
+    return f"{n} row{'' if n == 1 else 's'}"
 
 
 def _cameras(ids: list[int]) -> str:
@@ -197,11 +214,11 @@ async def list_camera_snapshots(
         return f"No saved snapshots{f' ({filters})' if filters else ''} on this page.{note}{more}"
     rows = [
         [
-            str(s.get("id", "—")),
+            value_text(s.get("id")),
             str(s.get("camName") or s.get("camId") or "—"),
             utc(s.get("createdTm")),
             size(s.get("byteSize")),
-            f"{s.get('width')}×{s.get('height')}" if s.get("width") else "—",
+            _dimensions(s),
             "yes" if s.get("locked") else "no",
             str(s.get("fileName") or "—"),
         ]

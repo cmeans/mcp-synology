@@ -200,9 +200,9 @@ async def get_home_mode(client: DsmClient) -> str:
             )
         )
     updated = home.get("last_update_time")
-    if isinstance(updated, (int, float)) and not isinstance(updated, bool) and updated > 0:
-        # Microseconds (verified: 1793638804474778).
-        pairs.append(("Last changed", utc(epoch_seconds(int(updated)))))
+    if isinstance(updated, (int, float)) and not isinstance(updated, bool):
+        # Microseconds (verified: 1793638804474778); 0 or less is "not set".
+        pairs.append(("Last changed", _epoch_or_unset(updated)))
     elif updated is not None:
         pairs.append(("Last changed", value_text(updated)))
     pairs.extend(other_fields(home, _HOME_KNOWN))
