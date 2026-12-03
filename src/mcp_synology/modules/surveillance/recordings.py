@@ -61,12 +61,6 @@ def _recording_row(rec: dict[str, Any]) -> list[str]:
     ]
 
 
-def _page_lines(title: str, offset: int, count: int, total: int, limit: int) -> str:
-    more = offset + count < total
-    hint = f" Use offset={offset + limit} for more." if more else ""
-    return f"{title}{hint}"
-
-
 async def list_recordings(
     client: DsmClient,
     camera_ids: list[int] | None = None,

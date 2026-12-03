@@ -51,6 +51,7 @@ class TestListRecordings:
         [
             ({"start": "yesterday"}, "start"),
             ({"end": "2026-13-01"}, "end"),
+            ({"start": "0001-01-01T00:00"}, "start"),  # before 1970: a negative epoch
             ({"limit": 0}, "limit"),
             ({"limit": 501}, "limit"),
             ({"offset": -1}, "offset"),

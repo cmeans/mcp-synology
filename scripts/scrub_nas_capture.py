@@ -73,8 +73,8 @@ Surveillance Station captures (#238) add:
   own text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
-  the factory login ``admin`` stay; an account named ``user``, the other capture role, is
-  refused);
+  the factory login ``admin`` stay; an account named like another capture role, ``user``,
+  ``spectator`` or ``noprofile``, is refused);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
   ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``, nested values too: names
   ``Device NN``, other text ``FAKENN``, numbers the phone's number); unset values (an empty
@@ -295,8 +295,9 @@ MASKED = ("://", "=", "@")
 CAMERA_ANYWHERE = 4
 # Camera names that can't be scrubbed: words of the fakes and of DSM's own text.
 UNSCRUBBABLE_CAMERA = re.compile(
-    r"\d+|Camera|SYSTEM|admin|user|DiskStation|Local host"
-    r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share"
+    r"\d+|Camera|SYSTEM|DiskStation|Local host"
+    r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share|"
+    + "|".join(sorted(LABEL_ROLES))
 )
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 

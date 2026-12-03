@@ -443,7 +443,7 @@ modules:
 
 **Tools.** Start with `get_surveillance_info`: the version, the cameras and licenses, and the account's own privilege in Surveillance Station. Cameras are named by their id from `list_cameras`. Recording and snapshot times are UTC; log times are the NAS's own clock. `get_camera_image` saves a JPEG on this machine (the reply says where); Surveillance Station doesn't keep it. A camera's password and stream address are never shown.
 
-**Accounts.** Surveillance Station has its own privilege profiles (**Surveillance Station → User → Privilege Profile**), apart from DSM's: an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
+**Accounts.** Surveillance Station has its own privilege profiles, apart from DSM's (an administrator assigns one in **Surveillance Station: User > Edit > Privilege profile**, as the tools' advice says): an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
 
 **DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
 

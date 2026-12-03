@@ -81,7 +81,8 @@ async def list_cameras(client: DsmClient) -> str:
 _LIVE_STATUS = {0: "unknown", 1: "starting", 2: "running", 3: "stopping", 4: "stopped",
                 5: "retrying"}  # fmt: skip
 _LIVE_VIDEO = {1: "MJPEG", 2: "MPEG4", 3: "H.264", 4: "Emap", 5: "MXPEG", 6: "H.265"}
-_STATUS_ROW = re.compile(r"\[([-\d ]+)\]")
+# A row of whole numbers ("[3 2 3 1 50 0 0 0]"); any other shape matches nothing.
+_STATUS_ROW = re.compile(r"\[(-?\d+(?: -?\d+)*)\]")
 
 
 def live_state(cam_status: object, camera_id: int) -> str | None:

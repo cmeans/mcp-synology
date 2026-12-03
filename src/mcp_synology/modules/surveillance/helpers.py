@@ -324,7 +324,10 @@ def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
         _invalid_time(operation, param, value, "ISO 8601, e.g. 2026-12-01T22:00")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return int(dt.timestamp())
+    epoch = int(dt.timestamp())
+    if epoch < 0:
+        _invalid_time(operation, param, value, "a time from 1970 on")
+    return epoch
 
 
 LOG_TIME = "%Y/%m/%d %H:%M:%S"
@@ -379,7 +382,10 @@ def check_order(operation: str, start: object, end: object) -> None:
 def utc(epoch: object) -> str:
     """UTC epoch seconds as '2026-12-02 04:17:59'; anything else is '—'."""
     if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) and epoch > 0:
-        return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
+        except (ValueError, OverflowError, OSError):
+            return str(epoch)  # not seconds (a millisecond value, say): shown as sent
     return "—"
 
 

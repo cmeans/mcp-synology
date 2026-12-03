@@ -152,6 +152,14 @@ class TestLiveState:
 
     def test_no_row(self) -> None:
         assert live_state("[3 2 3 1 50 0 0 0]", 4) is None
+        # A row that isn't whole numbers is skipped, not an error (pre-QA r1 on the module PR).
+        assert live_state("[-],[4 1-2 3],[4  ]", 4) is None
+
+    def test_a_time_that_isnt_seconds_is_shown_as_sent(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import utc
+
+        assert utc(10**12 * 1000) == str(10**12 * 1000)
+        assert utc(1796185250) == "2026-12-02 04:20:50"
         assert live_state(None, 4) is None
 
 
