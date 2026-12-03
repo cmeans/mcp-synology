@@ -168,7 +168,10 @@ def _login_pattern(char: str) -> re.Pattern[str]:
         rf"(?P<login>(?:{_NOT_NEXT_URL}{char}){{1,256}})"
         r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
         r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
-        r"(?![A-Za-z0-9])"
+        # Its domain ends at a non-letter, or where a URL's scheme starts (an address glued to
+        # one: `bob@mail.comrtsp://bob:pw@cam` would otherwise take the scheme and leave the
+        # login).
+        r"(?:(?![A-Za-z0-9])(?!://)|(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://))"
     )
 
 
@@ -1122,9 +1125,11 @@ def check(
             # the scrub couldn't parse.
             if SECRET_WORD.search(key) or ID_KEY.search(key) or any(m in value for m in MASKED):
                 value = "<value>"
+            shown_key = key
             for secret in secrets:
                 value = value.replace(secret, "<license key>")
-            problems.append(f"unrecognized name {key}={value}{place}")
+                shown_key = shown_key.replace(secret, "<license key>")
+            problems.append(f"unrecognized name {shown_key}={value}{place}")
         return value
 
     reply_head = [""]
@@ -1132,10 +1137,16 @@ def check(
         if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
             reply_head[0] = label.partition(":{")[0]
             _walk(entry.get("reply"), on_name)
+    secrets = set(secrets)
     for value in real:
         escaped = json.dumps(value)[1:-1]
-        if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings) or (
-            escaped != value and (escaped in json_text or escaped in text or escaped in strings)
+        if (
+            re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings)
+            or (
+                escaped != value and (escaped in json_text or escaped in text or escaped in strings)
+            )
+            # A license key outside License replies isn't faked: anywhere, even in a word.
+            or (value in secrets and escaped in json_text)
         ):
             shown = "<license key>" if value in secrets else value
             problems.append(f"real value left: {shown}{where(value)}")

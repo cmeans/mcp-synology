@@ -1319,7 +1319,7 @@ def test_check_locates_an_address_by_the_search_that_found_it(sc: ModuleType) ->
 
 
 def test_a_label_keeps_its_structure_around_a_login_and_a_credential(sc: ModuleType) -> None:
-    """In a label (JSON text), a login and a query value end at the string's closing quote."""
+    """A label's login and query value are faked, and its JSON written back around them."""
     params = {"u": "rtsp://a:b@h/s", "note": "x@y"}
     label = "admin:SYNO.X.get.v1:" + json.dumps(params)
     out = sc.scrub({label: _ss("Info", "GetInfo", {})})
@@ -1886,3 +1886,61 @@ def test_an_unrecognized_names_place_names_only_a_plain_key(sc: ModuleType) -> N
     assert sc.check(data, locate=True) == [
         "unrecognized name camera name=jane doe (in admin:SYNO.SurveillanceStation.X.get.v1, a key)"
     ]
+
+
+LICENSE = "QWER-TYUI-ASDF-1234"
+
+
+def _licensed(extra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "admin:SYNO.SurveillanceStation.License.Load.v2": _ss(
+            "License", "Load", {"License": [{"key": LICENSE}]}
+        ),
+        **extra,
+    }
+
+
+@pytest.mark.parametrize("value", [f"lic_{LICENSE}", f"key{LICENSE}", f"{LICENSE}-old"])
+def test_a_license_key_inside_a_longer_word_is_refused(sc: ModuleType, value: str) -> None:
+    """pre-QA r20: license keys are faked only in License replies, and the check looked for
+    them elsewhere only as a whole word, so one joined to other text was written."""
+    raw = _licensed({"admin:SYNO.Core.X.get.v1": _ss("X", "get", {"info": value})})
+    out = sc.scrub(raw)
+    problems = sc.check(out, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
+    assert "real value left: <license key> (in admin:SYNO.Core.X.get.v1, key info)" in problems
+    assert not [p for p in problems if LICENSE in p]
+
+
+def test_an_unrecognized_names_key_never_shows_a_license_key(sc: ModuleType) -> None:
+    data = _licensed(
+        {
+            "admin:SYNO.SurveillanceStation.Foo.List.v1": _ss(
+                "Foo", "List", {f"name_{LICENSE}": "Garage Bob"}
+            )
+        }
+    )
+    lines = [p for p in sc.check(data, secrets={LICENSE}, locate=True) if "unrecognized" in p]
+    assert lines == [
+        "unrecognized name name_<license key>=Garage Bob"
+        " (in admin:SYNO.SurveillanceStation.Foo.List.v1, a key)"
+    ]
+
+
+def test_an_unrecognized_names_place_is_the_labels_head_only(sc: ModuleType) -> None:
+    label = "admin:SYNO.SurveillanceStation.Foo.List.v1:" + json.dumps({"k": LICENSE})
+    data = {label: _ss("Foo", "List", {"comment": "Jane office"})}
+    assert [p for p in sc.check(data, secrets={LICENSE}, locate=True) if "unrecognized" in p] == [
+        "unrecognized name comment=Jane office (in admin:SYNO.SurveillanceStation.Foo.List.v1,"
+        " key comment)"
+    ]
+
+
+@pytest.mark.parametrize("glued", ["bob@mail.comrtsp://bob:Hunt3rpw@cam/live"])
+def test_an_email_glued_to_a_url_leaves_no_login(sc: ModuleType, glued: str) -> None:
+    """pre-QA r20: the email's domain took the URL's scheme, so the login was never matched."""
+    raw = {"admin:SYNO.X.get.v1": _ss("X", "get", {"note": glued})}
+    out = sc.scrub(raw)
+    assert "Hunt3rpw" not in json.dumps(out)
+    assert "bob@mail" not in json.dumps(out)
+    assert sc.check(out) == []
+    assert [p for p in sc.check(raw) if p.startswith("URL login bob")]
