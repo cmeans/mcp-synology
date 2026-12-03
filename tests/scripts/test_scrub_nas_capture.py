@@ -1786,12 +1786,18 @@ def test_a_name_in_a_key_holding_json_text_is_reported(sc: ModuleType) -> None:
 
 def test_parameters_too_deep_to_scrub_are_refused_as_too_deep(sc: ModuleType) -> None:
     """Parsed, but deeper than the scrub's own recursion reaches."""
+    import inspect
     import sys as _sys
 
     label = "admin:SYNO.X.get.v1:" + json.dumps({"q": json.loads("[" * 300 + "]" * 300)})
     limit = _sys.getrecursionlimit()
-    _sys.setrecursionlimit(450)
+    # 3.11 gives each comprehension its own frame (two a level here) and counts json's C
+    # recursion against the limit; 3.12+ inline comprehensions (PEP 709) and don't. So the
+    # headroom that lets the parse through but not the scrub depends on the version.
+    headroom = 100 if _sys.version_info >= (3, 12) else 450
+    _sys.setrecursionlimit(len(inspect.stack(0)) + headroom)
     try:
+        sc._split_label(label)  # parsed: the refusal below is the scrub's own
         with pytest.raises(sc.ScrubRefusedError, match=r"nested too deep to read \(in admin"):
             sc._map_label(label, str, str)
     finally:
