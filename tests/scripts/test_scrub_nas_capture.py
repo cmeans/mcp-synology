@@ -129,7 +129,7 @@ def test_scrub_uses_one_fake_per_value_in_keys_values_and_paths(sc: ModuleType) 
     assert data["note"] == "NAS01 - VM Storage 1; gizmos are not gizmos"
     assert data["env"]["macs"] == ["FAKE0000000000003"]
     health = out["admin:SYNO.Core.System.SystemHealth.get.v1"]["reply"]["data"]
-    assert health == {"hostname": "NAS01", "ip": "192.0.2.10", "tailscale": "192.0.2.11"}
+    assert health == {"hostname": "NAS01", "ip": "192.0.2.11", "tailscale": "192.0.2.12"}
 
 
 def test_a_description_copied_from_another_field_leaves_that_field(sc: ModuleType) -> None:
@@ -144,7 +144,7 @@ def test_a_description_copied_from_another_field_leaves_that_field(sc: ModuleTyp
 
 def test_check_reports_what_still_looks_real(sc: ModuleType) -> None:
     raw = _raw()
-    problems = sc.check(raw, sc.raw_names(raw))
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw))
     assert f"UUID {UUID_A}" in problems
     assert f"LVM UUID {LVM}" in problems
     assert "private IP 10.1.2.3" in problems
@@ -272,7 +272,7 @@ def test_cameras_are_numbered_by_id_everywhere_they_appear(sc: ModuleType) -> No
     assert info["hostname"] == "NAS01"
     assert info["serial"].startswith("FAKE")
     network = out["admin:SYNO.Core.Network.get.v1"]["reply"]["data"]
-    assert network == {"server_name": "NAS01", "gateway": "192.0.2.10"}
+    assert network == {"server_name": "NAS01", "gateway": "192.0.2.11"}
 
 
 def test_a_camera_already_named_like_a_fake_keeps_its_number(sc: ModuleType) -> None:
@@ -326,7 +326,7 @@ def test_unset_home_mode_values_stay_unset(sc: ModuleType) -> None:
 
 def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
     raw = _ss_raw()
-    problems = sc.check(raw, sc.raw_names(raw))
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw))
     assert "camera name Back Porch" in problems
     assert "camera name Garage" in problems
     assert f"hostname {HOST}" in problems
@@ -337,7 +337,8 @@ def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
     assert "Wi-Fi network Doe Family WiFi" in problems
     assert "location 41.8781,-87.6298" in problems
     assert "Home Mode device Jane's Pixel" in problems
-    assert "license key ABCD-EFGH-IJKL-MNOP" in problems
+    assert "license key <value>" in problems
+    assert not [p for p in problems if "ABCD-EFGH" in p]
     assert "real value left: Back Porch" in problems
     assert "real value left: jdoe" in problems
 
@@ -639,7 +640,7 @@ def test_a_user_name_after_a_dash_is_part_of_another_word(sc: ModuleType) -> Non
 
 def test_a_public_address_holding_a_private_one_is_left(sc: ModuleType) -> None:
     raw = {"admin:x": _ss("Info", "GetInfo", {"a": "10.0.0.1", "b": "210.0.0.1"})}
-    assert sc.scrub(raw)["admin:x"]["reply"]["data"] == {"a": "192.0.2.10", "b": "210.0.0.1"}
+    assert sc.scrub(raw)["admin:x"]["reply"]["data"] == {"a": "192.0.2.11", "b": "210.0.0.1"}
 
 
 def test_main_writes_only_a_clean_file(sc: ModuleType, tmp_path: Path) -> None:
@@ -661,7 +662,7 @@ def test_an_address_that_starts_another_gets_its_own_fake(sc: ModuleType) -> Non
     }
     data = sc.scrub(raw)["admin:SYNO.Core.Network.get.v1"]["reply"]["data"]
     # Sorted as text: 10.0.0.1, 10.0.0.10, 10.0.0.100.
-    assert data == {"gateway": "192.0.2.11", "dns_primary": "192.0.2.12", "ip": "192.0.2.10"}
+    assert data == {"gateway": "192.0.2.12", "dns_primary": "192.0.2.13", "ip": "192.0.2.11"}
 
 
 @pytest.mark.parametrize(
@@ -794,7 +795,7 @@ def test_a_real_value_that_starts_like_a_fake_is_still_real(
 @pytest.mark.parametrize(
     ("data", "problem"),
     [({"serial": "FAKE-ABC123"}, "identifier serial=<value>"),
-     ({"license": [{"key": "FAKE01X"}]}, "license key FAKE01X")],
+     ({"license": [{"key": "FAKE01X"}]}, "license key <value>")],
 )  # fmt: skip
 def test_check_matches_fakes_exactly(sc: ModuleType, data: dict[str, Any], problem: str) -> None:
     assert problem in sc.check({"admin:x": _ss("License", "Load", data)})
@@ -811,7 +812,7 @@ def test_a_share_description_that_starts_like_a_fake_is_reported(sc: ModuleType)
 @pytest.mark.parametrize(
     ("value", "scrubbed", "problem"),
     [
-        ("rtsp://bob:hunter2@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.10:554/live",
+        ("rtsp://bob:hunter2@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.11:554/live",
          "URL login bob:<password>"),
         ("http://bob@cam.example.org/m.jpg", "http://fakeuser@cam.example.org/m.jpg",
          "URL login bob"),
@@ -835,7 +836,7 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
       "http://cam.example.net/video.cgi?user=FAKE&pwd=FAKE&fps=5"),
      ("rtsp://jdoe:p@ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ("see https://cam.example.net/a?mail=x@example.org", "see https://cam.example.net/a?mail=user@example.com"),
-     ("rtsp://admin:pa/ss@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.10:554/live"),
+     ("rtsp://admin:pa/ss@10.0.0.5:554/live", "rtsp://fakeuser:fakepass@192.0.2.11:554/live"),
      ("rtsp://admin:pa ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ('rtsp://admin:pa"ss@cam.example.net/live', "rtsp://fakeuser:fakepass@cam.example.net/live"),
      ("rtsp://admin:pa\\ss@cam.example.net/live", "rtsp://fakeuser:fakepass@cam.example.net/live"),
@@ -853,8 +854,9 @@ def test_url_logins_and_email_addresses_are_faked_under_any_key(
       "see http://h/x?a=1 and http://h2/y?pwd=FAKE"),
      ("GET /cgi?cmd=snap&res=hi; GET /login.cgi?user=bobby&pwd=secret9",
       "GET /cgi?cmd=snap&res=hi; GET /login.cgi?user=FAKE&pwd=FAKE"),
-     # key and sid are whole words: sortKey, inside aren't credentials
-     ("http://h/x?sortKey=name&inside=1", "http://h/x?sortKey=name&inside=1"),
+     # key and sid anywhere in a key (pre-QA r9: privatekey, ssid were left when anchored)
+     ("http://h/x?privatekey=Zq7&ssid=DoeNet&streamKey=s1&accesskey=a1",
+      "http://h/x?privatekey=FAKE&ssid=FAKE&streamKey=FAKE&accesskey=FAKE"),
      ("http://h/x?api_key=k9&sid=s9", "http://h/x?api_key=FAKE&sid=FAKE"),
      # a key inside a credential's value is part of it
      ("http://h/x?pwd=ab;user=cd&r=1", "http://h/x?pwd=FAKE&r=1"),
@@ -905,7 +907,7 @@ def test_values_after_a_json_escape_are_still_replaced(sc: ModuleType, sep: str)
     out = sc.scrub(raw)["admin:x"]["reply"]["data"]
     assert out == {
         "hostname": "NAS01",
-        "ip": f"line{sep}192.0.2.10",
+        "ip": f"line{sep}192.0.2.11",
         "uuid": f"id{sep}00000000-0000-4000-8000-000000000001",
         "host": f"host{sep}NAS01",
         "mail": f"to{sep}user@example.com",
@@ -915,14 +917,14 @@ def test_values_after_a_json_escape_are_still_replaced(sc: ModuleType, sep: str)
 
 @pytest.mark.parametrize(
     ("value", "scrubbed"),
-    [("10.0.0.1abc", "192.0.2.10abc"), ("cam_10.0.0.1 x", "cam_192.0.2.10 x"),
-     ("host10.0.0.1", "host192.0.2.10"),
+    [("10.0.0.1abc", "192.0.2.11abc"), ("cam_10.0.0.1 x", "cam_192.0.2.11 x"),
+     ("host10.0.0.1", "host192.0.2.11"),
      (f"vol_{UUID_A}", "vol_00000000-0000-4000-8000-000000000001"),
-     ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "192.0.2.10.5"),
-     ("cam1.10.0.0.1", "cam1.192.0.2.10"), ("v2.10.0.0.1", "v2.192.0.2.10"),
-     ("10.0.0.1.10.0.0.1", "192.0.2.10.192.0.2.10"),
-     ("route 10.0.0.10.0.0.5", "route 192.0.2.10.192.0.2.11"), ("1.110.0.0.1", "1.110.0.0.1"),
-     ("host.10.0.0.1", "host.192.0.2.10"), ("Connecting...10.0.0.1", "Connecting...192.0.2.10"),
+     ("110.0.0.1", "110.0.0.1"), ("10.0.0.1.5", "192.0.2.11.5"),
+     ("cam1.10.0.0.1", "cam1.192.0.2.11"), ("v2.10.0.0.1", "v2.192.0.2.11"),
+     ("10.0.0.1.10.0.0.1", "192.0.2.11.192.0.2.11"),
+     ("route 10.0.0.10.0.0.5", "route 192.0.2.11.192.0.2.12"), ("1.110.0.0.1", "1.110.0.0.1"),
+     ("host.10.0.0.1", "host.192.0.2.11"), ("Connecting...10.0.0.1", "Connecting...192.0.2.11"),
      (f"vol-{UUID_A}", "vol-00000000-0000-4000-8000-000000000001"),
      (f"{UUID_A}-thumb.jpg", "00000000-0000-4000-8000-000000000001-thumb.jpg")],
 )  # fmt: skip
@@ -1385,3 +1387,51 @@ def test_check_reads_a_label_account_for_an_email_address(sc: ModuleType) -> Non
     raw = {"jane@corp.example:SYNO.X.get.v1": _ss("Info", "GetInfo", {})}
     problems = sc.check(raw)
     assert "email address jane@corp.example" in problems
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["route 10.0.0.1.2.3.4", "192.168.1.20.1.0.0", "172.16.5.4.3.2.1", "100.64.0.1.0.0.1",
+     "fw 10.0.0.1.168.1.1"],
+)  # fmt: skip
+def test_a_fake_followed_by_more_numbers_is_no_new_address(sc: ModuleType, note: str) -> None:
+    """A fake's last octet never starts a private address, so the scrubber's own output
+    passes its check (pre-QA r9: 192.0.2.10 then 2.3.4 read as 10.2.3.4)."""
+    out = sc.scrub({"admin:x": _ss("Info", "GetInfo", {"note": note})})
+    assert sc.check(out) == []
+
+
+def test_fake_octets_never_start_a_private_address(sc: ModuleType) -> None:
+    for n in sc.FAKE_OCTETS:
+        assert not any(sc.PRIVATE_IP.fullmatch(f"{n}.{rest}") for rest in
+                       ("0.0.1", "16.0.1", "64.0.1", "168.0.1", "254.0.1"))  # fmt: skip
+
+
+def test_more_addresses_than_fakes_are_refused(sc: ModuleType) -> None:
+    notes = {f"n{i}": f"10.0.{i // 250}.{i % 250 + 1}" for i in range(len(sc.FAKE_OCTETS) + 1)}
+    with pytest.raises(sc.ScrubRefusedError):
+        sc.scrub({"admin:x": _ss("Info", "GetInfo", notes)})
+
+
+def test_problem_lines_never_print_a_license_key_or_device_token(sc: ModuleType) -> None:
+    raw = {
+        "admin:l": _ss("License", "Load", {"license": [{"key": "ABCD-SECRET-LIC-9999"}]}),
+        "admin:h": _ss(
+            "HomeMode", "GetInfo", {"geo_mobiles": [{"name": "Phone 1", "token": "Tok3nSecret"}]}
+        ),
+    }
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
+    assert problems
+    assert not [p for p in problems if "SECRET-LIC" in p or "Tok3nSecret" in p]
+
+
+@pytest.mark.parametrize("make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n])
+def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: Any) -> None:
+    def took(n: int) -> float:
+        raw = {"admin:x": _ss("Info", "GetInfo", {"note": "http://h/x?a=1" + make(n)})}
+        start = time.perf_counter()
+        sc.scrub(raw)
+        return time.perf_counter() - start
+
+    took(1000)
+    assert took(40_000) < 8 * took(10_000) + 0.2

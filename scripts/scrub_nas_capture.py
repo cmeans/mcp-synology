@@ -16,13 +16,14 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   found; in a capture label's parameters it also ends at the string's closing quote),
   whatever field holds it:
   ``fakeuser:fakepass@``; a query-string value under a key holding a credential word
-  (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``; ``key`` and
-  ``sid`` only as whole words) after ``?``, ``&`` or ``;``, to the next ``&``, ``#`` or
+  (``?user=...&pwd=...``, ``loginpas``, ``user_pwd``, ``psw``, ``account``,
+  ``privatekey``, ``ssid``) after ``?``, ``&`` or ``;``, to the next ``&``, ``#`` or
   line break: ``FAKE``; and
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
   and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
-  problem line names a credential and where it is, never its value;
+  problem line names a credential, license key or device token and where it is, never
+  its value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
@@ -34,7 +35,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   ``server_name`` and ``SYNO.SurveillanceStation.Info GetInfo``, plus ``--hostname``), as
   a whole word in any string, case-insensitively: ``NAS01``;
 - private IPv4 addresses (10/8, 172.16/12, 192.168/16, and 100.64/10, the carrier-grade
-  NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1), as any four consecutive parts of
+  NAT range Tailscale uses): ``192.0.2.N`` (TEST-NET-1; N from 11, never 100, 172 or 192,
+  which start private addresses, so a fake followed by more numbers isn't read as a new
+  one; a capture with more addresses than that is refused), as any four consecutive parts of
   a run of dotted numbers (``cam1.10.0.0.5``, ``10.0.0.6.1``, ``10.0.0.10.0.0.5``, whose
   two overlapping addresses get their fakes joined), never part of a longer number
   (``110.0.0.1``) or four parts that all belong to fakes. IPv6 addresses (ULA ``fd00::/8``,
@@ -119,6 +122,9 @@ PRIVATE_IP = re.compile(
     r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}"
 )
 FAKE_IP = re.compile(r"192\.0\.2\.\d{1,3}")
+# A fake's last octet: never one a private address starts with, so a fake followed by more
+# dotted numbers (192.0.2.11.0.0.5) can't be read as a new address.
+FAKE_OCTETS = [n for n in range(11, 255) if n not in (100, 172, 192)]
 # A run of dotted numbers, whole: what a letter, a "_" or punctuation ends (cam1.10.0.0.5
 # is the run 1.10.0.0.5; 110.0.0.1 is one run, never 10.0.0.1).
 DOTTED_RUN = re.compile(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)+")
@@ -165,13 +171,12 @@ FAKE_EMAIL = "user@example.com"
 # A credential in a URL's query string (?user=...&pwd=...), as MJPEG-over-HTTP cameras take
 # it, whatever field holds the URL.
 # Found by _query_credentials(): every key, in one linear scan; a credential when the key
-# holds a credential word (loginpas, user_pwd, psw, account; key and sid as whole words).
+# holds a credential word anywhere (loginpas, user_pwd, psw, account, privatekey, ssid).
 QUERY_KEY = re.compile(r"[?&;](?P<name>[^=&#\s?;\"\\]*)=")
 QUERY_VALUE = re.compile(r"[^&#\n]*")
 QUERY_VALUE_JSON = re.compile(r"(?:[^&#\n\"\\]|\\[^\n])*")
 CREDENTIAL_WORD = re.compile(
-    r"pass|pwd|psw|pas|user|usr|login|account|token|secret|auth"
-    r"|(?:^|[_-])(?:api_?)?key$|^_?sid$",
+    r"pass|pwd|psw|pas|user|usr|login|account|token|secret|auth|key|sid",
     re.IGNORECASE,
 )
 
@@ -198,9 +203,19 @@ def _query_credentials(text: str, in_json: bool) -> list[tuple[int, int, int]]:
 
 def _fake_credentials(text: str, in_json: bool) -> str:
     text = (LOGIN_JSON if in_json else LOGIN).sub(_fake_login, text)
-    for _, start, end in reversed(_query_credentials(text, in_json)):
-        text = text[:start] + "FAKE" + text[end:]
-    return text
+    return _splice(
+        text, [(start, end, "FAKE") for _, start, end in _query_credentials(text, in_json)]
+    )
+
+
+def _splice(text: str, spans: list[tuple[int, int, str]]) -> str:
+    """``text`` with each (start, end) span, in order and not overlapping, replaced, in one
+    pass (replacing them one by one rebuilds the string each time: quadratic)."""
+    pieces, pos = [], 0
+    for start, end, new in spans:
+        pieces += [text[pos:start], new]
+        pos = end
+    return "".join([*pieces, text[pos:]])
 
 
 FAKE_UUID_STD = re.compile(r"^00000000-0000-4000-8000-\d{12}$")
@@ -290,9 +305,7 @@ def _replace_ips(s: str, fakes: dict[str, str]) -> str:
             groups[-1] = (groups[-1][0], max(end, groups[-1][1]), [*groups[-1][2], ip])
         else:
             groups.append((start, end, [ip]))
-    for start, end, ips in reversed(groups):
-        s = s[:start] + ".".join(fakes.get(ip, ip) for ip in ips) + s[end:]
-    return s
+    return _splice(s, [(a, b, ".".join(fakes.get(ip, ip) for ip in ips)) for a, b, ips in groups])
 
 
 def _walk(o: Any, fn: Callable[[str, Any], Any], key: str = "") -> Any:
@@ -454,6 +467,20 @@ def _home_mode_private(home: dict[str, Any]) -> list[tuple[str, str]]:
 
         _walk(phone, note)
     return found
+
+
+def license_keys(data: dict[str, Any]) -> set[str]:
+    """A raw capture's license keys (other than ``default``): secrets, never printed."""
+    found: set[str] = set()
+
+    def note(key: str, value: Any) -> Any:
+        if key == "key" and isinstance(value, str) and value not in ("", "default"):
+            found.add(value)
+        return value
+
+    for reply in _replies(data, SS + "License"):
+        _walk(reply, note)
+    return {v for v in found if not FAKE_ID.fullmatch(v)}
 
 
 def _presets_and_keys(data: dict[str, Any]) -> set[str]:
@@ -679,7 +706,12 @@ def scrub(
     for i, m in enumerate(sorted({u for s in strings for u in UUID_LVM.findall(s)}), 1):
         replacements[m] = f"FAKE00-0000-0000-0000-0000-0000-{i:06d}"
     addresses = sorted({ip for s in strings for _, _, ip in _private_ips(s)})
-    ips = {ip: f"192.0.2.{i}" for i, ip in enumerate(addresses, 10)}
+    if len(addresses) > len(FAKE_OCTETS):
+        raise ScrubRefusedError(
+            f"{len(addresses)} private addresses, more than the {len(FAKE_OCTETS)} fakes"
+            " 192.0.2.0/24 has: split the capture."
+        )
+    ips = {ip: f"192.0.2.{n}" for ip, n in zip(addresses, FAKE_OCTETS, strict=False)}
     # Not \b, which doesn't hold between "_" and a letter (<host>_backup).
     hosts_re = [
         re.compile(rf"(?i)(?<![A-Za-z0-9]){re.escape(h)}(?![A-Za-z0-9])")
@@ -790,6 +822,7 @@ def check(
     cameras: Iterable[str] = (),
     *,
     locate: bool = False,
+    secrets: Iterable[str] = (),
 ) -> list[str]:
     """Everything in a scrubbed file that still looks real (empty when clean).
 
@@ -878,12 +911,17 @@ def check(
     problems += [f"camera name {n}" for n in _cameras(data) if not FAKE_CAMERA.match(n)]
     problems += [f"user name {u}" for u in _users(data)]
     for home in _replies(data, SS + "HomeMode"):
-        problems += [f"{kind} {value}" for kind, value in _home_mode_private(home)]
+        problems += [
+            f"{kind} {value.partition('=')[0]}=<value>"
+            if kind == "Home Mode device value" and ID_KEY.search(value.partition("=")[0])
+            else f"{kind} {value}"
+            for kind, value in _home_mode_private(home)
+        ]
 
     def on_license(key: str, value: Any) -> Any:
         is_key = isinstance(value, str) and value not in ("", "default")
         if key == "key" and is_key and not FAKE_ID.fullmatch(value):
-            problems.append(f"license key {value}")
+            problems.append("license key <value>")
         return value
 
     for reply in _replies(data, SS + "License"):
@@ -906,12 +944,14 @@ def check(
     for entry in data.values():
         if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
             _walk(entry.get("reply"), on_name)
+    secrets = set(secrets)
     for value in real:
         escaped = json.dumps(value)[1:-1]
         if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings) or (
             escaped != value and (escaped in text or escaped in strings)
         ):
-            problems.append(f"real value left: {value}{where(value)}")
+            shown = "<license key>" if value in secrets else value
+            problems.append(f"real value left: {shown}{where(value)}")
     values = _values_text(data)
     for name in cameras:
         if len(name) < CAMERA_ANYWHERE or FAKE_CAMERA.match(name):
@@ -956,7 +996,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         data = scrub(raw, args.share, args.hostname, args.camera)
         cameras = set(_cameras(raw)) | set(args.camera)
-        problems = check(data, raw_names(raw) | extra, cameras, locate=True)
+        problems = check(
+            data, raw_names(raw) | extra, cameras, locate=True, secrets=license_keys(raw)
+        )
     except ScrubRefusedError as e:
         print(f"Nothing written: {e}", file=sys.stderr)
         return 2
