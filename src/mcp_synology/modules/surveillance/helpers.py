@@ -139,7 +139,7 @@ _ITEM_NAME = re.compile(
 # The same with a colon (`password: x`, `{pwd:x}`, `"pwd": "x"`; QA r1 on #808): a name, an
 # optional closing quote, then `:` not starting `//`, so `rtsp://` is no item.
 _COLON_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"'\)\]}]{0,3}[^\S\r\n]*"
+    r"(?:^|(?<=[\s?&;#(\[{,'\"=\uff1a]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"'\)\]}]{0,3}[^\S\r\n]*"
     r"[:\uff1a](?!//)[^\S\r\n]*",
     re.MULTILINE,
 )

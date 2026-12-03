@@ -76,9 +76,19 @@ def _matches(
     if cameras and not (entry.get("logGrp") == CAMERA_GROUP and item in {str(c) for c in cameras}):
         return False
     # Matched as shown: on raw text, a keyword could find a masked credential (pre-QA r14).
+    return not keyword or keyword.casefold() in _shown_desc(entry).casefold()
+
+
+def _shown_desc(entry: dict[str, Any]) -> str:
+    """The log text as its row shows it: masked with the user column before it, since the
+    whole row is masked (user `pin`, text `=4321` shows `pin =***`; pre-QA r38). Text the
+    row's masking reaches into from the user column counts as hidden."""
     desc = entry.get("desc")
-    shown = mask_reply(text(desc)) if desc else ""  # as the column writes it (pre-QA r36)
-    return not keyword or keyword.casefold() in shown.casefold()
+    if not desc:
+        return ""
+    lead = f"{text(entry.get('user_name'))}  "
+    row = mask_reply(lead + text(desc))
+    return row[len(lead) :] if row.startswith(lead) else ""
 
 
 @masked

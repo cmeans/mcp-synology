@@ -1655,6 +1655,35 @@ class TestQaRound1:
         assert "S3CRET" not in built
         assert version_text({"major": 9, "minor": 3, "small": 0, "build": 1}) == "9.3.0-1"
 
+    @pytest.mark.parametrize(
+        ("raw", "shown"),
+        [
+            ("admin:hunter2;pwd=x@192.0.2.5", "admin:***"),
+            ("Login user:admin;password=P@ssw0rd failed", "Login user:***"),
+            ("admin:*hunter2;pwd=x@192.0.2.5", "admin:***"),
+            ("a\uff1apassword: hunter2", "a\uff1apassword: ***"),
+        ],
+    )
+    def test_where_the_two_orders_differ_the_line_is_masked_exactly(
+        self, raw: str, shown: str
+    ) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply(raw) == shown
+
+    @pytest.mark.parametrize(
+        ("user", "desc", "secret"),
+        [("pin", "=4321 set", "4321"), ("session", ": abc123 started", "abc123")],
+    )
+    def test_a_log_keyword_cant_find_what_the_user_column_masks(
+        self, user: str, desc: str, secret: str
+    ) -> None:
+        from mcp_synology.modules.surveillance.logs import _matches
+
+        entry = {"user_name": user, "desc": desc}
+        assert not _matches(entry, None, set(), secret)
+        assert _matches({"user_name": "admin", "desc": desc}, None, set(), secret)
+
     def test_a_log_keyword_matches_only_what_the_row_shows(self) -> None:
         from mcp_synology.modules.surveillance.logs import _matches
 
