@@ -120,6 +120,17 @@ def _one_time(on: object, at: object) -> str:
     return f"{_on_off(on)}, at {when}"
 
 
+def epoch_seconds(value: float) -> float:
+    """``last_update_time`` in seconds: microseconds on Surveillance Station 9.3.0 (the
+    capture); read by its size, so a version sending milliseconds or seconds isn't shown as
+    1970 (pre-QA r7)."""
+    if abs(value) >= 1e14:
+        return value / 1_000_000
+    if abs(value) >= 1e11:
+        return value / 1_000
+    return value
+
+
 async def get_home_mode(client: DsmClient) -> str:
     op = "Get Home Mode"
     home = as_dict(await call(client, op, "HomeMode", "GetInfo"))
@@ -178,6 +189,6 @@ async def get_home_mode(client: DsmClient) -> str:
     updated = home.get("last_update_time")
     if isinstance(updated, int) and not isinstance(updated, bool) and updated > 0:
         # Microseconds (verified: 1793638804474778).
-        pairs.append(("Last changed", utc(updated / 1_000_000)))
+        pairs.append(("Last changed", utc(epoch_seconds(updated))))
     pairs.extend(other_fields(home, _HOME_KNOWN))
     return format_key_value(pairs, title="Home Mode")

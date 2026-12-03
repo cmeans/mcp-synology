@@ -121,10 +121,16 @@ class TestSchedules:
         assert pairs[2] == ("  Mon", "00:00–24:00 continuous")
         assert len(pairs) == 8
 
-    @pytest.mark.parametrize("plan", ["", "1" * 335, "9" * 336, None])
+    @pytest.mark.parametrize("plan", ["", "1" * 335, None])
     def test_unreadable(self, plan: Any) -> None:
         (line,) = schedule_lines(plan, {"1": "continuous"})
         assert line.startswith("unreadable")
+
+    def test_an_unknown_type_is_shown_by_number(self) -> None:
+        """A type a newer Surveillance Station adds doesn't hide the plan (pre-QA r7)."""
+        assert schedule_lines("9" * 336, {"1": "continuous"}) == ["type 9, all week"]
+        lines = schedule_lines("9" * 16 + "1" * 320, {"1": "continuous"})
+        assert lines[0] == "Sun: 00:00–08:00 type 9, 08:00–24:00 continuous"
 
 
 class TestErrorDispatch:

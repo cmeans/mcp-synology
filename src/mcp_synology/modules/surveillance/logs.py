@@ -187,13 +187,14 @@ async def list_surveillance_logs(
             f"{total:,}. Try a smaller offset."
         )
     elif read == 0 and offset == 0:
-        lines.append("The log is empty.")
+        return "The log is empty."
     else:
         lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")
     if untimed:
         lines.append(
             f"Left out {untimed:,} {'entry' if untimed == 1 else 'entries'} whose time this "
-            "tool couldn't read, so it can't tell whether they're in the time range."
+            "tool couldn't read, so it can't tell whether "
+            f"{'it is' if untimed == 1 else 'they are'} in the time range."
         )
     read_note = f"Read {read:,} {'entry' if read == 1 else 'entries'} from offset {offset}" + (
         f" of {total:,}" if total is not None else ""

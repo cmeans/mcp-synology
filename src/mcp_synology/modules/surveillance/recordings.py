@@ -197,5 +197,7 @@ def _snapshot_matches(
         return False
     taken = snap.get("createdTm")
     if type(taken) is not int:
-        return True
+        # No readable time: shown only when no time range was asked (pre-QA r7, as the
+        # logs tool leaves such entries out).
+        return t_from is None and t_to is None
     return (t_from is None or taken >= t_from) and (t_to is None or taken <= t_to)

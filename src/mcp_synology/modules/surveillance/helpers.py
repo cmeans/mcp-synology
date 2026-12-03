@@ -15,7 +15,14 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from mcp_synology.core.errors import ErrorCode, SynologyError
+import httpx
+
+from mcp_synology.core.errors import (
+    DsmHttpError,
+    DsmReplyError,
+    ErrorCode,
+    SynologyError,
+)
 from mcp_synology.core.formatting import (
     error_response,
     format_size,
@@ -246,9 +253,15 @@ async def optional(
     method: str,
     params: dict[str, Any] | None = None,
 ) -> Any:
-    """A section the tool can do without: on any DSM error, None and a note."""
+    """A section the tool can do without: on any DSM error, an HTTP error, a reply that
+    isn't DSM's or no answer at all, None and a note (spec). After no answer (a timeout, a
+    dropped or refused connection), the tool's later sections aren't asked: each would
+    wait as long again (pre-QA r7, as Storage's sections)."""
     if api_name(short) not in client._api_cache:
         notes.append(f"{label}: not available in this Surveillance Station")
+        return None
+    if any(n.endswith(_STALL_MARKS) for n in notes):
+        notes.append(f"{label}: not asked{_SKIPPED}")
         return None
     try:
         return await raw_call(client, short, method, params)
@@ -256,12 +269,38 @@ async def optional(
         logger.debug("%s %s/%s failed: %s", label, short, method, e)
         if e.code == 105:
             notes.append(f"{label}: this account's privilege profile doesn't allow it")
-        elif e.code == 103:
+        elif e.code in (103, 104):
             notes.append(f"{label}: not available in this Surveillance Station version")
         else:
-            why = f"DSM error {e.code}" if e.code is not None else type(e).__name__
-            notes.append(f"{label}: couldn't be read ({why})")
+            notes.append(f"{label}: couldn't be read ({failure(e)})")
         return None
+    except httpx.TransportError as e:
+        # The error's type only, never its text.
+        logger.debug("%s %s/%s got no answer: %r", label, short, method, e)
+        if isinstance(e, _NOT_SENT):
+            notes.append(f"{label}: the NAS couldn't be reached ({type(e).__name__}){_STALLED}")
+        else:
+            notes.append(f"{label}: no answer ({type(e).__name__}){_STALLED}")
+        return None
+
+
+# A request that never reached DSM: its note says the NAS couldn't be reached.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_STALLED = "; later sections weren't asked"
+_SKIPPED = " (the NAS didn't answer an earlier section)"
+_STALL_MARKS = (_STALLED, _SKIPPED)
+
+
+def failure(e: SynologyError) -> str:
+    """'DSM error 117', or what came back instead of a DSM reply (a proxy's 502), as
+    Storage's sections write it."""
+    if e.code is not None:
+        return f"DSM error {e.code}"
+    if isinstance(e, DsmHttpError):
+        return f"HTTP {e.status}"
+    if isinstance(e, DsmReplyError):
+        return "no DSM reply"
+    return type(e).__name__
 
 
 def dicts(value: object) -> list[dict[str, Any]]:
@@ -575,8 +614,11 @@ def schedule_lines(plan: object, types: dict[str, str]) -> list[str]:
     weekly plans) as one line for a plan that's the same all week, else one per day with
     its runs ('00:00–08:00 motion detection, 08:00–24:00 continuous')."""
     text = str(plan or "")
-    if len(text) != 48 * 7 or not set(text) <= set(types):
+    if len(text) != 48 * 7:
         return [f"unreadable ({len(text)} digits, expected {48 * 7})"]
+    # A digit the table doesn't know (a type a newer Surveillance Station adds) is shown
+    # as its number, the rest of the plan still read (pre-QA r7).
+    types = {d: types.get(d, f"type {d}") for d in set(text)}
     if len(set(text)) == 1:
         return [f"{types[text[0]]}, all week"]
     lines = []

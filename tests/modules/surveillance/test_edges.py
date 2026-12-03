@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from mcp_synology.modules.surveillance.cameras import get_camera, get_camera_image, image_name
@@ -322,6 +323,147 @@ class TestRound6:
 
         text, _ = await run(get_camera, camera_id=4, setup=other)
         assert "blAudioPriv: no" in flat(text)
+
+
+def _no_answer(query: dict[str, str]) -> Any:
+    raise httpx.ReadTimeout("timed out")
+
+
+def _refused(query: dict[str, str]) -> Any:
+    raise httpx.ConnectError("refused")
+
+
+class TestRound7:
+    """Pre-QA round 7 on the module PR."""
+
+    async def test_no_answer_in_a_section_is_a_note_and_stops_the_rest(self) -> None:
+        def stall(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, _no_answer)
+
+        text, replay = await run(get_camera, camera_id=3, setup=stall)
+        f = flat(text)
+        assert "Name: Camera 1" in f or "Camera 3 (Camera 1)" in text  # the camera's own data
+        assert "no answer (ReadTimeout); later sections weren't asked" in text
+        assert "PTZ presets: not asked (the NAS didn't answer an earlier section)" in text
+        assert replay.calls("PTZ", "ListPreset") == []
+
+    async def test_a_refused_connection_in_a_section(self) -> None:
+        def stall(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.PTZ", "method": "ListPreset"}, _refused)
+
+        text, _ = await run(get_camera, camera_id=3, setup=stall)
+        assert "PTZ presets: the NAS couldn't be reached (ConnectError)" in text
+
+    async def test_no_answer_for_the_license(self) -> None:
+        def stall(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.License", "method": "Load"}, _no_answer)
+
+        text, _ = await run(get_surveillance_info, setup=stall)
+        assert "no answer (ReadTimeout)" in text
+
+    @pytest.mark.parametrize(("status", "why"), [(502, "HTTP 502")])
+    async def test_an_http_error_in_a_section_names_the_status(self, status: int, why: str) -> None:
+        def proxy(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.PTZ", "method": "ListPreset"}, status)
+
+        text, _ = await run(get_camera, camera_id=3, setup=proxy)
+        assert f"PTZ presets: couldn't be read ({why})" in text
+
+    async def test_a_104_in_a_section_is_another_version(self) -> None:
+        text, _ = await run(get_camera, camera_id=3, setup=per_camera(ptz=err(104)))
+        assert "PTZ presets: not available in this Surveillance Station version" in text
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [(1796185250123456, "2026-12-02 04:20:50 UTC"), (1796185250123, "2026-12-02 04:20:50 UTC"),
+         (1796185250, "2026-12-02 04:20:50 UTC")],
+    )  # fmt: skip
+    async def test_home_modes_change_time_in_any_unit(self, value: int, shown: str) -> None:
+        def home(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"]["last_update_time"] = value
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=home)
+        assert f"Last changed: {shown}" in flat(text)
+
+    async def test_home_mode_one_time_on_with_no_time_and_every_camera(self) -> None:
+        def home(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            for key in list(reply["data"]):
+                if key.startswith("onetime_") and key.endswith("_on"):
+                    reply["data"][key] = True
+                if key.startswith("onetime_") and key.endswith("_time"):
+                    reply["data"][key] = 0
+            reply["data"]["cameras"] = "-1"
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=home)
+        f = flat(text)
+        assert "on, no time set" in f
+        assert "Cameras: all" in f
+
+    async def test_snapshots_outside_the_time_or_untimed_are_left_out(self) -> None:
+        def mixed(replay: Replay) -> None:
+            snaps = [
+                {"id": 1, "camId": 4, "camName": "Camera 2", "createdTm": 1796185250},
+                {"id": 2, "camId": 4, "camName": "Camera 2", "createdTm": 1700000000},
+                {"id": 3, "camId": 4, "camName": "Camera 2"},
+            ]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 3})
+            )
+
+        text, _ = await run(
+            list_camera_snapshots, start="2026-12-02", end="2026-12-02", setup=mixed
+        )
+        assert "Left out 2 snapshots" in text
+        text, _ = await run(list_camera_snapshots, setup=mixed)
+        assert "Left out" not in text
+
+    async def test_a_page_with_every_row_left_out_still_pages(self) -> None:
+        def other(replay: Replay) -> None:
+            snaps = [{"id": i, "camId": 3, "createdTm": 1796185250} for i in range(2)]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 5})
+            )
+
+        text, _ = await run(list_camera_snapshots, camera_id=4, limit=2, setup=other)
+        assert text.startswith("No saved snapshots (camera 4) on this page.")
+        assert "Left out 2 snapshots" in text
+        assert text.rstrip().endswith("Use offset=2 for more.")
+
+    async def test_one_untimed_log_entry_is_singular(self) -> None:
+        def untimed(replay: Replay) -> None:
+            entries = [{"id": 1, "time": "garbage", "type": 1, "desc": "x"}]
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": entries, "total": 1}))
+
+        text, _ = await run(list_surveillance_logs, start="2026/11/01", setup=untimed)
+        assert "whether it is in the time range" in text
+
+    async def test_an_empty_log_with_filters_is_one_line(self) -> None:
+        text, _ = await run(list_surveillance_logs, level="error", setup=_log([]))
+        assert text == "The log is empty."
+
+    async def test_a_link_field_is_masked(self) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["shareLink"] = "/s?x=1&pwd=leakP"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "leakP" not in text
+        assert "x=1&pwd=***" in text
+
+    async def test_ptz_paging_fields_arent_listed(self) -> None:
+        text, _ = await run(get_camera, camera_id=3, setup=per_camera())
+        f = flat(text)
+        assert "PTZ total" not in f and "PTZ offset" not in f and "PTZ cameraId" not in f
 
 
 class TestErrors:
