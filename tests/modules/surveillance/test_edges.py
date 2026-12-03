@@ -1481,6 +1481,9 @@ class TestQaRound1:
             ("Stream admin:hunter2@192.0.2.5/live,rtsp://admin:pw3@192.0.2.6/live", "pw3"),
             ("Stream admin:hunter2@192.0.2.5/live?next=http://u:p@example.com/", "hunter2"),
             ("Stream admin:hunter2@192.0.2.5;http://u:p@192.0.2.6/", "hunter2"),
+            ("Stream user:hunter2@rtsp://192.0.2.5/live", "hunter2"),
+            ("Stream user:hunter2@https://cam.example.com/live", "hunter2"),
+            ("Stream admin\uff1ahunter2\uff20https://h/", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1608,6 +1611,47 @@ class TestQaRound1:
         from mcp_synology.modules.surveillance.cameras import _row
 
         assert "S3CRET" not in " ".join(_row({"id": 1, **row}))
+
+    async def test_an_object_in_a_log_column_leaves_credentials_out(self) -> None:
+        def setup(replay: Replay) -> None:
+            secret = {"wpa_key": "S3CRET"}
+            rows = [{"id": 1, "time": secret, "type": 1, "user_name": secret, "desc": secret}]
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": 1}))
+
+        text, _ = await run(list_surveillance_logs, setup=setup)
+        assert "S3CRET" not in text
+
+    async def test_an_object_in_a_snapshot_column_leaves_credentials_out(self) -> None:
+        def page(replay: Replay) -> None:
+            secret = {"wpa_key": "S3CRET"}
+            snaps = [{"id": 1, "camName": secret, "fileName": secret, "createdTm": 1796185250}]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 1})
+            )
+
+        text, _ = await run(list_camera_snapshots, setup=page)
+        assert "S3CRET" not in text
+
+    def test_text_writes_a_bool_and_an_empty_value_as_value_text_does(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import CAMERA_STATUS, camera_label, named
+        from mcp_synology.modules.surveillance.helpers import text as column
+
+        assert column(True) == "yes"
+        assert column("") == "—"
+        assert named(CAMERA_STATUS, "") == "—"
+        assert "S3CRET" not in camera_label({"id": {"key": "S3CRET"}, "newName": {"psk": "S3CRET"}})
+
+    def test_a_name_this_machine_cant_encode_falls_back(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import cameras
+
+        def ascii_only(name: str) -> bytes:
+            return name.encode("ascii")
+
+        monkeypatch.setattr(cameras.os, "fsencode", ascii_only)
+        assert cameras.image_name("\u524d\u95e8", 4, "20261202T042050Z").startswith("camera-4-")
+        assert cameras.image_name("Gate", 4, "20261202T042050Z").startswith("Gate-")
 
     def test_an_object_in_a_log_or_recording_column_leaves_credentials_out(self) -> None:
         from mcp_synology.modules.surveillance.helpers import text

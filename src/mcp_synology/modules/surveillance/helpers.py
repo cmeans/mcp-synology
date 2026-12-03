@@ -246,7 +246,11 @@ def mask_reply(text: str) -> str:
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    text = _WORD.sub(lambda m: "".join(map(_mask_bare_login, _SCHEME_START.split(m[0]))), text)
+    # The whole word first (`user:pass@rtsp://…`), then each piece from a scheme on (pre-QA r35).
+    text = _WORD.sub(
+        lambda m: "".join(map(_mask_bare_login, _SCHEME_START.split(_mask_bare_login(m[0])))),
+        text,
+    )
     return _mask_items(_mask_items(text), _COLON_NAME)
 
 
@@ -743,7 +747,7 @@ def size(value: object) -> str:
 def text(value: object) -> str:
     """A DSM value in a fixed column: a dict or list as ``value_text`` writes it, credential
     members left out (a field DSM might send as an object one day, pre-QA r34), '—' for none."""
-    if isinstance(value, (dict, list)):
+    if isinstance(value, (dict, list, bool)):  # a bool as yes or no, as value_text writes it
         return value_text(value)
     return "—" if value is None or value == "" else str(value)
 
@@ -775,7 +779,7 @@ def named(table: dict[int, str], value: object, unknown: str = "status") -> str:
     ('N' alone when ``unknown`` is empty)."""
     if isinstance(value, int) and not isinstance(value, bool) and value in table:
         return table[value]
-    if value is None:
+    if value is None or value == "":
         return "—"
     return f"{unknown} {text(value)}" if unknown else text(value)
 

@@ -275,10 +275,21 @@ def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
         or name.endswith((".", " "))
         or forges(name)
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
+        or not _encodable(name + tail)
         # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13).
         or mask_reply(name) != name
     )
     return f"{f'camera-{camera_id}' if bad else name}{tail}"
+
+
+def _encodable(name: str) -> bool:
+    """Whether this machine's file system encoding can write the name (a C locale can't
+    write a CJK one, pre-QA r35)."""
+    try:
+        os.fsencode(name)
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 async def get_camera_image(
