@@ -1133,6 +1133,36 @@ class TestRound18:
         assert "appeared while saving" in error["message"]
 
 
+class TestRound19:
+    """Pre-QA round 19 on the module PR."""
+
+    def test_annotations(self) -> None:
+        import mcp_synology.modules.surveillance as module
+
+        for tool in module.MODULE_INFO.tools:
+            anno = tool.annotations or module.default_annotations(tool.permission_tier)
+            if tool.name == "get_camera_image":
+                assert anno.read_only_hint is False and anno.destructive_hint is True
+            else:
+                assert anno.read_only_hint is True, tool.name
+
+    async def test_two_cameras_go_as_one_comma_joined_list(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [], "total": 0})
+            )
+
+        _, replay = await run(list_recordings, camera_ids=[3, 4], setup=answer)
+        assert replay.calls("Recording", "List")[-1]["cameraIds"] == "3,4"
+
+    async def test_a_short_last_page_ends_the_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 10)
+        _, replay = await run(list_surveillance_logs, keyword="nothing", setup=_paged_log(14))
+        assert len(replay.calls("Log", "List")) == 2
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
