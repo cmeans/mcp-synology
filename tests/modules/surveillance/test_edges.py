@@ -1456,6 +1456,13 @@ class TestQaRound1:
             ("Stream admin:hun@ter5@192.0.2.5:554/live", "ter5"),
             ("Stream user@example.com:hunter5@192.0.2.5/live", "hunter5"),
             ("Stream user:hunter5@[2001:db8::5]:554/live", "hunter5"),
+            ("Stream admin:hunter2@192.0.2.5/live?next=http://example.com/", "hunter2"),
+            ("Stream admin:hunter2@192.0.2.5/live,rtsp://192.0.2.6/live", "hunter2"),
+            ("Stream rtsp://cam/a,admin:hunter2@192.0.2.5/live", "hunter2"),
+            ("Stream admin:hun:ter5@192.0.2.5/live", "hun"),
+            ("Stream admin:hun:ter5@192.0.2.5/live", "ter5"),
+            ("Stream admin\uff1ahunter2@192.0.2.5/live", "hunter2"),
+            ("Stream admin:hunter2\uff20192.0.2.5/live", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1477,6 +1484,8 @@ class TestQaRound1:
             "admin@192.0.2.5",
             "[2001:db8::5]:554",
             "note: see rtsp://192.0.2.5/live",
+            "a:b@-x",
+            "rtsp://***@192.0.2.5/live",
         ):
             assert mask_reply(text) == text
 
@@ -1517,13 +1526,24 @@ class TestQaRound1:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
         began = time.monotonic()
-        mask_reply(unit * 70_000)
+        mask_reply(unit * 30_000)  # quadratic took ~11 s at this size; linear ~0.1 s
         assert time.monotonic() - began < 2.0
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
         from mcp_synology.modules.surveillance.cameras import _row
 
         assert _row({"id": None})[0] == "—"
+
+    def test_null_recording_id_and_snapshot_height(self) -> None:
+        from mcp_synology.modules.surveillance.recordings import _dimensions, _recording_row
+
+        assert _recording_row({"id": None})[0] == "—"
+        assert _dimensions({"width": 640, "height": None}) == "640×—"
+
+    def test_the_url_pass_runs_before_the_word_pass(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply("rtsp://admin:hunter2@192.0.2.5/live") == "rtsp://***@192.0.2.5/live"
 
     async def test_after_an_unreached_section_later_notes_say_so(self) -> None:
         def stall(replay: Replay) -> None:

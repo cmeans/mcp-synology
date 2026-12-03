@@ -144,8 +144,9 @@ _COLON_NAME = re.compile(
     re.MULTILINE,
 )
 # A login written without a scheme (`admin:pw@192.0.2.5:554/live`, `//admin:x@host`, an
-# email address as the user): in a word holding no `://` (the URL pass reads those), what's
-# between its first `:` and its last `@` before a host is masked. Read a word at a time, with
+# email address as the user, fullwidth `：` and `＠` too): in a word, what's between its first
+# `:` after any `://` before it (the URL pass reads a URL's own login) and its last `@` before
+# a host is masked, a URL later in the word or not (pre-QA r30). Read a word at a time, with
 # string methods, never a regex that backtracks: each character is looked at a few times
 # (pre-QA r29: `,a:` repeated was quadratic).
 _WORD = re.compile(r"\S+")
@@ -153,15 +154,17 @@ _HOST_START = re.compile(r"[\w\[]")
 
 
 def _mask_bare_login(word: str) -> str:
-    if "@" not in word or "://" in word:
+    folded = word.replace("\uff20", "@").replace("\uff1a", ":")  # same length: one for one
+    if "@" not in folded:
         return word
-    at = len(word)
-    while (at := word.rfind("@", 0, at)) > 0:
-        if _HOST_START.match(word, at + 1):
+    at = len(folded)
+    while (at := folded.rfind("@", 0, at)) > 0:
+        if _HOST_START.match(folded, at + 1):
             break
     if at <= 0:
         return word
-    colon = word.find(":", 0, at)
+    scheme = folded.rfind("://", 0, at)
+    colon = folded.find(":", 0 if scheme < 0 else scheme + 3, at)
     if colon < 0 or colon + 1 >= at or word[colon + 1 : at] == "***":
         return word
     return f"{word[: colon + 1]}***{word[at:]}"

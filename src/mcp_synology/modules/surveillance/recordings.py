@@ -56,7 +56,7 @@ def _recording_row(rec: dict[str, Any]) -> list[str]:
     )
     w, h = rec.get("resoW") or rec.get("imgWidth"), rec.get("resoH") or rec.get("imgHeight")
     return [
-        str(rec.get("id", "—")),
+        value_text(rec.get("id")),
         str(rec.get("camera_name") or rec.get("cameraId") or "—"),
         utc(start),
         "—" if running else utc(stop),
