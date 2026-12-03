@@ -169,12 +169,13 @@ def _login_pattern(char: str) -> re.Pattern[str]:
         rf"(?P<login>(?:{_NOT_NEXT_URL}{char}){{1,256}})"
         r"@(?=[^@/?#\s\"\\]*(?:[/?#\s\"\\]|$))"
         r"|(?P<email>(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
-        # Its domain ends at a non-letter. Before `://` it gives back letters until a scheme
-        # can start after it (`bob@mail.comrtsp://bob:pw@cam` becomes
-        # `user@example.comp://fakeuser:fakepass@cam`: the login is still matched), or keeps a
-        # two-letter top-level domain it can't shorten (`jane@web.de://`).
-        r"(?:(?![A-Za-z0-9])(?!://)|(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://)"
-        r"|(?<=\.[A-Za-z]{2})(?=://))"
+        # Its domain ends at a non-letter that doesn't start a scheme's tail. Before a scheme's
+        # `://` it gives back letters until a scheme can start after it
+        # (`bob@mail.comrtsp://bob:pw@cam` becomes `user@example.comp://fakeuser:fakepass@cam`:
+        # the login is still matched), or keeps a two-letter top-level domain it can't shorten
+        # (`jane@web.de://`, `jane@web.de-://`, `jane@web.de1://`).
+        r"(?:(?![A-Za-z0-9])(?![A-Za-z0-9+.-]{0,32}://)|(?=[A-Za-z][A-Za-z0-9+.-]{0,31}://)"
+        r"|(?<=\.[A-Za-z]{2})(?=[A-Za-z0-9+.-]{0,32}://))"
     )
 
 
@@ -216,7 +217,8 @@ def _query_credentials(text: str) -> list[tuple[int, int, int]]:
 
 def _fake_credentials(text: str) -> str:
     # Twice: an email faked right before `://` (`jane@web.de://bob:pw@cam`) leaves no scheme
-    # for the login after it until the fake gives back its last letter as one.
+    # for the login after it until the fake gives back its last letter as one. A fake email
+    # before `://` so gets an extra letter (`user@example.comm://`), with or without a login.
     text = LOGIN.sub(_fake_login, LOGIN.sub(_fake_login, text))
     return _splice(text, [(start, end, "FAKE") for _, start, end in _query_credentials(text)])
 
@@ -1170,10 +1172,21 @@ def check(
                 " rename the camera in Surveillance Station and capture again, or, for a"
                 " deleted camera, edit the raw capture by hand)"
             )
-    # A license key is never printed, whatever line or place holds it.
-    for secret in sorted(secrets, key=len, reverse=True):
-        problems = [p.replace(secret, "<license key>") for p in problems]
-    return sorted(set(problems))
+    return sorted({mask_license_keys(p, secrets) for p in problems})
+
+
+def mask_license_keys(text: str, secrets: Iterable[str]) -> str:
+    """``text`` with each license key written ``<license key>``, in one pass (a mask is never
+    read again): one of ``LICENSE_ANYWHERE`` characters or more anywhere, a shorter one only
+    as a whole word, as check() looks for them."""
+    keys = sorted({s for s in secrets if s}, key=len, reverse=True)
+    if not keys:
+        return text
+    edge = r"(?<![\w-]){}(?![\w-])"
+    pattern = "|".join(
+        re.escape(k) if len(k) >= LICENSE_ANYWHERE else edge.format(re.escape(k)) for k in keys
+    )
+    return re.sub(pattern, "<license key>", text)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1210,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
             data, raw_names(raw) | extra, cameras, locate=True, secrets=license_keys(raw)
         )
     except ScrubRefusedError as e:
-        print(f"Nothing written: {e}", file=sys.stderr)
+        print(f"Nothing written: {mask_license_keys(str(e), license_keys(raw))}", file=sys.stderr)
         return 2
     except (AttributeError, TypeError, KeyError, ValueError, RecursionError) as e:
         # A reply or request of an unexpected shape (a string for a request, a number for

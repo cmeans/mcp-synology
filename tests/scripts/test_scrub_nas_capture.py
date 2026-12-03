@@ -1936,7 +1936,16 @@ def test_an_unrecognized_names_place_is_the_labels_head_only(sc: ModuleType) -> 
 
 
 @pytest.mark.parametrize(
-    "glued", ["bob@mail.comrtsp://bob:Hunt3rpw@cam/live", "jane@web.de://bob:Hunt3rpw@cam/live"]
+    "glued",
+    [
+        "bob@mail.comrtsp://bob:Hunt3rpw@cam/live",
+        "jane@web.de://bob:Hunt3rpw@cam/live",
+        "jane@web.de-://bob:Hunt3rpw@cam/live",
+        "jane@web.de+://bob:Hunt3rpw@cam/live",
+        "jane@web.de.://bob:Hunt3rpw@cam/live",
+        "jane@web.de1://bob:Hunt3rpw@cam/live",
+        "jane@web.com-://bob:Hunt3rpw@cam/live",
+    ],
 )
 def test_an_email_glued_to_a_url_leaves_no_login(sc: ModuleType, glued: str) -> None:
     """pre-QA r20: the email's domain took the URL's scheme, so the login was never matched."""
@@ -1970,3 +1979,35 @@ def test_a_license_key_is_never_printed_in_any_problem_line(sc: ModuleType) -> N
     problems = sc.check(data, {LICENSE}, secrets={LICENSE}, locate=True)
     assert problems
     assert not [p for p in problems if LICENSE in p]
+
+
+@pytest.mark.parametrize(("key", "reported"), [("ABCD1234", True), ("ABCD123", False)])
+def test_a_license_key_of_eight_characters_is_looked_for_inside_a_word(
+    sc: ModuleType, key: str, reported: bool
+) -> None:
+    data = {"admin:SYNO.Core.X.get.v1": _ss("X", "get", {"v": f"lic_{key}"})}
+    assert bool(sc.check(data, {key}, secrets={key})) is reported
+
+
+def test_masking_a_short_license_key_leaves_the_line_readable(sc: ModuleType) -> None:
+    """pre-QA r22: each key was replaced as plain text, one after another, so a key like
+    `key` garbled every line and a mask's own words."""
+    line = "real value left: key (in admin:SYNO.X.v1, key key)"
+    assert sc.mask_license_keys(line, {"key", "ey", f"x{LICENSE}"}) == (
+        "real value left: <license key> (in admin:SYNO.X.v1, <license key> <license key>)"
+    )
+    assert sc.mask_license_keys(f"a{LICENSE}b", {LICENSE}) == "a<license key>b"
+    assert sc.mask_license_keys("keyword key", {"key"}) == "keyword <license key>"
+
+
+def test_a_refusal_never_prints_a_license_key(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = _licensed(
+        {f"admin:SYNO.Core.X{LICENSE}.get.v1:" + '{"a": 1, "a": 2}': _ss("X", "get", {})}
+    )
+    src = tmp_path / "raw.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(tmp_path / "out-realnas.json")]) == 2
+    err = capsys.readouterr().err
+    assert "Nothing written" in err and LICENSE not in err and "<license key>" in err
