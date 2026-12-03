@@ -23,9 +23,12 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
   and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
   capture label's parameters are decoded at every depth (keys too, and JSON text inside a
-  value), scrubbed by the same rules and written back as ``json.dumps`` writes them; JSON
-  text ``json.dumps`` would write otherwise (``[1,2]``) is kept when nothing in it changes
-  and refused when a fake would, and parameters that aren't a JSON object are refused. A
+  value), scrubbed by the same rules (camera and account names in values only) and written
+  back as ``json.dumps`` writes them; JSON text ``json.dumps`` would write otherwise
+  (``[1,2]``) is kept when no address, UUID, login, host, camera or account fake changes
+  it and refused when one would (a share name there is left for the check, which refuses
+  the file), and parameters that aren't a JSON object, repeat a key or are nested too deep
+  are refused. A
   problem line names a credential, a license key or a Home Mode device's value and where
   it is (a label by its account and API), never the value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
@@ -345,6 +348,24 @@ def _strings(o: Any) -> list[str]:
     return found
 
 
+class _Unscrubbable(Exception):  # noqa: N818
+    """A label's parameters can't be scrubbed safely; its text says why. Not a ValueError,
+    which ``_map_deep`` reads as text that isn't JSON."""
+
+
+def _no_repeated_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise _Unscrubbable(_REPEATED)
+    return out
+
+
+def _loads(text: str) -> Any:
+    """``text`` decoded, refusing an object that repeats a key: ``json.loads`` keeps only the
+    last copy, so a value under an earlier one would never be scrubbed or checked."""
+    return json.loads(text, object_pairs_hook=_no_repeated_keys)
+
+
 def _deep_strings(o: Any) -> list[str]:
     """Every string in ``o`` (keys too), with one that holds JSON read decoded, at any
     depth: a capture label's parameter can hold JSON as text, encoded again."""
@@ -355,7 +376,7 @@ def _deep_strings(o: Any) -> list[str]:
     if not isinstance(o, str):
         return []
     try:
-        inner = json.loads(o)
+        inner = _loads(o)
     except ValueError:
         return [o]
     return _deep_strings(inner) if isinstance(inner, (str, list, dict)) else [o]
@@ -370,76 +391,92 @@ def _encoded_as(o: Any, text: str) -> Callable[[Any], str] | None:
     return None
 
 
-def _map_deep(o: Any, fn: Callable[[str], str]) -> Any:
-    """``o`` with ``fn`` applied to every string in it, keys too, and inside each string
-    that holds JSON, to that JSON's own strings, at any depth. JSON text is written back as
-    ``json.dumps`` wrote it; text it can't write back exactly (``[1,2]``, without the
-    space ``json.dumps`` puts there) is kept as it is when nothing in it changes, and
-    refused when something would."""
+def _map_deep(o: Any, fn: Callable[[str], str], key_fn: Callable[[str], str]) -> Any:
+    """``o`` with ``fn`` applied to every string value in it and ``key_fn`` to every key,
+    and inside each string that holds JSON, to that JSON's own strings, at any depth. JSON
+    text is written back as ``json.dumps`` wrote it; text it can't write back exactly
+    (``[1,2]``, without the space ``json.dumps`` puts there) is kept as it is when nothing
+    ``fn`` or ``key_fn`` does changes it, and refused when something would. An object that
+    repeats a key is refused."""
     if isinstance(o, dict):
-        out = {_map_deep(k, fn): _map_deep(v, fn) for k, v in o.items()}
+        out = {_map_deep(k, key_fn, key_fn): _map_deep(v, fn, key_fn) for k, v in o.items()}
         if len(out) != len(o):
             raise ScrubRefusedError(_MERGED.format(len(o) - len(out)))
         return out
     if isinstance(o, list):
-        return [_map_deep(x, fn) for x in o]
+        return [_map_deep(x, fn, key_fn) for x in o]
     if not isinstance(o, str):
         return o
     try:
-        inner = json.loads(o)
+        inner = _loads(o)
     except ValueError:
         return fn(o)
     if not isinstance(inner, (str, list, dict)):
         return fn(o)
-    mapped = _map_deep(inner, fn)
+    mapped = _map_deep(inner, fn, key_fn)
     encode = _encoded_as(inner, o)
     if encode is not None:
         return encode(mapped)
     if mapped == inner:
         return o
-    raise ScrubRefusedError(_LABEL_FORM)
+    raise _Unscrubbable(_LABEL_FORM)
 
 
 _LABEL_FORM = (
     "a capture label's parameters hold JSON text that json.dumps doesn't write that way, so"
     " what a fake changes in it can't be written back exactly"
 )
+_REPEATED = (
+    "a capture label's parameters repeat a key, so a value under an earlier copy couldn't"
+    " be scrubbed or checked"
+)
+_NOT_OBJECT = "a capture label's parameters aren't a JSON object"
+_TOO_DEEP = "a capture label's parameters are nested too deep to read"
 
 
-def _refused(head: str) -> ScrubRefusedError:
-    return ScrubRefusedError(f"{_LABEL_FORM} (in {head}).")
+def _refused(head: str, why: str) -> ScrubRefusedError:
+    return ScrubRefusedError(f"{why} (in {head}).")
 
 
 def _split_label(label: str) -> tuple[str, Any]:
     """A capture label's head (``<account>:<api>.<method>.v<N>``) and its parameters,
-    decoded (None when it has none). Parameters that aren't a JSON object are refused;
-    only ``:{`` starts them, as the capture scripts always write a dict."""
+    decoded (None when it has none). Parameters that aren't a JSON object, repeat a key or
+    are nested too deep are refused; only ``:{`` starts them, as the capture scripts always
+    write a dict."""
     head, sep, params = label.partition(":{")
     if not sep:
         return label, None
     try:
-        decoded = json.loads("{" + params)
-    except (ValueError, RecursionError):
-        raise _refused(head) from None
+        decoded = _loads("{" + params)
+    except RecursionError:
+        raise _refused(head, _TOO_DEEP) from None
+    except _Unscrubbable as e:
+        raise _refused(head, str(e)) from None
+    except ValueError:
+        raise _refused(head, _NOT_OBJECT) from None
     if not isinstance(decoded, dict):
-        raise _refused(head)
+        raise _refused(head, _NOT_OBJECT)
     return head, decoded
 
 
-def _map_label(label: str, head_fn: Callable[[str], str], fn: Callable[[str], str]) -> str:
-    """``label`` with ``head_fn`` applied to its head and ``fn`` to every string in its
-    decoded parameters, at any depth, written back as ``_map_deep`` writes JSON text."""
+def _map_label(
+    label: str,
+    head_fn: Callable[[str], str],
+    fn: Callable[[str], str],
+    key_fn: Callable[[str], str] | None = None,
+) -> str:
+    """``label`` with ``head_fn`` applied to its head, ``fn`` to every string value in its
+    decoded parameters and ``key_fn`` (``fn`` when not given) to every key, at any depth,
+    written back as ``_map_deep`` writes JSON text."""
     head, params = _split_label(label)
     if params is None:
         return head_fn(head)
     try:
-        mapped = _map_deep("{" + label.partition(":{")[2], fn)
+        mapped = _map_deep("{" + label.partition(":{")[2], fn, key_fn or fn)
     except RecursionError:
-        raise _refused(head) from None
-    except ScrubRefusedError as e:
-        if str(e) == _LABEL_FORM:
-            raise _refused(head) from None
-        raise
+        raise _refused(head, _TOO_DEEP) from None
+    except _Unscrubbable as e:
+        raise _refused(head, str(e)) from None
     return head_fn(head) + ":" + str(mapped)
 
 
@@ -449,7 +486,7 @@ def _label_strings(label: str) -> list[str] | None:
     try:
         _, params = _split_label(label)
         return [] if params is None else _deep_strings(params)
-    except (ScrubRefusedError, RecursionError):
+    except (ScrubRefusedError, _Unscrubbable, RecursionError):
         return None
 
 
@@ -736,7 +773,7 @@ def _rename(
         return user_map.get(account, account) + colon + api if colon else head
 
     def fix_label(label: str) -> str:
-        return _map_label(label, fix_head, fix)
+        return _map_label(label, fix_head, fix, str)  # keys are DSM's names
 
     out = {fix_label(label): _walk(entry, on_value) for label, entry in data.items()}
     if len(out) != len(data):

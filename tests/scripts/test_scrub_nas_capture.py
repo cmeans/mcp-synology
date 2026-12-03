@@ -1734,3 +1734,58 @@ def test_the_locator_and_camera_search_read_label_parameters_decoded(sc: ModuleT
     problems = sc.check(raw, {"caf\u00e9box"}, ["Caf\u00e9"], locate=True)
     assert "real value left: caf\u00e9box (in admin:SYNO.X.get.v1, its parameters)" in problems
     assert [p for p in problems if p.startswith("camera") and "Caf\u00e9" in p]
+
+
+@pytest.mark.parametrize(
+    "params",
+    ['{"to": "realperson@corp.example", "to": "a"}',
+     '{"u": "http://h/x?password=hunter2", "u": "a"}',
+     '{"u": "ftp://bob:s3cret@h/x", "u": "a"}',
+     '{"host": "10\\u002e1.2.3", "host": "x"}',
+     '{"f": "{\\"to\\":\\"realperson@corp.example\\",\\"to\\":\\"a\\"}"}'],
+)  # fmt: skip
+def test_label_parameters_that_repeat_a_key_are_refused(sc: ModuleType, params: str) -> None:
+    """pre-QA r15: json.loads keeps a repeated key's last copy, so a real value under the
+    first was neither scrubbed nor checked, and compact text holding it was kept as written."""
+    raw = {"admin:SYNO.X.get.v1:" + params: _ss("Info", "GetInfo", {})}
+    with pytest.raises(
+        sc.ScrubRefusedError, match=r"repeat a key, .* \(in admin:SYNO\.X\.get\.v1\)"
+    ):
+        sc.scrub(raw)
+    assert sc.check(raw) == ["label parameters that can't be read (in admin:SYNO.X.get.v1)"]
+
+
+def test_a_camera_named_like_a_parameter_key_leaves_the_key(sc: ModuleType) -> None:
+    """Keys in label parameters are DSM's names: a camera's rename never touches one. The
+    check still looks there, so such a capture is reported, not silently rewritten."""
+    label = "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "offset"})
+    raw = {label: _ss("Info", "GetInfo", {})}
+    out = sc._rename(raw, {"offset": "Camera 1"}, {})
+    assert sc.check(raw, cameras=["offset"])
+    assert "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "Camera 1"}) in out
+
+
+def test_two_keys_one_fake_would_merge_are_refused(sc: ModuleType) -> None:
+    label = "admin:SYNO.X.get.v1:" + json.dumps({"a@corp.example": 1, "b@corp.example": 2})
+    with pytest.raises(sc.ScrubRefusedError):
+        sc.scrub({label: _ss("Info", "GetInfo", {})})
+
+
+def test_a_name_in_a_key_holding_json_text_is_reported(sc: ModuleType) -> None:
+    label = "admin:SYNO.X.get.v1:" + json.dumps({json.dumps(["x\nseskahost"]): 1})
+    raw = {label: _ss("Info", "GetInfo", {})}
+    assert "real value left: seskahost" in sc.check(raw, {"seskahost"})
+
+
+def test_parameters_too_deep_to_scrub_are_refused_as_too_deep(sc: ModuleType) -> None:
+    """Parsed, but deeper than the scrub's own recursion reaches."""
+    import sys as _sys
+
+    label = "admin:SYNO.X.get.v1:" + json.dumps({"q": json.loads("[" * 300 + "]" * 300)})
+    limit = _sys.getrecursionlimit()
+    _sys.setrecursionlimit(450)
+    try:
+        with pytest.raises(sc.ScrubRefusedError, match=r"nested too deep to read \(in admin"):
+            sc._map_label(label, str, str)
+    finally:
+        _sys.setrecursionlimit(limit)
