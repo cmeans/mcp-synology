@@ -1247,10 +1247,10 @@ class TestRound21:
     @pytest.mark.parametrize(
         ("desc", "shown"),
         [
-            ('cfg pwd="SEKRIT9 set', "cfg pwd=*** set"),
-            ("cfg pwd='SEKRIT9 set", "cfg pwd=*** set"),
+            ('cfg pwd="SEKRIT9 set', "cfg pwd=***"),
+            ("cfg pwd='SEKRIT9 set", "cfg pwd=***"),
             ('http://h/v?pwd="SEKRIT9', "pwd=***"),
-            ('cfg password="SEKRIT9" set', "cfg password=*** set"),
+            ('cfg password="SEKRIT9" set', "cfg password=***"),
         ],
     )
     async def test_a_quoted_value_open_or_closed_is_masked(self, desc: str, shown: str) -> None:
@@ -1258,11 +1258,76 @@ class TestRound21:
         assert "SEKRIT9" not in text
         assert shown in text
 
-    def test_a_json_member_ending_in_an_empty_password_keeps_the_next(self) -> None:
+    def test_a_masked_item_takes_the_rest_of_its_line_only(self) -> None:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        text = '{"main": "/video.cgi?user=admin&pwd=", "sub": "/sub.cgi"}'
-        assert '"sub": "/sub.cgi"' in mask_reply(text)
+        text = '{"main": "/video.cgi?user=admin&pwd=", "sub": "/sub.cgi"}\nnext line'
+        assert mask_reply(text) == '{"main": "/video.cgi?user=admin&pwd=***\nnext line'
+
+
+class TestRound22:
+    """Pre-QA round 22: from a credential item, the rest of its line is masked."""
+
+    @pytest.mark.parametrize(
+        "desc",
+        [
+            'Action rule [Door] ran cmd="pwd=SEKRIT8"',
+            "msg='pwd=SEKRIT8'",
+            'msg="login pwd=SEKRIT8"',
+            "k=pwd=SEKRIT8",
+            "Sign-in failed with password='hunter SEKRIT8'.",
+            "Sign-in failed with password='a SEKRIT8': bad",
+            'token="abc""SEKRIT8"',
+            "pwd=\u201cabc SEKRIT8\u201d",
+        ],
+    )
+    async def test_no_credential_reaches_the_reply(self, desc: str) -> None:
+        text, _ = await run(list_surveillance_logs, setup=TestRound21._logs([desc, "kept entry"]))
+        assert "SEKRIT8" not in text
+        assert "kept entry" in text
+
+    def test_a_credential_item_in_a_field_or_a_file_name(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert "SEKRIT8" not in mask_reply('note: msg="pwd=SEKRIT8"')
+        assert image_name("Gate k=pwd=1", 4, "20261202T042050Z").startswith("camera-4-")
+
+    def test_an_already_masked_value_keeps_its_tail(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        text = "rtsp://***@192.0.2.5/live?pwd=***&ch=1 main"
+        assert mask_reply(text) == text
+
+    async def test_a_reply_utc_time_is_read_by_the_utc_tools(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [], "total": 0})
+            )
+
+        _, replay = await run(
+            list_recordings,
+            start="2026-12-02 04:20:50 UTC",
+            end="2026-12-02 05:00:00 UTC",
+            setup=answer,
+        )
+        assert replay.calls("Recording", "List")[-1]["fromTime"] == "1796185250"
+
+    async def test_a_reply_utc_time_gets_the_log_tools_zone_refusal(self) -> None:
+        error, _ = await run_error(list_surveillance_logs, start="2026-12-02 04:20:50 UTC")
+        assert "with no zone; this one has a zone" in error["message"]
+
+    async def test_license_fields_dsm_sends_are_shown(self) -> None:
+        text, _ = await run(get_surveillance_info)
+        assert "license: key_max" in text
+
+    async def test_a_reply_without_user_priv_isnt_no_profile(self) -> None:
+        def info(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            reply["data"].pop("userPriv", None)
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=info)
+        assert "no Surveillance Station privilege profile" not in text
 
 
 class TestErrors:

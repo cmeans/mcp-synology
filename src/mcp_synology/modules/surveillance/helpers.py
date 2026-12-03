@@ -128,20 +128,30 @@ _TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
 # costs at most 32 steps a letter (pre-QA r16); no lookbehind, which missed a URL right after a
 # digit or `-` (`1rtsp://…?pushServiceKey=`, pre-QA r17).
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
-# A quoted value is taken whole only within its line and when a boundary follows its closing
-# quote, so an opening quote can't take the rest of the reply up to some later quote mark (a
-# later row's apostrophe, the next JSON member: pre-QA r21); a quote that never closes takes the
-# word after it (`pwd="x set` -> `pwd=*** set`), never a JSON string's own closing quote.
-_QUOTED = (
-    r"\"[^\"\n]*\"(?=[\s,;)\]&}]|$)|'[^'\n]*'(?=[\s,;)\]&}]|$)"
-    r"|[\"'][^\s\"',}\]]+"
-)
-_REPLY_ITEM = re.compile(
-    r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)="
-    rf"({_QUOTED}|[^\s&#;,)\]'\"]*)"  # a quoted value whole (pre-QA r20)
-)
-# What a pass leaves when a value was quoted: `pwd=***"x"` (a URL ends at the quote).
-_MASKED_THEN_QUOTED = re.compile(rf"=\*\*\*(?:{_QUOTED})")
+# A credential item anywhere in a line: a name after a space, bracket, quote, separator or `=`
+# (`k=pwd=1`, `msg="pwd=x"`). From its `=` to the line's end is masked (fail closed, pre-QA r22):
+# reading where a quoted value ends let a credential through three rounds running (r20 to r22),
+# and masking the rest of one line can hide only text, never show a credential.
+_ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", re.MULTILINE)
+# A value the URL pass already masked keeps its tail (`pwd=***&x=1`, `***/a.mp4`; pre-QA r15).
+_ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
+
+
+def _mask_items(text: str) -> str:
+    out: list[str] = []
+    pos = 0
+    for m in _ITEM_NAME.finditer(text):
+        if m.start() < pos or not _credential_term(m[1]):
+            continue
+        if _ALREADY_MASKED.match(text, m.end()):
+            continue
+        end = text.find("\n", m.end())
+        end = len(text) if end < 0 else end
+        out.append(text[pos : m.end()])
+        out.append("***")
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
 
 
 _Handler = TypeVar("_Handler", bound=Callable[..., Awaitable[str]])
@@ -185,17 +195,7 @@ def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
-    text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    text = _REPLY_ITEM.sub(
-        # A value already masked (`***`, `***/a.mp4`) keeps its tail (pre-QA r15).
-        lambda m: (
-            m[0]
-            if m[3] == "***" or m[3].startswith("***/") or not _credential_term(m[2])
-            else f"{m[1]}{m[2]}=***"
-        ),
-        text,
-    )
-    return _MASKED_THEN_QUOTED.sub("=***", text)
+    return _mask_items(_URL.sub(lambda m: _masked_query(m[0]), text))
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
@@ -542,7 +542,8 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
     (pre-QA r6: ``start=end="2026-12-01"`` found nothing)."""
     if value is None or not value.strip():
         return None
-    text = value.strip()
+    # The module's own replies write `2026-12-02 04:20:50 UTC` (pre-QA r22).
+    text = _UTC_WORD.sub("+00:00", value.strip())
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
@@ -558,6 +559,7 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
 
 
 LOG_TIME = "%Y/%m/%d %H:%M:%S"
+_UTC_WORD = re.compile(r"\s*\bUTC$", re.IGNORECASE)
 _LAST_SECOND = timedelta(days=1, seconds=-1)
 
 
@@ -572,7 +574,10 @@ def parse_nas_clock(
     """
     if value is None or not value.strip():
         return None
+    # A reply's `... UTC` time reads as one with a zone, so it's refused as one (pre-QA r22).
     text = value.strip()
+    if _UTC_WORD.search(text):
+        text = _UTC_WORD.sub("+00:00", text.replace("/", "-"))
     for fmt in (LOG_TIME, "%Y/%m/%d %H:%M"):
         try:
             return datetime.strptime(text, fmt)  # noqa: DTZ007 - the NAS's own clock
