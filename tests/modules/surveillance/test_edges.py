@@ -1376,6 +1376,38 @@ class TestRound23:
         assert mask_reply("a pwd=x token=y\nb") == "a pwd=***\nb"
 
 
+class TestRound24:
+    """Pre-QA round 24 on the module PR."""
+
+    @pytest.mark.parametrize(
+        "desc",
+        ["cfg x.pin=1234", "cfg a|sid=x", "cfg x%2Epin=1234", "cfg %7Bpin=1234",
+         "cfg a%3Apass=hunter2", "rtsp://192.0.2.1/live?x%2Epin=1234"],
+    )  # fmt: skip
+    def test_an_exact_name_after_a_separator_plain_or_encoded(self, desc: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        shown = mask_reply(desc)
+        assert "1234" not in shown and "hunter2" not in shown and not shown.endswith("=x"), shown
+
+    def test_an_encoded_credential_camera_name_isnt_a_file_name(self) -> None:
+        assert image_name("Gate x%2Epin=1234", 3, "20261202T042050Z").startswith("camera-3-")
+
+    @pytest.mark.parametrize(("level", "kept"), [("info", "one"), ("warning", "two"),
+                                                 ("error", "three")])  # fmt: skip
+    async def test_each_level_keeps_its_own_entries(self, level: str, kept: str) -> None:
+        def setup(replay: Replay) -> None:
+            rows = [
+                {"id": i, "time": f"2026/11/01 01:0{i}:00", "type": i, "desc": f"entry {w}"}
+                for i, w in ((1, "one"), (2, "two"), (3, "three"))
+            ]
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": 3}))
+
+        text, _ = await run(list_surveillance_logs, level=level, setup=setup)
+        shown = [w for w in ("one", "two", "three") if f"entry {w}" in text]
+        assert shown == [kept]
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

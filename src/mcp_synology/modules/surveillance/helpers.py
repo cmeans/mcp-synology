@@ -137,7 +137,7 @@ _ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", r
 _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 
 
-_NAME_TAIL = re.compile(r"[^\w%-]")
+_NAME_TAIL = re.compile(r"[^\w-]")
 
 
 def _mask_items(text: str) -> str:
@@ -171,8 +171,10 @@ def _credential_term(name: str) -> bool:
         return True
     # A name after a character outside the item boundaries (`{pin=`, `<pass=`, `“pin=`,
     # `user:pass=`) is read by its last word too (pre-QA r23).
-    last = _NAME_TAIL.split(name)[-1]
-    return last != name and _fold(last) in SECRET_NAMES
+    # Decoded first, so an encoded separator splits too (`x%2Epin=`, pre-QA r24).
+    decoded = unquote(name)
+    last = _NAME_TAIL.split(decoded)[-1]
+    return last != decoded and _fold(last) in SECRET_NAMES
 
 
 def is_secret(key: str) -> bool:
