@@ -232,8 +232,9 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     )
 
 
-# File Station transfers with a setting of their own for each wait (#784). These are the only
-# transfer errors that reach a reply: Photos' upload_photos and download_photos report a
+# File Station transfers with a setting of their own for each wait (#784). These and
+# Surveillance Station's get_camera_image (its live image's wait is fixed, not a setting) are
+# the transfer errors that reach a reply: Photos' upload_photos and download_photos report a
 # network error on the item's own row and stop the call, and a Download Station .torrent
 # upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError or
 # DsmUnavailableError, saying DSM may still have applied it).
@@ -290,7 +291,7 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
             "slow to answer."
         )
     else:
-        # A fallback: no transfer without a setting reaches a reply today (see above).
+        # A transfer with no setting: get_camera_image's live image (see above).
         limit = (
             f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
             "Try again shortly; if it keeps happening, the NAS may be busy."

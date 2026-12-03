@@ -52,7 +52,7 @@ _ANNO_LOCAL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
 MODULE_INFO = ModuleInfo(
     name="surveillance",
-    description="Surveillance Station: cameras, recordings, snapshots, alerts, logs, Home Mode",
+    description="Surveillance Station: cameras, recordings, snapshots, logs, Home Mode",
     required_apis=[
         ApiRequirement(api_name="SYNO.SurveillanceStation.Info", min_version=8),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera", min_version=9),

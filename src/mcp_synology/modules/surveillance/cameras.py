@@ -225,7 +225,9 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
 # --- get_camera_image -------------------------------------------------------------------
 
 QUALITIES = {"high": 0, "balanced": 1, "low": 2}
-_IMAGE_TIMEOUT = 60.0
+# Each wait for the image: under claude.ai's 60 s wait for a tool call, with the camera
+# check before it (pre-QA r2 on the module PR).
+_IMAGE_TIMEOUT = 30.0
 _WINDOWS_CHARS = set('<>:"|?*') | {chr(c) for c in range(1, 32)}
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {
     f"{p}{n}" for p in ("COM", "LPT") for n in [*"123456789", "¹", "²", "³"]
@@ -246,7 +248,7 @@ def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
         or "\x00" in name
         or bool(PureWindowsPath(name).drive)
         or any(c in _WINDOWS_CHARS for c in name)
-        or name.split(".")[0].upper() in _RESERVED
+        or name.split(".")[0].rstrip(" ").upper() in _RESERVED  # Windows drops "NUL ."'s space
         or name.endswith((".", " "))
         or forges(name)
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES

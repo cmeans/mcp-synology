@@ -136,6 +136,10 @@ Common causes:
 - Storage: Storage Manager answers only a DSM administrator, so every storage tool
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
+- Surveillance Station: the account has no Surveillance Station privilege profile (its
+  profiles are its own, apart from DSM's), or the profile doesn't allow this camera or
+  call. An administrator assigns one in **Surveillance Station: User > Edit > Privilege
+  profile**; the error says when the account has none.
   For `set_download_config` mcp-synology refuses on its own, because DSM answers
   "success" to non-managers while ignoring the change.
 - Synology Photos (DSM codes 160, 801, 803): **160** means the account has no Synology
@@ -165,7 +169,7 @@ Fix:
    then grant the account access); 803 by a Shared Space manager, who grants folder
    permissions in Synology Photos.
 
-**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`).**
+**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`, `get_camera_image`'s `dest_folder`).**
 The same code, with no DSM error number, means mcp-synology refused a local path outside
 the allowed folders before contacting the NAS. The message lists them. Use a path inside
 one of them, or list the folder in `allowed_local_paths`: at the top level of the config
@@ -187,6 +191,8 @@ Common causes:
 - Storage: `SYNO.Storage.CGI.Storage` (Storage Manager) is missing, or `list_snapshots`
   is asked on a NAS without the **Snapshot Replication** package. A storage section whose
   API is missing doesn't fail its tool: it's listed under "Not shown" instead.
+- Surveillance Station: the package isn't installed or isn't running (install it from
+  Package Center). It can't run on a virtual DSM.
 
 Fix:
 

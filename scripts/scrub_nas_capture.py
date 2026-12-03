@@ -297,7 +297,10 @@ CAMERA_ANYWHERE = 4
 UNSCRUBBABLE_CAMERA = re.compile(
     r"\d+|Camera|SYSTEM|DiskStation|Local host"
     r"|Preset|Device|Description|SSID|FAKE|fakeuser|fakepass|example|share|"
-    + "|".join(sorted(LABEL_ROLES))
+    + "|".join(sorted(LABEL_ROLES)),
+    # Case ignored: the replace pass rewrites the name in any text, so a camera named `camera`
+    # or `System` would garble DSM's own words as `Camera` would (pre-QA r2 on the module PR).
+    re.IGNORECASE,
 )
 UNKNOWN_SHARE = re.compile(r"^no-such-")
 

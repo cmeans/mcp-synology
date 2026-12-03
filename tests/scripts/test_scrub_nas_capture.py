@@ -528,7 +528,8 @@ def test_a_short_camera_name_leaves_dsm_text_and_api_names_alone(sc: ModuleType,
 
 @pytest.mark.parametrize(
     "name",
-    ["1", "42", "Camera", "Cam", "Type", "jpg", "mp4", "SYSTEM", "admin", "user", "spectator",
+    ["1", "42", "Camera", "camera", "Cam", "Type", "jpg", "mp4", "SYSTEM", "System", "admin",
+     "Admin", "user", "User", "spectator",
      "noprofile", "DiskStation",
      "Local host"],
 )  # fmt: skip

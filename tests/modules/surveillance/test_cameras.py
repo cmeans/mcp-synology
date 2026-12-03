@@ -185,6 +185,7 @@ class TestImageName:
             "a*b",
             "a\x01b",
             "CON",
+            "NUL .cam",
             "con",
             "nul.txt",
             "COM1",

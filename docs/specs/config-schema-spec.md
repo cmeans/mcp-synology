@@ -186,9 +186,16 @@ modules:
   # storage:
   #   enabled: true   # READ tools only; needs a DSM administrator account
 
+  # surveillance:
+  #   enabled: true   # READ tools only; needs a Surveillance Station privilege profile
+  #   settings:
+  #     allowed_local_paths:   # where get_camera_image may save; adds to the list below
+  #       - ~/Pictures
+
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):
-# upload_file/download_file, and create_download's torrent files. A module's
+# upload_file/download_file, create_download's torrent files, and
+# get_camera_image's saved images. A module's
 # own allowed_local_paths (in its settings) adds to this list. Unset: each
 # module uses its own list, or the Downloads folder.
 # allowed_local_paths:
@@ -227,7 +234,7 @@ logging:
 | `auth` | `object` | No | `{}` | Credentials that override the keyring (env vars override these). A username here is fine; a password or device_id is stored in plaintext. |
 | `modules` | `object` | **Yes** | — | Module enable/disable and configuration. |
 | `logging` | `object` | No | See defaults | Logging configuration. |
-| `allowed_local_paths` | `list[str]` | No | — | Local folders that every module's local-path tools may use (#257): File Station's `upload_file`/`download_file`, Download Station's `create_download` torrent files. A module's own `allowed_local_paths` adds to this list. While it's unset, each module keeps the rule from before #257: its own list replaces the default, the user's Downloads folder. When it's set, the Downloads default is not added implicitly. Same entry rules and checks as File Station's setting below (absolute or `~`; empty or relative is a config error). |
+| `allowed_local_paths` | `list[str]` | No | — | Local folders that every module's local-path tools may use (#257): File Station's `upload_file`/`download_file`, Download Station's `create_download` torrent files, Surveillance Station's `get_camera_image`. A module's own `allowed_local_paths` adds to this list. While it's unset, each module keeps the rule from before #257: its own list replaces the default, the user's Downloads folder. When it's set, the Downloads default is not added implicitly. Same entry rules and checks as File Station's setting below (absolute or `~`; empty or relative is a config error). |
 
 **Built-in instructions (#169).** The server sends only the enabled modules' guidance, in this order: `custom_instructions` if set; `instructions/server.md` (server identity, size units and how times are shown, on every connection); each enabled module's own file (`filestation.md` when File Station is enabled, at any permission, then `filestation-write.md` when its WRITE tools are registered); the Synology Photos section when Photos is enabled (its paragraph on deletes and handed-off tasks only when the Photos WRITE tools are registered); the PERMISSIONS section below; and, when a tool that reads or writes local files is registered, `local.md` (LOCAL MACHINE: the local OS and home folder) followed by the LOCAL PATHS section naming the allowed local folders. A module's WRITE-tool guidance is sent only when those tools are registered (`permission: write` or `admin`); at `permission: read` only the PERMISSIONS section names them, and LOCAL PATHS names only the registered tools (#318). HTML comments are removed from each file separately. `instructions_file` replaces all of it; if that file can't be read, the error is logged and the server sends the built-in instructions as if it weren't set.
 
@@ -253,7 +260,7 @@ logging:
 
 ### `modules` Object
 
-Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`). The value is a module config object:
+Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`, `surveillance`). The value is a module config object:
 
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
