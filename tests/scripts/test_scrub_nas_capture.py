@@ -2022,3 +2022,84 @@ def test_a_refusal_never_prints_a_license_key(
     assert sc.main([str(src), str(tmp_path / "out-realnas.json")]) == 2
     err = capsys.readouterr().err
     assert "Nothing written" in err and LICENSE not in err and "<license key>" in err
+
+
+def test_a_deep_license_reply_with_a_refused_camera_exits_2(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """pre-QA r24: the refusal handler read the license keys again, outside any guard."""
+    deep: Any = {"key": LICENSE}
+    for _ in range(900):
+        deep = {"x": deep}
+    raw = {
+        "admin:SYNO.SurveillanceStation.License.Load.v2": _ss("License", "Load", deep),
+        "admin:SYNO.SurveillanceStation.Camera.List.v9": _ss(
+            "Camera", "List", {"cameras": [{"id": 1, "newName": "Camera"}]}
+        ),
+    }
+    src = tmp_path / "raw.json"
+    src.write_text(json.dumps(raw))
+    assert sc.main([str(src), str(tmp_path / "out-realnas.json")]) == 2
+    assert "Nothing written" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["reply", "request", "api", "data"])
+def test_a_share_named_like_a_capture_key_is_refused(sc: ModuleType, name: str) -> None:
+    """pre-QA r24: a share named `reply` renamed every entry's reply key, and the check then
+    read no replies at all."""
+    raw = {
+        "admin:SYNO.Core.Share.list.v1": {
+            "request": {"api": "SYNO.Core.Share", "method": "list"},
+            "reply": {"success": True, "data": {"shares": [{"name": name}]}},
+        }
+    }
+    with pytest.raises(sc.ScrubRefusedError, match="keys of the capture itself"):
+        sc.scrub(raw)
+
+
+@pytest.mark.parametrize("name", ["", " "])
+def test_a_blank_camera_name_is_refused(sc: ModuleType, name: str) -> None:
+    raw = {"admin:SYNO.X.get.v1": _ss("X", "get", {"path": "a/b"})}
+    with pytest.raises(sc.UnscrubbableCameraError, match="a blank name"):
+        sc.scrub(raw, cameras=[name])
+
+
+@pytest.mark.parametrize("flag", ["--share", "--hostname"])
+def test_a_blank_share_or_host_argument_is_refused(
+    sc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    src = tmp_path / "raw.json"
+    src.write_text(json.dumps({"admin:SYNO.X.get.v1": _ss("X", "get", {})}))
+    assert sc.main([str(src), str(tmp_path / "out-realnas.json"), flag, " "]) == 2
+    assert "never a blank" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("value", "reported"), [(13125550123, True), (1234567, True), (1024, False), (True, False)]
+)
+def test_a_long_number_under_a_name_like_key_is_reported(
+    sc: ModuleType, value: Any, reported: bool
+) -> None:
+    data = {
+        "admin:SYNO.SurveillanceStation.Foo.List.v1": _ss(
+            "Foo", "List", {"smsPhone": value, "mobile": [value]}
+        )
+    }
+    lines = [p for p in sc.check(data) if "unrecognized" in p]
+    assert bool(lines) is reported
+
+
+def test_a_long_run_of_overlapping_addresses_is_replaced_together(sc: ModuleType) -> None:
+    """pre-QA r24: each overlapping address copied the group's list, quadratic in the run."""
+    s = ".".join(["10"] * 4000)
+    out = sc._replace_ips(s, {"10.10.10.10": "192.0.2.1"})
+    assert "10.10" not in out and out.startswith("192.0.2.1.192.0.2.1")
+
+
+def test_a_digit_string_camera_id_is_read_as_a_number(sc: ModuleType) -> None:
+    raw = {
+        "admin:SYNO.SurveillanceStation.ThirdParty.Camera.List.v1": _ss(
+            "ThirdParty.Camera", "List", {"cameras": [{"camId": "7", "name": "Garage Bob"}]}
+        ),
+    }
+    assert "Garage Bob" not in json.dumps(sc.scrub(raw))

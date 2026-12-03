@@ -75,12 +75,13 @@ Surveillance Station captures (#238) add:
 ``check()`` also fails closed on Surveillance Station replies: in any name-like field
 (``NAMEISH``, a recording's ``comment`` included), once the fakes (``FAKE_MARK``) and DSM's
 own words (``DSM_NAMES``) are taken out, no word in any script may be left but the few DSM
-writes into file names (``FILE_WORDS``), nor a number of three digits or more in a field
-that holds nothing else. So a field a newer version adds, or a real name beside a fake, is
-reported rather than written. It also reports any URL login, URL query credential or email
-address that isn't the fake, a number under a credential key, any value of a Home Mode
-phone that isn't a fake or unset, and a capture label's account that isn't a role
-(``LABEL_ROLES``) or a fake. Still not handled: public IP
+writes into file names (``FILE_WORDS``), nor a number of three digits or more in a text field
+that holds nothing else, nor a JSON number of ``PHONE_DIGITS`` (7) digits or more (a
+phone number; a shorter one is an ID). So a field a newer version adds, or a real name
+beside a fake, is reported rather than written. It also reports any URL login, URL query
+credential or email address that isn't the fake, a number under a credential key, any
+value of a Home Mode phone that isn't a fake or unset, and a capture label's account that
+isn't a role (``LABEL_ROLES``) or a fake. Still not handled: public IP
 addresses and DDNS or QuickConnect names (#805), and a name only in free text that no rule
 reads (a deleted camera's: pass it as ``--camera``).
 
@@ -264,6 +265,12 @@ FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov
 # A word is a run of Unicode letters, in any script: a name in Cyrillic or Han is one too.
 WORD = re.compile(r"[^\W\d_]+")
 # A number that could be a phone's or a numeric name, in a field that holds nothing else.
+# Keys every capture entry holds (request and reply), and a reply's own: a shared folder
+# with one of these names can't be renamed, since the rename reaches keys too.
+CAPTURE_KEYS = {"api", "method", "version", "request", "reply", "data", "success", "error", "code"}
+# A number under a name-like key this long or longer may be a phone number; a shorter one is
+# an ID or a count (userId 1024).
+PHONE_DIGITS = 7
 NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
 # check() looks for a license key this long anywhere, even inside a word; a shorter one
 # only as a whole word (a key like `2024` would match a date).
@@ -325,7 +332,9 @@ def _replace_ips(s: str, fakes: dict[str, str]) -> str:
     groups: list[tuple[int, int, list[str]]] = []
     for start, end, ip in _private_ips(s):
         if groups and start < groups[-1][1]:
-            groups[-1] = (groups[-1][0], max(end, groups[-1][1]), [*groups[-1][2], ip])
+            group_start, group_end, ips = groups[-1]
+            ips.append(ip)
+            groups[-1] = (group_start, max(end, group_end), ips)
         else:
             groups.append((start, end, [ip]))
     return _splice(s, [(a, b, ".".join(fakes.get(ip, ip) for ip in ips)) for a, b, ips in groups])
@@ -816,6 +825,13 @@ def scrub(
     """Return a scrubbed copy of a capture file's ``{label: {request, reply}}`` mapping."""
     entries = _share_entries(data)
     names = sorted({s["name"] for s in entries if s.get("name")} | set(shares))
+    structural = sorted(set(names) & CAPTURE_KEYS)
+    if structural:
+        raise ScrubRefusedError(
+            f"shared folder names {structural} are keys of the capture itself; renaming them"
+            " would rename those keys in every entry, and the check would then find no"
+            " replies to read. Fix those names in the raw capture by hand."
+        )
     share_map = {n: f"share{i:02d}" for i, n in enumerate(names, 1)}
     descs = sorted({s["desc"] for s in entries if s.get("desc")})
     desc_map = {d: f"Description {i:02d}" for i, d in enumerate(descs, 1)}
@@ -824,7 +840,8 @@ def scrub(
     refused = sorted(
         n
         for n in set(by_id) | set(cameras)
-        if UNSCRUBBABLE_CAMERA.fullmatch(n)
+        if not n.strip()
+        or UNSCRUBBABLE_CAMERA.fullmatch(n)
         or re.sub(r"\d+$", "", n) in FILE_WORDS
         or (FAKE_MARK.fullmatch(n) and not FAKE_CAMERA.match(n))
         or FAKE_DESC.fullmatch(n)
@@ -832,7 +849,8 @@ def scrub(
     )
     if refused:
         raise UnscrubbableCameraError(
-            f"camera names {refused} can't be scrubbed: 'Camera', numbers, the capture roles,"
+            f"camera names {refused} can't be scrubbed: a blank name, 'Camera', numbers, the"
+            " capture roles,"
             " DSM's own account and host words, another fake's name (Preset 01, FAKE01) and"
             " the words DSM writes into file names are words of the fakes or of DSM's own"
             " text, so replacing them would garble the file. Rename the camera in"
@@ -1120,6 +1138,11 @@ def check(
 
     def on_name(key: str, value: Any) -> Any:
         if (
+            isinstance(value, int)  # a bool is 1 digit: never a phone number
+            and len(str(abs(value))) >= PHONE_DIGITS
+        ):
+            value = str(value)
+        if (
             not isinstance(value, str)
             or not value.strip()
             or not NAMEISH.search(key)
@@ -1218,15 +1241,22 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if [n for n in args.share + args.hostname if not n.strip()]:
+        print(
+            "Nothing written: --share and --hostname take a name, never a blank.", file=sys.stderr
+        )
+        return 2
     extra = set(args.share) | set(args.hostname) | set(args.camera)
+    try:
+        secrets = license_keys(raw)
+    except (AttributeError, TypeError, KeyError, ValueError, RecursionError):
+        secrets = set()  # a malformed capture: scrub() below refuses it
     try:
         data = scrub(raw, args.share, args.hostname, args.camera)
         cameras = set(_cameras(raw)) | set(args.camera)
-        problems = check(
-            data, raw_names(raw) | extra, cameras, locate=True, secrets=license_keys(raw)
-        )
+        problems = check(data, raw_names(raw) | extra, cameras, locate=True, secrets=secrets)
     except ScrubRefusedError as e:
-        print(f"Nothing written: {mask_license_keys(str(e), license_keys(raw))}", file=sys.stderr)
+        print(f"Nothing written: {mask_license_keys(str(e), secrets)}", file=sys.stderr)
         return 2
     except (AttributeError, TypeError, KeyError, ValueError, RecursionError) as e:
         # A reply or request of an unexpected shape (a string for a request, a number for
