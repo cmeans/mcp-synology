@@ -22,9 +22,10 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   email addresses at an ASCII domain (not ``bücher.de``): ``user@example.com``. Each is
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
   and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
-  capture label's parameters are decoded (each value is JSON-encoded again, at any
-  depth), scrubbed by the same rules and written back exactly as ``json.dumps`` wrote
-  them; parameters written any other way are refused. A
+  capture label's parameters are decoded at every depth (keys too, and JSON text inside a
+  value), scrubbed by the same rules and written back as ``json.dumps`` writes them; JSON
+  text ``json.dumps`` would write otherwise (``[1,2]``) is kept when nothing in it changes
+  and refused when a fake would, and parameters that aren't a JSON object are refused. A
   problem line names a credential, a license key or a Home Mode device's value and where
   it is (a label by its account and API), never the value;
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
@@ -346,9 +347,9 @@ def _strings(o: Any) -> list[str]:
 
 def _deep_strings(o: Any) -> list[str]:
     """Every string in ``o`` (keys too), with one that holds JSON read decoded, at any
-    depth: a capture label's parameters JSON-encode each value again."""
+    depth: a capture label's parameter can hold JSON as text, encoded again."""
     if isinstance(o, dict):
-        return [x for k, v in o.items() for x in [k, *_deep_strings(v)]]
+        return [x for k, v in o.items() for x in [*_deep_strings(k), *_deep_strings(v)]]
     if isinstance(o, list):
         return [x for v in o for x in _deep_strings(v)]
     if not isinstance(o, str):
@@ -370,10 +371,16 @@ def _encoded_as(o: Any, text: str) -> Callable[[Any], str] | None:
 
 
 def _map_deep(o: Any, fn: Callable[[str], str]) -> Any:
-    """``o`` with ``fn`` applied to every string value, and inside each string that holds
-    JSON (written exactly as ``json.dumps`` writes it), to that JSON's own strings."""
+    """``o`` with ``fn`` applied to every string in it, keys too, and inside each string
+    that holds JSON, to that JSON's own strings, at any depth. JSON text is written back as
+    ``json.dumps`` wrote it; text it can't write back exactly (``[1,2]``, without the
+    space ``json.dumps`` puts there) is kept as it is when nothing in it changes, and
+    refused when something would."""
     if isinstance(o, dict):
-        return {k: _map_deep(v, fn) for k, v in o.items()}
+        out = {_map_deep(k, fn): _map_deep(v, fn) for k, v in o.items()}
+        if len(out) != len(o):
+            raise ScrubRefusedError(_MERGED.format(len(o) - len(out)))
+        return out
     if isinstance(o, list):
         return [_map_deep(x, fn) for x in o]
     if not isinstance(o, str):
@@ -382,55 +389,68 @@ def _map_deep(o: Any, fn: Callable[[str], str]) -> Any:
         inner = json.loads(o)
     except ValueError:
         return fn(o)
-    if isinstance(inner, (str, list, dict)):
-        encode = _encoded_as(inner, o)
-        if encode is None:
-            raise ScrubRefusedError(_LABEL_FORM)
-        return encode(_map_deep(inner, fn))
-    return fn(o)
+    if not isinstance(inner, (str, list, dict)):
+        return fn(o)
+    mapped = _map_deep(inner, fn)
+    encode = _encoded_as(inner, o)
+    if encode is not None:
+        return encode(mapped)
+    if mapped == inner:
+        return o
+    raise ScrubRefusedError(_LABEL_FORM)
 
 
 _LABEL_FORM = (
-    "a capture label's parameters aren't JSON as the capture script writes it"
-    " (json.dumps, each value JSON-encoded again): they can't be scrubbed safely."
+    "a capture label's parameters hold JSON text that json.dumps doesn't write that way, so"
+    " what a fake changes in it can't be written back exactly"
 )
 
 
-def _split_label(label: str) -> tuple[str, Any, Callable[[Any], str]]:
+def _refused(head: str) -> ScrubRefusedError:
+    return ScrubRefusedError(f"{_LABEL_FORM} (in {head}).")
+
+
+def _split_label(label: str) -> tuple[str, Any]:
     """A capture label's head (``<account>:<api>.<method>.v<N>``) and its parameters,
-    decoded (None when it has none). Parameters that aren't written as the capture script
-    writes them are refused: their text can't be scrubbed safely."""
+    decoded (None when it has none). Parameters that aren't a JSON object are refused;
+    only ``:{`` starts them, as the capture scripts always write a dict."""
     head, sep, params = label.partition(":{")
     if not sep:
-        return label, None, json.dumps
+        return label, None
     try:
         decoded = json.loads("{" + params)
-    except ValueError:
-        raise ScrubRefusedError(_LABEL_FORM) from None
-    encode = _encoded_as(decoded, "{" + params) if isinstance(decoded, dict) else None
-    if encode is None:
-        raise ScrubRefusedError(_LABEL_FORM)
-    return head, decoded, encode
+    except (ValueError, RecursionError):
+        raise _refused(head) from None
+    if not isinstance(decoded, dict):
+        raise _refused(head)
+    return head, decoded
 
 
 def _map_label(label: str, head_fn: Callable[[str], str], fn: Callable[[str], str]) -> str:
     """``label`` with ``head_fn`` applied to its head and ``fn`` to every string in its
-    decoded parameters, at any depth."""
-    head, params, encode = _split_label(label)
+    decoded parameters, at any depth, written back as ``_map_deep`` writes JSON text."""
+    head, params = _split_label(label)
     if params is None:
         return head_fn(head)
-    return head_fn(head) + ":" + encode(_map_deep(params, fn))
+    try:
+        mapped = _map_deep("{" + label.partition(":{")[2], fn)
+    except RecursionError:
+        raise _refused(head) from None
+    except ScrubRefusedError as e:
+        if str(e) == _LABEL_FORM:
+            raise _refused(head) from None
+        raise
+    return head_fn(head) + ":" + str(mapped)
 
 
 def _label_strings(label: str) -> list[str] | None:
-    """Every string in a label's decoded parameters at any depth (None when they don't
-    decode as the capture script writes them)."""
+    """Every string in a label's decoded parameters at any depth (None when they can't be
+    read: not a JSON object, or nested too deep)."""
     try:
-        _, params, _ = _split_label(label)
-        _map_deep(params, str)  # each value JSON as the capture script writes it
-    except ScrubRefusedError:
+        _, params = _split_label(label)
+        return [] if params is None else _deep_strings(params)
+    except (ScrubRefusedError, RecursionError):
         return None
-    return [] if params is None else _deep_strings(params)
 
 
 def _values(o: Any) -> list[str]:
