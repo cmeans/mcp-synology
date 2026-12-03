@@ -1560,16 +1560,17 @@ class TestQaRound1:
 
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        def took(count: int) -> float:  # the best of three, against a busy runner
+        def took(count: int) -> float:  # this process's CPU time, the best of three
             best = float("inf")
             for _ in range(3):
-                began = time.monotonic()
+                began = time.process_time()
                 mask_reply(unit * count)
-                best = min(best, time.monotonic() - began)
+                best = min(best, time.process_time() - began)
             return best
 
         # Linear time: four times the text takes about four times as long; quadratic would take
-        # sixteen (it took ~11 s at 30,000 units). A ratio, not a time, so a slow runner passes.
+        # sixteen (it took ~11 s at 30,000 units). A ratio of CPU times, not a wall-clock limit,
+        # so a slow or busy runner passes.
         assert took(40_000) < 8 * took(10_000) + 0.05
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
