@@ -262,6 +262,10 @@ Common causes:
   `valid` field lists the ones that are (`get_disk` takes `sda`, `/dev/sda` or `Drive 1`;
   `get_volume` takes `/volume1` or `volume_1`; `list_snapshots` takes a shared folder's
   name, in any case).
+- For Surveillance Station tools: a camera ID this account doesn't see in
+  `list_cameras` (checked before any call: Surveillance Station would answer an
+  unknown camera with an empty list or an invented row; `valid` lists the IDs), or
+  Surveillance Station's 414 (some events don't exist) or 418 (the object doesn't exist).
 
 Fix:
 
@@ -426,6 +430,10 @@ Common causes:
   DSM call, so a malformed handle never reaches the NAS.
 - `file_task` with `action="stop"` and no handle (or an empty one). Stopping
   needs a handle; nothing is listed or stopped.
+- Surveillance Station tools: a time it can't read (ISO 8601 for recordings and
+  snapshots, before 1970 or after 9999 refused; the NAS's clock, no zone, for logs),
+  start after end, a camera ID that isn't a whole number, or Surveillance Station's
+  401 (it rejected a parameter).
 
 Fix:
 
@@ -749,6 +757,9 @@ Common causes:
 - The user lacks permission to read the requested fields. DSM strips fields
   silently in some cases rather than returning a permission error.
 - The DSM package providing the metric is stopped.
+- Surveillance Station: the camera is disabled (402), the CMS server can't be
+  reached or is closed (405, 407), a license is needed (412), or the platform's
+  maximum is reached (413).
 
 Fix:
 

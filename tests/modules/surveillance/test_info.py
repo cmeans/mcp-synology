@@ -136,6 +136,20 @@ class TestErrorDispatch:
         assert e.error_code == SURVEILLANCE_ERROR_CODES[code][0]
         assert e.suggestion
 
+    def test_each_code_maps_to_its_error(self) -> None:
+        """The table pinned by value (pre-QA r4: 401's mapping could change unnoticed)."""
+        assert {c: v[0].value for c, v in SURVEILLANCE_ERROR_CODES.items()} == {
+            400: "dsm_error",
+            401: "invalid_parameter",
+            402: "unavailable",
+            405: "unavailable",
+            407: "unavailable",
+            412: "unavailable",
+            413: "unavailable",
+            414: "not_found",
+            418: "not_found",
+        }
+
     def test_other_apis_keep_their_mapping(self) -> None:
         assert not isinstance(error_from_code(401, "SYNO.FileStation.List"), SurveillanceError)
 

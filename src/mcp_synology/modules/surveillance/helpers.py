@@ -248,8 +248,9 @@ def camera_label(cam: dict[str, Any]) -> str:
 
 
 def check_camera_id(operation: str, param: str, value: object) -> int:
-    # The tools' CameraId refuses these first; kept for direct callers (test_edges.py).
-    """A camera id as the tool takes it: a whole number, not a boolean."""
+    """A camera id as the tool takes it: a whole number, not a boolean.
+
+    The tools' ``CameraId`` refuses anything else first; this guards a direct caller."""
     if isinstance(value, bool) or not isinstance(value, int):
         error_response(
             ErrorCode.INVALID_PARAMETER,
@@ -262,8 +263,8 @@ def check_camera_id(operation: str, param: str, value: object) -> int:
 
 async def resolve_cameras(
     client: DsmClient, operation: str, param: str, ids: list[int]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the cameras asked for, every camera), checked against Camera List first.
+) -> list[dict[str, Any]]:
+    """The cameras asked for, checked against Camera List first.
 
     Surveillance Station answers an unknown id with an empty list, an invented status row
     or a 401, depending on the call (spec, "Unknown camera IDs"), so it's never sent one.
@@ -287,7 +288,7 @@ async def resolve_cameras(
             valid=valid,
             suggestion="Use an id from list_cameras.",
         )
-    return [by_id[i] for i in dict.fromkeys(ids)], cams
+    return [by_id[i] for i in dict.fromkeys(ids)]
 
 
 def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:
@@ -443,17 +444,16 @@ def notes_block(notes: list[str]) -> str:
     return "\n".join(["", "Not shown:", *(f"  - {n}" for n in notes)]) if notes else ""
 
 
-def named(table: dict[int, str], value: object) -> str:
-    """A number DSM sends as its name, or 'status N' when the table doesn't have it."""
+def named(table: dict[int, str], value: object, unknown: str = "status") -> str:
+    """A number DSM sends as its name, or '<unknown> N' when the table doesn't have it
+    ('N' alone when ``unknown`` is empty)."""
     if isinstance(value, int) and not isinstance(value, bool) and value in table:
         return table[value]
-    return f"status {value}"
+    return f"{unknown} {value}" if unknown else str(value)
 
 
 def codec(value: object) -> str:
-    if isinstance(value, int) and not isinstance(value, bool) and value in CODECS:
-        return CODECS[value]
-    return f"codec {value}"
+    return named(CODECS, value, "codec")
 
 
 def brand_model(cam: dict[str, Any]) -> str:

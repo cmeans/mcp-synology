@@ -139,7 +139,7 @@ def motion_lines(data: object) -> list[tuple[str, str]]:
     md = as_dict(d.get("MDParam"))
     if not md:
         return [("Motion detection", "—")]
-    pairs = [("Motion detection", named(_MD_SOURCE, md.get("source")).replace("status ", ""))]
+    pairs = [("Motion detection", named(_MD_SOURCE, md.get("source"), ""))]
     for key, label in (
         ("sensitivity", "Sensitivity"),
         ("threshold", "Threshold"),
@@ -172,7 +172,7 @@ _PRIV_KEYS = ("privilege", "blLiveviewPriv", "blAudioPriv", "ownerDsId")
 
 async def get_camera(client: DsmClient, camera_id: int) -> str:
     op = "Get camera"
-    (cam,), _ = await resolve_cameras(client, op, "camera_id", [camera_id])
+    (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
     notes: list[str] = []
     detail = await optional(
         client, notes, "Privileges", "Camera", "GetInfo", {"cameraIds": str(camera_id)}
@@ -305,7 +305,7 @@ async def get_camera_image(
             value=dest_folder,
             suggestion="Pass an existing local folder.",
         )
-    (cam,), _ = await resolve_cameras(client, op, "camera_id", [camera_id])
+    (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
     dest = local_dir / image_name(cam.get("newName"), camera_id, utc_stamp(time.time()))
     if dest.is_dir() and not dest.is_symlink():
         error_response(

@@ -109,6 +109,16 @@ class TestArgumentsReachTheHandler:
         )
 
 
+class TestToolsWithoutArguments:
+    """Each is bound to its own handler (pre-QA r4: binding all three to one passed)."""
+
+    @pytest.mark.parametrize("tool", ["get_surveillance_info", "list_cameras", "get_home_mode"])
+    async def test_reaches_its_handler(self, calls: dict[str, Any], tool: str) -> None:
+        await _call(calls, tool, {})
+        assert calls[tool] == ((), {})
+        assert set(calls) - {"_roots"} == {tool}
+
+
 class TestBooleanIsNoCameraId:
     @pytest.mark.parametrize(
         ("tool", "args"),

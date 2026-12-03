@@ -68,6 +68,100 @@ class TestLogs:
         assert text == "No log entries in the entries read."
 
 
+class TestPaging:
+    @pytest.mark.parametrize(
+        ("offset", "expected"),
+        [
+            (2, "entry 2"),
+            (3, "No log entries at offset 3 (there are 3)."),
+            (4, "No log entries at offset 4 (there are 3)."),
+        ],
+    )
+    async def test_offsets_at_the_end(self, offset: int, expected: str) -> None:
+        times = ["2026/11/01 01:20:00", "2026/11/01 01:10:00", "2026/11/01 01:00:00"]
+        text, _ = await run(list_surveillance_logs, offset=offset, setup=_log(times))
+        assert expected in text
+        if offset >= 3:
+            assert text == expected  # the line alone, even with filters
+        text, _ = await run(list_surveillance_logs, offset=offset, level="error", setup=_log(times))
+        if offset >= 3:
+            assert text == expected
+
+    async def test_an_empty_page_inside_the_total_is_never_offered_again(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": [], "total": 10}))
+
+        text, _ = await run(list_surveillance_logs, offset=3, setup=answer)
+        assert "Next page" not in text
+        assert "sent no log entries at offset 3, though it reports 10" in text
+
+    async def test_a_full_page_without_a_total_offers_the_next(self) -> None:
+        def answer(replay: Replay) -> None:
+            entries = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                       for i in range(100)]  # fmt: skip
+            replay.answer(
+                {"api": f"{SS}.Log", "method": "List"},
+                lambda q: ok({"log": entries[int(q["start"]) : int(q["start"]) + int(q["limit"])]}),
+            )
+            recs = [{"id": i, "startTime": 1796185250, "stopTime": 1796185300} for i in range(5)]
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, ok({"events": recs}))
+
+        text, _ = await run(list_surveillance_logs, limit=10, setup=answer)
+        assert text.rstrip().endswith("Next page: offset=10")
+        text, _ = await run(list_recordings, limit=5, setup=answer)
+        assert text.startswith("Recordings 1–5 (newest first)")
+        assert text.rstrip().endswith("Use offset=5 for more.")
+        text, _ = await run(list_recordings, limit=6, setup=answer)
+        assert "for more" not in text
+
+    async def test_a_stop_at_start_with_nothing_found_says_where(self) -> None:
+        times = ["2026/11/01 03:00:00", "2026/11/01 00:30:00", "2026/11/01 02:45:00"]
+        text, _ = await run(
+            list_surveillance_logs, start="2026/11/01 02:30:00", level="error",
+            setup=_log(times),
+        )  # fmt: skip
+        assert "Reading stopped at offset 1: an entry more than an hour older than start" in text
+        assert "Next page" not in text
+
+
+class TestErrors:
+    async def test_a_spectators_105_names_the_profile(self) -> None:
+        def deny(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, err(105))
+
+        error, replay = await run_error(list_recordings, persona="spectator", setup=deny)
+        assert error["code"] == "permission_denied"
+        assert "privilege profile doesn't allow it (DSM error 105)" in error["message"]
+        assert replay.calls("Info", "GetInfo")  # userPriv read at that moment
+
+    async def test_a_105_on_the_image(self, tmp_path: Path) -> None:
+        def deny(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, err(105))
+
+        error, _ = await run_error(
+            get_camera_image, camera_id=4, allowed_roots=[tmp_path], setup=deny
+        )
+        assert error["code"] == "permission_denied"
+
+    async def test_an_unreadable_privilege_isnt_no_profile(self) -> None:
+        def empty(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, ok({"cameras": []}))
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, err(117))
+
+        from mcp_synology.modules.surveillance.cameras import list_cameras
+
+        text, _ = await run(list_cameras, setup=empty)
+        assert "No cameras" in text
+
+    async def test_another_dsm_error_on_a_required_call(self) -> None:
+        def fail(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, err(400))
+
+        error, _ = await run_error(list_recordings, setup=fail)
+        assert error["code"] == "dsm_error"
+        assert "400" in error["message"]
+
+
 class TestTimes:
     async def test_a_time_past_9999_is_refused(self) -> None:
         error, replay = await run_error(list_recordings, end="9999-12-31T23:59-01:00")

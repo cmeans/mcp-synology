@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, TypeVar, get_args
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar, get_args
 
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ValidationInfo, field_validator
+from pydantic import BaseModel, BeforeValidator, ValidationInfo, field_validator
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
@@ -15,6 +15,22 @@ if TYPE_CHECKING:
     from mcp_synology.server import SharedClientManager
 
 _Settings = TypeVar("_Settings", bound=BaseModel)
+
+
+# A tool parameter that takes a numeric ID (a Photos item's, a camera's): a whole number, or
+# its digits as text (the parameter says it's an ID, so there's nothing to tell apart).
+# Anything else is refused: pydantic would read true and false as 1 and 0 (`album_ids=[true]`
+# would delete album 1, `camera_id: true` was camera 1), and 5.0, "5.0", "+5" or "1_000" as IDs
+# too. The server words its refusal (`_validation_error_response`).
+def whole_id(value: object) -> object:
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("an ID is a whole number, or its digits")
+
+
+WholeId = Annotated[int, BeforeValidator(whole_id)]
 
 
 def _plain_types(annotation: Any) -> set[Any]:

@@ -25,6 +25,7 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
+    WholeId,
     default_annotations,
 )
 
@@ -336,18 +337,8 @@ MODULE_INFO = ModuleInfo(
 )
 
 
-# A Photos ID: a whole number, or its digits as text (the parameter says it's an ID, so there's
-# nothing to tell apart). Anything else is refused: pydantic would read true and false as 1 and
-# 0 (`album_ids=[true]` would delete album 1), and 5.0, "5.0", "+5" or "1_000" as IDs too.
-def _photo_id(value: object) -> object:
-    if type(value) is int:
-        return value
-    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-        return int(value.strip())
-    raise ValueError("an ID is a whole number, or its digits")
-
-
-PhotoId = Annotated[int, BeforeValidator(_photo_id)]
+# A Photos ID: the shared numeric ID type (`modules.WholeId`).
+PhotoId = WholeId
 # A name, never an ID (an album's, a person's or a tag's): a number is that name (`2024`), as
 # the smart-album condition already took it (#609). Its schema says text only: Gemini's tool
 # calling rejects a union type (`["integer", "string"]`), and so do other strict clients, so

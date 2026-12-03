@@ -13,6 +13,7 @@ from mcp_synology.modules.surveillance.helpers import (
     as_dict,
     call,
     dicts,
+    named,
     notes_block,
     optional,
     other_fields,
@@ -38,9 +39,7 @@ def version_text(version: object) -> str:
 
 
 def privilege_text(level: object) -> str:
-    if isinstance(level, int) and not isinstance(level, bool) and level in PRIVILEGES:
-        return PRIVILEGES[level]
-    return f"level {level}"
+    return named(PRIVILEGES, level, "level")
 
 
 def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:

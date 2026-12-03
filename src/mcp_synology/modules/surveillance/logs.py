@@ -101,16 +101,20 @@ async def list_surveillance_logs(
     position, read, total = offset, 0, None
     reached_start = bounded = False
     untimed = 0  # entries a time range can't place: left out and counted (pre-QA r2)
+    short_page = False
+    page_end = offset  # where DSM's last page ended: entries before it not yet listed
     while len(found) < limit:
         if read >= MAX_READ:
             bounded = True
             break
         page = min(PAGE, MAX_READ - read)
+        page_start = position
         data = as_dict(await call(client, op, "Log", "List", {"start": position, "limit": page}))
         if isinstance(data.get("total"), int):
             total = data["total"]
         entries = dicts(data.get("log"))
         if not entries:
+            short_page = True
             break
         for entry in entries:
             position += 1
@@ -130,9 +134,17 @@ async def list_surveillance_logs(
                 found.append(entry)
                 if len(found) >= limit:
                     break
-        if reached_start or len(entries) < page:
+        page_end = page_start + len(entries)
+        if len(entries) < page:
+            short_page = True
+        if reached_start or short_page:
             break
-    more = not reached_start and total is not None and position < total
+    # Without DSM's total, a page that came back full may have more after it (pre-QA r4).
+    more = (
+        not reached_start
+        and position > offset
+        and (position < total if total is not None else not short_page or position < page_end)
+    )
     filters = []
     if level:
         filters.append(f"level {level}")
@@ -166,7 +178,13 @@ async def list_surveillance_logs(
             )
         )
     elif read == 0 and total and offset >= total:
-        lines.append(f"No log entries at offset {offset} (there are {total:,}).")
+        return f"No log entries at offset {offset} (there are {total:,})."
+    elif read == 0 and total:
+        # DSM reports entries here but sent none: never offer this offset again (pre-QA r4).
+        return (
+            f"Surveillance Station sent no log entries at offset {offset}, though it reports "
+            f"{total:,}. Try a smaller offset."
+        )
     else:
         lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")
     if untimed:
@@ -181,6 +199,11 @@ async def list_surveillance_logs(
         lines.append(
             f"{read_note}: stopped at this call's limit of {MAX_READ:,} entries read, so older "
             "entries weren't checked."
+        )
+    if reached_start and not found:
+        lines.append(
+            f"Reading stopped at offset {position - 1}: an entry more than an hour older than "
+            "start. Older entries follow it, unless the NAS's clock was set back further."
         )
     if more:
         lines.append(f"Next page: offset={position}")

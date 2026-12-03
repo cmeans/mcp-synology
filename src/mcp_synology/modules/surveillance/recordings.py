@@ -61,6 +61,15 @@ def _recording_row(rec: dict[str, Any]) -> list[str]:
     ]
 
 
+def _total(raw: object, offset: int, rows: list[Any], limit: int) -> tuple[int, str]:
+    """DSM's total and the title's ' of N'. Every capture sends a total; without one, a full
+    page may have more after it, so the total is taken as one past it (pre-QA r4)."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw, f" of {raw}"
+    seen = offset + len(rows)
+    return (seen + 1 if len(rows) >= limit else seen), ""
+
+
 async def list_recordings(
     client: DsmClient,
     camera_ids: list[int] | None = None,
@@ -86,15 +95,14 @@ async def list_recordings(
         params["toTime"] = t_to
     data = as_dict(await call(client, op, "Recording", "List", params))
     recs = dicts(data.get("events"))
-    raw_total = data.get("total")
-    total = raw_total if isinstance(raw_total, int) else len(recs)
+    total, of = _total(data.get("total"), offset, recs, limit)
     filters = _filters(ids, t_from, t_to)
     if not recs:
         if total == 0:
             await _empty_check(client, op, ids)
             return f"No recordings{f' ({filters})' if filters else ''}."
         return f"No recordings at offset {offset} (there are {total})."
-    title = f"Recordings {offset + 1}–{offset + len(recs)} of {total} (newest first)" + (
+    title = f"Recordings {offset + 1}–{offset + len(recs)}{of} (newest first)" + (
         f", {filters}" if filters else ""
     )
     table = format_table(
@@ -133,8 +141,7 @@ async def list_camera_snapshots(
         params["to"] = t_to
     data = as_dict(await call(client, op, "SnapShot", "List", params))
     snaps = dicts(data.get("data"))
-    raw_total = data.get("total")
-    total = raw_total if isinstance(raw_total, int) else len(snaps)
+    total, of = _total(data.get("total"), offset, snaps, limit)
     filters = _filters(ids, t_from, t_to)
     if not snaps:
         if total == 0:
@@ -153,7 +160,7 @@ async def list_camera_snapshots(
         ]
         for s in snaps
     ]
-    title = f"Saved snapshots {offset + 1}–{offset + len(snaps)} of {total}" + (
+    title = f"Saved snapshots {offset + 1}–{offset + len(snaps)}{of}" + (
         f", {filters}" if filters else ""
     )
     table = format_table(

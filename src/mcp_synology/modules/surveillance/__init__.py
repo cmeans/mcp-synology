@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any
 
 from mcp.types import ToolAnnotations
-from pydantic import BeforeValidator, Field, field_validator
+from pydantic import Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
@@ -26,6 +26,7 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
+    WholeId,
     default_annotations,
 )
 
@@ -157,18 +158,9 @@ MODULE_INFO = ModuleInfo(
 )
 
 
-# A camera ID: a whole number, or its digits as text. Anything else is refused before the
-# handler runs: pydantic would read true as camera 1 (pre-QA r1 on PR B), as Photos' PhotoId
-# refuses for the same reason.
-def _camera_id(value: object) -> object:
-    if type(value) is int:
-        return value
-    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-        return int(value.strip())
-    raise ValueError("an ID is a whole number, or its digits")
-
-
-CameraId = Annotated[int, BeforeValidator(_camera_id)]
+# A camera ID: the shared numeric ID type (`modules.WholeId`), as Photos' PhotoId: pydantic
+# alone would read `camera_id: true` as camera 1 (pre-QA r1 on PR B).
+CameraId = WholeId
 
 _CAMERA_ID = "The camera's ID, as list_cameras shows it."
 _CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
