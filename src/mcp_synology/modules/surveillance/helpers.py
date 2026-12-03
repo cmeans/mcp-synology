@@ -535,7 +535,9 @@ def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoRe
     )
 
 
-_LAST_EPOCH = 253402300799  # 9999-12-31 23:59:59 UTC, the last time utc() can write
+# 9999-12-31 23:59:59 UTC, the last time utc() can write on Linux and macOS; Windows'
+# gmtime_s stops at 3000, where utc() shows the number itself (it catches the OSError).
+_LAST_EPOCH = 253402300799
 
 
 def _date_only(text: str) -> bool:

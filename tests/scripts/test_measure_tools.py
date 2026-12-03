@@ -28,7 +28,7 @@ def mt() -> ModuleType:
 def test_offline_config_uses_test_net_and_all_modules(mt: ModuleType, tmp_path: Path) -> None:
     text = mt.write_offline_config(tmp_path).read_text()
     assert "host: 192.0.2.1" in text
-    for module in ("filestation", "system", "downloadstation", "photos", "storage"):
+    for module in ("filestation", "system", "downloadstation", "photos", "storage", "surveillance"):
         assert module in text
     assert "password" not in text
 

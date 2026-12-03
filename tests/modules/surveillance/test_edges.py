@@ -1408,6 +1408,27 @@ class TestRound24:
         assert shown == [kept]
 
 
+class TestRound27:
+    """Pre-QA round 27 on the module PR."""
+
+    async def test_unknown_home_user_refused_like_outside(self, tmp_path: Path) -> None:
+        """An unknown ``~user`` gets the same refusal as an existing user's home outside the
+        allowed folders, so the reply doesn't reveal which local users exist (#257, #260)."""
+        errors = []
+        for home in ("~mcp_no_such_user_xyz", "~root"):
+            error, _ = await run_error(
+                get_camera_image,
+                camera_id=4,
+                dest_folder=f"{home}/dl",
+                allowed_roots=[tmp_path.resolve()],
+            )
+            error["message"] = error["message"].replace(home, "~USER")
+            error["value"] = str(error.get("value", "")).replace(home, "~USER")
+            errors.append(error)
+        assert errors[0]["code"] == "permission_denied"
+        assert errors[0] == errors[1]
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
