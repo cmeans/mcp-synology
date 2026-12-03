@@ -1470,6 +1470,11 @@ class TestQaRound1:
             ('cfg "pwd" = "hunter2"', "hunter2"),
             ("cfg [pwd]: hunter2", "hunter2"),
             ("cfg (pwd): hunter2", "hunter2"),
+            ('cfg["password"] = "hunter2"', "hunter2"),
+            ("cfg['pwd']=hunter2", "hunter2"),
+            ('("pwd")=hunter2', "hunter2"),
+            ("{'password'}: hunter2", "hunter2"),
+            ("password]]=hunter2", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:

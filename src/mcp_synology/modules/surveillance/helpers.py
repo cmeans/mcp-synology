@@ -134,12 +134,12 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 # reading where a quoted value ends let a credential through three rounds running (r20 to r22),
 # and masking the rest of one line can hide only text, never show a credential.
 _ITEM_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)[\"'\)\]]?[^\S\r\n]*=", re.MULTILINE
+    r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)[\"'\)\]}]{0,3}[^\S\r\n]*=", re.MULTILINE
 )
 # The same with a colon (`password: x`, `{pwd:x}`, `"pwd": "x"`; QA r1 on #808): a name, an
 # optional closing quote, then `:` not starting `//`, so `rtsp://` is no item.
 _COLON_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"'\)\]]?[^\S\r\n]*"
+    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"'\)\]}]{0,3}[^\S\r\n]*"
     r"[:\uff1a](?!//)[^\S\r\n]*",
     re.MULTILINE,
 )
