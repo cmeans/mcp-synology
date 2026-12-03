@@ -23,8 +23,11 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   matched in the decoded strings (keys and labels too), as are UUIDs, private addresses
   and the hostname, never in JSON text, where an escape (``\\n``) would hide them. A
   capture label's parameters are decoded at every depth (keys too, and JSON text inside a
-  value), scrubbed by the same rules (camera and account names in values only) and written
-  back as ``json.dumps`` writes them; JSON text ``json.dumps`` would write otherwise
+  value), scrubbed by the same text rules (logins, query values, UUIDs, addresses, host,
+  camera and account names; camera and account names in values only) and written back as
+  ``json.dumps`` writes them; the rules that go by a key's name (identifiers, license keys,
+  Home Mode, share fields) don't run there, so ``{"passwd": ...}`` in a label's parameters
+  is kept, and the check doesn't report it (#458); JSON text ``json.dumps`` would write otherwise
   (``[1,2]``) is kept when no address, UUID, login, host, camera or account fake changes
   it and refused when one would (share names are renamed in it afterward, like anywhere in
   the file), and parameters that aren't a JSON object, repeat a key or are nested too deep
@@ -136,7 +139,8 @@ UUID_LVM = re.compile(
 # One address, four parts; found by _private_ips() in a run of dotted numbers.
 PRIVATE_IP = re.compile(
     r"(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
-    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}"
+    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}",
+    re.ASCII,
 )
 FAKE_IP = re.compile(r"192\.0\.2\.\d{1,3}")
 # A fake's last octet: never one a private address starts with, so a fake followed by more
@@ -144,7 +148,7 @@ FAKE_IP = re.compile(r"192\.0\.2\.\d{1,3}")
 FAKE_OCTETS = [n for n in range(11, 255) if n not in (100, 172, 192)]
 # A run of dotted numbers, whole: what a letter, a "_" or punctuation ends (cam1.10.0.0.5
 # is the run 1.10.0.0.5; 110.0.0.1 is one run, never 10.0.0.1).
-DOTTED_RUN = re.compile(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)+")
+DOTTED_RUN = re.compile(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)+", re.ASCII)  # never Arabic-Indic digits
 ID_KEY = re.compile(
     r"serial|unique_key|^macs?$|_macs?$|^mac_|mac_?addr|^campath$|passw|pwd|secret|passphrase"
     r"|token|auth_?key|api_?key|licen[cs]e_?key|^pass$|psk|passcode|credential|^pin$"
@@ -1319,7 +1323,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     try:
-        args.out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        args.out.write_text(
+            json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
     except OSError as e:
         print(f"Nothing written: {e}", file=sys.stderr)
         return 2
