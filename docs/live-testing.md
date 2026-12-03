@@ -2,10 +2,11 @@
 
 CI tests every module but Surveillance Station (which can't be installed there) against a
 virtual DSM of each supported version (see the [README](../README.md)). That shows DSM
-does what the code expects. It can't show what a model does with the tools: whether a description steers it to the right call, whether a
-reply says what happened, or whether a hint names something the model can act on. A live
-test answers that. One or more AI clients drive a release candidate against a real NAS,
-following a written plan, and report what each tool said.
+does what the code expects. It can't show what a model does with the tools: whether a
+description steers it to the right call, whether a reply says what happened, or whether
+a hint names something the model can act on. A live test answers that. One or more AI
+clients drive a release candidate against a real NAS, following a written plan, and report
+what each tool said.
 
 This page is the run-book: how to build a candidate, set up test accounts, write a plan,
 run it with several clients at once, and triage what comes back. It's how each mcp-synology

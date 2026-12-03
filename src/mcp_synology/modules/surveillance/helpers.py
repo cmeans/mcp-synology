@@ -134,21 +134,39 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 # reading where a quoted value ends let a credential through three rounds running (r20 to r22),
 # and masking the rest of one line can hide only text, never show a credential.
 _ITEM_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)[ \t\u00a0]*=", re.MULTILINE
+    r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)[^\S\r\n]*=", re.MULTILINE
 )
 # The same with a colon (`password: x`, `{pwd:x}`, `"pwd": "x"`; QA r1 on #808): a name, an
 # optional closing quote, then `:` not starting `//`, so `rtsp://` is no item.
 _COLON_NAME = re.compile(
-    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"']?[ \t\u00a0]*"
-    r"[:\uff1a](?!//)[ \t\u00a0]*",
+    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":\uff1a]+)[\"']?[^\S\r\n]*"
+    r"[:\uff1a](?!//)[^\S\r\n]*",
     re.MULTILINE,
 )
-# A login written without a scheme (`admin:pw@192.0.2.5:554/live`): its password masked.
-# It starts only where a word does (after a space, a quote, a bracket, `,`, `;`, `=`, `/` or
-# the text's start: `//admin:x@host`), so a long run is read once, not from each of its characters.
-_BARE_LOGIN = re.compile(
-    r"(?<![^\s'\"()\[\]{}<>,;=/])([^\s:@/'\"()\[\]{}<>,;=]+):([^\s@/'\"]+)@(?=[\w\[])"
-)
+# A login written without a scheme (`admin:pw@192.0.2.5:554/live`, `//admin:x@host`, an
+# email address as the user): in a word holding no `://` (the URL pass reads those), what's
+# between its first `:` and its last `@` before a host is masked. Read a word at a time, with
+# string methods, never a regex that backtracks: each character is looked at a few times
+# (pre-QA r29: `,a:` repeated was quadratic).
+_WORD = re.compile(r"\S+")
+_HOST_START = re.compile(r"[\w\[]")
+
+
+def _mask_bare_login(word: str) -> str:
+    if "@" not in word or "://" in word:
+        return word
+    at = len(word)
+    while (at := word.rfind("@", 0, at)) > 0:
+        if _HOST_START.match(word, at + 1):
+            break
+    if at <= 0:
+        return word
+    colon = word.find(":", 0, at)
+    if colon < 0 or colon + 1 >= at or word[colon + 1 : at] == "***":
+        return word
+    return f"{word[: colon + 1]}***{word[at:]}"
+
+
 # A value the URL pass already masked keeps its tail (`pwd=***&x=1`, `***/a.mp4`; pre-QA r15).
 _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 
@@ -221,7 +239,8 @@ def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
-    text = _BARE_LOGIN.sub(r"\1:***@", _URL.sub(lambda m: _masked_query(m[0]), text))
+    text = _URL.sub(lambda m: _masked_query(m[0]), text)
+    text = _WORD.sub(lambda m: _mask_bare_login(m[0]), text)
     return _mask_items(_mask_items(text), _COLON_NAME)
 
 
@@ -452,7 +471,7 @@ NOT_SENT = (
     httpx.LocalProtocolError,
 )
 _STALLED = "; later sections weren't asked"
-_NO_ANSWER = "the NAS didn't answer an earlier section"
+_NO_ANSWER = "the NAS didn't answer an earlier request"
 _UNREACHED = "the NAS couldn't be reached for an earlier request"
 
 

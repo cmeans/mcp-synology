@@ -352,7 +352,7 @@ class TestRound7:
         f = flat(text)
         assert "Name: Camera 1" in f or "Camera 3 (Camera 1)" in text  # the camera's own data
         assert "no answer (ReadTimeout); later sections weren't asked" in text
-        assert "PTZ presets: not asked (the NAS didn't answer an earlier section)" in text
+        assert "PTZ presets: not asked (the NAS didn't answer an earlier request)" in text
         assert replay.calls("PTZ", "ListPreset") == []
 
     async def test_a_refused_connection_in_a_section(self) -> None:
@@ -1448,6 +1448,14 @@ class TestQaRound1:
             ("cfg password\uff1a hunter2", "hunter2"),
             ("Stream //admin:hunter2@192.0.2.5/live", "hunter2"),
             ("Stream rtsp:/admin:hunter2@192.0.2.5/live", "hunter2"),
+            ("cfg password\u00a0= hunter2", "hunter2"),
+            ("cfg password\u202f: hunter2", "hunter2"),
+            ("cfg password\u3000= hunter2", "hunter2"),
+            ("cfg password\u2009= hunter2", "hunter2"),
+            ("Stream admin:hun/ter5@192.0.2.5:554/live", "hun/ter5"),
+            ("Stream admin:hun@ter5@192.0.2.5:554/live", "ter5"),
+            ("Stream user@example.com:hunter5@192.0.2.5/live", "hunter5"),
+            ("Stream user:hunter5@[2001:db8::5]:554/live", "hunter5"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1468,6 +1476,7 @@ class TestQaRound1:
             "hotkey=F1",
             "admin@192.0.2.5",
             "[2001:db8::5]:554",
+            "note: see rtsp://192.0.2.5/live",
         ):
             assert mask_reply(text) == text
 
@@ -1483,6 +1492,38 @@ class TestQaRound1:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
         assert "hunter2" not in mask_reply(text)
+
+    @pytest.mark.parametrize(
+        ("text", "shown"),
+        [
+            ("rtsp://192.0.2.5/a?b=1#pwd=hunter2&c=2", "rtsp://192.0.2.5/a?b=1#pwd=***&c=2"),
+            ("rtsp://192.0.2.5/a;pwd=1#pwd=hunter2/c", "rtsp://192.0.2.5/a;pwd=***#pwd=***/c"),
+        ],
+    )
+    def test_a_url_keeps_its_tail_after_a_fragment_item(self, text: str, shown: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply(text) == shown
+
+    def test_a_scheme_in_text_after_a_colon_item_is_not_an_item(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply("token rtsp://192.0.2.5/live") == "token rtsp://192.0.2.5/live"
+
+    @pytest.mark.parametrize("unit", [",a:", ";a:", "=a:", "(a:", "/a:", "a:b@", "@a:"])
+    def test_a_long_run_of_login_like_units_stays_fast(self, unit: str) -> None:
+        import time
+
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        began = time.monotonic()
+        mask_reply(unit * 70_000)
+        assert time.monotonic() - began < 2.0
+
+    async def test_a_cameras_null_id_shows_a_dash(self) -> None:
+        from mcp_synology.modules.surveillance.cameras import _row
+
+        assert _row({"id": None})[0] == "—"
 
     async def test_after_an_unreached_section_later_notes_say_so(self) -> None:
         def stall(replay: Replay) -> None:
