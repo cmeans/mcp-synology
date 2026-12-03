@@ -11,7 +11,7 @@ from mcp_synology.modules.surveillance.cameras import get_camera, get_camera_ima
 from mcp_synology.modules.surveillance.helpers import address, resolve_cameras, utc
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from mcp_synology.modules.surveillance.logs import list_surveillance_logs
-from mcp_synology.modules.surveillance.recordings import list_recordings
+from mcp_synology.modules.surveillance.recordings import list_camera_snapshots, list_recordings
 from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, run, run_error
 from tests.modules.surveillance.test_cameras import per_camera
 
@@ -122,6 +122,83 @@ class TestPaging:
         )  # fmt: skip
         assert "Reading stopped at offset 1: an entry more than an hour older than start" in text
         assert "Next page" not in text
+
+
+class TestRound5:
+    """Pre-QA round 5 on the module PR."""
+
+    async def test_no_count_is_claimed_without_dsms_total(self) -> None:
+        def empty(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Recording", "method": "List"}, ok({"events": []}))
+            replay.answer({"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": []}))
+
+        text, _ = await run(list_recordings, offset=5, setup=empty)
+        assert text == "No recordings at offset 5."
+        text, _ = await run(list_camera_snapshots, offset=7, setup=empty)
+        assert text == "No saved snapshots at offset 7."
+
+    async def test_an_offset_past_an_empty_log(self) -> None:
+        def empty(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": [], "total": 0}))
+
+        text, _ = await run(list_surveillance_logs, offset=10, setup=empty)
+        assert text == "No log entries at offset 10 (there are 0)."
+
+    async def test_a_last_snapshot_page_offers_no_more(self) -> None:
+        def page(replay: Replay) -> None:
+            snaps = [{"id": i, "camName": "Camera 2", "createdTm": 1796185250} for i in range(2)]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 4})
+            )
+
+        text, _ = await run(list_camera_snapshots, offset=2, limit=2, setup=page)
+        assert text.startswith("Saved snapshots 3–4 of 4")
+        assert "for more" not in text
+        text, _ = await run(list_camera_snapshots, offset=1, limit=2, setup=page)
+        assert text.rstrip().endswith("Use offset=3 for more.")
+
+    async def test_a_negative_log_offset_is_refused(self) -> None:
+        error, replay = await run_error(list_surveillance_logs, offset=-1)
+        assert error["param"] == "offset"
+        assert replay.seen == []
+
+    def test_the_image_wait_fits_claude_ais(self) -> None:
+        from mcp_synology.modules.surveillance import cameras
+
+        assert cameras._IMAGE_TIMEOUT == 30.0
+
+    async def test_get_camera_shows_every_other_field(self) -> None:
+        """The spec shows a camera's login name and MAC by decision; only credentials go."""
+        text, _ = await run(get_camera, camera_id=4, setup=per_camera(ptz=err(401)))
+        f = flat(text)
+        assert "userName: user01" in f
+        assert "mac: FAKE02" in f
+
+    @pytest.mark.parametrize(
+        "key",
+        ["secretX", "pwd", "pass", "apiKey", "api_key", "authKey", "credential", "pin", "psk",
+         "push_key", "license_key", "Passphrase", "auth"],
+    )  # fmt: skip
+    async def test_credential_fields_are_never_shown(self, key: str) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam[key] = "hunter2"
+                cam["stream9"] = {"path": "/video.cgi?user=admin&pwd=hunter3"}
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "hunter2" not in text
+        assert "hunter3" not in text
+        assert "/video.cgi?user=admin&pwd=" in text  # the path itself is still shown
+
+    def test_counts_and_ids_named_like_keys_are_shown(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import is_secret
+
+        for key in ("key_used", "key_total", "encrypt_key_id", "keyPostponedCnt", "filePath",
+                    "path", "keyword", "pinned", "passive"):  # fmt: skip
+            assert not is_secret(key), key
 
 
 class TestErrors:

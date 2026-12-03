@@ -147,7 +147,8 @@ Every field DSM sends is shown (maintainer, 2026-10-23, for `get_system_info`: "
 | Field | Where | Why it's left out |
 |---|---|---|
 | `camPath` | `Camera GetInfo` (with `cameraIds` only, as sent) | base64 of the camera's stream URL, which can hold its user name and password (the guide's example decodes to an RTSP URL with both; the capture's value wasn't decoded) |
-| `camPassWord`, any `*password*`, `*passwd*`, `*token*` field | `Camera GetInfo` and `Camera List` replies (guide: `camPassWord` comes only with GetInfo's detail flags, which phase 1 doesn't send) | credentials |
+| `camPassWord`, and any field whose name (case, `_` and `-` ignored) holds `password`, `passwd`, `pwd`, `token`, `secret`, `credential`, `passphrase`, `passcode`, `apikey`, `authkey`, `pushkey`, `licensekey` or `psk`, or is `pass`, `pin`, `key` or `auth` (the real-NAS scrubber's credential terms), at any depth | any reply (guide: `camPassWord` comes only with `Camera GetInfo`'s detail flags, which phase 1 doesn't send) | credentials |
+| a credential in a `*path*` or `*url*` field's query (`/video.cgi?user=admin&pwd=…`) | any reply | masked (`pwd=***`) by `core/redaction.py`'s full pass; the path is still shown |
 | `license[].key` | `License Load` (administrator only) | license keys |
 
 Shown, by the maintainer's decision (2026-12-02, open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; and `geo_mobiles`, which only the guide lists), though any account with no profile can read them too (verified for the fields captured; no location is set on the real NAS: `geo_lat`/`geo_lng` 0, no SSID, `geo_radius` and `geo_delay_time` at their defaults, so not seen with real values). They follow the show-everything rule: they're the NAS owner's own settings (the maintainer: "it's my own home NAS. My address is not private"). Also shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
@@ -316,8 +317,8 @@ A live image from the camera, saved to this machine. Surveillance Station doesn'
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `camera_id` | int | (required) | The camera's ID, as list_cameras shows it. |
-| `dest_folder` | str | — | An existing local folder inside the allowed local folders. Default: the allowed folder, when there's exactly one. |
-| `quality` | str | `"balanced"` | `high`, `balanced` or `low` (`profileType` 0, 1, 2). |
+| `dest_folder` | str | — | An existing local folder: one of the allowed local folders (listed), or one below it; default the allowed folder, when there's only one. |
+| `quality` | str | `"balanced"` | `high`, `balanced` (default) or `low`. Sent as `profileType` 0, 1, 2. |
 | `overwrite` | bool | `false` | Replace a local file with the same name. |
 
 **Annotations:** READ tier (it only reads the NAS), but `readOnlyHint=false`, `destructiveHint=true`, as `download_file`: it writes files on this machine.

@@ -757,9 +757,6 @@ Common causes:
 - The user lacks permission to read the requested fields. DSM strips fields
   silently in some cases rather than returning a permission error.
 - The DSM package providing the metric is stopped.
-- Surveillance Station: the camera is disabled (402), the CMS server can't be
-  reached or is closed (405, 407), a license is needed (412), or the platform's
-  maximum is reached (413).
 
 Fix:
 
@@ -785,6 +782,8 @@ Otherwise:
 ---
 
 _Catch-all_
+
+**Surveillance Station** answers with its own codes, each reported as `unavailable`: the camera is disabled (402), the CMS server can't be reached or is closed (405, 407), a license is needed (412), or the platform's maximum is reached (413). The message names the code; enable the camera, check CMS, or add a license in Surveillance Station.
 
 ## filestation_error
 
@@ -865,3 +864,5 @@ Fix:
    in DSM's own File Station, then retry with the destination share-relative
    (`video/TV/New show`) (#296). A `/volume1/...` real path gets the same 403:
    pass the path share-relative instead.
+
+**Surveillance Station's 400** (it couldn't carry out the request) is reported as `dsm_error`: check Surveillance Station on the NAS (its log, the camera's state), then retry.

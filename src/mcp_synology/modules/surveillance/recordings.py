@@ -63,7 +63,8 @@ def _recording_row(rec: dict[str, Any]) -> list[str]:
 
 def _total(raw: object, offset: int, rows: list[Any], limit: int) -> tuple[int, str]:
     """DSM's total and the title's ' of N'. Every capture sends a total; without one, a full
-    page may have more after it, so the total is taken as one past it (pre-QA r4)."""
+    page may have more after it, so the total is taken as one past it (pre-QA r4), and no
+    count is ever claimed (' of N' is empty, and so is an empty page's 'there are N')."""
     if isinstance(raw, int) and not isinstance(raw, bool):
         return raw, f" of {raw}"
     seen = offset + len(rows)
@@ -101,7 +102,7 @@ async def list_recordings(
         if total == 0:
             await _empty_check(client, op, ids)
             return f"No recordings{f' ({filters})' if filters else ''}."
-        return f"No recordings at offset {offset} (there are {total})."
+        return f"No recordings at offset {offset}{f' (there are {total})' if of else ''}."
     title = f"Recordings {offset + 1}–{offset + len(recs)}{of} (newest first)" + (
         f", {filters}" if filters else ""
     )
@@ -147,7 +148,7 @@ async def list_camera_snapshots(
         if total == 0:
             await _empty_check(client, op, ids)
             return f"No saved snapshots{f' ({filters})' if filters else ''}."
-        return f"No saved snapshots at offset {offset} (there are {total})."
+        return f"No saved snapshots at offset {offset}{f' (there are {total})' if of else ''}."
     rows = [
         [
             str(s.get("id", "—")),

@@ -177,7 +177,7 @@ async def list_surveillance_logs(
                 title=title + (f", {shown}" if shown else ""),
             )
         )
-    elif read == 0 and total and offset >= total:
+    elif read == 0 and total is not None and offset > 0 and offset >= total:
         return f"No log entries at offset {offset} (there are {total:,})."
     elif read == 0 and total:
         # DSM reports entries here but sent none: never offer this offset again (pre-QA r4).

@@ -20,6 +20,7 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
+from mcp_synology.core.redaction import redact_secrets
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -88,23 +89,43 @@ CAMERA_STATUS = {
 # Camera List `videoCodec` (guide).
 CODECS = {0: "unknown", 1: "MJPEG", 2: "MPEG4", 3: "H.264", 5: "MXPEG", 6: "H.265", 7: "H.264+"}
 
-# Fields that can hold a credential: never shown, in any tool, for any account.
-SECRET_KEYS = ("password", "passwd", "token", "campath", "secret")
+# Fields that can hold a credential: never shown, in any tool, for any account. A name
+# holding one of these (case, `_` and `-` ignored), the credential terms of the real-NAS
+# scrubber's ID_KEY (pre-QA r5: `pwd`, `apiKey` and the like were shown), or one of the exact
+# names below. Counts and IDs such as `key_used` and `encrypt_key_id` aren't credentials.
+SECRET_KEYS = (
+    "password", "passwd", "pwd", "token", "secret", "campath", "credential", "passphrase",
+    "passcode", "apikey", "authkey", "pushkey", "licensekey", "psk",
+)  # fmt: skip
+SECRET_NAMES = {"pass", "pin", "key", "auth"}
 
 
 def is_secret(key: str) -> bool:
-    lowered = key.lower()
-    return any(s in lowered for s in SECRET_KEYS)
+    folded = str(key).lower().replace("_", "").replace("-", "")
+    return folded in SECRET_NAMES or any(s in folded for s in SECRET_KEYS)
+
+
+def _shown_value(key: str, value: Any) -> Any:
+    """A path or URL field's text with any credential in its query masked
+    (``/video.cgi?user=admin&pwd=***``), as the log redaction masks it."""
+    lowered = str(key).lower()
+    if isinstance(value, str) and ("path" in lowered or "url" in lowered):
+        return redact_secrets(value)
+    return value
 
 
 def shown_items(obj: dict[str, Any]) -> list[tuple[str, Any]]:
     """A dict's fields that may be shown: a credential's never is, in any tool (spec)."""
-    return [(k, v) for k, v in obj.items() if not is_secret(k)]
+    return [(k, _shown_value(k, v)) for k, v in obj.items() if not is_secret(k)]
 
 
 def _without_secrets(value: object) -> object:
     if isinstance(value, dict):
-        return {k: _without_secrets(v) for k, v in value.items() if not is_secret(str(k))}
+        return {
+            k: _shown_value(k, _without_secrets(v))
+            for k, v in value.items()
+            if not is_secret(str(k))
+        }
     if isinstance(value, list):
         return [_without_secrets(v) for v in value]
     return value
@@ -434,9 +455,7 @@ def value_text(value: object) -> str:
 def other_fields(obj: dict[str, Any], known: set[str], prefix: str = "") -> list[tuple[str, str]]:
     """Every field not already shown, under its own name, credentials left out."""
     return [
-        (f"{prefix}{key}", value_text(value))
-        for key, value in obj.items()
-        if key not in known and not is_secret(key)
+        (f"{prefix}{key}", value_text(value)) for key, value in shown_items(obj) if key not in known
     ]
 
 
