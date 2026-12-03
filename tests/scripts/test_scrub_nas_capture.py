@@ -1462,3 +1462,81 @@ def test_a_label_head_is_plain_text_not_json(sc: ModuleType) -> None:
     out = sc.scrub({label: _ss("Info", "GetInfo", {})})
     assert not [k for k in out if "cret" in k]
     assert sc.check(out) == []
+
+
+@pytest.mark.parametrize("text", ['x ?a"pwd=s3cr3t', "x ?a\\pwd=s3cr3t"])
+def test_a_quote_or_backslash_in_a_plain_query_key_is_a_character(
+    sc: ModuleType, text: str
+) -> None:
+    """pre-QA r11: one key pattern for both modes skipped such a key in plain text."""
+    for raw in (
+        {"admin:x": _ss("Info", "GetInfo", {"note": text})},
+        {"admin:x": _ss("Info", "GetInfo", {text: 1})},
+    ):
+        assert sc.check(raw) != []
+        out = sc.scrub(raw)
+        assert "s3cr3t" not in json.dumps(out)
+        assert sc.check(out) == []
+
+
+def test_a_license_key_never_shows_through_any_problem_line(sc: ModuleType) -> None:
+    """pre-QA r11: a key named by the locator, an unrecognized name and a share label
+    printed a license key the mask hid elsewhere."""
+    key = "ABCD-1234-EFGH-5678"
+    raw = {
+        "admin:l": _ss("License", "Load", {"license": [{"key": key}]}),
+        "admin:i": _ss("Info", "GetInfo", {key: 1, "name": key}),
+        f'admin:SYNO.Core.Share.get.v1:{{"name": "\\"secretshare\\"", "key": "\\"{key}\\""}}': {
+            "request": {"api": "SYNO.Core.Share", "method": "get"},
+            "reply": {"success": True, "data": {}},
+        },
+    }
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
+    assert problems
+    assert not [p for p in problems if key in p]
+    assert "share in admin:SYNO.Core.Share.get.v1: secretshare" in problems
+
+
+def test_a_name_parameter_outside_a_share_label_is_no_share(sc: ModuleType) -> None:
+    """pre-QA r11: a camera's name in a Surveillance Station label read as a share, so the
+    check refused the scrubber's own output."""
+    raw = {
+        "admin:cams": _ss("Camera", "List", {"cameras": [{"id": 1, "newName": "Garage"}]}),
+        f'admin:{sc.SS}Camera.Search.v1:{{"name": "\\"Garage\\""}}': _ss("Camera", "Search", {}),
+    }
+    out = sc.scrub(raw)
+    assert not [p for p in sc.check(out) if p.startswith("share in")]
+
+
+def test_test_net_text_is_no_private_address(sc: ModuleType) -> None:
+    """Four parts that all belong to TEST-NET addresses aren't read as one."""
+    raw = {"admin:x": _ss("Info", "GetInfo", {"note": "192.0.2.10.192.0.2.11"})}
+    assert sc.check(raw) == []
+    assert sc.scrub(raw)["admin:x"]["reply"]["data"]["note"] == "192.0.2.10.192.0.2.11"
+
+
+def test_an_output_path_the_console_cannot_encode_is_escaped(
+    sc: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """pre-QA r11: on a cp1252 console the success line raised after the file was written,
+    exiting 1, which the epilog says means nothing was written."""
+    raw = tmp_path / "raw.json"
+    raw.write_text(json.dumps({"admin:x": _ss("Info", "GetInfo", {"a": 1})}))
+    out = tmp_path / "\u0432\u044b\u0432\u043e\u0434.json"
+    import io
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "argv", ["scrub", str(raw), str(out)])
+    assert sc.main() == 0
+    assert out.exists()
+
+
+def test_the_locator_never_names_a_key_holding_a_secret(sc: ModuleType) -> None:
+    key = "ABCD-1234-EFGH-5678"
+    raw = {
+        "admin:a": _ss("Info", "GetInfo", {key: 1}),
+        "admin:l": _ss("License", "Load", {"license": [{"key": key}]}),
+    }
+    problems = sc.check(raw, sc.raw_names(raw), secrets=sc.license_keys(raw), locate=True)
+    assert "real value left: <license key> (in admin:a, a key)" in problems

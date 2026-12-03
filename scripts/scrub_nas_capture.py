@@ -172,7 +172,8 @@ FAKE_EMAIL = "user@example.com"
 # it, whatever field holds the URL.
 # Found by _query_credentials(): every key, in one linear scan; a credential when the key
 # holds a credential word anywhere (loginpas, user_pwd, psw, account, privatekey, ssid).
-QUERY_KEY = re.compile(r"[?&;](?P<name>[^=&#\s?;\"\\]*)=")
+QUERY_KEY = re.compile(r"[?&;](?P<name>[^=&#\s?;]*)=")
+QUERY_KEY_JSON = re.compile(r"[?&;](?P<name>[^=&#\s?;\"\\]*)=")
 QUERY_VALUE = re.compile(r"[^&#\n]*")
 QUERY_VALUE_JSON = re.compile(r"(?:[^&#\n\"\\]|\\[^\n])*")
 CREDENTIAL_WORD = re.compile(
@@ -191,7 +192,7 @@ def _query_credentials(text: str, in_json: bool) -> list[tuple[int, int, int]]:
     value = QUERY_VALUE_JSON if in_json else QUERY_VALUE
     found: list[tuple[int, int, int]] = []
     end = 0
-    for m in QUERY_KEY.finditer(text):
+    for m in (QUERY_KEY_JSON if in_json else QUERY_KEY).finditer(text):
         if m.start() < end or not CREDENTIAL_WORD.search(m["name"]):
             continue
         v = value.match(text, m.end())
@@ -276,9 +277,9 @@ class UnscrubbableCameraError(ScrubRefusedError):
 def _private_ips(s: str) -> list[tuple[int, int, str]]:
     """Each private address in ``s`` as (start, end, address): any four consecutive parts of
     a run of dotted numbers, so one inside a longer run (10.0.0.6.1, v2.192.168.1.7,
-    10.0.0.10.0.0.5, beside a fake: 192.0.2.10.0.0.5) is found too. Matches may overlap.
-    Only four parts that all belong to fakes aren't read as one (192.0.2.10.192.0.2.11
-    holds no 10.192.0.2)."""
+    10.0.0.10.0.0.5, beside a TEST-NET address: 192.0.2.10.0.0.5) is found too. Matches
+    may overlap. Only four parts that all belong to TEST-NET addresses aren't read as one
+    (192.0.2.10.192.0.2.11 holds no 10.192.0.2)."""
     found = []
     for run in DOTTED_RUN.finditer(s):
         parts = run[0].split(".")
@@ -776,7 +777,7 @@ def _unquoted(name: str) -> str:
 PLAIN_KEY = re.compile(r"[A-Za-z_][\w.-]{0,63}")
 
 
-def _locator(data: dict[str, Any]) -> Callable[..., str]:
+def _locator(data: dict[str, Any], secrets: Iterable[str] = ()) -> Callable[..., str]:
     """A function giving where a text first appears, as `` (in <label>, key <key>)``, so a
     problem line says where to look in a capture of many replies (empty when not found).
     It looks where check() does: a label's parameters (never its account or API part),
@@ -801,7 +802,7 @@ def _locator(data: dict[str, Any]) -> Callable[..., str]:
             if found(value) if found else text in value:
                 if not key:
                     where = "its parameters"
-                elif PLAIN_KEY.fullmatch(key):
+                elif PLAIN_KEY.fullmatch(key) and not any(x in key for x in secrets):
                     where = f"key {key}"
                 else:
                     where = "a key"
@@ -851,7 +852,8 @@ def check(
     def no_place(_text: str, _found: Callable[[str], bool] | None = None) -> str:
         return ""
 
-    where = _locator(data) if locate else no_place
+    secrets = set(secrets)
+    where = _locator(data, secrets) if locate else no_place
     problems += [
         f"UUID {u}{where(u)}" for u in set(UUID_STD.findall(strings)) if not FAKE_UUID_STD.match(u)
     ]
@@ -908,12 +910,13 @@ def check(
         if colon and account not in LABEL_ROLES and not FAKE_USER.match(account):
             problems.append(f"label account {account} (label captures by role: admin or user)")
         req = (entry.get("request") or {}) if isinstance(entry, dict) else {}
-        names = LABEL_NAME.findall(label)
+        head = label.partition(":{")[0]
+        names = LABEL_NAME.findall(label) if "SYNO.Core.Share" in head else []
         name = req.get("name")
         if isinstance(name, str) and str(req.get("api") or "").startswith("SYNO.Core.Share"):
             names.append(_unquoted(name))
         problems += [
-            f"share in {label}: {n}"
+            f"share in {head}: {n}"
             for n in names
             if not FAKE_SHARE.match(n) and not UNKNOWN_SHARE.match(n)
         ]
@@ -948,13 +951,14 @@ def check(
             return value
         rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
         if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
+            for secret in secrets:
+                value = value.replace(secret, "<license key>")
             problems.append(f"unrecognized name {key}={value}")
         return value
 
     for entry in data.values():
         if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
             _walk(entry.get("reply"), on_name)
-    secrets = set(secrets)
     for value in real:
         escaped = json.dumps(value)[1:-1]
         if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings) or (
@@ -1034,7 +1038,9 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"Nothing written: {e}", file=sys.stderr)
         return 2
-    print(f"{args.out}: {len(data)} captures scrubbed")
+    message = f"{args.out}: {len(data)} captures scrubbed"
+    encoding = sys.stdout.encoding or "utf-8"
+    print(message.encode(encoding, "backslashreplace").decode(encoding))
     return 0
 
 
