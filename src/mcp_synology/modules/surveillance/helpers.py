@@ -713,8 +713,8 @@ def duration(seconds: object) -> str:
     """'1m 50s', '30m 0s', '1h 2m 3s'."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
         return "—"
-    if not math.isfinite(seconds):  # JSON's Infinity, NaN: shown as sent, never int()'d
-        return str(seconds)
+    if isinstance(seconds, float) and not math.isfinite(seconds):  # JSON's Infinity, NaN
+        return str(seconds)  # shown as sent, never int()'d (an int is always finite)
     s = int(seconds)
     h, rest = divmod(s, 3600)
     m, sec = divmod(rest, 60)
@@ -728,9 +728,12 @@ def duration(seconds: object) -> str:
 def size(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
-    if not math.isfinite(value):
+    if isinstance(value, float) and not math.isfinite(value):
         return str(value)
-    return format_size(int(value))
+    try:
+        return format_size(int(value))
+    except OverflowError:  # past a float's range (pre-QA r31): shown as sent
+        return str(value)
 
 
 def value_text(value: object) -> str:
@@ -760,6 +763,8 @@ def named(table: dict[int, str], value: object, unknown: str = "status") -> str:
     ('N' alone when ``unknown`` is empty)."""
     if isinstance(value, int) and not isinstance(value, bool) and value in table:
         return table[value]
+    if value is None:
+        return "—"
     return f"{unknown} {value}" if unknown else str(value)
 
 

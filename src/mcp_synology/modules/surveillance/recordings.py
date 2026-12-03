@@ -122,6 +122,8 @@ async def list_recordings(
                 f"{'is' if other == 1 else 'are'} for other cameras.{more}"
             )
         return f"No recordings at offset {offset}{f' (there are {total})' if of else ''}."
+    if other and of:  # DSM counted other cameras' rows too
+        of += ", other cameras' included"
     title = f"Recordings {offset + 1}–{offset + len(rows)}{of} (newest first)" + (
         f", {filters}" if filters else ""
     )

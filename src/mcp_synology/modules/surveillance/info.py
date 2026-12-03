@@ -36,7 +36,7 @@ def version_text(version: object) -> str:
     v = as_dict(version)
     if not v:
         return value_text(version)
-    text = ".".join(str(v.get(k, "?")) for k in ("major", "minor", "small"))
+    text = ".".join("?" if v.get(k) is None else str(v[k]) for k in ("major", "minor", "small"))
     return f"{text}-{v['build']}" if v.get("build") else text
 
 

@@ -1534,6 +1534,37 @@ class TestQaRound1:
 
         assert _row({"id": None})[0] == "—"
 
+    def test_huge_numbers_are_shown_as_sent(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import duration, size
+
+        assert duration(10**309).endswith("s")
+        assert size(10**309) == str(10**309)
+
+    def test_null_status_codec_and_version(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import CAMERA_STATUS, codec, named
+        from mcp_synology.modules.surveillance.info import version_text
+
+        assert named(CAMERA_STATUS, None) == "—"
+        assert codec(None) == "—"
+        assert version_text({"major": None, "minor": 3, "small": 0}) == "?.3.0"
+
+    def test_a_colon_item_after_a_fragment_and_a_scheme_like_word(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply("rtsp://cam/live#pwd:hunter2") == "rtsp://cam/live#pwd:***"
+        assert mask_reply("see session://h/a") == "see session://h/a"
+
+    async def test_a_snapshots_null_id(self) -> None:
+        def page(replay: Replay) -> None:
+            snaps = [{"id": None, "camName": "Camera 2", "createdTm": 1796185250}]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 1})
+            )
+
+        text, _ = await run(list_camera_snapshots, setup=page)
+        assert "None" not in text
+        assert flat(text).split("─ ")[-1].startswith("—")
+
     def test_null_recording_id_and_snapshot_height(self) -> None:
         from mcp_synology.modules.surveillance.recordings import _dimensions, _recording_row
 
@@ -1679,6 +1710,13 @@ class TestQaRound1:
             assert kept in text
         assert "1 row Surveillance Station returned was for other cameras" in text
         assert "offset=" not in text
+
+    async def test_a_total_with_other_cameras_says_so(self) -> None:
+        rows = [self._row(4, 1), self._row(9, 2)]
+        text, _ = await run(
+            list_recordings, camera_ids=[4], limit=2, setup=self._recordings(rows, 10)
+        )
+        assert "of 10, other cameras' included (newest first)" in text
 
     def test_required_versions_match_the_pins(self) -> None:
         import mcp_synology.modules.surveillance as module
