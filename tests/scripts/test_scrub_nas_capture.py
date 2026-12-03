@@ -1615,7 +1615,10 @@ def test_label_parameters_that_are_not_a_json_object_are_refused(
     sc: ModuleType, label: str
 ) -> None:
     raw = {label: _ss("Info", "GetInfo", {})}
-    with pytest.raises(sc.ScrubRefusedError, match=r"in admin:SYNO\.X\.get\.v1"):
+    with pytest.raises(
+        sc.ScrubRefusedError,
+        match=r"in admin:SYNO\.X\.get\.v1\)\. Fix that label in the raw capture by hand",
+    ):
         sc.scrub(raw)
     assert sc.check(raw) == ["label parameters that can't be read (in admin:SYNO.X.get.v1)"]
 
@@ -1762,7 +1765,9 @@ def test_a_camera_named_like_a_parameter_key_leaves_the_key(sc: ModuleType) -> N
     label = "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "offset"})
     raw = {label: _ss("Info", "GetInfo", {})}
     out = sc._rename(raw, {"offset": "Camera 1"}, {})
-    assert sc.check(out, cameras=["offset"])
+    assert [p.split(" (")[0] for p in sc.check(out, cameras=["offset"])] == [
+        "camera name left: offset"
+    ]
     assert "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "Camera 1"}) in out
 
 
@@ -1790,3 +1795,27 @@ def test_parameters_too_deep_to_scrub_are_refused_as_too_deep(sc: ModuleType) ->
             sc._map_label(label, str, str)
     finally:
         _sys.setrecursionlimit(limit)
+
+
+@pytest.mark.parametrize("name", ["J\u00f6rg", 'Jo"rg', "Jo\\\\rg"])
+def test_a_real_name_written_escaped_is_reported_where_it_touches_a_word(
+    sc: ModuleType, name: str
+) -> None:
+    """pre-QA r17: the check's search of the JSON text was dropped at QA round 3's head, so
+    a real name whose JSON form is escaped, joined to a word by `-`, was written."""
+    data = {
+        "admin:SYNO.SurveillanceStation.Log.List.v2": _ss("Log", "List", {"desc": f"{name}-cam on"})
+    }
+    assert [p for p in sc.check(data, {name}) if p.startswith("real value left")]
+
+
+@pytest.mark.parametrize(
+    "value", ["rtsp://bob:pa?ssW0rd9@h/x", "rtsp://bob:pa\nss9@h/x", "?pwd =hunter2"]
+)
+def test_an_unrecognized_name_holding_a_url_or_key_value_is_never_printed(
+    sc: ModuleType, value: str
+) -> None:
+    data = {"admin:SYNO.SurveillanceStation.X.get.v1": _ss("X", "get", {"deviceUrl": value})}
+    problems = sc.check(data)
+    assert "unrecognized name deviceUrl=<value>" in problems
+    assert not [p for p in problems if "W0rd9" in p or "ss9" in p or "hunter2" in p]

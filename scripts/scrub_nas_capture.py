@@ -91,8 +91,9 @@ any fixture that names a real Synology model without it. ``check()`` (used by
 that still looks real. Given the raw names (``raw_names()``), it also reports any of them
 left as a whole word; given the raw camera names, any camera name of four characters or
 more left anywhere in a value, even inside a longer word (``GarageCam``, which scrub
-leaves), so such a file isn't written. An account name inside a longer word (``jdoe2``)
-isn't reported: it's another word.
+leaves), so such a file isn't written. An account name inside a longer word (``jdoe2``, and
+``jdoe-laptop`` or ``user_jdoe_x``: ``-`` and ``_`` join words) isn't reported: it's
+another word.
 
     python scripts/scrub_nas_capture.py RAW.json OUT.json [--share NAME]... [--hostname H]...
         [--camera NAME]...
@@ -435,7 +436,11 @@ _TOO_DEEP = "a capture label's parameters are nested too deep to read"
 
 
 def _refused(head: str, why: str) -> ScrubRefusedError:
-    return ScrubRefusedError(f"{why} (in {head}).")
+    return ScrubRefusedError(
+        f"{why} (in {head}). Fix that label in the raw capture by hand, or capture it"
+        " again with each parameter passed as a list or object, which the capture script"
+        " writes with json.dumps."
+    )
 
 
 def _split_label(label: str) -> tuple[str, Any]:
@@ -956,8 +961,9 @@ def _locator(data: dict[str, Any], secrets: Iterable[str] = ()) -> Callable[...,
 
 def _values_text(data: dict[str, Any]) -> str:
     """Every string value and capture label's parameters, one a line, with the fake camera
-    names taken out: where check() looks for a camera name inside a word. Keys, ``api`` and
-    ``method`` values and labels' API parts are DSM's, never searched."""
+    names taken out: where check() looks for a camera name inside a word. Reply keys,
+    ``api`` and ``method`` values and labels' API parts are DSM's, never searched; a
+    label's parameter keys are."""
     parts = [x for label in data for x in _label_strings(label) or [label.partition(":{")[2]]]
 
     def note(key: str, value: Any) -> Any:
@@ -987,6 +993,9 @@ def check(
     from ``license_keys()``) are never printed: a problem line shows ``<license key>``.
     """
     problems: list[str] = []
+    # A real value written escaped (non-ASCII, a quote, a backslash) is looked for in the
+    # file's JSON text too, where it touches whatever follows it (`J\u00f6rg-cam`).
+    json_text = json.dumps(data)
     # Each decoded string (keys and labels too) on a line of its own: in JSON text an
     # escape (\n) puts a letter right before what follows it.
     label_strings = {label: _label_strings(label) for label in data}
@@ -1097,7 +1106,7 @@ def check(
             return value
         rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
         if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
-            if SECRET_WORD.search(key) or ID_KEY.search(key):
+            if SECRET_WORD.search(key) or ID_KEY.search(key) or "://" in value or "=" in value:
                 value = "<value>"
             for secret in secrets:
                 value = value.replace(secret, "<license key>")
@@ -1110,7 +1119,7 @@ def check(
     for value in real:
         escaped = json.dumps(value)[1:-1]
         if re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", strings) or (
-            escaped != value and (escaped in text or escaped in strings)
+            escaped != value and (escaped in json_text or escaped in text or escaped in strings)
         ):
             shown = "<license key>" if value in secrets else value
             problems.append(f"real value left: {shown}{where(value)}")
