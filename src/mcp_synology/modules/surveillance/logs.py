@@ -3,13 +3,13 @@
 ``Log List``'s own filters (``level``, ``cameraIds`` with ``filterCamera``, ``keyword``,
 ``from``, ``to``) aren't captured, and the guide doesn't give ``from``/``to``'s units, so
 the tool reads DSM's pages (newest first) and filters them itself (spec, list_surveillance_
-logs): until it has ``limit`` matching entries, reaches entries older than ``start``, or has
-read ``MAX_READ`` entries in this call.
+logs): until it has ``limit`` matching entries, reaches an entry more than ``CLOCK_MARGIN``
+older than ``start``, or has read ``MAX_READ`` entries in this call.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.errors import ErrorCode
@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 
 MAX_READ = 5000
 PAGE = 500
+# The NAS's clock can run back: an hour on a daylight-saving night, less after an NTP
+# correction. Reading stops only past an entry this much older than `start`, so entries
+# written after the clock went back are still read (pre-QA r3 on the module PR).
+CLOCK_MARGIN = timedelta(hours=1)
 # Log entry `type` (guide, Log CountByCategory's log_type and List's `level`).
 LEVELS = {"info": 1, "warning": 2, "error": 3}
 LEVEL_NAMES = {v: k for k, v in LEVELS.items()}
@@ -116,8 +120,10 @@ async def list_surveillance_logs(
                 untimed += 1
                 continue
             if when is not None and t_from is not None and when < t_from:
-                reached_start = True
-                break
+                if when < t_from - CLOCK_MARGIN:
+                    reached_start = True
+                    break
+                continue
             if when is not None and t_to is not None and when > t_to:
                 continue
             if _matches(entry, want_level, cams, keyword):
@@ -150,7 +156,8 @@ async def list_surveillance_logs(
             ]
             for e in found
         ]
-        title = f"Surveillance Station log ({len(found)} entries, newest first, NAS time)"
+        count = f"{len(found)} {'entry' if len(found) == 1 else 'entries'}"
+        title = f"Surveillance Station log ({count}, newest first, NAS time)"
         lines.append(
             format_table(
                 ["Time", "Level", "User", "What happened"],
@@ -158,7 +165,7 @@ async def list_surveillance_logs(
                 title=title + (f", {shown}" if shown else ""),
             )
         )
-    elif read == 0 and total is not None and offset >= total:
+    elif read == 0 and total and offset >= total:
         lines.append(f"No log entries at offset {offset} (there are {total:,}).")
     else:
         lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")

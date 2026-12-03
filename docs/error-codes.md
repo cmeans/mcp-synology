@@ -133,6 +133,8 @@ Common causes:
 - Download Station: the account has no Download Station application privilege,
   or the operation needs a Download Station manager/admin (`set_download_config`,
   and the weekly plan and limited-speed rates in `get_schedule` / `set_schedule`).
+  For `set_download_config` mcp-synology refuses on its own, because DSM answers
+  "success" to non-managers while ignoring the change.
 - Storage: Storage Manager answers only a DSM administrator, so every storage tool
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
@@ -140,8 +142,6 @@ Common causes:
   profiles are its own, apart from DSM's), or the profile doesn't allow this camera or
   call. An administrator assigns one in **Surveillance Station: User > Edit > Privilege
   profile**; the error says when the account has none.
-  For `set_download_config` mcp-synology refuses on its own, because DSM answers
-  "success" to non-managers while ignoring the change.
 - Synology Photos (DSM codes 160, 801, 803): **160** means the account has no Synology
   Photos application privilege; **801** that Shared Space is off or the account has no
   access to it (DSM uses one code for both); **803** that the account has Shared Space

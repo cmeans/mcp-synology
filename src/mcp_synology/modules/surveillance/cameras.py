@@ -229,7 +229,8 @@ QUALITIES = {"high": 0, "balanced": 1, "low": 2}
 # check before it (pre-QA r2 on the module PR).
 _IMAGE_TIMEOUT = 30.0
 _WINDOWS_CHARS = set('<>:"|?*') | {chr(c) for c in range(1, 32)}
-_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {
+# As CPython's ntpath.isreserved (3.14) lists them.
+_RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
     f"{p}{n}" for p in ("COM", "LPT") for n in [*"123456789", "¹", "²", "³"]
 }
 _MAX_NAME_BYTES = 255

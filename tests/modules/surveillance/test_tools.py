@@ -120,6 +120,7 @@ class TestBooleanIsNoCameraId:
             ("list_surveillance_logs", {"camera_ids": [True]}),
             ("get_camera", {"camera_id": 4.0}),
             ("get_camera", {"camera_id": "+4"}),
+            ("get_camera", {"camera_id": "\uff14"}),  # a fullwidth 4
         ],
     )
     async def test_refused_before_the_handler(

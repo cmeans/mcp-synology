@@ -248,6 +248,7 @@ def camera_label(cam: dict[str, Any]) -> str:
 
 
 def check_camera_id(operation: str, param: str, value: object) -> int:
+    # The tools' CameraId refuses these first; kept for direct callers (test_edges.py).
     """A camera id as the tool takes it: a whole number, not a boolean."""
     if isinstance(value, bool) or not isinstance(value, int):
         error_response(
@@ -314,6 +315,9 @@ def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoRe
     )
 
 
+_LAST_EPOCH = 253402300799  # 9999-12-31 23:59:59 UTC, the last time utc() can write
+
+
 def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
     """An ISO 8601 time as UTC epoch seconds; no zone means UTC (as search_files)."""
     if value is None or not value.strip():
@@ -325,8 +329,8 @@ def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     epoch = int(dt.timestamp())
-    if epoch < 0:
-        _invalid_time(operation, param, value, "a time from 1970 on")
+    if epoch < 0 or epoch > _LAST_EPOCH:
+        _invalid_time(operation, param, value, "a time from 1970 to 9999")
     return epoch
 
 
@@ -461,7 +465,8 @@ def address(cam: dict[str, Any]) -> str:
     ip, port = cam.get("ip"), cam.get("port")
     if not ip:
         return "—"
-    return f"{ip}:{port}" if port not in (None, "", 0) else str(ip)
+    host = f"[{ip}]" if ":" in str(ip) else str(ip)  # IPv6 in brackets, as a URL writes it
+    return f"{host}:{port}" if port not in (None, "", 0) else str(ip)
 
 
 def kept(cam: dict[str, Any]) -> str:
