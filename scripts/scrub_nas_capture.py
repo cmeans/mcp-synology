@@ -36,8 +36,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
   (``/volume1/<share>/...``) or a JSON-quoted request parameter, capture labels included (a
   share named like a key in the capture or like an account DSM writes (a capture role,
-  ``SYSTEM``, ``admin``), or a blank ``--share`` or ``--hostname``, is refused, so a share
-  named ``data`` can't be scrubbed: rename it on the NAS);
+  ``SYSTEM``, ``admin``), or a blank ``--share`` or ``--hostname``, is refused: the script
+  can't scrub a share named ``data`` on its own, so rename it on the NAS, or replace the name
+  by hand as the refusal says);
 - shared-folder descriptions, in the share entries themselves: ``Description NN`` (empty
   ones stay empty; a description that happens to equal another field, such as a USB
   stick's vendor, leaves that field alone);
@@ -727,7 +728,7 @@ def raw_names(data: dict[str, Any]) -> set[str]:
         {s["name"] for s in entries if s.get("name")}
         | {s["desc"] for s in entries if s.get("desc") and s["desc"] not in elsewhere}
         | _hostnames(data)
-        | (set(_cameras(data)) - {n for n in _cameras(data) if FAKE_CAMERA.match(n)})
+        | {n for n in _cameras(data) if not FAKE_CAMERA.match(n)}
         | _users(data)
         | set(home)
         | _presets_and_keys(data)
@@ -775,7 +776,7 @@ def _scrub_surveillance(data: dict[str, Any]) -> None:
 
 def _forms(old: str, new: str) -> list[tuple[str, str]]:
     """``old`` and ``new`` as written plainly and at each level of JSON escaping a value can
-    sit at (a JSON-quoted request parameter, and that parameter inside a capture label),
+    sit at (a JSON-quoted value, and that value inside JSON text in another value),
     as written and in Unicode's composed (NFC) and decomposed (NFD) forms."""
     pairs = []
     for written in dict.fromkeys(
@@ -850,7 +851,7 @@ def scrub(
             " would rename those keys too, and the check would then miss what they hold."
             " Rename the shared folder on the NAS and capture again, or replace the name by"
             " hand in the raw capture's values, paths and capture labels' parameters, never"
-            " in a key."
+            " in a key, and pass the new name as --share instead of this one."
         )
     accounts = sorted(set(names) & (LABEL_ROLES | KEPT_USERS))
     if accounts:
@@ -889,6 +890,12 @@ def scrub(
     taken = {n for n in cam_order if FAKE_CAMERA.match(n)}
     free = (f"Camera {i}" for i in range(1, len(cam_order) + len(taken) + 1))
     cam_map = {n: next(f for f in free if f not in taken) for n in cam_order if n not in taken}
+    roles = sorted(_users(data) & LABEL_ROLES)
+    if roles:
+        raise ScrubRefusedError(
+            f"account names {roles} are also capture roles; renaming them would rename every"
+            " capture label's role too. Rename the account on the NAS and capture again."
+        )
     user_map = {u: f"user{i:02d}" for i, u in enumerate(sorted(_users(data)), 1)}
 
     ids: dict[str, str] = {}
@@ -1167,8 +1174,9 @@ def check(
         if isinstance(value, float) and value.is_integer():
             value = int(value)
         # A whole number this long may be a phone number: checked as its digits, never printed.
+        # A bool is 1 digit: never a phone number.
         from_number = isinstance(value, int) and len(str(abs(value))) >= PHONE_DIGITS
-        if from_number:  # a bool is 1 digit: never a phone number
+        if from_number:
             value = str(value)
         if (
             not isinstance(value, str)
@@ -1207,7 +1215,6 @@ def check(
         if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
             reply_head[0] = label.partition(":{")[0]
             _walk(entry.get("reply"), on_name)
-    secrets = set(secrets)
     for value in real:
         escaped = json.dumps(value)[1:-1]
         if (

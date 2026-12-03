@@ -323,6 +323,7 @@ def test_unset_home_mode_values_stay_unset(sc: ModuleType) -> None:
         out["admin:SYNO.SurveillanceStation.License.Load.v2"]["reply"]["data"]["license"][0]["key"]
         == "default"
     )
+    assert not [p for p in sc.check(out) if "license" in p.lower()]  # "default" isn't a key
 
 
 def test_check_reports_surveillance_values_left(sc: ModuleType) -> None:
@@ -1271,9 +1272,9 @@ def test_labels_that_a_rename_would_merge_are_refused(sc: ModuleType, labels: li
         sc.scrub(raw)
 
 
-@pytest.mark.parametrize("name", ["Preset 01", "FAKE01", "Device 01", "SSID01", "NAS01",
-                                  "Description 01", "user01", "Preset", "Device", "Description",
-                                  "SSID", "fakeuser", "example"])  # fmt: skip
+@pytest.mark.parametrize("name", ["VirtualDSM", "Preset 01", "FAKE01", "Device 01", "SSID01",
+                                  "NAS01", "Description 01", "user01", "Preset", "Device",
+                                  "Description", "SSID", "fakeuser", "example"])  # fmt: skip
 def test_a_camera_named_like_another_fake_is_refused(sc: ModuleType, name: str) -> None:
     with pytest.raises(sc.UnscrubbableCameraError):
         sc.scrub(_one_camera(name, _ss("Info", "GetInfo", {})))
@@ -2171,3 +2172,27 @@ def test_a_share_named_like_an_account_dsm_writes_is_refused(sc: ModuleType, nam
     misleading lines."""
     with pytest.raises(sc.ScrubRefusedError, match="also account names"):
         sc.scrub({"admin:x": {}}, shares=[name])
+
+
+@pytest.mark.parametrize("account", ["user", "admin"])
+def test_an_account_named_like_a_capture_role_is_refused(sc: ModuleType, account: str) -> None:
+    """pre-QA r28: an account named `user` renamed every `user:` label to `user01:`, exit 0."""
+    data = {
+        "user:SYNO.SurveillanceStation.Log.List.v1": _ss(
+            "Log", "List", {"log": [{"user_name": account, "desc": "x"}]}
+        )
+    }
+    if account in sc.KEPT_USERS:
+        assert sc.scrub(data)  # DSM's own admin is kept, never renamed
+        return
+    with pytest.raises(sc.ScrubRefusedError, match="also capture roles"):
+        sc.scrub(data)
+
+
+def test_a_camera_name_escaped_twice_in_a_value_is_renamed(sc: ModuleType) -> None:
+    """pre-QA r28: the second escaping level of `_forms` wasn't pinned."""
+    name = 'Jane "Porch"'
+    twice = json.dumps(json.dumps(name))
+    extra = _ss("Log", "List", {"log": [{"desc": f"x {twice} y"}]})
+    out = json.dumps(sc.scrub(_one_camera(name, extra)))
+    assert "Porch" not in out
