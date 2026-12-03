@@ -1330,6 +1330,52 @@ class TestRound22:
         assert "no Surveillance Station privilege profile" not in text
 
 
+class TestRound23:
+    """Pre-QA round 23 on the module PR."""
+
+    async def test_a_date_alone_with_utc_keeps_the_end_of_day_rule(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [], "total": 0})
+            )
+
+        _, replay = await run(
+            list_recordings, start="2026-12-02 utc", end="2026-12-02 UTC", setup=answer
+        )
+        call = replay.calls("Recording", "List")[-1]
+        assert (call["fromTime"], call["toTime"]) == ("1796169600", "1796255999")
+
+    @pytest.mark.parametrize(
+        "value", ["2026/12/02 UTC", "2026-12-02 UTC", "2026/12/02 04:20:50 utc"]
+    )
+    async def test_the_log_tool_refuses_every_utc_form(self, value: str) -> None:
+        error, _ = await run_error(list_surveillance_logs, end=value)
+        assert "with no zone; this one has a zone" in error["message"]
+
+    @pytest.mark.parametrize(
+        "desc", ["cfg {pin=1234}", "cfg <pass=hunter2>", "cfg {otp_code=123456}",
+                 "cfg \u201cpin=1234\u201d", "cfg user:pass=x", "cfg `sid=abc`"],
+    )  # fmt: skip
+    def test_an_exact_name_after_another_character_is_masked(self, desc: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        shown = mask_reply(desc)
+        assert shown.endswith("=***"), shown
+
+    def test_a_name_ending_in_an_exact_term_isnt_masked(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply("cfg bypass=1") == "cfg bypass=1"
+
+    def test_a_braced_credential_name_isnt_a_file_name(self) -> None:
+        assert image_name("{pin=1234}", 3, "20261202T042050Z").startswith("camera-3-")
+
+    def test_two_items_on_one_line_mask_once(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        assert mask_reply("a pwd=x token=y\nb") == "a pwd=***\nb"
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

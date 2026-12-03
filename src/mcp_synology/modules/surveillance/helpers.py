@@ -137,6 +137,9 @@ _ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", r
 _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 
 
+_NAME_TAIL = re.compile(r"[^\w%-]")
+
+
 def _mask_items(text: str) -> str:
     out: list[str] = []
     pos = 0
@@ -164,7 +167,12 @@ def _fold(key: object) -> str:
 
 def _credential_term(name: str) -> bool:
     folded = _fold(name.strip())
-    return folded in SECRET_NAMES or any(s in folded for s in SECRET_KEYS)
+    if folded in SECRET_NAMES or any(s in folded for s in SECRET_KEYS):
+        return True
+    # A name after a character outside the item boundaries (`{pin=`, `<pass=`, `“pin=`,
+    # `user:pass=`) is read by its last word too (pre-QA r23).
+    last = _NAME_TAIL.split(name)[-1]
+    return last != name and _fold(last) in SECRET_NAMES
 
 
 def is_secret(key: str) -> bool:
@@ -542,8 +550,10 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
     (pre-QA r6: ``start=end="2026-12-01"`` found nothing)."""
     if value is None or not value.strip():
         return None
-    # The module's own replies write `2026-12-02 04:20:50 UTC` (pre-QA r22).
-    text = _UTC_WORD.sub("+00:00", value.strip())
+    # The module's own replies write `2026-12-02 04:20:50 UTC` (pre-QA r22). The word is
+    # dropped, not replaced: `2026-12-02+00:00` reads as a naive midnight (pre-QA r23), and with
+    # no zone the time is UTC anyway, so a date alone keeps the end-of-day rule.
+    text = _UTC_WORD.sub("", value.strip())
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
@@ -577,7 +587,7 @@ def parse_nas_clock(
     # A reply's `... UTC` time reads as one with a zone, so it's refused as one (pre-QA r22).
     text = value.strip()
     if _UTC_WORD.search(text):
-        text = _UTC_WORD.sub("+00:00", text.replace("/", "-"))
+        _zone_refused(operation, param, value)
     for fmt in (LOG_TIME, "%Y/%m/%d %H:%M"):
         try:
             return datetime.strptime(text, fmt)  # noqa: DTZ007 - the NAS's own clock
@@ -599,19 +609,23 @@ def parse_nas_clock(
             operation, param, value, "the NAS's clock, 2026/12/01 22:00:00 or 2026-12-01T22:00"
         )
     if dt.tzinfo is not None:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{operation} failed: {param} is a time in the NAS's own clock, with no zone; "
-            "this one has a zone.",
-            retryable=False,
-            param=param,
-            value=value,
-            suggestion=(
-                "Give the NAS's local time without a zone (the log shows it that way), "
-                "e.g. 2026-12-01T22:00."
-            ),
-        )
+        _zone_refused(operation, param, value)
     return dt
+
+
+def _zone_refused(operation: str, param: str, value: str) -> NoReturn:
+    error_response(
+        ErrorCode.INVALID_PARAMETER,
+        f"{operation} failed: {param} is a time in the NAS's own clock, with no zone; "
+        "this one has a zone.",
+        retryable=False,
+        param=param,
+        value=value,
+        suggestion=(
+            "Give the NAS's local time without a zone (the log shows it that way), "
+            "e.g. 2026-12-01T22:00."
+        ),
+    )
 
 
 def check_order(operation: str, start: object, end: object) -> None:
