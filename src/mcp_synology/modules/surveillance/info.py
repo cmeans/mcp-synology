@@ -10,6 +10,7 @@ from mcp_synology.modules.surveillance.helpers import (
     NO_PROFILE,
     PRIVILEGES,
     RECORD_TYPES,
+    Notes,
     as_dict,
     call,
     dicts,
@@ -56,22 +57,22 @@ def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
 async def get_surveillance_info(client: DsmClient) -> str:
     op = "Get Surveillance Station info"
     info = as_dict(await call(client, op, "Info", "GetInfo"))
-    notes: list[str] = []
+    notes = Notes()
     lic = await optional(client, notes, "Licenses", "License", "Load")
     pairs: list[tuple[str, str]] = [
         (
             "Cameras",
-            f"{info.get('cameraNumber', '—')} added, up to "
-            f"{info.get('maxCameraSupport', '—')} on this NAS",
+            f"{value_text(info.get('cameraNumber'))} added, up to "
+            f"{value_text(info.get('maxCameraSupport'))} on this NAS",
         ),
     ]
     if isinstance(lic, dict):
-        installed = lic.get("license_num", "—")
+        installed = lic.get("license_num")
         pairs.append(
             (
                 "Licenses",
-                f"{lic.get('key_used', '—')} in use of {lic.get('key_total', '—')} "
-                f"({installed} license{'' if installed == 1 else 's'} installed)",
+                f"{value_text(lic.get('key_used'))} in use of {value_text(lic.get('key_total'))} "
+                f"({value_text(installed)} license{'' if installed == 1 else 's'} installed)",
             )
         )
         pairs.extend(_license_rows(dicts(lic.get("license"))))
@@ -185,7 +186,8 @@ async def get_home_mode(client: DsmClient) -> str:
     pairs.append(("  I/O modules", _all_or_list(home.get("io_modules"))))
 
     lat, lng = home.get("geo_lat"), home.get("geo_lng")
-    pairs.append(("Home location", "not set" if not lat and not lng else f"{lat}, {lng}"))
+    pairs.append(("Home location", "not set" if not lat and not lng
+                  else f"{value_text(lat)}, {value_text(lng)}"))  # fmt: skip
     pairs.append(("  Geofence radius", f"{value_text(home.get('geo_radius'))} m"))
     pairs.append(("  Geofence delay", f"{value_text(home.get('geo_delay_time'))} s"))
     pairs.append(("Wi-Fi network", value_text(home.get("wifi_ssid")) if home.get("wifi_ssid")
@@ -198,8 +200,10 @@ async def get_home_mode(client: DsmClient) -> str:
             )
         )
     updated = home.get("last_update_time")
-    if isinstance(updated, int) and not isinstance(updated, bool) and updated > 0:
+    if isinstance(updated, (int, float)) and not isinstance(updated, bool) and updated > 0:
         # Microseconds (verified: 1793638804474778).
-        pairs.append(("Last changed", utc(epoch_seconds(updated))))
+        pairs.append(("Last changed", utc(epoch_seconds(int(updated)))))
+    elif updated is not None:
+        pairs.append(("Last changed", value_text(updated)))
     pairs.extend(other_fields(home, _HOME_KNOWN))
     return format_key_value(pairs, title="Home Mode")

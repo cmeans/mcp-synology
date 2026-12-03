@@ -26,6 +26,7 @@ from mcp_synology.modules.surveillance.helpers import (
     CAMERA_STATUS,
     RECORD_TYPES,
     VERSIONS,
+    Notes,
     address,
     api_name,
     as_dict,
@@ -177,7 +178,7 @@ _PRIV_KEYS = ("privilege", "blLiveviewPriv", "blAudioPriv", "ownerDsId")
 async def get_camera(client: DsmClient, camera_id: int) -> str:
     op = "Get camera"
     (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
-    notes: list[str] = []
+    notes = Notes()
     detail = await optional(
         client, notes, "Privileges", "Camera", "GetInfo", {"cameraIds": str(camera_id)}
     )

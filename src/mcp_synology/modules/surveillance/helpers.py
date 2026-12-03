@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 
 SS = "SYNO.SurveillanceStation."
 INFO_API = SS + "Info"
-CAMERA_API = SS + "Camera"
 
 # Each call's version, as the captures used it (never the NAS's highest: License Load
 # answers 103 at v2).
@@ -108,16 +107,17 @@ CODECS = {0: "unknown", 1: "MJPEG", 2: "MPEG4", 3: "H.264", 5: "MXPEG", 6: "H.26
 # and IDs such as `key_used`, `keyPostponedCnt` and `encrypt_key_id` aren't credentials.
 SECRET_KEYS = (
     "password", "passwd", "pwd", "psw", "token", "secret", "campath", "credential",
-    "passphrase", "passcode", "pincode", "psk",
+    "passphrase", "passcode", "pincode", "psk", "passw", "authorization", "cookie",
+    "session", "authcode", "securecode", "apikey",
 )  # fmt: skip
 # Exact names: `sid`, `did`, `otp_code`, `device_id` are DSM's own session and login
 # items (core redaction masks them in a query; here before a `?` too, pre-QA r15).
-SECRET_NAMES = {"pass", "pin", "auth", "sid", "did", "otpcode", "deviceid"}
+SECRET_NAMES = {"pass", "pin", "pw", "auth", "sid", "did", "otpcode", "deviceid"}
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
-_QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;\s]*)")
+_QUERY_ITEM = re.compile(r"([?&;#])([^=&#;?]+)=([^&#;\s]*)")  # `#` too (QA r1 on #808)
 # An item in a path, before any `?`: its value ends at a `/` or whitespace (pre-QA r14).
-_PATH_ITEM = re.compile(r"([&;])([^=&#;?/\s]+)=([^&#;/\s]*)")
+_PATH_ITEM = re.compile(r"([&;#])([^=&#;?/\s]+)=([^&#;/\s]*)")
 # Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
 # r10: `Front door; hotkey=F1` isn't one).
 _QUERY_START = re.compile(r"\?[^=&#;?]+=")
@@ -132,7 +132,19 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 # (`k=pwd=1`, `msg="pwd=x"`). From its `=` to the line's end is masked (fail closed, pre-QA r22):
 # reading where a quoted value ends let a credential through three rounds running (r20 to r22),
 # and masking the rest of one line can hide only text, never show a credential.
-_ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", re.MULTILINE)
+_ITEM_NAME = re.compile(r"(?:^|(?<=[\s?&;#(\[,'\"=]))([^\s=&#;?,()\[\]'\"]+)=", re.MULTILINE)
+# The same with a colon (`password: x`, `{pwd:x}`, `"pwd": "x"`; QA r1 on #808): a name, an
+# optional closing quote, then `:` not starting `//`, so `rtsp://` is no item.
+_COLON_NAME = re.compile(
+    r"(?:^|(?<=[\s?&;#(\[{,'\"=]))([^\s=&#;?,()\[\]{}'\":]+)[\"']?[ \t]*:(?!//)[ \t]*",
+    re.MULTILINE,
+)
+# A login written without a scheme (`admin:pw@192.0.2.5:554/live`): its password masked.
+# It starts only where a word does (after a space, a quote, a bracket, `,`, `;`, `=` or the
+# text's start), so a long run is read once, not from each of its characters.
+_BARE_LOGIN = re.compile(
+    r"(?<![^\s'\"()\[\]{}<>,;=])([^\s:@/'\"()\[\]{}<>,;=]+):([^\s@/'\"]+)@(?=[\w\[])"
+)
 # A value the URL pass already masked keeps its tail (`pwd=***&x=1`, `***/a.mp4`; pre-QA r15).
 _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 
@@ -140,10 +152,10 @@ _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 _NAME_TAIL = re.compile(r"[^\w-]")
 
 
-def _mask_items(text: str) -> str:
+def _mask_items(text: str, pattern: re.Pattern[str] = _ITEM_NAME) -> str:
     out: list[str] = []
     pos = 0
-    for m in _ITEM_NAME.finditer(text):
+    for m in pattern.finditer(text):
         if m.start() < pos or not _credential_term(m[1]):
             continue
         if _ALREADY_MASKED.match(text, m.end()):
@@ -205,7 +217,8 @@ def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
-    return _mask_items(_URL.sub(lambda m: _masked_query(m[0]), text))
+    text = _BARE_LOGIN.sub(r"\1:***@", _URL.sub(lambda m: _masked_query(m[0]), text))
+    return _mask_items(_mask_items(text), _COLON_NAME)
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
@@ -362,9 +375,16 @@ async def call(
         synology_error_response(operation, e)
 
 
+class Notes(list[str]):
+    """A tool's section notes, and why its later sections aren't asked once one got no
+    answer: carried as state, never read back from a note's text (QA r1 on #808)."""
+
+    skip: str | None = None
+
+
 async def optional(
     client: DsmClient,
-    notes: list[str],
+    notes: Notes,
     label: str,
     short: str,
     method: str,
@@ -377,8 +397,8 @@ async def optional(
     if api_name(short) not in client._api_cache:
         notes.append(f"{label}: not available in this Surveillance Station")
         return None
-    if any(n.endswith(_STALL_MARKS) for n in notes):
-        notes.append(f"{label}: not asked{_SKIPPED}")
+    if notes.skip:
+        notes.append(f"{label}: not asked ({notes.skip})")
         return None
     try:
         return await raw_call(client, short, method, params)
@@ -391,15 +411,20 @@ async def optional(
         else:
             # A proxy's 502/503/504 or its own page is how a proxy reports the same stall
             # (#282): nothing more is sent, as for no answer (pre-QA r8, as Storage).
-            stall = _STALLED if proxy_stall(e) else ""
-            notes.append(f"{label}: couldn't be read ({failure(e)}){stall}")
+            stall = proxy_stall(e)
+            if stall:
+                notes.skip = _NO_ANSWER
+            notes.append(f"{label}: couldn't be read ({failure(e)}){_STALLED if stall else ''}")
         return None
     except httpx.TransportError as e:
         # The error's type only, never its text.
         logger.debug("%s %s/%s got no answer: %r", label, short, method, e)
         if isinstance(e, NOT_SENT):
+            # The request never reached DSM: later notes say so, as Storage's (#661).
+            notes.skip = _UNREACHED
             notes.append(f"{label}: the NAS couldn't be reached ({type(e).__name__}){_STALLED}")
         else:
+            notes.skip = _NO_ANSWER
             notes.append(f"{label}: no answer ({type(e).__name__}){_STALLED}")
         return None
 
@@ -423,8 +448,8 @@ NOT_SENT = (
     httpx.LocalProtocolError,
 )
 _STALLED = "; later sections weren't asked"
-_SKIPPED = " (the NAS didn't answer an earlier section)"
-_STALL_MARKS = (_STALLED, _SKIPPED)
+_NO_ANSWER = "the NAS didn't answer an earlier section"
+_UNREACHED = "DSM couldn't be reached for an earlier request"
 
 
 def failure(e: SynologyError) -> str:
@@ -729,14 +754,14 @@ def kept(cam: dict[str, Any]) -> str:
     """'30 days', '10 GB', both, or 'no limit' (spec, list_cameras)."""
     parts = []
     if cam.get("enableRecordingKeepDays"):
-        parts.append(f"{cam.get('recordingKeepDays')} days")
+        parts.append(f"{value_text(cam.get('recordingKeepDays'))} days")
     if cam.get("enableRecordingKeepSize"):
-        parts.append(f"{cam.get('recordingKeepSize')} GB")
+        parts.append(f"{value_text(cam.get('recordingKeepSize'))} GB")
     return ", ".join(parts) or "no limit"
 
 
 def pre_post(cam: dict[str, Any]) -> str:
-    return f"{cam.get('preRecordTime', '—')} s / {cam.get('postRecordTime', '—')} s"
+    return f"{value_text(cam.get('preRecordTime'))} s / {value_text(cam.get('postRecordTime'))} s"
 
 
 # --- schedules ----------------------------------------------------------------------

@@ -1,8 +1,8 @@
 # Live testing a release candidate
 
 CI tests every module but Surveillance Station (which can't be installed there) against a
-virtual DSM of each supported version (see the [README](../README.md)). That shows DSM does what the code expects. It can't show what a
-model does with the tools: whether a description steers it to the right call, whether a
+virtual DSM of each supported version (see the [README](../README.md)). That shows DSM
+does what the code expects. It can't show what a model does with the tools: whether a description steers it to the right call, whether a
 reply says what happened, or whether a hint names something the model can act on. A live
 test answers that. One or more AI clients drive a release candidate against a real NAS,
 following a written plan, and report what each tool said.

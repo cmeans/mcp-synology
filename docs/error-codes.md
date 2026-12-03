@@ -872,4 +872,4 @@ Fix:
    (`video/TV/New show`) (#296). A `/volume1/...` real path gets the same 403:
    pass the path share-relative instead.
 
-**Surveillance Station's 400** (it couldn't carry out the request) is reported as `dsm_error`: check Surveillance Station on the NAS (its log, the camera's state), then retry.
+**Surveillance Station's 400** (it couldn't carry out the request) is reported as `dsm_error`: check Surveillance Station on the NAS (its log, the camera's state); it isn't marked retryable.

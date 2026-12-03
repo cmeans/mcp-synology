@@ -67,7 +67,6 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.SurveillanceStation.PTZ", min_version=6, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.License", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.SnapShot", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.SurveillanceStation.Alert", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Log", min_version=3, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.HomeMode", min_version=1, optional=True),
     ],

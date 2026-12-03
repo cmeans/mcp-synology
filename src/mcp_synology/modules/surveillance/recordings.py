@@ -103,15 +103,25 @@ async def list_recordings(
     if t_to is not None:
         params["toTime"] = t_to
     data = as_dict(await call(client, op, "Recording", "List", params))
-    recs = dicts(data.get("events"))
-    total, of = _total(data.get("total"), offset, recs, limit)
+    rows = dicts(data.get("events"))
+    total, of = _total(data.get("total"), offset, rows, limit)
+    # Several cameras' filter isn't captured (spec open item 4): a row for another camera is
+    # left out and counted, as the snapshot and log tools filter (QA r1 on #808).
+    recs = [r for r in rows if not ids or _camera_of(r) in (None, *ids)]
+    other = len(rows) - len(recs)
     filters = _filters(ids, t_from, t_to)
     if not recs:
         if total == 0:
             await _empty_check(client, op, ids)
             return f"No recordings{f' ({filters})' if filters else ''}."
+        if other:
+            return (
+                f"No recordings for {_cameras(ids)} at offset {offset}: the {other} "
+                f"Surveillance Station returned are for other cameras. Use "
+                f"offset={offset + len(rows)} for more."
+            )
         return f"No recordings at offset {offset}{f' (there are {total})' if of else ''}."
-    title = f"Recordings {offset + 1}–{offset + len(recs)}{of} (newest first)" + (
+    title = f"Recordings {offset + 1}–{offset + len(rows)}{of} (newest first)" + (
         f", {filters}" if filters else ""
     )
     table = format_table(
@@ -119,9 +129,20 @@ async def list_recordings(
         [_recording_row(r) for r in recs],
         title=title,
     )
-    if offset + len(recs) < total:
-        table += f"\n\nUse offset={offset + len(recs)} for more."
+    if other:
+        table += f"\n\n{other} of these rows were for other cameras and are left out."
+    if offset + len(rows) < total:
+        table += f"\n\nUse offset={offset + len(rows)} for more."
     return table
+
+
+def _camera_of(rec: dict[str, Any]) -> int | None:
+    cam = rec.get("cameraId")
+    return cam if isinstance(cam, int) and not isinstance(cam, bool) else None
+
+
+def _cameras(ids: list[int]) -> str:
+    return f"camera{'s' if len(ids) > 1 else ''} {', '.join(str(i) for i in ids)}"
 
 
 @masked

@@ -1429,6 +1429,95 @@ class TestRound27:
         assert errors[0] == errors[1]
 
 
+class TestQaRound1:
+    """QA round 1 on #808."""
+
+    @pytest.mark.parametrize(
+        ("desc", "hidden"),
+        [
+            ("Stream rtsp://10.0.0.9/live#pwd=hunter3 rejected", "hunter3"),
+            ("Camera login failed, password: hunter2", "hunter2"),
+            ("cfg {pwd:hunter2}", "hunter2"),
+            ("cfg api_key: ABC123", "ABC123"),
+            ('cfg {"pwd": "hunter2", "a": 1}', "hunter2"),
+            ("Stream admin:hunter2@10.0.0.5:554/live", "hunter2"),
+        ],
+    )
+    async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
+        text, _ = await run(list_surveillance_logs, setup=TestRound21._logs([desc, "kept entry"]))
+        assert hidden not in text
+        assert "kept entry" in text
+
+    def test_ordinary_colons_stay(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        for text in ("at 10:30 ok", "rtsp://192.0.2.5:554/live", "Name: Camera 1", "a b:c@"):
+            assert mask_reply(text) == text
+
+    async def test_after_an_unreached_section_later_notes_say_so(self) -> None:
+        def stall(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, _refused)
+
+        text, replay = await run(get_camera, camera_id=3, setup=stall)
+        assert "PTZ presets: not asked (DSM couldn't be reached for an earlier request)" in text
+        assert "didn't answer" not in text
+        assert replay.calls("PTZ", "ListPreset") == []
+
+    async def test_null_fields_show_as_a_dash(self) -> None:
+        def info(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            reply["data"]["cameraNumber"] = None
+            reply["data"]["maxCameraSupport"] = None
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=info)
+        assert "None" not in text
+        assert "— added, up to — on this NAS" in text
+
+    def test_null_keep_and_pre_post(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import kept, pre_post
+
+        cam = {"enableRecordingKeepDays": True, "recordingKeepDays": None}
+        assert kept(cam) == "— days"
+        assert pre_post({"preRecordTime": None}) == "— s / — s"
+
+    @pytest.mark.parametrize(
+        "key", ["authorization", "cookie", "sessionId", "pw", "passw", "auth_code", "secure_code"]
+    )
+    def test_more_secret_field_names(self, key: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import is_secret
+
+        assert is_secret(key)
+
+    async def test_a_recording_for_another_camera_is_left_out(self) -> None:
+        def answer(replay: Replay) -> None:
+            rows = captured(
+                "admin",
+                f'{SS}.Recording.List.v5:{{"cameraIds": "4", "fromTime": 1796185000, '
+                '"limit": 50, "offset": 0, "toTime": 1796185200}',
+            )["data"]["events"]
+            other = {**rows[0], "cameraId": 9, "camera_name": "Other cam"}
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"},
+                ok({"events": [*rows, other], "total": len(rows) + 1}),
+            )
+
+        text, _ = await run(list_recordings, camera_ids=[4], setup=answer)
+        assert "Other cam" not in text
+        assert "1 of these rows were for other cameras and are left out." in text
+
+    def test_required_versions_match_the_pins(self) -> None:
+        import mcp_synology.modules.surveillance as module
+        from mcp_synology.modules.surveillance.helpers import VERSIONS
+
+        pins: dict[str, int] = {}
+        for (short, _), version in VERSIONS.items():
+            pins[f"{SS}.{short}"] = max(pins.get(f"{SS}.{short}", 0), version)
+        required = {r.api_name: r.min_version for r in module.MODULE_INFO.required_apis}
+        assert required == pins
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

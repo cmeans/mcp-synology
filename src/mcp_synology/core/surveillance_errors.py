@@ -33,7 +33,7 @@ SURVEILLANCE_ERROR_CODES: dict[int, tuple[ErrorCode, str, str]] = {
     400: (
         ErrorCode.DSM_ERROR,
         "Surveillance Station couldn't carry out the request",
-        "Check Surveillance Station on the NAS (its log, the camera's state), then retry.",
+        "Check Surveillance Station on the NAS (its log, the camera's state).",
     ),
     401: (
         ErrorCode.INVALID_PARAMETER,
