@@ -351,7 +351,8 @@ class TestRound7:
         text, replay = await run(get_camera, camera_id=3, setup=stall)
         f = flat(text)
         assert "Name: Camera 1" in f or "Camera 3 (Camera 1)" in text  # the camera's own data
-        assert "no answer (ReadTimeout); later sections weren't asked" in text
+        assert "no answer (ReadTimeout)" in text
+        assert "later sections" not in text
         assert "PTZ presets: not asked (the NAS didn't answer an earlier request)" in text
         assert replay.calls("PTZ", "ListPreset") == []
 
@@ -502,7 +503,8 @@ class TestRound8:
             replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, 504)
 
         text, replay = await run(get_camera, camera_id=3, setup=proxy)
-        assert "couldn't be read (HTTP 504); later sections weren't asked" in text
+        assert "couldn't be read (HTTP 504)" in text
+        assert "later sections" not in text
         assert replay.calls("PTZ", "ListPreset") == []
 
     async def test_a_non_dsm_reply_in_a_section(self) -> None:
@@ -625,7 +627,8 @@ class TestRound9:
             replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, 503)
 
         text, replay = await run(get_camera, camera_id=3, setup=proxy)
-        assert "couldn't be read (HTTP 503); later sections weren't asked" in text
+        assert "couldn't be read (HTTP 503)" in text
+        assert "later sections" not in text
         assert replay.calls("PTZ", "ListPreset") == []
 
     async def test_the_license_rows_are_shown_without_their_key(self) -> None:
@@ -1697,6 +1700,19 @@ class TestQaRound1:
         assert not _matches(entry, None, set(), secret)
         assert _matches({"user_name": "admin", "desc": desc}, None, set(), secret)
 
+    @pytest.mark.parametrize(
+        "name", ["pin", "pass", "pw", "auth", "sid", "did", "otp_code", "device_id"]
+    )
+    @pytest.mark.parametrize("sep", ["=", ": "])
+    @pytest.mark.parametrize("brk", ["\n", "\r\n", "\u2028", "\x0c", "\u202e", "\x0b"])
+    def test_an_exact_name_on_a_new_line_is_masked(self, name: str, sep: str, brk: str) -> None:
+        from mcp_synology.core.formatting import escape_controls
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        # As DSM's text reaches the module: core has written the break as an escape.
+        text = escape_controls(f"Settings changed{brk}{name}{sep}hunter2")
+        assert "hunter2" not in mask_reply(text)
+
     def test_a_log_keyword_matches_only_what_the_row_shows(self) -> None:
         from mcp_synology.modules.surveillance.logs import _matches
 
@@ -2043,3 +2059,17 @@ class TestResolveCameras:
         error, _ = await run_error(resolve, ids=[99, 99, 98])
         assert error["code"] == "not_found"
         assert "no camera with id 99, 98 in" in error["message"]
+
+    async def test_a_camera_id_sent_as_text_matches(self) -> None:
+        # Captures send ints; a Surveillance Station sending `"4"` still matches (QA r2 on #808).
+        def as_text(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["id"] = str(cam["id"])
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        async def resolve(client: DsmClient, ids: list[Any]) -> Any:
+            return await resolve_cameras(client, "Op", "camera_ids", ids)
+
+        cams, _ = await run(resolve, ids=[4, 3], setup=as_text)
+        assert [c["id"] for c in cams] == ["4", "3"]

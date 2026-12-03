@@ -211,8 +211,8 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     ]
     pairs += schedule_pairs("Recording schedule", cam.get("recordSchedule"), RECORD_TYPES)
     if detail is not None:
-        info = next((c for c in dicts(as_dict(detail).get("cameras")) if c.get("id") == camera_id),
-                    {})  # fmt: skip
+        rows = dicts(as_dict(detail).get("cameras"))
+        info = next((c for c in rows if str(c.get("id")) == str(camera_id)), {})
         privs = ", ".join(f"{k}: {value_text(info[k])}" for k in _PRIV_KEYS if k in info)
         pairs.append(("Your access", privs or "—"))
     if motion is not None:

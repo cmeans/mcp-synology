@@ -189,7 +189,8 @@ modules:
   # surveillance:
   #   enabled: true   # READ tools only; most need a Surveillance Station privilege profile
   #   settings:
-  #     allowed_local_paths:   # where get_camera_image may save; adds to the list below
+  #     allowed_local_paths:   # where get_camera_image may save; added to the top-level
+  #                            # allowed_local_paths when that's set, else replaces Downloads
   #       - ~/Pictures
 
 # ─── Local folders ───────────────────────────────────────────────

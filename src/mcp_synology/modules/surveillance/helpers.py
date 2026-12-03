@@ -178,6 +178,10 @@ _ALREADY_MASKED = re.compile(r"\*\*\*(?=[\s&;#/,)\]]|$)", re.MULTILINE)
 
 
 _NAME_TAIL = re.compile(r"[^\w-]")
+# How core writes a control character in NAS text (`formatting.escape_controls`, #604): a line
+# break reaches the module as the two characters `\n`, so `a<LF>pin=1` arrives as `a\npin=1`.
+# Each counts as a break between words, not as part of the name (QA round 2 on #808).
+_CORE_ESCAPE = re.compile(r"\\(?:n|r|x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})")
 
 
 def _mask_items(text: str, pattern: re.Pattern[str] = _ITEM_NAME) -> str:
@@ -212,7 +216,7 @@ def _credential_term(name: str) -> bool:
     # A name after a character outside the item boundaries (`{pin=`, `<pass=`, `“pin=`,
     # `user:pass=`) is read by its last word too (pre-QA r23).
     # Decoded first, so an encoded separator splits too (`x%2Epin=`, pre-QA r24).
-    decoded = unquote(name)
+    decoded = _CORE_ESCAPE.sub(" ", unquote(name))
     last = _NAME_TAIL.split(decoded)[-1]
     return last != decoded and _fold(last) in SECRET_NAMES
 
@@ -468,7 +472,7 @@ async def optional(
             stall = proxy_stall(e)
             if stall:
                 notes.skip = _NO_ANSWER
-            notes.append(f"{label}: couldn't be read ({failure(e)}){_STALLED if stall else ''}")
+            notes.append(f"{label}: couldn't be read ({failure(e)})")
         return None
     except httpx.TransportError as e:
         # The error's type only, never its text.
@@ -476,10 +480,10 @@ async def optional(
         if isinstance(e, NOT_SENT):
             # The request never reached DSM: later notes say so, as Storage's (#661).
             notes.skip = _UNREACHED
-            notes.append(f"{label}: the NAS couldn't be reached ({type(e).__name__}){_STALLED}")
+            notes.append(f"{label}: the NAS couldn't be reached ({type(e).__name__})")
         else:
             notes.skip = _NO_ANSWER
-            notes.append(f"{label}: no answer ({type(e).__name__}){_STALLED}")
+            notes.append(f"{label}: no answer ({type(e).__name__})")
         return None
 
 
@@ -501,7 +505,8 @@ NOT_SENT = (
     httpx.UnsupportedProtocol,
     httpx.LocalProtocolError,
 )
-_STALLED = "; later sections weren't asked"
+# A later section's own note says it wasn't asked and why; a stalled one doesn't claim a later
+# section exists, since the last one has none (QA round 2 on #808).
 _NO_ANSWER = "the NAS didn't answer an earlier request"
 _UNREACHED = "the NAS couldn't be reached for an earlier request"
 
@@ -571,8 +576,9 @@ async def resolve_cameras(
     for value in ids:
         check_camera_id(operation, param, value)
     cams = await cameras_or_refuse(client, operation)
-    by_id = {c.get("id"): c for c in cams}
-    unknown = [i for i in dict.fromkeys(ids) if i not in by_id]
+    # By the id's text: a Surveillance Station sending `"4"` matches 4 (QA round 2 on #808).
+    by_id = {str(c.get("id")): c for c in cams}
+    unknown = [i for i in dict.fromkeys(ids) if str(i) not in by_id]
     if unknown:
         valid = [str(c.get("id")) for c in cams]
         shown = ", ".join(camera_label(c) for c in cams) if cams else "none"
@@ -587,7 +593,7 @@ async def resolve_cameras(
             valid=valid,
             suggestion="Use an id from list_cameras.",
         )
-    return [by_id[i] for i in dict.fromkeys(ids)]
+    return [by_id[str(i)] for i in dict.fromkeys(ids)]
 
 
 def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:
