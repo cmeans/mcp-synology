@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from typing import TYPE_CHECKING
 
@@ -227,6 +228,23 @@ class TestGetCameraImage:
         assert error["code"] == "invalid_parameter"
         assert error["param"] == "quality"
         assert replay.seen == []
+
+    @pytest.mark.parametrize(
+        ("errno_", "code"), [(errno.ENOSPC, "disk_full"), (errno.EACCES, "filesystem_error")]
+    )
+    async def test_a_local_write_error_isnt_retryable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, errno_: int, code: str
+    ) -> None:
+        """pre-QA r1 (PR B): disk_full was retryable with no advice, unlike download_file."""
+
+        async def fail(*_: object, **__: object) -> int:
+            raise OSError(errno_, os.strerror(errno_))
+
+        monkeypatch.setattr("mcp_synology.core.client.DsmClient.download_binary", fail)
+        error, _ = await run_error(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
+        assert error["code"] == code
+        assert error["retryable"] is False
+        assert error["suggestion"]
 
     async def test_never_replaces_a_file_unasked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

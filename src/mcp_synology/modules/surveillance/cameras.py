@@ -335,18 +335,25 @@ async def get_camera_image(
             f"{op} failed: a file with the image's name appeared while saving, written by "
             f"something else: {shown_local(dest)}",
             retryable=True,
+            suggestion="Call again with overwrite=true to replace it, or choose another folder.",
         )
     except SynologyError as e:
         if e.code == 105:
             await refuse_permission(client, op)
         synology_error_response(op, e)
     except OSError as e:
+        # As download_file: disk_full isn't retryable until space is freed (#490).
         full = e.errno == errno.ENOSPC
         error_response(
             ErrorCode.DISK_FULL if full else ErrorCode.FILESYSTEM_ERROR,
             f"{op} failed: couldn't write {shown_local_beside(dest, ' (')} "
             f"({'no space left on the local disk' if full else e.strerror or type(e).__name__})",
-            retryable=full,
+            retryable=False,
+            suggestion=(
+                "Free space on the local disk or choose a different destination."
+                if full
+                else "Check that the folder exists and is writable, or choose another one."
+            ),
         )
     logger.debug("Saved camera %s's image to %s", camera_id, dest)
     note = " (replaced the file that was there)" if replaced else ""
