@@ -159,7 +159,7 @@ class TestLiveState:
         from mcp_synology.modules.surveillance.helpers import utc
 
         assert utc(10**12 * 1000) == str(10**12 * 1000)
-        assert utc(1796185250) == "2026-12-02 04:20:50"
+        assert utc(1796185250) == "2026-12-02 04:20:50 UTC"
         assert live_state(None, 4) is None
 
 
@@ -253,6 +253,29 @@ class TestGetCameraImage:
         assert error["code"] == code
         assert error["retryable"] is False
         assert error["suggestion"]
+
+    async def test_the_save_never_replaces_unasked(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """download_binary is told not to replace a file that appears during the save."""
+        seen: list[bool] = []
+
+        async def save(*_: object, overwrite: bool = False, **__: object) -> int:
+            seen.append(overwrite)
+            return 3
+
+        monkeypatch.setattr("mcp_synology.core.client.DsmClient.download_binary", save)
+        await run(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
+        await run(get_camera_image, camera_id=4, overwrite=True, allowed_roots=[tmp_path])
+        assert seen == [False, True]
+
+    def test_kept_names_its_units(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import kept
+
+        both = {"enableRecordingKeepDays": True, "recordingKeepDays": 30,
+                "enableRecordingKeepSize": True, "recordingKeepSize": 10}  # fmt: skip
+        assert kept(both) == "30 days, 10 GB"
+        assert kept({}) == "no limit"
 
     def test_file_stamp_has_no_colons(self) -> None:
         """Windows refuses a colon in a file name (pre-QA r1 on the module PR)."""

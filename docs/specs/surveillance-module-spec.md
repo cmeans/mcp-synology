@@ -285,8 +285,8 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 
 ```
 Recordings 2–2 of 2 (newest first), camera 4
-  ID      Camera     Start (UTC)           End (UTC)             Length   Size       Resolution  State
-  128767  Camera 2   2026-12-02 04:17:59   2026-12-02 04:19:49   1m 50s   192.0 MiB  1280×720    done
+  ID      Camera     Start                     End                       Length   Size       Resolution  State
+  128767  Camera 2   2026-12-02 04:17:59 UTC   2026-12-02 04:19:49 UTC   1m 50s   192.0 MiB  1280×720    done
 ```
 
 Illustrative: recording 128767's real values (`startTime` 1796185079, `stopTime` 1796185189, `event_size_bytes` 201,326,592, 1280×720, `is_complete` true), the camera renamed. State is `recording` while `recording` is true (`is_complete` false), else `done`. A recording still running shows `—` as its end, and its length up to `stopTime`: its `stopTime` is the last time written so far, not an end (verified: recording 128768's grew from 1796185357 to 1796185907 across three captures while `recording` stayed true). v5 rows have no `locked` field (v6 has one); `archived` and `status_flags` may carry it (inferred, not captured with a locked recording), so lock state isn't shown until a capture settles it (open item 4).

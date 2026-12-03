@@ -19,15 +19,30 @@ class TestListRecordings:
         text, replay = await run(list_recordings, camera_ids=[4], limit=1, offset=1)
         f = flat(text)
         assert text.startswith("Recordings 2–2 of 5 (newest first), camera 4")
-        assert "128772 Camera 2 2026-12-02 05:20:50 2026-12-02 05:50:50 30m 0s" in f
+        assert "128772 Camera 2 2026-12-02 05:20:50 UTC 2026-12-02 05:50:50 UTC 30m 0s" in f
         assert "1280×720 done" in f
         assert text.rstrip().endswith("Use offset=2 for more.")
         assert [q["version"] for q in replay.calls("Recording", "List")] == ["5"]
 
+    async def test_an_incomplete_recording_is_still_recording(self) -> None:
+        """`is_complete` false alone marks one still running (pre-QA r2: untested)."""
+
+        def answer(replay: Replay) -> None:
+            rec = {"id": 1, "camera_name": "Camera 2", "startTime": 1796185250,
+                   "stopTime": 1796185300, "recording": False, "is_complete": False}  # fmt: skip
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": [rec], "total": 1})
+            )
+
+        text, _ = await run(list_recordings, setup=answer)
+        f = flat(text)
+        assert "50s so far" in f
+        assert f.endswith("recording")
+
     async def test_still_recording(self) -> None:
         text, _ = await run(list_recordings, limit=5)
         f = flat(text)
-        assert "128768 Camera 2 2026-12-02 04:20:50 — 1m 47s so far" in f
+        assert "128768 Camera 2 2026-12-02 04:20:50 UTC — 1m 47s so far" in f
         assert "recording" in f
 
     async def test_time_range_is_sent_as_utc_epochs(self) -> None:
@@ -107,6 +122,15 @@ class TestListCameraSnapshots:
 
         _, replay = await run(list_camera_snapshots, camera_id=4, setup=answer)
         assert replay.calls("SnapShot", "List")[0]["camId"] == "4"
+
+    async def test_offset_is_sent_as_start(self) -> None:
+        def answer(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": [], "total": 9}))
+
+        text, replay = await run(list_camera_snapshots, offset=7, limit=2, setup=answer)
+        (query,) = replay.calls("SnapShot", "List")
+        assert (query["start"], query["limit"]) == ("7", "2")
+        assert text == "No saved snapshots at offset 7 (there are 9)."
 
     async def test_time_range_is_sent_as_utc_epochs(self) -> None:
         """pre-QA r1 on the module PR: dropping `from`/`to` passed every test."""

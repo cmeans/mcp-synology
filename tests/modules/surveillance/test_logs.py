@@ -128,6 +128,52 @@ async def test_the_read_bound_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(replay.calls("Log", "List")) == 3
 
 
+async def test_the_last_read_stops_at_the_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page never reads past MAX_READ (pre-QA r2: a full last page read 5,499)."""
+    monkeypatch.setattr(logs, "MAX_READ", 25)
+    monkeypatch.setattr(logs, "PAGE", 10)
+    text, replay = await run(list_surveillance_logs, keyword="nothing matches", setup=log_of(100))
+    assert [q["limit"] for q in replay.calls("Log", "List")] == ["10", "10", "5"]
+    assert "Read 25 entries from offset 0 of 100" in text
+
+
+async def test_reading_to_the_end_offers_no_next_page() -> None:
+    text, _ = await run(list_surveillance_logs, keyword="nothing matches", setup=log_of(20))
+    assert "Next page" not in text
+    assert "Read 20 entries from offset 0 of 20." in text
+
+
+async def test_an_offset_past_the_end_says_so() -> None:
+    text, _ = await run(list_surveillance_logs, offset=500, setup=log_of(1))
+    assert text == "No log entries at offset 500 (there are 1)."
+
+
+async def test_one_entry_is_singular() -> None:
+    text, _ = await run(list_surveillance_logs, keyword="Sign-in", setup=log_of(1))
+    assert "Read 1 entry from offset 0 of 1." in text
+
+
+async def test_a_time_range_leaves_out_entries_it_cant_place() -> None:
+    """An entry whose time isn't DSM's usual layout can't be placed in a range: it's left
+    out and counted, never listed under the range (pre-QA r2 on the module PR)."""
+
+    def answer(replay: Replay) -> None:
+        entries = [entry(0), entry(1, time="12/01/2026 21:59:00"), entry(2, time=1796185300)]
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": entries, "total": 3}))
+
+    text, _ = await run(
+        list_surveillance_logs, start="2026/12/01 21:00:00", end="2026/12/01 23:00:00",
+        setup=answer,
+    )  # fmt: skip
+    assert "(0)" in text
+    assert "(1)" not in text and "(2)" not in text
+    assert "Left out 2 entries whose time this tool couldn't read" in text
+    # Without a range, every entry is listed as DSM wrote it.
+    text, _ = await run(list_surveillance_logs, setup=answer)
+    assert "(1)" in text and "(2)" in text
+    assert "Left out" not in text
+
+
 async def test_a_zone_is_refused() -> None:
     error, replay = await run_error(list_surveillance_logs, start="2026-12-01T22:00Z")
     assert error["code"] == "invalid_parameter"

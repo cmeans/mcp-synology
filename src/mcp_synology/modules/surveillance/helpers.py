@@ -380,10 +380,11 @@ def check_order(operation: str, start: object, end: object) -> None:
 
 
 def utc(epoch: object) -> str:
-    """UTC epoch seconds as '2026-12-02 04:17:59'; anything else is '—'."""
+    """UTC epoch seconds as '2026-12-02 04:17:59 UTC', the zone on every time: an unlabeled
+    UTC time reads as local time (#137, as ``format_timestamp``); anything else is '—'."""
     if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) and epoch > 0:
         try:
-            return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
+            return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
         except (ValueError, OverflowError, OSError):
             return str(epoch)  # not seconds (a millisecond value, say): shown as sent
     return "—"

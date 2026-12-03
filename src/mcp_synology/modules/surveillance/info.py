@@ -111,7 +111,7 @@ def _all_or_list(value: object) -> str:
 
 def _epoch_or_unset(value: object) -> str:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-        return f"{utc(value)} UTC"
+        return utc(value)
     return "not set"
 
 
@@ -137,7 +137,7 @@ async def get_home_mode(client: DsmClient) -> str:
     pairs.append(("Schedule", _on_off(sched_on)))
     if sched_on:
         pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
-        pairs.append(("  Next switch", "none" if nxt in (-1, None) else f"{utc(nxt)} UTC"))
+        pairs.append(("  Next switch", "none" if nxt in (-1, None) else utc(nxt)))
     for which in ("enable", "disable"):
         if f"onetime_{which}_on" in home:
             pairs.append(
@@ -181,6 +181,6 @@ async def get_home_mode(client: DsmClient) -> str:
     updated = home.get("last_update_time")
     if isinstance(updated, int) and not isinstance(updated, bool) and updated > 0:
         # Microseconds (verified: 1793638804474778).
-        pairs.append(("Last changed", f"{utc(updated / 1_000_000)} UTC"))
+        pairs.append(("Last changed", utc(updated / 1_000_000)))
     pairs.extend(other_fields(home, _HOME_KNOWN))
     return format_key_value(pairs, title="Home Mode")

@@ -96,6 +96,7 @@ async def list_surveillance_logs(
     found: list[dict[str, Any]] = []
     position, read, total = offset, 0, None
     reached_start = bounded = False
+    untimed = 0  # entries a time range can't place: left out and counted (pre-QA r2)
     while len(found) < limit:
         if read >= MAX_READ:
             bounded = True
@@ -111,6 +112,9 @@ async def list_surveillance_logs(
             position += 1
             read += 1
             when = _entry_time(entry)
+            if when is None and (t_from is not None or t_to is not None):
+                untimed += 1
+                continue
             if when is not None and t_from is not None and when < t_from:
                 reached_start = True
                 break
@@ -154,9 +158,16 @@ async def list_surveillance_logs(
                 title=title + (f", {shown}" if shown else ""),
             )
         )
+    elif read == 0 and total is not None and offset >= total:
+        lines.append(f"No log entries at offset {offset} (there are {total:,}).")
     else:
         lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")
-    read_note = f"Read {read:,} entries from offset {offset}" + (
+    if untimed:
+        lines.append(
+            f"Left out {untimed:,} {'entry' if untimed == 1 else 'entries'} whose time this "
+            "tool couldn't read, so it can't tell whether they're in the time range."
+        )
+    read_note = f"Read {read:,} {'entry' if read == 1 else 'entries'} from offset {offset}" + (
         f" of {total:,}" if total is not None else ""
     )
     if bounded:

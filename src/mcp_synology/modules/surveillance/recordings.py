@@ -30,9 +30,9 @@ def _filters(camera_ids: list[int], start: int | None, end: int | None) -> str:
         parts.append(f"camera{'s' if len(camera_ids) > 1 else ''} "
                      + ", ".join(str(i) for i in camera_ids))  # fmt: skip
     if start is not None:
-        parts.append(f"from {utc(start)} UTC")
+        parts.append(f"from {utc(start)}")
     if end is not None:
-        parts.append(f"to {utc(end)} UTC")
+        parts.append(f"to {utc(end)}")
     return ", ".join(parts)
 
 
@@ -98,7 +98,7 @@ async def list_recordings(
         f", {filters}" if filters else ""
     )
     table = format_table(
-        ["ID", "Camera", "Start (UTC)", "End (UTC)", "Length", "Size", "Resolution", "State"],
+        ["ID", "Camera", "Start", "End", "Length", "Size", "Resolution", "State"],
         [_recording_row(r) for r in recs],
         title=title,
     )
@@ -157,7 +157,7 @@ async def list_camera_snapshots(
         f", {filters}" if filters else ""
     )
     table = format_table(
-        ["ID", "Camera", "Taken (UTC)", "Size", "Resolution", "Locked", "File"], rows, title=title
+        ["ID", "Camera", "Taken", "Size", "Resolution", "Locked", "File"], rows, title=title
     )
     if offset + len(snaps) < total:
         table += f"\n\nUse offset={offset + len(snaps)} for more."
