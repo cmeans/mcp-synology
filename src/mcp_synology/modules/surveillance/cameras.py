@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import logging
 import os
@@ -375,6 +376,17 @@ async def get_camera_image(
                 if full
                 else "Check that the folder exists and is writable, or choose another one."
             ),
+        )
+    if not written:
+        # Not captured; an empty image isn't one (pre-QA r15).
+        with contextlib.suppress(OSError):
+            os.remove(dest)
+        error_response(
+            ErrorCode.UNAVAILABLE,
+            f"{op} failed: Surveillance Station sent no image for camera {camera_id}; "
+            "nothing was saved.",
+            retryable=True,
+            suggestion="Check that the camera is connected (get_camera), then retry.",
         )
     logger.debug("Saved camera %s's image to %s", camera_id, dest)
     note = " (replaced the file that was there)" if replaced else ""

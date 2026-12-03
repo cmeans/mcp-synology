@@ -937,7 +937,8 @@ class TestRound14:
     @pytest.mark.parametrize(
         ("value", "shown"),
         [
-            ("/rec/Gate&sid=4/a.mp4", "/rec/Gate&sid=4/a.mp4"),
+            ("/rec/Gate&sid=4/a.mp4", "/rec/Gate&sid=***/a.mp4"),
+            ("/v.cgi;_sid=S4", "/v.cgi;_sid=***"),
             ("/rec/Gate;token=4/a.mp4", "/rec/Gate;token=***/a.mp4"),
             ("/v.cgi?_sid=S1&otp_code=1&device_id=2", None),
             ("rtsp://u:S2@cam/live?pwd=S3 then more", None),
@@ -952,6 +953,45 @@ class TestRound14:
         else:
             assert not any(s in result for s in ("S1", "S2", "S3", "otp_code=1", "device_id=2"))
             assert result.startswith(("/v.cgi?", "rtsp://"))
+
+
+class TestRound15:
+    """Pre-QA round 15 on the module PR."""
+
+    async def test_a_path_keeps_its_tail_in_the_reply(self) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["snapshotPath"] = "/rec/Gate;token=S5/a.mp4"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "S5" not in text
+        assert "/rec/Gate;token=***/a.mp4" in text
+
+    @pytest.mark.parametrize(("value", "shown"), [("1796185079", "1796185079"), (0, "1970")])
+    async def test_a_next_switch_that_isnt_a_number(self, value: object, shown: str) -> None:
+        def home(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"]["mode_schedule_on"] = True
+            reply["data"]["mode_schedule_next_time"] = value
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=home)
+        line = next(x for x in text.splitlines() if "Next switch" in x)
+        assert shown in line or line.rstrip().endswith("—")
+
+    async def test_an_empty_image_isnt_saved(self, tmp_path: Path) -> None:
+        def empty(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, b"")
+
+        error, _ = await run_error(
+            get_camera_image, camera_id=4, dest_folder=str(tmp_path), setup=empty,
+            allowed_roots=[tmp_path],
+        )  # fmt: skip
+        assert error["code"] == "unavailable"
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestErrors:

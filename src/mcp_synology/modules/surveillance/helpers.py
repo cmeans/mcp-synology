@@ -109,7 +109,9 @@ SECRET_KEYS = (
     "password", "passwd", "pwd", "psw", "token", "secret", "campath", "credential",
     "passphrase", "passcode", "pincode", "psk",
 )  # fmt: skip
-SECRET_NAMES = {"pass", "pin", "auth"}
+# Exact names: `sid`, `did`, `otp_code`, `device_id` are DSM's own session and login
+# items (core redaction masks them in a query; here before a `?` too, pre-QA r15).
+SECRET_NAMES = {"pass", "pin", "auth", "sid", "did", "otpcode", "deviceid"}
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
 _QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;\s]*)")
@@ -147,9 +149,9 @@ def _masked_query(text: str) -> str:
     (``is_secret``), then the core redaction's own forms (userinfo, its key list).
 
     Before the first ``?``, an item's value stops at ``/`` and whitespace, so the rest of a
-    path or sentence is still shown, and the core pass is names mode; from the ``?`` on it's
-    a query, and full mode masks ``sid``, ``otp_code`` and the rest without a ``://`` (pre-QA
-    r13, r14)."""
+    path is still shown (a URL's core names-mode pass may still take the rest of its path),
+    and the core pass is names mode; from the ``?`` on it's a query, and full mode masks
+    ``sid``, ``otp_code`` and the rest without a ``://`` (pre-QA r13, r14, r15)."""
 
     def mask(m: re.Match[str]) -> str:
         return f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0]
@@ -167,7 +169,10 @@ def mask_reply(text: str) -> str:
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
     return _REPLY_ITEM.sub(
-        lambda m: f"{m[1]}{m[2]}=***" if _credential_term(m[2]) and m[3] != "***" else m[0],
+        # A value already masked (`***`, `***/a.mp4`) keeps its tail (pre-QA r15).
+        lambda m: (
+            m[0] if m[3].startswith("***") or not _credential_term(m[2]) else f"{m[1]}{m[2]}=***"
+        ),
         text,
     )
 

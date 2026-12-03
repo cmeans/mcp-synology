@@ -114,6 +114,15 @@ def _epoch_or_unset(value: object) -> str:
     return "not set"
 
 
+def _next_switch(value: object) -> str:
+    """Only 0 and -1 are captured: a number is a time, any other value shown as sent (r15)."""
+    if value in (-1, None):
+        return "none"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return utc(epoch_seconds(value))
+    return value_text(value)
+
+
 def _one_time(on: object, at: object) -> str:
     """A one-time switch: ``not set`` with no time, else whether it's on and when."""
     when = _epoch_or_unset(at)
@@ -148,7 +157,7 @@ async def get_home_mode(client: DsmClient) -> str:
     pairs.append(("Schedule", _on_off(sched_on)))
     if sched_on:
         pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
-        pairs.append(("  Next switch", "none" if nxt in (-1, None) else utc(epoch_seconds(nxt))))
+        pairs.append(("  Next switch", _next_switch(nxt)))
     for which in ("enable", "disable"):
         if f"onetime_{which}_on" in home:
             pairs.append(
