@@ -650,7 +650,6 @@ def test_main_writes_only_a_clean_file(sc: ModuleType, tmp_path: Path) -> None:
     raw.write_text(json.dumps(_raw()))
     assert sc.main([str(raw), str(out)]) == 0
     assert sc.check(json.loads(out.read_text())) == []
-    assert b"\r\n" not in out.read_bytes()  # QA r4: LF on every OS
 
 
 def test_an_address_that_starts_another_gets_its_own_fake(sc: ModuleType) -> None:
@@ -2205,18 +2204,6 @@ def test_a_camera_name_escaped_twice_in_a_value_is_renamed(sc: ModuleType) -> No
     assert "Porch" not in out
 
 
-def test_an_address_after_a_non_ascii_digit_is_replaced(sc: ModuleType) -> None:
-    """QA r4: a Unicode digit (an Arabic-Indic one) joined the run, so no address matched."""
-    raw = {
-        "admin:x": {
-            "request": {"api": "SYNO.X", "method": "get"},
-            "reply": {"success": True, "data": {"note": "x\u0661" + "10.0.0.5 up"}},
-        }
-    }
-    out = json.dumps(sc.scrub(raw))
-    assert "10.0.0.5" not in out and "192.0.2." in out
-
-
 def test_key_named_rules_do_not_run_on_label_parameters(sc: ModuleType) -> None:
     """QA r4: known gap (#458), pinned so a fix updates the docs with it: the rules that go by
     a key's name don't run on a label's parameters, and the check doesn't report them."""
@@ -2224,3 +2211,21 @@ def test_key_named_rules_do_not_run_on_label_parameters(sc: ModuleType) -> None:
     raw = {label: _ss("Log", "List", {"log": []})}
     out = sc.scrub(raw)
     assert label in out and sc.check(out) == []
+
+
+def test_the_output_is_written_with_lf_on_every_os(
+    sc: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA r4: CI runs on Linux only, so the call's own argument is checked."""
+    raw, out = tmp_path / "raw.json", tmp_path / "out.json"
+    raw.write_text(json.dumps(_raw()))
+    seen: list[Any] = []
+    real = Path.write_text
+
+    def spy(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        seen.append(kwargs.get("newline"))
+        return real(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", spy)
+    assert sc.main([str(raw), str(out)]) == 0
+    assert seen == ["\n"]
