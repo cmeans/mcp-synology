@@ -112,7 +112,9 @@ SECRET_KEYS = (
 SECRET_NAMES = {"pass", "pin", "auth"}
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
-_QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;]*)")
+_QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;\s]*)")
+# An item in a path, before any `?`: its value ends at a `/` or whitespace (pre-QA r14).
+_PATH_ITEM = re.compile(r"([&;])([^=&#;?/\s]+)=([^&#;/\s]*)")
 # Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
 # r10: `Front door; hotkey=F1` isn't one).
 _QUERY_START = re.compile(r"\?[^=&#;?]+=")
@@ -141,12 +143,22 @@ def is_secret(key: str) -> bool:
 
 
 def _masked_query(text: str) -> str:
-    """``/video.cgi?user=admin&pwd=***``: each query item whose name is a credential's
-    (``is_secret``), then the core redaction's own forms (userinfo, its key list)."""
-    masked = _QUERY_ITEM.sub(lambda m: f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0], text)
-    # Full mode: this runs only on path or query text (a field's, or a URL `_URL` found),
-    # where `sid`, `otp_code` and the rest are credentials, with or without `://` (r13).
-    return redact_secrets(masked)
+    """``/video.cgi?user=admin&pwd=***``: each item whose name is a credential's
+    (``is_secret``), then the core redaction's own forms (userinfo, its key list).
+
+    Before the first ``?``, an item's value stops at ``/`` and whitespace, so the rest of a
+    path or sentence is still shown, and the core pass is names mode; from the ``?`` on it's
+    a query, and full mode masks ``sid``, ``otp_code`` and the rest without a ``://`` (pre-QA
+    r13, r14)."""
+
+    def mask(m: re.Match[str]) -> str:
+        return f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0]
+
+    head, sep, query = text.partition("?")
+    head = redact_secrets(_PATH_ITEM.sub(mask, head), names=True)
+    if not sep:
+        return head
+    return head + redact_secrets(_QUERY_ITEM.sub(mask, sep + query))
 
 
 def mask_reply(text: str) -> str:

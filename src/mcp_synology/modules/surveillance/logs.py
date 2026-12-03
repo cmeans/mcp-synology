@@ -26,6 +26,7 @@ from mcp_synology.modules.surveillance.helpers import (
     check_range,
     dicts,
     failure,
+    mask_reply,
     masked,
     parse_nas_clock,
     resolve_cameras,
@@ -72,7 +73,9 @@ def _matches(
         return False
     if cameras and not (entry.get("logGrp") == CAMERA_GROUP and entry.get("item_id") in cameras):
         return False
-    return not keyword or keyword.casefold() in str(entry.get("desc") or "").casefold()
+    # Matched as shown: on raw text, a keyword could find a masked credential (pre-QA r14).
+    shown = mask_reply(str(entry.get("desc") or ""))
+    return not keyword or keyword.casefold() in shown.casefold()
 
 
 @masked

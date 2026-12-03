@@ -914,6 +914,46 @@ class TestRound13:
         assert "hunter2" not in json.dumps(error)
 
 
+class TestRound14:
+    """Pre-QA round 14 on the module PR."""
+
+    @pytest.mark.parametrize(
+        ("keyword", "found"), [("psw=S", False), ("psw=SE", False), ("psw=***", True)]
+    )
+    async def test_a_keyword_matches_the_text_as_shown(self, keyword: str, found: bool) -> None:
+        line = "Failed: http://10.0.0.5/video.cgi?user=admin&psw=SEKRIT1 (retry)"
+
+        def log(replay: Replay) -> None:
+            replay.answer(
+                {"api": f"{SS}.Log", "method": "List"},
+                ok({"log": [{"id": 1, "time": "2026/11/01 01:00:00", "type": 1, "desc": line}],
+                    "total": 1}),
+            )  # fmt: skip
+
+        text, _ = await run(list_surveillance_logs, keyword=keyword, setup=log)
+        assert ("(retry)" in text) == found
+        assert "SEKRIT1" not in text
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [
+            ("/rec/Gate&sid=4/a.mp4", "/rec/Gate&sid=4/a.mp4"),
+            ("/rec/Gate;token=4/a.mp4", "/rec/Gate;token=***/a.mp4"),
+            ("/v.cgi?_sid=S1&otp_code=1&device_id=2", None),
+            ("rtsp://u:S2@cam/live?pwd=S3 then more", None),
+        ],
+    )
+    def test_a_path_keeps_its_tail(self, value: str, shown: str | None) -> None:
+        from mcp_synology.modules.surveillance.helpers import shown_items
+
+        result = dict(shown_items({"recPath": value}))["recPath"]
+        if shown is not None:
+            assert result == shown
+        else:
+            assert not any(s in result for s in ("S1", "S2", "S3", "otp_code=1", "device_id=2"))
+            assert result.startswith(("/v.cgi?", "rtsp://"))
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
