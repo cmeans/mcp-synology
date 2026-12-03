@@ -71,7 +71,8 @@ def _matches(
 ) -> bool:
     if level is not None and entry.get("type") != level:
         return False
-    if cameras and not (entry.get("logGrp") == CAMERA_GROUP and entry.get("item_id") in cameras):
+    item = str(entry.get("item_id"))  # a number or its digits (pre-QA r32)
+    if cameras and not (entry.get("logGrp") == CAMERA_GROUP and item in {str(c) for c in cameras}):
         return False
     # Matched as shown: on raw text, a keyword could find a masked credential (pre-QA r14).
     shown = mask_reply(str(entry.get("desc") or ""))
@@ -158,7 +159,7 @@ async def list_surveillance_logs(
             position += 1
             read += 1
             entry_id = entry.get("id")
-            if entry_id is not None:
+            if isinstance(entry_id, (int, str)):  # a list or dict can't be one (pre-QA r32)
                 if entry_id in seen_ids:
                     continue
                 seen_ids.add(entry_id)

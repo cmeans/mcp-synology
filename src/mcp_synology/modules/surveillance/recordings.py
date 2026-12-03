@@ -241,7 +241,8 @@ async def list_camera_snapshots(
 def _snapshot_matches(
     snap: dict[str, Any], camera_id: int | None, t_from: int | None, t_to: int | None
 ) -> bool:
-    if camera_id is not None and snap.get("camId") not in (None, camera_id):
+    cam = snap.get("camId")  # a number or its digits (as list_recordings, pre-QA r32)
+    if camera_id is not None and cam is not None and str(cam) != str(camera_id):
         return False
     taken = snap.get("createdTm")
     if type(taken) is not int:

@@ -1463,6 +1463,13 @@ class TestQaRound1:
             ("Stream admin:hun:ter5@192.0.2.5/live", "ter5"),
             ("Stream admin\uff1ahunter2@192.0.2.5/live", "hunter2"),
             ("Stream admin:hunter2\uff20192.0.2.5/live", "hunter2"),
+            ('cfg "password"="hunter2" for admin', "hunter2"),
+            ("cfg 'pwd'='hunter2'", "hunter2"),
+            ("cfg [pwd]=hunter2", "hunter2"),
+            ("cfg (password)=hunter2", "hunter2"),
+            ('cfg "pwd" = "hunter2"', "hunter2"),
+            ("cfg [pwd]: hunter2", "hunter2"),
+            ("cfg (pwd): hunter2", "hunter2"),
         ],
     )
     async def test_more_credential_forms_are_masked(self, desc: str, hidden: str) -> None:
@@ -1553,6 +1560,24 @@ class TestQaRound1:
 
         assert mask_reply("rtsp://cam/live#pwd:hunter2") == "rtsp://cam/live#pwd:***"
         assert mask_reply("see session://h/a") == "see session://h/a"
+
+    async def test_a_camera_id_given_as_digits_matches(self) -> None:
+        from mcp_synology.modules.surveillance.logs import _matches
+        from mcp_synology.modules.surveillance.recordings import _snapshot_matches
+
+        assert _snapshot_matches({"camId": "4", "createdTm": 1796185250}, 4, None, None)
+        assert not _snapshot_matches({"camId": "9", "createdTm": 1796185250}, 4, None, None)
+        entry = {"logGrp": 2, "item_id": "4", "desc": "x"}
+        assert _matches(entry, None, {4}, None)
+        assert not _matches({**entry, "item_id": "9"}, None, {4}, None)
+
+    async def test_an_unhashable_log_id_is_read_as_no_id(self) -> None:
+        def setup(replay: Replay) -> None:
+            rows = [{"id": [1], "time": "2026/11/01 01:01:00", "type": 1, "desc": "first entry"}]
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": 1}))
+
+        text, _ = await run(list_surveillance_logs, setup=setup)
+        assert "first entry" in text
 
     async def test_a_snapshots_null_id(self) -> None:
         def page(replay: Replay) -> None:
