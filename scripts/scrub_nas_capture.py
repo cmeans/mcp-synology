@@ -27,8 +27,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   addresses, host, camera and account names; camera and account names in values only) and
   written back as ``json.dumps`` writes them; the rules that go by a key's name
   (identifiers, license keys, Home Mode, PTZ preset names, share fields) don't run there, so
-  ``{"passwd": ...}`` in a label's parameters is kept, and the check doesn't report it
-  unless the raw capture holds the same value where its rule runs (#458); JSON text
+  ``{"passwd": ...}`` in a label's parameters is kept and not reported (#458); only a
+  value the check collects from the raw capture (a share, host, camera, account, Wi-Fi
+  network, phone or preset name, or a license key) is reported there; JSON text
   ``json.dumps`` would write otherwise (``[1,2]``) is kept when no address, UUID, login,
   host, camera or account fake changes it and refused when one would (share names are
   renamed in it afterward, like anywhere in the file), and parameters that aren't a JSON

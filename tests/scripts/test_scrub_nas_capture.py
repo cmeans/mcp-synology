@@ -2206,7 +2206,8 @@ def test_a_camera_name_escaped_twice_in_a_value_is_renamed(sc: ModuleType) -> No
 
 def test_key_named_rules_do_not_run_on_label_parameters(sc: ModuleType) -> None:
     """QA r4: known gap (#458), pinned so a fix updates the docs with it: the rules that go by
-    a key's name don't run on a label's parameters, and the check doesn't report them."""
+    a key's name don't run on a label's parameters, and the check doesn't report a password
+    there."""
     label = 'admin:SYNO.SurveillanceStation.Log.List.v3:{"passwd": "hunter2xyz"}'
     raw = {label: _ss("Log", "List", {"log": []})}
     out = sc.scrub(raw)
