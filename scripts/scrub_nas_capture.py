@@ -68,7 +68,8 @@ Surveillance Station captures (#238) add:
   own text;
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
-  the factory login ``admin`` stay);
+  the factory login ``admin`` stay; an account named ``user``, the other capture role, is
+  refused);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
   ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``, nested values too: names
   ``Device NN``, other text ``FAKENN``, numbers the phone's number); unset values (an empty
@@ -893,8 +894,9 @@ def scrub(
     roles = sorted(_users(data) & LABEL_ROLES)
     if roles:
         raise ScrubRefusedError(
-            f"account names {roles} are also capture roles; renaming them would rename every"
-            " capture label's role too. Rename the account on the NAS and capture again."
+            f"account names {roles} are also capture roles; renaming them would rename that"
+            " role in capture labels and the word wherever DSM writes it. Rename the account"
+            " on the NAS and capture again."
         )
     user_map = {u: f"user{i:02d}" for i, u in enumerate(sorted(_users(data)), 1)}
 

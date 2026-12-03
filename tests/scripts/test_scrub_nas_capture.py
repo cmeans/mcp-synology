@@ -2175,15 +2175,15 @@ def test_a_share_named_like_an_account_dsm_writes_is_refused(sc: ModuleType, nam
 
 
 @pytest.mark.parametrize("account", ["user", "admin"])
-def test_an_account_named_like_a_capture_role_is_refused(sc: ModuleType, account: str) -> None:
+def test_an_account_named_user_is_refused_and_admin_kept(sc: ModuleType, account: str) -> None:
     """pre-QA r28: an account named `user` renamed every `user:` label to `user01:`, exit 0."""
     data = {
         "user:SYNO.SurveillanceStation.Log.List.v1": _ss(
             "Log", "List", {"log": [{"user_name": account, "desc": "x"}]}
         )
     }
-    if account in sc.KEPT_USERS:
-        assert sc.scrub(data)  # DSM's own admin is kept, never renamed
+    if account in sc.KEPT_USERS:  # DSM's own admin is kept, never renamed
+        assert sc.scrub(data) == data
         return
     with pytest.raises(sc.ScrubRefusedError, match="also capture roles"):
         sc.scrub(data)
