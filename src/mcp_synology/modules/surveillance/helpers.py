@@ -188,12 +188,18 @@ _CORE_ESCAPE = re.compile(r"\\(?:n|r|x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})")
 
 
 def _mask_items(text: str, pattern: re.Pattern[str] = _ITEM_NAME) -> str:
+    # Read twice: with each core escape as written (`token\nfoo=` is one name, holding a
+    # term), then in a copy with each written as spaces of its length, so the copy's offsets
+    # are the text's and a name can start after one (`Zone [2]\npin=`, pre-QA r43). Each pass
+    # masks from an item to the line's end, so the two together mask what either would
+    # (pre-QA r44). Never a lookbehind for escapes: that made the pattern quadratic.
+    once = _mask_found(text, pattern, text)
+    return _mask_found(once, pattern, _CORE_ESCAPE.sub(lambda e: " " * len(e[0]), once))
+
+
+def _mask_found(text: str, pattern: re.Pattern[str], scan: str) -> str:
     out: list[str] = []
     pos = 0
-    # Items are found in a copy with each core escape written as spaces of its length, so the
-    # copy's offsets are the text's and a name can start after one; never a lookbehind for
-    # them, which made the pattern quadratic (pre-QA r43).
-    scan = _CORE_ESCAPE.sub(lambda e: " " * len(e[0]), text)
     for m in pattern.finditer(scan):
         if m.start() < pos or not _credential_term(text[m.start(1) : m.end(1)]):
             continue

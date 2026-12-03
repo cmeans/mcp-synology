@@ -322,6 +322,15 @@ class TestRound6:
 
         assert logs.MAX_READ == 5000
 
+    async def test_your_access_matches_a_camera_id_sent_as_text(self) -> None:
+        def as_text(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            rows = [{"id": "4", "privilege": 31, "blAudioPriv": False}]
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, ok({"cameras": rows}))
+
+        text, _ = await run(get_camera, camera_id=4, setup=as_text)
+        assert "blAudioPriv: no" in flat(text)
+
     async def test_your_access_is_this_cameras_row(self) -> None:
         def other(replay: Replay) -> None:
             per_camera(ptz=err(401))(replay)
@@ -1726,6 +1735,22 @@ class TestQaRound1:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
         assert mask_reply(text) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "token\\nfoo=Zq9",
+            "password\\nvalue=Zq9",
+            "pwd\\nfoo: Zq9",
+            "pwd:\\n*** Zq9",
+            "a\\npin=Zq9",
+        ],
+    )
+    def test_a_name_read_both_ways_is_masked(self, text: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        # Masked at 75fe3f17 with the escape as written, and after it as a break (pre-QA r44).
+        assert "Zq9" not in mask_reply(text)
 
     def test_the_escape_pattern_is_cores(self) -> None:
         from mcp_synology.core import formatting
