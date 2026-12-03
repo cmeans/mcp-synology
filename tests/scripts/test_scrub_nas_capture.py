@@ -1830,18 +1830,45 @@ def test_an_unrecognized_name_holding_a_url_or_key_value_is_never_printed(
 
 
 def test_unrecognized_names_masked_alike_stay_apart_by_where_they_are(sc: ModuleType) -> None:
-    """pre-QA r18: masked values under one key collapsed into a single line, with no place."""
+    """pre-QA r18/r19: masked values under one key collapsed into a single line, and the
+    place was looked up by value, so an equal value elsewhere named another label or key."""
+    value = "rtsp://cam/x jane"
     data = {
-        f"admin:SYNO.SurveillanceStation.Recording.List.v{n}": _ss(
-            "Recording", "List", {"comment": f"rtsp://cam{n}/x jane"}
-        )
-        for n in (1, 2)
+        "admin:SYNO.SurveillanceStation.Recording.List.v1": _ss(
+            "Recording", "List", {"comment": value, "owner": value}
+        ),
+        "admin:SYNO.SurveillanceStation.Log.List.v2": _ss("Log", "List", {"comment": value}),
     }
     assert sorted(sc.check(data, locate=True)) == [
-        f"unrecognized name comment=<value> (in admin:SYNO.SurveillanceStation.Recording.List.v{n},"
-        " key comment)"
-        for n in (1, 2)
+        "unrecognized name comment=<value> (in admin:SYNO.SurveillanceStation.Log.List.v2,"
+        " key comment)",
+        "unrecognized name comment=<value> (in admin:SYNO.SurveillanceStation.Recording.List.v1,"
+        " key comment)",
+        "unrecognized name owner=<value> (in admin:SYNO.SurveillanceStation.Recording.List.v1,"
+        " key owner)",
     ]
+
+
+def test_an_unrecognized_names_place_never_names_a_key_holding_its_secret(
+    sc: ModuleType,
+) -> None:
+    data = {
+        "admin:SYNO.SurveillanceStation.A.get.v1": _ss("A", "get", {"pinned": {"Hunter2xyz": 1}}),
+        "admin:SYNO.SurveillanceStation.B.get.v1": _ss("B", "get", {"loginPass": "Hunter2xyz"}),
+    }
+    lines = [p for p in sc.check(data, locate=True) if p.startswith("unrecognized")]
+    assert (
+        "unrecognized name loginPass=<value> (in admin:SYNO.SurveillanceStation.B.get.v1,"
+        " key loginPass)"
+    ) in lines
+    assert not [p for p in lines if "Hunter2" in p]
+
+
+def test_a_path_in_a_name_like_field_is_printed(sc: ModuleType) -> None:
+    data = {
+        "admin:SYNO.SurveillanceStation.X.get.v1": _ss("X", "get", {"deviceName": "Pixel 7/jane"})
+    }
+    assert "unrecognized name deviceName=Pixel 7/jane" in sc.check(data)
 
 
 def test_only_a_label_json_dumps_wouldnt_write_is_told_to_capture_again(sc: ModuleType) -> None:
@@ -1852,3 +1879,10 @@ def test_only_a_label_json_dumps_wouldnt_write_is_told_to_capture_again(sc: Modu
 
     assert "capture it again" in refusal('admin:SYNO.X.get.v1:{"q": "[\\"10.0.0.5\\",\\"x\\"]"}')
     assert "capture it again" not in refusal('admin:SYNO.X.get.v1:{"q": 1, "q": 2}')
+
+
+def test_an_unrecognized_names_place_names_only_a_plain_key(sc: ModuleType) -> None:
+    data = {"admin:SYNO.SurveillanceStation.X.get.v1": _ss("X", "get", {"camera name": "jane doe"})}
+    assert sc.check(data, locate=True) == [
+        "unrecognized name camera name=jane doe (in admin:SYNO.SurveillanceStation.X.get.v1, a key)"
+    ]

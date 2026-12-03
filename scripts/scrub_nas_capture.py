@@ -252,6 +252,8 @@ FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov
 WORD = re.compile(r"[^\W\d_]+")
 # A number that could be a phone's or a numeric name, in a field that holds nothing else.
 NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
+# In an unrecognized name, what may hold a password the scrub could not parse.
+MASKED = ("://", "=", "@")
 # check() looks for a camera name this long anywhere in a value, a shorter one only as a
 # word ("Cam" is in DSM's own "Camera").
 CAMERA_ANYWHERE = 4
@@ -1110,16 +1112,25 @@ def check(
             return value
         rest = DSM_NAMES.sub("", FAKE_MARK.sub("", value))
         if set(WORD.findall(rest)) - FILE_WORDS or NUMBER_ONLY.fullmatch(rest):
-            place = where(value, value.__eq__)
-            if SECRET_WORD.search(key) or ID_KEY.search(key) or any(c in value for c in "=@/"):
+            # The place is the reply being walked and this key, never looked up by value:
+            # an equal value elsewhere would name another place, or a key holding a secret.
+            plain_key = PLAIN_KEY.fullmatch(key) and not any(x in key for x in secrets)
+            place = (
+                f" (in {reply_head[0]}, {f'key {key}' if plain_key else 'a key'})" if locate else ""
+            )
+            # A URL, a key=value or a login with no scheme (`bob:pw@cam`) may hold a password
+            # the scrub couldn't parse.
+            if SECRET_WORD.search(key) or ID_KEY.search(key) or any(m in value for m in MASKED):
                 value = "<value>"
             for secret in secrets:
                 value = value.replace(secret, "<license key>")
             problems.append(f"unrecognized name {key}={value}{place}")
         return value
 
-    for entry in data.values():
+    reply_head = [""]
+    for label, entry in data.items():
         if isinstance(entry, dict) and str((entry.get("request") or {}).get("api")).startswith(SS):
+            reply_head[0] = label.partition(":{")[0]
             _walk(entry.get("reply"), on_name)
     for value in real:
         escaped = json.dumps(value)[1:-1]
