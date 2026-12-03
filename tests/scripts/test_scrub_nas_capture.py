@@ -2043,17 +2043,38 @@ def test_a_deep_license_reply_with_a_refused_camera_exits_2(
     assert "Nothing written" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("name", ["reply", "request", "api", "data"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "api",
+        "method",
+        "version",
+        "request",
+        "reply",
+        "data",
+        "success",
+        "error",
+        "code",
+        "comment",
+        "name",
+        "folder_path",
+    ],
+)
 def test_a_share_named_like_a_capture_key_is_refused(sc: ModuleType, name: str) -> None:
-    """pre-QA r24: a share named `reply` renamed every entry's reply key, and the check then
-    read no replies at all."""
+    """pre-QA r24/r25: a share named `reply` renamed every entry's reply key, so the check read
+    no replies; one named `comment` renamed a recording's comment key, so its name went
+    unchecked."""
     raw = {
         "admin:SYNO.Core.Share.list.v1": {
             "request": {"api": "SYNO.Core.Share", "method": "list"},
             "reply": {"success": True, "data": {"shares": [{"name": name}]}},
-        }
+        },
+        "admin:SYNO.SurveillanceStation.Recording.List.v6:"
+        + json.dumps({"folder_path": "/x"}): _ss(
+            "Recording", "List", {"recordings": [{"comment": "Jane Doe office"}]}
+        ),
     }
-    with pytest.raises(sc.ScrubRefusedError, match="keys of the capture itself"):
+    with pytest.raises(sc.ScrubRefusedError, match="also keys in the capture"):
         sc.scrub(raw)
 
 
@@ -2071,11 +2092,27 @@ def test_a_blank_share_or_host_argument_is_refused(
     src = tmp_path / "raw.json"
     src.write_text(json.dumps({"admin:SYNO.X.get.v1": _ss("X", "get", {})}))
     assert sc.main([str(src), str(tmp_path / "out-realnas.json"), flag, " "]) == 2
-    assert "never a blank" in capsys.readouterr().err
+    assert "can't be blank" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("arg", ["shares", "hostnames"])
+def test_scrub_itself_refuses_a_blank_share_or_host(sc: ModuleType, arg: str) -> None:
+    """pre-QA r25: only main() checked, so scrub(raw, shares=[""]) renamed every empty string."""
+    with pytest.raises(sc.ScrubRefusedError, match="can't be blank"):
+        sc.scrub({"admin:SYNO.X.get.v1": _ss("X", "get", {"desc": ""})}, **{arg: [""]})
 
 
 @pytest.mark.parametrize(
-    ("value", "reported"), [(13125550123, True), (1234567, True), (1024, False), (True, False)]
+    ("value", "reported"),
+    [
+        (13125550123, True),
+        (1234567, True),
+        (5551234567.0, True),
+        (1024, False),
+        (1024.0, False),
+        (12.5, False),
+        (True, False),
+    ],
 )
 def test_a_long_number_under_a_name_like_key_is_reported(
     sc: ModuleType, value: Any, reported: bool
@@ -2091,8 +2128,10 @@ def test_a_long_number_under_a_name_like_key_is_reported(
 
 def test_a_long_run_of_overlapping_addresses_is_replaced_together(sc: ModuleType) -> None:
     """pre-QA r24: each overlapping address copied the group's list, quadratic in the run."""
-    s = ".".join(["10"] * 4000)
+    s = ".".join(["10"] * 100_000)
+    began = time.monotonic()
     out = sc._replace_ips(s, {"10.10.10.10": "192.0.2.1"})
+    assert time.monotonic() - began < 2
     assert "10.10" not in out and out.startswith("192.0.2.1.192.0.2.1")
 
 
@@ -2103,3 +2142,13 @@ def test_a_digit_string_camera_id_is_read_as_a_number(sc: ModuleType) -> None:
         ),
     }
     assert "Garage Bob" not in json.dumps(sc.scrub(raw))
+
+
+@pytest.mark.parametrize(
+    "name", ["api", "method", "version", "request", "reply", "data", "success", "error", "code"]
+)
+def test_a_share_named_like_a_capture_key_is_refused_even_where_the_capture_lacks_it(
+    sc: ModuleType, name: str
+) -> None:
+    with pytest.raises(sc.ScrubRefusedError, match="also keys in the capture"):
+        sc.scrub({"admin:x": {}}, shares=[name])

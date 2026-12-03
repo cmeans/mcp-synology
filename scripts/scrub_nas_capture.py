@@ -34,7 +34,9 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
 - UUIDs, standard (``8-4-4-4-12``) and LVM-style (``6-4-4-4-4-4-6``), anywhere;
 - shared-folder names, taken from every ``SYNO.Core.Share list`` reply in the file plus
   ``--share`` names: ``share01``, ``share02``, ... wherever a whole string, a path segment
-  (``/volume1/<share>/...``) or a JSON-quoted request parameter, capture labels included;
+  (``/volume1/<share>/...``) or a JSON-quoted request parameter, capture labels included (a
+  share named like a key in the capture, or a blank ``--share`` or ``--hostname``, is
+  refused);
 - shared-folder descriptions, in the share entries themselves: ``Description NN`` (empty
   ones stay empty; a description that happens to equal another field, such as a USB
   stick's vendor, leaves that field alone);
@@ -264,13 +266,14 @@ DSM_NAMES = re.compile(r"\b(?:SYSTEM|admin|Local host|DiskStation)\b")
 FILE_WORDS = {"AM", "PM", "mp", "jpg", "jpeg", "Cam", "Type", "avi", "mkv", "mov"}
 # A word is a run of Unicode letters, in any script: a name in Cyrillic or Han is one too.
 WORD = re.compile(r"[^\W\d_]+")
-# A number that could be a phone's or a numeric name, in a field that holds nothing else.
-# Keys every capture entry holds (request and reply), and a reply's own: a shared folder
-# with one of these names can't be renamed, since the rename reaches keys too.
+# Keys every capture entry holds (request and reply), and a reply's own. A shared folder
+# named like one of these, or like any other key in the capture (``_capture_keys``), can't be
+# renamed: the rename reaches keys too, and the check then misses what that key holds.
 CAPTURE_KEYS = {"api", "method", "version", "request", "reply", "data", "success", "error", "code"}
 # A number under a name-like key this long or longer may be a phone number; a shorter one is
 # an ID or a count (userId 1024).
 PHONE_DIGITS = 7
+# A number that could be a phone's or a numeric name, in a field that holds nothing else.
 NUMBER_ONLY = re.compile(r"[\s+().-]*\d(?:[\s+().-]*\d){2,}[\s+().-]*")
 # check() looks for a license key this long anywhere, even inside a word; a shorter one
 # only as a whole word (a key like `2024` would match a date).
@@ -541,6 +544,18 @@ def _keys(o: Any) -> list[str]:
     if isinstance(o, list):
         return [k for x in o for k in _keys(x)]
     return []
+
+
+def _capture_keys(data: dict[str, Any]) -> set[str]:
+    """Every key a capture holds: its entries' at any depth, its labels' parameters' and
+    ``CAPTURE_KEYS``."""
+    keys = set(_keys(list(data.values()))) | CAPTURE_KEYS
+    for label in data:
+        try:
+            keys.update(_keys(_split_label(label)[1]))
+        except (ScrubRefusedError, _Unscrubbable, RecursionError):
+            continue  # refused later, where scrub() reads the label
+    return keys
 
 
 def _fake_login(m: re.Match[str]) -> str:
@@ -824,13 +839,16 @@ def scrub(
 ) -> dict[str, Any]:
     """Return a scrubbed copy of a capture file's ``{label: {request, reply}}`` mapping."""
     entries = _share_entries(data)
+    if [n for n in [*shares, *hostnames] if not n.strip()]:
+        raise ScrubRefusedError("shared folder and host names can't be blank.")
     names = sorted({s["name"] for s in entries if s.get("name")} | set(shares))
-    structural = sorted(set(names) & CAPTURE_KEYS)
+    structural = sorted(set(names) & _capture_keys(data))
     if structural:
         raise ScrubRefusedError(
-            f"shared folder names {structural} are keys of the capture itself; renaming them"
-            " would rename those keys in every entry, and the check would then find no"
-            " replies to read. Fix those names in the raw capture by hand."
+            f"shared folder names {structural} are also keys in the capture; renaming them"
+            " would rename those keys too, and the check would then miss what they hold."
+            " Rename the shared folder on the NAS and capture again, or replace the name in"
+            " the raw capture's values and paths only, never in its keys."
         )
     share_map = {n: f"share{i:02d}" for i, n in enumerate(names, 1)}
     descs = sorted({s["desc"] for s in entries if s.get("desc")})
@@ -1137,6 +1155,8 @@ def check(
         _walk(reply, on_license)
 
     def on_name(key: str, value: Any) -> Any:
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
         if (
             isinstance(value, int)  # a bool is 1 digit: never a phone number
             and len(str(abs(value))) >= PHONE_DIGITS
@@ -1239,11 +1259,6 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "Nothing written: a capture is a JSON object of label: {request, reply}.",
             file=sys.stderr,
-        )
-        return 2
-    if [n for n in args.share + args.hostname if not n.strip()]:
-        print(
-            "Nothing written: --share and --hostname take a name, never a blank.", file=sys.stderr
         )
         return 2
     extra = set(args.share) | set(args.hostname) | set(args.camera)
