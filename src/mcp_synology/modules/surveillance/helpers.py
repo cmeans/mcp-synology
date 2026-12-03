@@ -123,7 +123,9 @@ _QUERY_START = re.compile(r"\?[^=&#;?]+=")
 # Other text: an item at the start or after `&`/`;` (pre-QA r12: `password=x&user=a`).
 _TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
 # A whole reply: URLs, and `name=value` items after a space, bracket, quote or separator.
-_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]*")
+# The scheme starts where no scheme character comes before it, so a long run of letters with
+# no `://` is read once, not once a letter (pre-QA r16; core's _SCHEME bounds its own).
+_URL = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
 _REPLY_ITEM = re.compile(r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)=([^\s&#;,)\]'\"]*)")
 
 
@@ -171,7 +173,9 @@ def mask_reply(text: str) -> str:
     return _REPLY_ITEM.sub(
         # A value already masked (`***`, `***/a.mp4`) keeps its tail (pre-QA r15).
         lambda m: (
-            m[0] if m[3].startswith("***") or not _credential_term(m[2]) else f"{m[1]}{m[2]}=***"
+            m[0]
+            if m[3] == "***" or m[3].startswith("***/") or not _credential_term(m[2])
+            else f"{m[1]}{m[2]}=***"
         ),
         text,
     )

@@ -784,11 +784,11 @@ Otherwise:
 4. Run `mcp-synology check -v --config <your config file>` and reproduce the call — the debug log shows
    the raw DSM response, which usually tells you which field is missing.
 
+**Surveillance Station** answers with its own codes, each reported as `unavailable`: the camera is disabled (402), the CMS server can't be reached or is closed (405, 407), a license is needed (412), or the platform's maximum is reached (413). The message names the code; enable the camera, check CMS, or add a license in Surveillance Station.
+
 ---
 
 _Catch-all_
-
-**Surveillance Station** answers with its own codes, each reported as `unavailable`: the camera is disabled (402), the CMS server can't be reached or is closed (405, 407), a license is needed (412), or the platform's maximum is reached (413). The message names the code; enable the camera, check CMS, or add a license in Surveillance Station.
 
 ## filestation_error
 

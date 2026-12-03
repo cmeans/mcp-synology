@@ -994,6 +994,49 @@ class TestRound15:
         assert list(tmp_path.iterdir()) == []
 
 
+class TestRound16:
+    """Pre-QA round 16 on the module PR."""
+
+    async def test_an_empty_image_keeps_the_file_there(self, tmp_path: Path) -> None:
+        from mcp_synology.modules.surveillance import cameras
+
+        stamp = "20261203T092729Z"
+        old = tmp_path / f"Camera 2-{stamp}.jpg"
+        old.write_bytes(b"OLDIMAGE")
+
+        def empty(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, b"")
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(cameras, "image_name", lambda name, cid, _s: f"Camera 2-{stamp}.jpg")
+            error, _ = await run_error(
+                get_camera_image, camera_id=4, overwrite=True, setup=empty,
+                allowed_roots=[tmp_path],
+            )  # fmt: skip
+        assert error["code"] == "unavailable"
+        assert "sent no image" in error["message"]
+        assert old.read_bytes() == b"OLDIMAGE"
+        assert sorted(p.name for p in tmp_path.iterdir()) == [old.name]
+
+    def test_a_long_run_of_letters_is_read_once(self) -> None:
+        import time
+
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        began = time.monotonic()
+        assert mask_reply("a" * 200_000) == "a" * 200_000
+        assert time.monotonic() - began < 2.0
+        assert "S6" not in mask_reply("see xhttp://u:S6@h/x and foo.bar+baz-q://h/p?pwd=S7")
+        assert "S7" not in mask_reply("foo.bar+baz-q://h/p?pwd=S7")
+
+    @pytest.mark.parametrize("text", ["Changed password=***hunter2", "pwd=***abc&user=x"])
+    def test_a_value_starting_with_stars_is_still_masked(self, text: str) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        shown = mask_reply(text)
+        assert "hunter2" not in shown and "abc" not in shown
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
