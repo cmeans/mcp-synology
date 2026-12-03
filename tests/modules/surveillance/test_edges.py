@@ -609,6 +609,81 @@ class TestRound8:
         assert "Next switch: 2026-12-02 04:20:50 UTC" in flat(text)
 
 
+class TestRound9:
+    """Pre-QA round 9 on the module PR."""
+
+    async def test_a_proxys_503_in_a_section_stops_the_rest(self) -> None:
+        def proxy(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, 503)
+
+        text, replay = await run(get_camera, camera_id=3, setup=proxy)
+        assert "couldn't be read (HTTP 503); later sections weren't asked" in text
+        assert replay.calls("PTZ", "ListPreset") == []
+
+    async def test_the_license_rows_are_shown_without_their_key(self) -> None:
+        text, _ = await run(get_surveillance_info)
+        f = flat(text)
+        assert "License 1:" in f
+        assert "quota: 2" in f
+        assert "key:" not in f.replace("key_", "")
+
+    async def test_time_running_out_at_the_logs_end_offers_no_next_page(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 10)
+        monkeypatch.setattr(logs, "SCAN_SECONDS", 0.0)
+        text, _ = await run(list_surveillance_logs, keyword="nothing", setup=_paged_log(10))
+        assert "Next page" not in text
+
+    async def test_a_page_dsm_sends_again_stops_the_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "PAGE", 3)
+        rows = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                for i in range(3)]  # fmt: skip
+
+        def same(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows}))
+
+        text, replay = await run(list_surveillance_logs, keyword="zzz", setup=same)
+        assert len(replay.calls("Log", "List")) == 2
+        assert "sent only entries already read" in text
+        assert "Next page" not in text
+
+    async def test_a_page_longer_than_asked_is_trimmed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        monkeypatch.setattr(logs, "MAX_READ", 5)
+        rows = [{"id": i, "time": "2026/11/01 01:00:00", "type": 1, "desc": f"e{i}"}
+                for i in range(20)]  # fmt: skip
+
+        def long(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": 20}))
+
+        text, _ = await run(list_surveillance_logs, keyword="zzz", setup=long)
+        assert "Read 5 entries" in text
+        assert "Next page: offset=5" in text
+
+    async def test_a_url_in_any_field_has_its_credentials_masked(self) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["rtspAddress"] = "rtsp://cam/x?pass=leakQ&campsw=leakR&user=admin"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "leakQ" not in text and "leakR" not in text
+        assert "user=admin" in text
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:

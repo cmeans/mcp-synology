@@ -130,7 +130,10 @@ def _masked_query(text: str) -> str:
 
 def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
     """A path or URL field's text with any credential in its query masked: in a list or a
-    dict under such a field too (``pathList``, ``urls: {main: …}``), at any depth."""
+    dict under such a field too (``pathList``, ``urls: {main: …}``), at any depth; and any
+    text holding a URL or a query, whatever its field is named (``rtspAddress``, pre-QA r9)."""
+    if isinstance(value, str) and ("://" in value or _QUERY_ITEM.search(value)):
+        return _masked_query(value)
     pathlike = pathlike or any(p in _fold(key) for p in _PATHLIKE)
     if not pathlike:
         return value

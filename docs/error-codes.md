@@ -621,7 +621,9 @@ Common causes:
   made (`ConnectError`, `ConnectTimeout`, no connection free, or a proxy that
   didn't open one, such as a 407 or a 502 answer to its CONNECT), nothing was
   transferred. (Photos' `upload_photos` and `download_photos` report a
-  stalled item on its own row and stop the call.)
+  stalled item on its own row and stop the call.) Surveillance Station's
+  `get_camera_image` is answered the same way, each wait bounded at 30 s, which
+  isn't a setting; nothing is saved.
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
@@ -722,7 +724,7 @@ names the API and method and the Content-Type (for example
 text/html).`), never the page itself. It's `retryable=true`, except for a
 `create_download`, which may still have been applied. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
-Downloads (`download_file`, `download_photos`) check too: DSM never sends a
+Downloads (`download_file`, `download_photos`, `get_camera_image`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
 nothing is written; neither is JSON that isn't DSM's error envelope (#292). Nor is
 any status but 200 (a proxy's redirect, a 204: "the answer wasn't a DSM reply (HTTP

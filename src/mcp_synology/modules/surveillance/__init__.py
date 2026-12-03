@@ -165,7 +165,10 @@ CameraId = WholeId
 _CAMERA_ID = "The camera's ID, as list_cameras shows it."
 _CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
 _UTC_START = "Beginning of the time range (ISO 8601; no zone means UTC)."
-_UTC_END = "End of the time range (ISO 8601; no zone means UTC)."
+_UTC_END = (
+    "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's "
+    "last second."
+)
 
 
 def register(ctx: "RegisterContext") -> None:
@@ -301,7 +304,12 @@ def register(ctx: "RegisterContext") -> None:
             ] = None,
             end: Annotated[
                 str | None,
-                Field(description="End of the time range, in the NAS's clock, no zone."),
+                Field(
+                    description=(
+                        "End of the time range, in the NAS's clock, no zone. A date alone "
+                        "means that day's last second."
+                    )
+                ),
             ] = None,
             limit: Annotated[int, Field(description="Most entries to return (1–500).")] = 50,
             offset: Annotated[

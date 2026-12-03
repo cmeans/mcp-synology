@@ -35,8 +35,9 @@ if TYPE_CHECKING:
 
 MAX_READ = 5000
 PAGE = 500
-# Reading the log stops starting pages after this long, under claude.ai's 60 s for a
-# tool call (pre-QA r8): what was found is returned, with the offset to go on from.
+# Reading the log stops starting pages this long after the call began (the camera check
+# included), so a long read ends with what was found and the offset to go on from (pre-QA
+# r8). A page started just before it can still wait up to connection.timeout (pre-QA r9).
 SCAN_SECONDS = 40.0
 # The NAS's clock can run back: an hour on a daylight-saving night, less after an NTP
 # correction. Reading stops only past an entry this much older than `start`, so entries
@@ -101,6 +102,7 @@ async def list_surveillance_logs(
     t_from = parse_nas_clock(op, start, param="start")
     t_to = parse_nas_clock(op, end, param="end", end=True)
     check_order(op, t_from, t_to)
+    began = time.monotonic()
     ids = list(dict.fromkeys(camera_ids or []))
     if ids:
         await resolve_cameras(client, op, "camera_ids", ids)
@@ -115,8 +117,8 @@ async def list_surveillance_logs(
     # After the first page, a stall or this call's time ends the read with what was found
     # and where to go on (pre-QA r8): never a failed call that loses the pages read.
     interrupted: str | None = None
+    repeated = False
     seen_ids: set[object] = set()  # entries pushed down a page by new ones (pre-QA r8)
-    began = time.monotonic()
     while len(found) < limit:
         if read >= MAX_READ:
             bounded = True
@@ -142,10 +144,11 @@ async def list_surveillance_logs(
         data = as_dict(reply)
         if isinstance(data.get("total"), int):
             total = data["total"]
-        entries = dicts(data.get("log"))
+        entries = dicts(data.get("log"))[:page]  # never past MAX_READ (pre-QA r9)
         if not entries:
             short_page = True
             break
+        new_in_page = 0
         for entry in entries:
             position += 1
             read += 1
@@ -154,6 +157,7 @@ async def list_surveillance_logs(
                 if entry_id in seen_ids:
                     continue
                 seen_ids.add(entry_id)
+            new_in_page += 1
             when = _entry_time(entry)
             if when is None and (t_from is not None or t_to is not None):
                 untimed += 1
@@ -170,6 +174,11 @@ async def list_surveillance_logs(
                 if len(found) >= limit:
                     break
         page_end = page_start + len(entries)
+        if not new_in_page and len(found) < limit:
+            # DSM sent only entries this call already read: reading on would repeat them
+            # up to MAX_READ (pre-QA r9).
+            repeated = True
+            break
         if len(entries) < page:
             short_page = True
         if reached_start or short_page:
@@ -179,7 +188,8 @@ async def list_surveillance_logs(
         not reached_start
         and position > offset
         and (position < total if total is not None else not short_page or position < page_end)
-    ) or interrupted is not None
+    ) or (interrupted is not None and (total is None or position < total))
+    more = more and not repeated
     filters = []
     if level:
         filters.append(f"level {level}")
@@ -240,6 +250,11 @@ async def list_surveillance_logs(
         )
     if interrupted:
         lines.append(f"{read_note}: reading stopped at offset {position}, {interrupted}.")
+    if repeated:
+        lines.append(
+            f"{read_note}: reading stopped at offset {position}: Surveillance Station sent "
+            "only entries already read, so reading on would repeat them."
+        )
     if reached_start and not found:
         lines.append(
             f"Reading stopped at offset {position - 1}: an entry more than an hour older than "
