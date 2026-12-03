@@ -60,7 +60,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Synology Photos](#synology-photos) | `photos` | 4 · Most | 15 · Most | Any, with the Photos privilege | 7.1 – 7.4.1 (favorites and concepts: 7.2.2+) |
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
 | [Storage](#storage) | `storage` | 11 · Most | — | Admin only | 7.1 – 7.4.1 |
-| [Surveillance Station](#surveillance-station) | `surveillance` | 8 · Partial | — | Any, with a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
+| [Surveillance Station](#surveillance-station) | `surveillance` | 8 · Partial | — | Any; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 
 What's not covered, in short (each module's section has the full list):
 

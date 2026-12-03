@@ -90,7 +90,8 @@ async def list_surveillance_logs(
                 valid=list(LEVELS),
             )
         want_level = LEVELS[level]
-    t_from, t_to = parse_nas_clock(op, start, param="start"), parse_nas_clock(op, end, param="end")
+    t_from = parse_nas_clock(op, start, param="start")
+    t_to = parse_nas_clock(op, end, param="end", end=True)
     check_order(op, t_from, t_to)
     ids = list(dict.fromkeys(camera_ids or []))
     if ids:
@@ -185,6 +186,8 @@ async def list_surveillance_logs(
             f"Surveillance Station sent no log entries at offset {offset}, though it reports "
             f"{total:,}. Try a smaller offset."
         )
+    elif read == 0 and offset == 0:
+        lines.append("The log is empty.")
     else:
         lines.append(f"No log entries{f' ({shown})' if shown else ''} in the entries read.")
     if untimed:

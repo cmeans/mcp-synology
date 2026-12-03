@@ -89,7 +89,7 @@ class TestGetCamera:
             get_camera, camera_id=3, setup=per_camera(ptz=None), persona="admin"
         )
         f = flat(text)
-        assert text.startswith("Camera Camera 1")
+        assert text.startswith("Camera 3 (Camera 1)")
         assert "Live state: running, video H.264, audio yes, volume 50" in f  # [3 2 3 1 50 0 0 0]
         assert "field 8: 0" in f
         assert "Stream: 1280x720, 15 fps" in f

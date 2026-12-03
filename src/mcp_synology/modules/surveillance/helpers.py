@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
+import re
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from mcp_synology.core.errors import ErrorCode, SynologyError
@@ -90,27 +91,48 @@ CAMERA_STATUS = {
 CODECS = {0: "unknown", 1: "MJPEG", 2: "MPEG4", 3: "H.264", 5: "MXPEG", 6: "H.265", 7: "H.264+"}
 
 # Fields that can hold a credential: never shown, in any tool, for any account. A name
-# holding one of these (case, `_` and `-` ignored), the credential terms of the real-NAS
-# scrubber's ID_KEY (pre-QA r5: `pwd`, `apiKey` and the like were shown), or one of the exact
-# names below. Counts and IDs such as `key_used` and `encrypt_key_id` aren't credentials.
+# (case, `_` and `-` ignored) holding one of these, the credential terms of the real-NAS
+# scrubber's ID_KEY and SECRET_WORD (pre-QA r5, r6: `pwd`, `apiKey`, `wpa_key`, `camPsw`
+# were shown), ending in `key` (`pushServiceKey`), or one of the exact names below. Counts
+# and IDs such as `key_used`, `keyPostponedCnt` and `encrypt_key_id` aren't credentials.
 SECRET_KEYS = (
-    "password", "passwd", "pwd", "token", "secret", "campath", "credential", "passphrase",
-    "passcode", "apikey", "authkey", "pushkey", "licensekey", "psk",
+    "password", "passwd", "pwd", "psw", "token", "secret", "campath", "credential",
+    "passphrase", "passcode", "pincode", "psk",
 )  # fmt: skip
-SECRET_NAMES = {"pass", "pin", "key", "auth"}
+SECRET_NAMES = {"pass", "pin", "auth"}
+# A field whose text is a path or URL: a credential in its query is masked, at any depth.
+_PATHLIKE = ("path", "url", "uri", "src", "link")
+_QUERY_ITEM = re.compile(r"([?&;])([^=&#;?]+)=([^&#;]*)")
+
+
+def _fold(key: object) -> str:
+    return str(key).lower().replace("_", "").replace("-", "")
 
 
 def is_secret(key: str) -> bool:
-    folded = str(key).lower().replace("_", "").replace("-", "")
-    return folded in SECRET_NAMES or any(s in folded for s in SECRET_KEYS)
+    folded = _fold(key)
+    return folded in SECRET_NAMES or folded.endswith("key") or any(s in folded for s in SECRET_KEYS)
 
 
-def _shown_value(key: str, value: Any) -> Any:
-    """A path or URL field's text with any credential in its query masked
-    (``/video.cgi?user=admin&pwd=***``), as the log redaction masks it."""
-    lowered = str(key).lower()
-    if isinstance(value, str) and ("path" in lowered or "url" in lowered):
-        return redact_secrets(value)
+def _masked_query(text: str) -> str:
+    """``/video.cgi?user=admin&pwd=***``: each query item whose name is a credential's
+    (``is_secret``), then the core redaction's own forms (userinfo, its key list)."""
+    masked = _QUERY_ITEM.sub(lambda m: f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0], text)
+    return redact_secrets(masked)
+
+
+def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
+    """A path or URL field's text with any credential in its query masked: in a list or a
+    dict under such a field too (``pathList``, ``urls: {main: …}``), at any depth."""
+    pathlike = pathlike or any(p in _fold(key) for p in _PATHLIKE)
+    if not pathlike:
+        return value
+    if isinstance(value, str):
+        return _masked_query(value)
+    if isinstance(value, list):
+        return [_shown_value(key, v, True) for v in value]
+    if isinstance(value, dict):
+        return {k: _shown_value(k, v, True) for k, v in value.items() if not is_secret(str(k))}
     return value
 
 
@@ -340,16 +362,29 @@ def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoRe
 _LAST_EPOCH = 253402300799  # 9999-12-31 23:59:59 UTC, the last time utc() can write
 
 
-def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
-    """An ISO 8601 time as UTC epoch seconds; no zone means UTC (as search_files)."""
+def _date_only(text: str) -> bool:
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def parse_utc(operation: str, value: str | None, *, param: str, end: bool = False) -> int | None:
+    """An ISO 8601 time as UTC epoch seconds; no zone means UTC (as search_files). A date
+    alone as ``end`` means that day's last second, so a one-day range is the whole day
+    (pre-QA r6: ``start=end="2026-12-01"`` found nothing)."""
     if value is None or not value.strip():
         return None
+    text = value.strip()
     try:
-        dt = datetime.fromisoformat(value.strip())
+        dt = datetime.fromisoformat(text)
     except ValueError:
         _invalid_time(operation, param, value, "ISO 8601, e.g. 2026-12-01T22:00")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
+    if end and _date_only(text):
+        dt += _LAST_SECOND
     epoch = int(dt.timestamp())
     if epoch < 0 or epoch > _LAST_EPOCH:
         _invalid_time(operation, param, value, "a time from 1970 to 9999")
@@ -357,22 +392,35 @@ def parse_utc(operation: str, value: str | None, *, param: str) -> int | None:
 
 
 LOG_TIME = "%Y/%m/%d %H:%M:%S"
+_LAST_SECOND = timedelta(days=1, seconds=-1)
 
 
-def parse_nas_clock(operation: str, value: str | None, *, param: str) -> datetime | None:
+def parse_nas_clock(
+    operation: str, value: str | None, *, param: str, end: bool = False
+) -> datetime | None:
     """A NAS clock time with no zone: ``2026/12/01 22:00:00`` or ISO 8601 without a zone.
 
     A time with a zone is refused, so a UTC time from list_recordings can't be read
-    hours off by mistake (spec, "Times").
+    hours off by mistake (spec, "Times"). A date alone (``2026/12/01``, ``2026-12-01``) as
+    ``end`` means that day's last second, as in ``parse_utc``.
     """
     if value is None or not value.strip():
         return None
     text = value.strip()
-    for fmt in (LOG_TIME, "%Y/%m/%d %H:%M", "%Y/%m/%d"):
+    for fmt in (LOG_TIME, "%Y/%m/%d %H:%M"):
         try:
             return datetime.strptime(text, fmt)  # noqa: DTZ007 - the NAS's own clock
         except ValueError:
             pass
+    try:
+        day = datetime.strptime(text, "%Y/%m/%d")  # noqa: DTZ007 - the NAS's own clock
+    except ValueError:
+        pass
+    else:
+        return day + _LAST_SECOND if end else day
+    if _date_only(text):
+        day = datetime.fromisoformat(text)
+        return day + _LAST_SECOND if end else day
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:

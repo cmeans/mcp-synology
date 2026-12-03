@@ -142,13 +142,13 @@ So every tool that takes a camera ID resolves it against `Camera List` first, an
 
 ### What's shown, and what never is
 
-Every field DSM sends is shown (maintainer, 2026-10-23, for `get_system_info`: "We should be showing all information that's being provided. Even Serial #."): known fields get labels and units, and any other field is listed under its own name. **Credentials are never shown**, in any tool, for any account. A Spectator gets the same fields as an administrator here (verified), so the module can't rely on DSM to hide them:
+Every field DSM sends is shown (maintainer, 2026-10-23, for `get_system_info`: "We should be showing all information that's being provided. Even Serial #."): known fields get labels and units, and any other field is listed under its own name (in `get_camera`, a PTZ preset's fields too). The list tools (`list_cameras`, `list_recordings`, `list_camera_snapshots`, `list_surveillance_logs`) show fixed columns; their other fields are in the matching `get_*` tool or the spec's tables. **Credentials are never shown**, in any tool, for any account. A Spectator gets the same fields as an administrator here (verified), so the module can't rely on DSM to hide them:
 
 | Field | Where | Why it's left out |
 |---|---|---|
 | `camPath` | `Camera GetInfo` (with `cameraIds` only, as sent) | base64 of the camera's stream URL, which can hold its user name and password (the guide's example decodes to an RTSP URL with both; the capture's value wasn't decoded) |
-| `camPassWord`, and any field whose name (case, `_` and `-` ignored) holds `password`, `passwd`, `pwd`, `token`, `secret`, `credential`, `passphrase`, `passcode`, `apikey`, `authkey`, `pushkey`, `licensekey` or `psk`, or is `pass`, `pin`, `key` or `auth` (the real-NAS scrubber's credential terms), at any depth | any reply (guide: `camPassWord` comes only with `Camera GetInfo`'s detail flags, which phase 1 doesn't send) | credentials |
-| a credential in a `*path*` or `*url*` field's query (`/video.cgi?user=admin&pwd=…`) | any reply | masked (`pwd=***`) by `core/redaction.py`'s full pass; the path is still shown |
+| `camPassWord`, and any field whose name (case, `_` and `-` ignored) holds `password`, `passwd`, `pwd`, `psw`, `token`, `secret`, `campath`, `credential`, `passphrase`, `passcode`, `pincode` or `psk`, ends in `key` (`apiKey`, `wpa_key`, `pushServiceKey`, a license's `key`), or is `pass`, `pin` or `auth`, at any depth. Captured counts and IDs (`key_used`, `key_total`, `keyPostponedCnt`, `encrypt_key_id`) are shown | any reply (guide: `camPassWord` comes only with `Camera GetInfo`'s detail flags, which phase 1 doesn't send) | credentials |
+| a credential in the query of a field whose name holds `path`, `url`, `uri`, `src` or `link` (`/video.cgi?user=admin&pwd=…`), in a list or object under such a field too | any reply | each query item whose name is a credential's by the row above is masked (`pwd=***`), then `core/redaction.py`'s own forms; the path is still shown |
 | `license[].key` | `License Load` (administrator only) | license keys |
 
 Shown, by the maintainer's decision (2026-12-02, open item 2): the home's location and network in `HomeMode GetInfo` (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; and `geo_mobiles`, which only the guide lists), though any account with no profile can read them too (verified for the fields captured; no location is set on the real NAS: `geo_lat`/`geo_lng` 0, no SSID, `geo_radius` and `geo_delay_time` at their defaults, so not seen with real values). They follow the show-everything rule: they're the NAS owner's own settings (the maintainer: "it's my own home NAS. My address is not private"). Also shown: the camera's login user name (`userName`), MAC and IP addresses, the NAS serial number (`Info GetInfo` `serial`, as `get_system_info` shows it), and the user names in log entries.
@@ -281,7 +281,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 |---|---|---|---|
 | `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
 | `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
-| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. |
 | `limit` | int | 50 | Most recordings to return (1–500). |
 | `offset` | int | 0 | Recordings to skip, for the next page. |
 
@@ -290,7 +290,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 ```
 Recordings 2–2 of 2 (newest first), camera 4
   ID      Camera     Start                     End                       Length   Size       Resolution  State
-  128767  Camera 2   2026-12-02 04:17:59 UTC   2026-12-02 04:19:49 UTC   1m 50s   192.0 MiB  1280×720    done
+  128767  Camera 2   2026-12-02 04:17:59 UTC   2026-12-02 04:19:49 UTC   1m 50s   192 MiB    1280×720    done
 ```
 
 Illustrative: recording 128767's real values (`startTime` 1796185079, `stopTime` 1796185189, `event_size_bytes` 201,326,592, 1280×720, `is_complete` true), the camera renamed. State is `recording` while `recording` is true (`is_complete` false), else `done`. A recording still running shows `—` as its end, and its length up to `stopTime`: its `stopTime` is the last time written so far, not an end (verified: recording 128768's grew from 1796185357 to 1796185907 across three captures while `recording` stayed true). v5 rows have no `locked` field (v6 has one); `archived` and `status_flags` may carry it (inferred, not captured with a locked recording), so lock state isn't shown until a capture settles it (open item 4).
@@ -333,7 +333,7 @@ Snapshots saved in Surveillance Station.
 
 **Permission tier:** READ
 
-**DSM API:** `Camera List` v9 (to resolve the ID); `SnapShot List` v1 (`start`, `limit`, `from`, `to`, `camId`, `imgSize: 0`; only `start`, `limit` and `imgSize` captured, the rest from the guide)
+**DSM API:** `Camera List` v9 (to resolve the ID); `SnapShot List` v1 (`start`, `limit`, `from`, `to`, `camId`, `imgSize: 0`; only `start`, `limit` and `imgSize` captured, the rest from the guide; a row sent for another camera or outside the time range is left out and counted in a note, so the reply never shows it under the filter's title)
 
 **Tool description (LLM-facing):**
 > List snapshots saved in Surveillance Station: id, camera, time taken (UTC), size
@@ -346,7 +346,7 @@ Snapshots saved in Surveillance Station.
 |---|---|---|---|
 | `camera_id` | int | all | One camera, by ID from list_cameras. Omitted: every camera. |
 | `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
-| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. |
 | `limit` | int | 50 | Most snapshots to return (1–500). |
 | `offset` | int | 0 | Snapshots to skip, for the next page. |
 
@@ -374,7 +374,7 @@ Snapshots saved in Surveillance Station.
 | `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
 | `keyword` | str | — | Only entries whose text contains this. |
 | `start` | str | — | Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone). |
-| `end` | str | — | End of the time range, in the NAS's clock, no zone. |
+| `end` | str | — | End of the time range, in the NAS's clock, no zone. A date alone (`2026/12/01`, `2026-12-01`) means that day's last second, so `start` and `end` on one date cover the whole day. |
 | `limit` | int | 50 | Most entries to return (1–500). |
 | `offset` | int | 0 | Where to continue: the value the previous reply's `Next page` gave. |
 
@@ -435,3 +435,4 @@ The real NAS has no alerts (`total: 0`, verified as administrator and Spectator)
 6. **Downloading recordings.** `Recording Download` v6 (`id`, `mountId`, `offsetTimeMs`, `playTimeMs`) answers a 2-second request with `Content-Length: 8245090` and then closes the connection after 8,244,881 bytes, the same both times it was tried (verified); `download_binary()` refuses a short body, as it should. A full recording of the user-defined camera is ~232 MiB. Options to compare: the ThirdParty `Recording/Download` (a zip by camera and time range), `Recording RangeExport` (a task: `GetRangeExportProgress`, `OnRangeExportDone`), or accepting a body short of its announced length (rejected: it's how a cut transfer looks). Until one is verified, recordings can be listed but not downloaded.
 7. **More READ coverage later:** time-lapse (`TimeLapse`), I/O modules, action rules and their history, notification settings, camera groups (`Camera.Group Enum` answered empty, verified), and the ThirdParty license-plate and people/vehicle results. Each needs data on the NAS to capture.
 8. **Other versions.** Only DSM 7.1.1 with Surveillance Station 9.3.0 is captured. Surveillance Station 9.x on DSM 7.2 and later is inferred to behave the same; 8.x isn't supported by phase 1 (`Camera` v9 is required).
+9. **Payload:** measured. The 8 tools and the SURVEILLANCE STATION instructions section add 5,413 characters to a connection with every module enabled (`tests/core/test_server.py`'s budget); a connection without the module carries none of them.

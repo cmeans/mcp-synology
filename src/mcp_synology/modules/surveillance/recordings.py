@@ -83,7 +83,8 @@ async def list_recordings(
     check_range(op, "limit", limit, 1, 500)
     check_range(op, "offset", offset, 0, None)
     ids = list(dict.fromkeys(camera_ids or []))
-    t_from, t_to = parse_utc(op, start, param="start"), parse_utc(op, end, param="end")
+    t_from = parse_utc(op, start, param="start")
+    t_to = parse_utc(op, end, param="end", end=True)
     check_order(op, t_from, t_to)
     if ids:
         await resolve_cameras(client, op, "camera_ids", ids)
@@ -127,7 +128,8 @@ async def list_camera_snapshots(
     op = "List camera snapshots"
     check_range(op, "limit", limit, 1, 500)
     check_range(op, "offset", offset, 0, None)
-    t_from, t_to = parse_utc(op, start, param="start"), parse_utc(op, end, param="end")
+    t_from = parse_utc(op, start, param="start")
+    t_to = parse_utc(op, end, param="end", end=True)
     check_order(op, t_from, t_to)
     ids = [camera_id] if camera_id is not None else []
     if ids:
@@ -141,14 +143,29 @@ async def list_camera_snapshots(
     if t_to is not None:
         params["to"] = t_to
     data = as_dict(await call(client, op, "SnapShot", "List", params))
-    snaps = dicts(data.get("data"))
-    total, of = _total(data.get("total"), offset, snaps, limit)
+    sent = dicts(data.get("data"))
+    total, of = _total(data.get("total"), offset, sent, limit)
+    # SnapShot List's camId, from and to aren't captured (spec): a row DSM sent outside
+    # them is left out and counted, never shown under this title (pre-QA r6).
+    snaps = [s for s in sent if _snapshot_matches(s, camera_id, t_from, t_to)]
+    dropped = len(sent) - len(snaps)
     filters = _filters(ids, t_from, t_to)
-    if not snaps:
+    note = (
+        f"\n\nLeft out {dropped} {'snapshot' if dropped == 1 else 'snapshots'} Surveillance "
+        "Station sent outside the camera or time asked for."
+        if dropped
+        else ""
+    )
+    if not sent:
         if total == 0:
             await _empty_check(client, op, ids)
             return f"No saved snapshots{f' ({filters})' if filters else ''}."
         return f"No saved snapshots at offset {offset}{f' (there are {total})' if of else ''}."
+    if not snaps:
+        more = (
+            f"\n\nUse offset={offset + len(sent)} for more." if offset + len(sent) < total else ""
+        )
+        return f"No saved snapshots{f' ({filters})' if filters else ''} on this page.{note}{more}"
     rows = [
         [
             str(s.get("id", "—")),
@@ -161,12 +178,24 @@ async def list_camera_snapshots(
         ]
         for s in snaps
     ]
-    title = f"Saved snapshots {offset + 1}–{offset + len(snaps)}{of}" + (
+    title = f"Saved snapshots {offset + 1}–{offset + len(sent)}{of}" + (
         f", {filters}" if filters else ""
     )
     table = format_table(
         ["ID", "Camera", "Taken", "Size", "Resolution", "Locked", "File"], rows, title=title
     )
-    if offset + len(snaps) < total:
-        table += f"\n\nUse offset={offset + len(snaps)} for more."
+    table += note
+    if offset + len(sent) < total:
+        table += f"\n\nUse offset={offset + len(sent)} for more."
     return table
+
+
+def _snapshot_matches(
+    snap: dict[str, Any], camera_id: int | None, t_from: int | None, t_to: int | None
+) -> bool:
+    if camera_id is not None and snap.get("camId") not in (None, camera_id):
+        return False
+    taken = snap.get("createdTm")
+    if type(taken) is not int:
+        return True
+    return (t_from is None or taken >= t_from) and (t_to is None or taken <= t_to)

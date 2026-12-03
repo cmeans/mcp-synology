@@ -213,13 +213,23 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
         pairs.extend(motion_lines(motion))
     if ptz is not None:
         presets = dicts(as_dict(ptz).get("presets"))
-        pairs.append(
-            ("PTZ presets", ", ".join(f"{p.get('id')}: {p.get('name')}" for p in presets) or "none")
-        )
+        pairs.append(("PTZ presets", ", ".join(_preset(p) for p in presets) or "none"))
+        pairs.extend(other_fields(as_dict(ptz), _PTZ_KNOWN, prefix="PTZ "))
     pairs.extend(other_fields(cam, _CAMERA_KNOWN))
-    return format_key_value(pairs, title=f"Camera {cam.get('newName') or camera_id}") + (
-        notes_block(notes)
-    )
+    name = cam.get("newName")
+    title = f"Camera {camera_id} ({name})" if name else f"Camera {camera_id}"
+    return format_key_value(pairs, title=title) + notes_block(notes)
+
+
+# ListPreset's paging fields and the camera it answered for: shown elsewhere or not data.
+_PTZ_KNOWN = {"presets", "cameraId", "offset", "total"}
+
+
+def _preset(preset: dict[str, Any]) -> str:
+    """``4: Preset 01 (blFromCamera: no, position: -1, speed: 3, type: 1)``: every field
+    DSM sends (spec)."""
+    rest = [f"{k}: {value_text(v)}" for k, v in shown_items(preset) if k not in ("id", "name")]
+    return f"{preset.get('id')}: {preset.get('name')}" + (f" ({', '.join(rest)})" if rest else "")
 
 
 # --- get_camera_image -------------------------------------------------------------------

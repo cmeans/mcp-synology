@@ -65,7 +65,9 @@ class TestLogs:
 
     async def test_an_empty_log(self) -> None:
         text, _ = await run(list_surveillance_logs, setup=_log([]))
-        assert text == "No log entries in the entries read."
+        assert text == "The log is empty."
+        text, _ = await run(list_surveillance_logs, level="error", setup=_log([]))
+        assert text.startswith("The log is empty.")
 
 
 class TestPaging:
@@ -201,6 +203,127 @@ class TestRound5:
             assert not is_secret(key), key
 
 
+class TestRound6:
+    """Pre-QA round 6 on the module PR."""
+
+    @pytest.mark.parametrize(
+        "key",
+        ["wpa_key", "sharedKey", "privateKey", "camPsw", "licence_key", "pinCode",
+         "pushServiceKey"],
+    )  # fmt: skip
+    async def test_more_credential_fields_are_never_shown(self, key: str) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam[key] = "hunter2"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "hunter2" not in text
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("path", "/snap.cgi?user=admin&pass=leakH"),
+            ("snapPath", "/snap.cgi?user=admin&pin=leakI"),
+            ("src", "rtsp://cam/live?pwd=leakJ"),
+            ("streamUri", "/live?camPsw=leakK"),
+            ("pathList", ["/x?pwd=leakM"]),
+            ("urls", {"main": "/y?pwd=leakN", "sub": {"z": "/z?token=leakO"}}),
+        ],
+    )
+    async def test_credentials_in_path_queries_are_masked(self, key: str, value: Any) -> None:
+        def inject(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam[key] = value
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        text, _ = await run(get_camera, camera_id=4, setup=inject)
+        assert "leak" not in text
+        assert "=***" in text
+        assert "user=admin" not in text or "user=admin&" in text  # the user name stays
+
+    def test_captured_fields_named_like_credentials_stay_shown(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import is_secret
+
+        for key in ("key_used", "key_total", "key_max", "localKeyTotal", "keyPostponedCnt",
+                    "encrypt_key_id", "userName", "mac", "keyType", "keyword"):  # fmt: skip
+            assert not is_secret(key), key
+        for key in ("key", "camPath", "license_key", "wpa_key"):
+            assert is_secret(key), key
+
+    @pytest.mark.parametrize("day", ["2026/11/01", "2026-11-01"])
+    async def test_a_date_alone_as_end_is_the_whole_day(self, day: str) -> None:
+        times = ["2026/11/02 00:00:00", "2026/11/01 22:21:29", "2026/11/01 08:00:00",
+                 "2026/10/31 23:59:59"]  # fmt: skip
+        text, _ = await run(list_surveillance_logs, start=day, end=day, setup=_log(times))
+        assert "(2 entries" in text
+        assert "22:21:29" in text and "08:00:00" in text
+
+    async def test_a_date_alone_as_end_for_recordings(self) -> None:
+        def answer(replay: Replay) -> None:
+            recs = [{"id": 1, "startTime": 1796185250, "stopTime": 1796185300}]
+            replay.answer(
+                {"api": f"{SS}.Recording", "method": "List"}, ok({"events": recs, "total": 1})
+            )
+
+        text, replay = await run(
+            list_recordings, start="2026-12-01", end="2026-12-01", setup=answer
+        )
+        (sent,) = replay.calls("Recording", "List")
+        assert int(sent["toTime"]) - int(sent["fromTime"]) == 86399
+
+    async def test_snapshots_dsm_sent_for_another_camera_are_left_out(self) -> None:
+        def mixed(replay: Replay) -> None:
+            snaps = [
+                {"id": 1, "camId": 4, "camName": "Camera 2", "createdTm": 1796185250},
+                {"id": 2, "camId": 3, "camName": "Camera 1", "createdTm": 1796185250},
+            ]
+            replay.answer(
+                {"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": snaps, "total": 2})
+            )
+
+        text, _ = await run(list_camera_snapshots, camera_id=4, setup=mixed)
+        assert "Camera 1" not in text
+        assert "Left out 1 snapshot Surveillance Station sent outside" in text
+
+    async def test_every_preset_field_is_shown(self) -> None:
+        text, _ = await run(get_camera, camera_id=3, setup=per_camera())
+        f = flat(text)
+        assert "4: Preset 01 (blFromCamera: no, position: -1, speed: 3, type: 1)" in f
+        assert "PTZ homeBindPosition: -1" in f
+
+    async def test_the_image_wait_reaches_the_download(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[object] = []
+
+        async def save(*_: object, timeout: object = None, **__: object) -> int:
+            seen.append(timeout)
+            return 3
+
+        monkeypatch.setattr("mcp_synology.core.client.DsmClient.download_binary", save)
+        await run(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
+        assert seen == [30.0]
+
+    def test_the_log_read_cap(self) -> None:
+        from mcp_synology.modules.surveillance import logs
+
+        assert logs.MAX_READ == 5000
+
+    async def test_your_access_is_this_cameras_row(self) -> None:
+        def other(replay: Replay) -> None:
+            per_camera(ptz=err(401))(replay)
+            rows = [{"id": 3, "privilege": 1}, {"id": 4, "privilege": 31, "blAudioPriv": False}]
+            replay.answer({"api": f"{SS}.Camera", "method": "GetInfo"}, ok({"cameras": rows}))
+
+        text, _ = await run(get_camera, camera_id=4, setup=other)
+        assert "blAudioPriv: no" in flat(text)
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
@@ -215,10 +338,13 @@ class TestErrors:
         def deny(replay: Replay) -> None:
             replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, err(105))
 
-        error, _ = await run_error(
+        error, replay = await run_error(
             get_camera_image, camera_id=4, allowed_roots=[tmp_path], setup=deny
         )
         assert error["code"] == "permission_denied"
+        assert "privilege profile doesn't allow it (DSM error 105)" in error["message"]
+        assert replay.calls("Info", "GetInfo")  # userPriv read at that moment
+        assert list(tmp_path.iterdir()) == []
 
     async def test_an_unreadable_privilege_isnt_no_profile(self) -> None:
         def empty(replay: Replay) -> None:

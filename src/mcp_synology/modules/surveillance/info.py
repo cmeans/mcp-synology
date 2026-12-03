@@ -46,9 +46,7 @@ def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """Each installed license, its key never shown (spec, "What's shown")."""
     pairs = []
     for i, lic in enumerate(licenses, 1):
-        fields = ", ".join(
-            f"{k}: {value_text(v)}" for k, v in shown_items(lic) if "key" not in k.lower()
-        )
+        fields = ", ".join(f"{k}: {value_text(v)}" for k, v in shown_items(lic))
         pairs.append((f"  License {i}", fields or "—"))
     return pairs
 
