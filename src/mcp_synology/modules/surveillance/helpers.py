@@ -128,12 +128,20 @@ _TEXT_ITEM = re.compile(r"(^|[&;])([^=&#;?]+)=([^&#;]*)")
 # costs at most 32 steps a letter (pre-QA r16); no lookbehind, which missed a URL right after a
 # digit or `-` (`1rtsp://…?pushServiceKey=`, pre-QA r17).
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s'\"<>]*")
+# A quoted value is taken whole only within its line and when a boundary follows its closing
+# quote, so an opening quote can't take the rest of the reply up to some later quote mark (a
+# later row's apostrophe, the next JSON member: pre-QA r21); a quote that never closes takes the
+# word after it (`pwd="x set` -> `pwd=*** set`), never a JSON string's own closing quote.
+_QUOTED = (
+    r"\"[^\"\n]*\"(?=[\s,;)\]&}]|$)|'[^'\n]*'(?=[\s,;)\]&}]|$)"
+    r"|[\"'][^\s\"',}\]]+"
+)
 _REPLY_ITEM = re.compile(
     r"(^|[\s?&;(\[,'\"])([^\s=&#;?,()\[\]'\"]+)="
-    r"(\"[^\"]*\"|'[^']*'|[^\s&#;,)\]'\"]*)"  # a quoted value whole (pre-QA r20)
+    rf"({_QUOTED}|[^\s&#;,)\]'\"]*)"  # a quoted value whole (pre-QA r20)
 )
 # What a pass leaves when a value was quoted: `pwd=***"x"` (a URL ends at the quote).
-_MASKED_THEN_QUOTED = re.compile(r"=\*\*\*(\"[^\"]*\"|'[^']*')")
+_MASKED_THEN_QUOTED = re.compile(rf"=\*\*\*(?:{_QUOTED})")
 
 
 _Handler = TypeVar("_Handler", bound=Callable[..., Awaitable[str]])

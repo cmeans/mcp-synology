@@ -1214,6 +1214,57 @@ class TestRound20:
         )  # fmt: skip
 
 
+class TestRound21:
+    """Pre-QA round 21 on the module PR: a quoted value never takes more than its own item."""
+
+    @staticmethod
+    def _logs(descs: list[str]) -> Any:
+        def setup(replay: Replay) -> None:
+            rows = [
+                {"id": i, "time": f"2026/11/01 01:0{i}:00", "type": 1, "desc": d}
+                for i, d in enumerate(descs, 1)
+            ]
+            replay.answer(
+                {"api": f"{SS}.Log", "method": "List"}, ok({"log": rows, "total": len(rows)})
+            )
+
+        return setup
+
+    @pytest.mark.parametrize(
+        ("first", "later"),
+        [
+            ('User [pwd="] failed to sign in', 'Camera "Gate" moved'),
+            ("User [pin='] failed to sign in", "Bob's camera viewed"),
+            ('User [x=***"] signed in', 'Camera "Gate" moved'),
+        ],
+    )
+    async def test_an_opening_quote_keeps_every_later_row(self, first: str, later: str) -> None:
+        descs = [first, "second entry", "third entry", later]
+        text, _ = await run(list_surveillance_logs, setup=self._logs(descs))
+        for kept in ("second entry", "third entry", later.split()[-1]):
+            assert kept in text, (kept, text)
+
+    @pytest.mark.parametrize(
+        ("desc", "shown"),
+        [
+            ('cfg pwd="SEKRIT9 set', "cfg pwd=*** set"),
+            ("cfg pwd='SEKRIT9 set", "cfg pwd=*** set"),
+            ('http://h/v?pwd="SEKRIT9', "pwd=***"),
+            ('cfg password="SEKRIT9" set', "cfg password=*** set"),
+        ],
+    )
+    async def test_a_quoted_value_open_or_closed_is_masked(self, desc: str, shown: str) -> None:
+        text, _ = await run(list_surveillance_logs, setup=self._logs([desc]))
+        assert "SEKRIT9" not in text
+        assert shown in text
+
+    def test_a_json_member_ending_in_an_empty_password_keeps_the_next(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import mask_reply
+
+        text = '{"main": "/video.cgi?user=admin&pwd=", "sub": "/sub.cgi"}'
+        assert '"sub": "/sub.cgi"' in mask_reply(text)
+
+
 class TestErrors:
     async def test_a_spectators_105_names_the_profile(self) -> None:
         def deny(replay: Replay) -> None:
