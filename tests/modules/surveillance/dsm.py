@@ -6,8 +6,11 @@ administrator), ``spectator`` (Surveillance Station's All-Object Spectator profi
 ``noprofile`` (no Surveillance Station profile). Each request is answered with the capture
 whose request has the same ``api``, ``method``, ``version`` and other parameters, so a wrong
 method, version or parameter fails the test (an unmatched request answers 599 and is
-recorded in ``unmatched``). The API cache is the NAS's own ``SYNO.API.Info``, so a call that
-drops its version pin goes out at the NAS's highest version and matches nothing.
+recorded in ``unmatched``, which ``run`` checks whether the tool succeeds or fails). A test's
+override (``Replay.answer``) matches only the parameters it names, but the version is still
+checked: a request at a version no capture answered successfully is unmatched. The API cache
+is the NAS's own ``SYNO.API.Info``, so a call that drops its version pin goes out at the
+NAS's highest version and matches nothing.
 
 The captured camera images are never in the repo: ``GetSnapshot`` is answered with a stand-in
 JPEG (``JPEG``) unless a test overrides it.
@@ -81,6 +84,15 @@ class Replay:
                 continue
             request = {k: _as_query(v) for k, v in capture["request"].items()}
             self.routes.append((request, capture["reply"]))
+        # The versions the real NAS answered for each API method (any persona): a request at
+        # another is unmatched even when an override answers it, so a version pin is checked
+        # on every call, not only where a capture matches (pre-QA r1 on the module PR).
+        self.working: dict[tuple[str, str], set[str]] = {}
+        for capture in captures().values():
+            request, reply = capture.get("request"), capture.get("reply")
+            if isinstance(request, dict) and isinstance(reply, dict) and reply.get("success"):
+                key = (str(request["api"]), str(request["method"]))
+                self.working.setdefault(key, set()).add(_as_query(request["version"]))
         self.overrides: list[tuple[dict[str, str], Reply]] = []
         self.unmatched: list[dict[str, str]] = []
         self.seen: list[dict[str, str]] = []
@@ -93,6 +105,10 @@ class Replay:
         self.overrides.insert(0, ({k: _as_query(v) for k, v in match.items()}, reply))
 
     def _reply(self, query: dict[str, str]) -> Any:
+        versions = self.working.get((query.get("api", ""), query.get("method", "")))
+        if versions is not None and query.get("version") not in versions:
+            self.unmatched.append(query)
+            return {"success": False, "error": {"code": 104}}
         for match, reply in self.overrides:
             if all(query.get(k) == v for k, v in match.items()):
                 if callable(reply):
@@ -145,9 +161,12 @@ async def run(
         client = DsmClient(base_url=BASE_URL)
         client._api_cache = api_cache(drop)
         respx.route(url__startswith=f"{BASE_URL}/webapi/").mock(side_effect=replay.handler)
-        async with client:
-            text = await fn(client, **kwargs)
-    assert replay.unmatched == [], replay.unmatched
+        try:
+            async with client:
+                text = await fn(client, **kwargs)
+        finally:
+            # Checked when the tool fails too: run_error's tools end in a ToolError.
+            assert replay.unmatched == [], replay.unmatched
     return text, replay
 
 

@@ -246,6 +246,12 @@ class TestGetCameraImage:
         assert error["retryable"] is False
         assert error["suggestion"]
 
+    def test_file_stamp_has_no_colons(self) -> None:
+        """Windows refuses a colon in a file name (pre-QA r1 on the module PR)."""
+        from mcp_synology.modules.surveillance.helpers import utc_stamp
+
+        assert utc_stamp(1796185250) == "20261202T042050Z"
+
     async def test_never_replaces_a_file_unasked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

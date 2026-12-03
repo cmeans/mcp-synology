@@ -80,6 +80,31 @@ async def test_filters(kwargs: dict[str, Any], check: Any) -> None:
     assert not any(d in text for d in hidden)
 
 
+async def test_a_camera_filter_skips_other_items_with_that_id() -> None:
+    """A NAS-wide entry whose item_id happens to equal a camera's isn't that camera's
+    (pre-QA r1 on the module PR: dropping the logGrp condition passed)."""
+
+    def answer(replay: Replay) -> None:
+        entries = [
+            entry(0, desc="camera four entry"),
+            entry(1, desc="not a camera entry", logGrp=1, item_id=4),
+        ]
+        replay.answer({"api": f"{SS}.Log", "method": "List"}, ok({"log": entries, "total": 2}))
+
+    text, _ = await run(list_surveillance_logs, camera_ids=[4], setup=answer)
+    assert "camera four entry" in text
+    assert "not a camera entry" not in text
+
+
+async def test_start_after_end_sends_nothing() -> None:
+    error, replay = await run_error(
+        list_surveillance_logs, start="2026/12/01 22:00:00", end="2026/12/01 21:00:00"
+    )
+    assert error["code"] == "invalid_parameter"
+    assert "start is after end" in error["message"]
+    assert replay.seen == []
+
+
 async def test_time_range_stops_at_start() -> None:
     text, replay = await run(
         list_surveillance_logs,

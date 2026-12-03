@@ -107,6 +107,31 @@ class TestListCameraSnapshots:
         _, replay = await run(list_camera_snapshots, camera_id=4, setup=answer)
         assert replay.calls("SnapShot", "List")[0]["camId"] == "4"
 
+    async def test_time_range_is_sent_as_utc_epochs(self) -> None:
+        """pre-QA r1 on the module PR: dropping `from`/`to` passed every test."""
+
+        def answer(replay: Replay) -> None:
+            replay.answer({"api": f"{SS}.SnapShot", "method": "List"}, ok({"data": [], "total": 0}))
+
+        _, replay = await run(
+            list_camera_snapshots, start=iso(1796185000), end=iso(1796185200), setup=answer
+        )
+        (query,) = replay.calls("SnapShot", "List")
+        assert (query["from"], query["to"]) == ("1796185000", "1796185200")
+
+    async def test_unknown_camera_is_never_sent(self) -> None:
+        error, replay = await run_error(list_camera_snapshots, camera_id=99)
+        assert error["code"] == "not_found"
+        assert error["param"] == "camera_id"
+        assert replay.calls("SnapShot", "List") == []
+
+    async def test_start_after_end(self) -> None:
+        error, replay = await run_error(
+            list_camera_snapshots, start="2026-12-02T05:00", end="2026-12-02T04:00"
+        )
+        assert "start is after end" in error["message"]
+        assert replay.seen == []
+
     async def test_no_profile(self) -> None:
         error, _ = await run_error(list_camera_snapshots, persona="noprofile", limit=3)
         assert error["code"] == "permission_denied"
