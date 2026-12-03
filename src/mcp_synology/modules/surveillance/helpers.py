@@ -144,7 +144,9 @@ def _masked_query(text: str) -> str:
     """``/video.cgi?user=admin&pwd=***``: each query item whose name is a credential's
     (``is_secret``), then the core redaction's own forms (userinfo, its key list)."""
     masked = _QUERY_ITEM.sub(lambda m: f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0], text)
-    return redact_secrets(masked, names=True)
+    # Full mode: this runs only on path or query text (a field's, or a URL `_URL` found),
+    # where `sid`, `otp_code` and the rest are credentials, with or without `://` (r13).
+    return redact_secrets(masked)
 
 
 def mask_reply(text: str) -> str:
@@ -158,8 +160,14 @@ def mask_reply(text: str) -> str:
     )
 
 
+# Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
+UNMASKED = frozenset({"get_camera_image"})
+
+
 def masked(handler: _Handler) -> _Handler:
-    """Every tool handler's reply goes through ``mask_reply`` (guard: ``TestRound12``)."""
+    """A tool handler's reply goes through ``mask_reply``: every handler but
+    ``get_camera_image``, whose reply holds only a local path (``UNMASKED``; its file name
+    never holds a credential item, see ``image_name``). Guard: ``TestRound12``."""
 
     @functools.wraps(handler)
     async def wrapper(*args: Any, **kwargs: Any) -> str:
@@ -406,7 +414,8 @@ async def cameras_or_refuse(client: DsmClient, operation: str) -> list[dict[str,
 
 
 def camera_label(cam: dict[str, Any]) -> str:
-    return f"{cam.get('id')} ({cam.get('newName') or cam.get('name') or '?'})"
+    # Errors are raised past ``masked``, so a name in one is masked here (pre-QA r13).
+    return mask_reply(f"{cam.get('id')} ({cam.get('newName') or cam.get('name') or '?'})")
 
 
 def check_camera_id(operation: str, param: str, value: object) -> int:

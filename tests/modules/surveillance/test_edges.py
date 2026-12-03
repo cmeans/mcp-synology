@@ -3,6 +3,8 @@ back, counts, empty replies, names Windows reserves, IPv6 addresses, and notes."
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -22,8 +24,6 @@ from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, 
 from tests.modules.surveillance.test_cameras import per_camera
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from mcp_synology.core.client import DsmClient
 
 
@@ -835,14 +835,17 @@ class TestRound12:
     def test_every_tool_handler_masks_its_reply(self) -> None:
         import mcp_synology.modules.surveillance as module
         from mcp_synology.modules.surveillance import cameras, info, logs, recordings
+        from mcp_synology.modules.surveillance.helpers import UNMASKED
 
-        handlers = {}
+        # register() imports each handler from these modules when it runs, so these are the
+        # objects it registers; it must not unwrap them.
+        handlers: dict[str, object] = {}
         for source in (cameras, info, logs, recordings):
             handlers.update(vars(source))
         for tool in module.MODULE_INFO.tools:
-            if tool.name == "list_camera_alerts":
-                continue
-            assert getattr(handlers[tool.name], "__masked__", False), tool.name
+            handler = handlers[tool.name]
+            assert getattr(handler, "__masked__", False) == (tool.name not in UNMASKED), tool.name
+        assert "__wrapped__" not in (Path(module.__file__).read_text(encoding="utf-8"))
 
     async def test_a_url_in_a_log_line_is_masked(self) -> None:
         line = "Failed: http://10.0.0.5/video.cgi?user=admin&psw=SEKRIT1 (pwd=SEKRIT2)"
@@ -884,6 +887,31 @@ class TestRound12:
     async def test_not_installed_advice_holds_no_review_tag(self) -> None:
         error, _ = await run_error(list_surveillance_logs, drop=(f"{SS}.Log", f"{SS}.Info"))
         assert "pre-QA" not in error["suggestion"]
+
+
+class TestRound13:
+    """Pre-QA round 13 on the module PR."""
+
+    def test_a_query_without_a_scheme_keeps_core_masking(self) -> None:
+        from mcp_synology.modules.surveillance.helpers import shown_items
+
+        pairs = dict(shown_items({"path": "/video.cgi?_sid=SEKRIT5&otp_code=1&device_id=2"}))
+        assert "SEKRIT5" not in pairs["path"]
+        assert "otp_code=1" not in pairs["path"] and "device_id=2" not in pairs["path"]
+
+    @pytest.mark.parametrize("name", ["Gate token=7", "Door pwd=hunter2"])
+    def test_a_credential_item_in_a_camera_name_isnt_a_file_name(self, name: str) -> None:
+        assert image_name(name, 4, "20261203T092729Z") == "camera-4-20261203T092729Z.jpg"
+
+    async def test_a_camera_name_in_an_error_is_masked(self) -> None:
+        def inject(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Camera.List.v9")
+            for cam in reply["data"]["cameras"]:
+                cam["newName"] = "Door pwd=hunter2"
+            replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+        error, _ = await run_error(get_camera, camera_id=77, setup=inject)
+        assert "hunter2" not in json.dumps(error)
 
 
 class TestErrors:

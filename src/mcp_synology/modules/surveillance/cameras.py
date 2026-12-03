@@ -34,6 +34,7 @@ from mcp_synology.modules.surveillance.helpers import (
     codec,
     dicts,
     kept,
+    mask_reply,
     masked,
     named,
     notes_block,
@@ -267,11 +268,12 @@ def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
         or name.endswith((".", " "))
         or forges(name)
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
+        # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13).
+        or mask_reply(name) != name
     )
     return f"{f'camera-{camera_id}' if bad else name}{tail}"
 
 
-@masked
 async def get_camera_image(
     client: DsmClient,
     camera_id: int,
