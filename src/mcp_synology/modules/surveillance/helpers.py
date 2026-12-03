@@ -246,12 +246,14 @@ def mask_reply(text: str) -> str:
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
     text = _URL.sub(lambda m: _masked_query(m[0]), text)
+    # Items before logins: a login read first would take an item's name with it
+    # (`user:admin;password=P@ss` showed `ssw0rd`, pre-QA r36).
+    text = _mask_items(_mask_items(text), _COLON_NAME)
     # The whole word first (`user:pass@rtsp://…`), then each piece from a scheme on (pre-QA r35).
-    text = _WORD.sub(
+    return _WORD.sub(
         lambda m: "".join(map(_mask_bare_login, _SCHEME_START.split(_mask_bare_login(m[0])))),
         text,
     )
-    return _mask_items(_mask_items(text), _COLON_NAME)
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).

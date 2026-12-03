@@ -21,6 +21,7 @@ from mcp_synology.modules.surveillance.helpers import (
     other_fields,
     schedule_pairs,
     shown_items,
+    text,
     utc,
     value_text,
 )
@@ -36,8 +37,9 @@ def version_text(version: object) -> str:
     v = as_dict(version)
     if not v:
         return value_text(version)
-    text = ".".join("?" if v.get(k) is None else str(v[k]) for k in ("major", "minor", "small"))
-    return f"{text}-{v['build']}" if v.get("build") else text
+    # Each part as a column writes it: an object's credential members left out (pre-QA r36).
+    shown = ".".join("?" if v.get(k) is None else text(v[k]) for k in ("major", "minor", "small"))
+    return f"{shown}-{text(v['build'])}" if v.get("build") else shown
 
 
 def privilege_text(level: object) -> str:

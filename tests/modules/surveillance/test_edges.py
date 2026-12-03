@@ -1482,6 +1482,13 @@ class TestQaRound1:
             ("Stream admin:hunter2@192.0.2.5/live?next=http://u:p@example.com/", "hunter2"),
             ("Stream admin:hunter2@192.0.2.5;http://u:p@192.0.2.6/", "hunter2"),
             ("Stream user:hunter2@rtsp://192.0.2.5/live", "hunter2"),
+            ("Login user:admin;password=P@ssw0rd failed", "ssw0rd"),
+            ("user:admin&password=P@ssw0rd", "ssw0rd"),
+            ("login:admin,password=P@ssw0rd", "ssw0rd"),
+            ("cfg:password=hun@ter2", "ter2"),
+            ("camera:pwd=P@ssw0rd", "ssw0rd"),
+            ("Camera:Front;pwd=a@bcdef", "bcdef"),
+            ("/video.cgi?user:admin&pwd=P@ssw0rd", "ssw0rd"),
             ("Stream user:hunter2@https://cam.example.com/live", "hunter2"),
             ("Stream admin\uff1ahunter2\uff20https://h/", "hunter2"),
         ],
@@ -1631,6 +1638,20 @@ class TestQaRound1:
 
         text, _ = await run(list_camera_snapshots, setup=page)
         assert "S3CRET" not in text
+
+    def test_an_object_in_the_version_leaves_credentials_out(self) -> None:
+        from mcp_synology.modules.surveillance.info import version_text
+
+        shown = version_text({"major": {"wpa_key": "S3CRET"}, "minor": 3, "small": 0})
+        assert "S3CRET" not in shown
+        assert version_text({"major": 9, "minor": 3, "small": 0, "build": 1}) == "9.3.0-1"
+
+    def test_a_log_keyword_matches_only_what_the_row_shows(self) -> None:
+        from mcp_synology.modules.surveillance.logs import _matches
+
+        entry = {"desc": {"wpa_key": "S3CRET"}}
+        assert not _matches(entry, None, set(), "S3CRET")
+        assert not _matches(entry, None, set(), "wpa_key")
 
     def test_text_writes_a_bool_and_an_empty_value_as_value_text_does(self) -> None:
         from mcp_synology.modules.surveillance.helpers import CAMERA_STATUS, camera_label, named

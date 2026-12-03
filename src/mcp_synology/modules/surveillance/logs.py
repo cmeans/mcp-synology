@@ -76,7 +76,8 @@ def _matches(
     if cameras and not (entry.get("logGrp") == CAMERA_GROUP and item in {str(c) for c in cameras}):
         return False
     # Matched as shown: on raw text, a keyword could find a masked credential (pre-QA r14).
-    shown = mask_reply(str(entry.get("desc") or ""))
+    desc = entry.get("desc")
+    shown = mask_reply(text(desc)) if desc else ""  # as the column writes it (pre-QA r36)
     return not keyword or keyword.casefold() in shown.casefold()
 
 
