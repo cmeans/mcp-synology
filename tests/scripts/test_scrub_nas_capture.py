@@ -1028,7 +1028,8 @@ def test_real_nas_fixtures_are_found() -> None:
 
 @pytest.mark.parametrize("path", REAL_NAS_FIXTURES, ids=lambda p: p.name)
 def test_real_nas_fixtures_are_scrubbed(sc: ModuleType, path: Path) -> None:
-    assert sc.check(json.loads(path.read_text())) == []
+    # A repeated key would hide an earlier copy's value from json.loads (pre-QA r16).
+    assert sc.check(sc._loads(path.read_text())) == []
 
 
 def test_every_fixture_from_a_real_nas_is_named_realnas() -> None:
@@ -1761,7 +1762,7 @@ def test_a_camera_named_like_a_parameter_key_leaves_the_key(sc: ModuleType) -> N
     label = "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "offset"})
     raw = {label: _ss("Info", "GetInfo", {})}
     out = sc._rename(raw, {"offset": "Camera 1"}, {})
-    assert sc.check(raw, cameras=["offset"])
+    assert sc.check(out, cameras=["offset"])
     assert "admin:SYNO.X.get.v1:" + json.dumps({"offset": 0, "note": "Camera 1"}) in out
 
 

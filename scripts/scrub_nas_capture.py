@@ -26,7 +26,7 @@ recognizable fakes of the same shape (the same fake everywhere a value appears):
   value), scrubbed by the same rules (camera and account names in values only) and written
   back as ``json.dumps`` writes them; JSON text ``json.dumps`` would write otherwise
   (``[1,2]``) is kept when no address, UUID, login, host, camera or account fake changes
-  it and refused when one would (a share name there is left for the check, which refuses
+  it and refused when one would (share names are renamed in it afterward, like anywhere in
   the file), and parameters that aren't a JSON object, repeat a key or are nested too deep
   are refused. A
   problem line names a credential, a license key or a Home Mode device's value and where
@@ -482,7 +482,7 @@ def _map_label(
 
 def _label_strings(label: str) -> list[str] | None:
     """Every string in a label's decoded parameters at any depth (None when they can't be
-    read: not a JSON object, or nested too deep)."""
+    read: not a JSON object, a repeated key, or nested too deep)."""
     try:
         _, params = _split_label(label)
         return [] if params is None else _deep_strings(params)
@@ -987,7 +987,6 @@ def check(
     from ``license_keys()``) are never printed: a problem line shows ``<license key>``.
     """
     problems: list[str] = []
-    text = json.dumps(data)
     # Each decoded string (keys and labels too) on a line of its own: in JSON text an
     # escape (\n) puts a letter right before what follows it.
     label_strings = {label: _label_strings(label) for label in data}
