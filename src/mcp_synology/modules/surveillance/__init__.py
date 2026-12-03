@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any
 
 from mcp.types import ToolAnnotations
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
@@ -156,8 +156,22 @@ MODULE_INFO = ModuleInfo(
     settings_schema=SurveillanceSettings,
 )
 
-_CAMERA_ID = "The camera's id, as list_cameras shows it."
-_CAMERA_IDS = "Cameras to include, by id from list_cameras. Omitted or empty: every camera."
+
+# A camera ID: a whole number, or its digits as text. Anything else is refused before the
+# handler runs: pydantic would read true as camera 1 (pre-QA r1 on PR B), as Photos' PhotoId
+# refuses for the same reason.
+def _camera_id(value: object) -> object:
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("an ID is a whole number, or its digits")
+
+
+CameraId = Annotated[int, BeforeValidator(_camera_id)]
+
+_CAMERA_ID = "The camera's ID, as list_cameras shows it."
+_CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
 _UTC_START = "Beginning of the time range (ISO 8601; no zone means UTC)."
 _UTC_END = "End of the time range (ISO 8601; no zone means UTC)."
 
@@ -207,7 +221,7 @@ def register(ctx: "RegisterContext") -> None:
 
         @_tool("get_camera")
         async def tool_get_camera(
-            camera_id: Annotated[int, Field(description=_CAMERA_ID)],
+            camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
         ) -> str:
             client = await manager.get_client()
             return await get_camera(client, camera_id)
@@ -216,7 +230,7 @@ def register(ctx: "RegisterContext") -> None:
 
         @_tool("list_recordings")
         async def tool_list_recordings(
-            camera_ids: Annotated[list[int] | None, Field(description=_CAMERA_IDS)] = None,
+            camera_ids: Annotated[list[CameraId] | None, Field(description=_CAMERA_IDS)] = None,
             start: Annotated[str | None, Field(description=_UTC_START)] = None,
             end: Annotated[str | None, Field(description=_UTC_END)] = None,
             limit: Annotated[int, Field(description="Most recordings to return (1–500).")] = 50,
@@ -229,7 +243,7 @@ def register(ctx: "RegisterContext") -> None:
 
         @_tool("get_camera_image")
         async def tool_get_camera_image(
-            camera_id: Annotated[int, Field(description=_CAMERA_ID)],
+            camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
             dest_folder: Annotated[
                 str | None,
                 Field(
@@ -261,8 +275,8 @@ def register(ctx: "RegisterContext") -> None:
         @_tool("list_camera_snapshots")
         async def tool_list_camera_snapshots(
             camera_id: Annotated[
-                int | None,
-                Field(description="One camera, by id from list_cameras. Omitted: every camera."),
+                CameraId | None,
+                Field(description="One camera, by ID from list_cameras. Omitted: every camera."),
             ] = None,
             start: Annotated[str | None, Field(description=_UTC_START)] = None,
             end: Annotated[str | None, Field(description=_UTC_END)] = None,
@@ -280,7 +294,7 @@ def register(ctx: "RegisterContext") -> None:
                 str | None,
                 Field(description="`info`, `warning` or `error`. Omitted: every level."),
             ] = None,
-            camera_ids: Annotated[list[int] | None, Field(description=_CAMERA_IDS)] = None,
+            camera_ids: Annotated[list[CameraId] | None, Field(description=_CAMERA_IDS)] = None,
             keyword: Annotated[
                 str | None, Field(description="Only entries whose text contains this.")
             ] = None,

@@ -254,7 +254,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_id` | int | (required) | The camera's id, as list_cameras shows it. |
+| `camera_id` | int | (required) | The camera's ID, as list_cameras shows it. |
 
 `MotionEnum`'s `MDParam.source` is −1 disabled, 0 by the camera, 1 by Surveillance Station (guide). `PTZ ListPreset` returned one preset for the D-Link (verified). `Camera List` v9 has no field saying whether a camera has PTZ (verified), so every camera is asked; an error from one without PTZ becomes a note, as an optional section's does (what it answers isn't captured). `GetInfo`, `OneTime` and `MotionEnum` are optional sections too: an error from any of them leaves its lines out with a note. `Camera.Status OneTime`'s `CamStatus` row is read with its own lists (guide): status 0 unknown, 1 starting, 2 running, 3 stopping, 4 stopped, 5 retrying; video 1 MJPEG, 2 MPEG4, 3 H.264, 4 Emap, 5 MXPEG, 6 H.265; then audio, volume, mute and the alert trigger level, and the undocumented 8th number shown as `field 8: N` (open item 3). `MDParam.region` is summarized as how many of its cells are on, not printed. Patrols (`PTZ ListPatrol`) aren't captured (open item 4).
 
@@ -275,7 +275,7 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
 | `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
 | `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
 | `limit` | int | 50 | Most recordings to return (1–500). |
@@ -312,7 +312,7 @@ A live image from the camera, saved to this machine. Surveillance Station doesn'
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_id` | int | (required) | The camera's id, as list_cameras shows it. |
+| `camera_id` | int | (required) | The camera's ID, as list_cameras shows it. |
 | `dest_folder` | str | — | An existing local folder inside the allowed local folders. Default: the allowed folder, when there's exactly one. |
 | `quality` | str | `"balanced"` | `high`, `balanced` or `low` (`profileType` 0, 1, 2). |
 | `overwrite` | bool | `false` | Replace a local file with the same name. |
@@ -340,7 +340,7 @@ Snapshots saved in Surveillance Station.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_id` | int | all | One camera, by id from list_cameras. Omitted: every camera. |
+| `camera_id` | int | all | One camera, by ID from list_cameras. Omitted: every camera. |
 | `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). |
 | `end` | str | — | End of the time range (ISO 8601; no zone means UTC). |
 | `limit` | int | 50 | Most snapshots to return (1–500). |
@@ -367,7 +367,7 @@ Snapshots saved in Surveillance Station.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `level` | str | all | `info`, `warning` or `error`. Omitted: every level. |
-| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
 | `keyword` | str | — | Only entries whose text contains this. |
 | `start` | str | — | Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone). |
 | `end` | str | — | End of the time range, in the NAS's clock, no zone. |
@@ -414,7 +414,7 @@ Specified, not registered: held until an alert is captured (open item 4).
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `camera_ids` | list[int] | all | Cameras to include, by id from list_cameras. Omitted or empty: every camera. |
+| `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
 | `types` | list[str] | all | Alert types: `motion`, `missing_object`, `foreign_object`, `camera_occlusion`, `focus_lost`, `loitering`, `object_counting`, `virtual_fence` (the guide's `typeList` 1–8). Omitted or empty: every type. |
 
 The real NAS has no alerts (`total: 0`, verified as administrator and Spectator), so the reply's item shape is the guide's only; the tool is **held until an alert is captured** (open item 4). The guide documents no time filter or paging for `Enum`.
