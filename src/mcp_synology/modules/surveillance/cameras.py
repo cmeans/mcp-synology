@@ -22,6 +22,18 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
+from mcp_synology.modules.surveillance.guide import (
+    CAMERA,
+    CAMERA_DETAIL,
+    CAMERA_VALUES,
+    MD_PARAM,
+    MOTION,
+    PRESET,
+    PTZ,
+    STREAM,
+    STREAM_VALUES,
+    UNDOCUMENTED,
+)
 from mcp_synology.modules.surveillance.helpers import (
     CAMERA_STATUS,
     RECORD_TYPES,
@@ -34,6 +46,7 @@ from mcp_synology.modules.surveillance.helpers import (
     cameras_or_refuse,
     codec,
     dicts,
+    inline_fields,
     kept,
     mask_reply,
     masked,
@@ -45,7 +58,6 @@ from mcp_synology.modules.surveillance.helpers import (
     refuse_permission,
     resolve_cameras,
     schedule_pairs,
-    shown_items,
     text,
     utc_stamp,
     value_text,
@@ -92,7 +104,8 @@ _STATUS_ROW = re.compile(r"\[(-?\d+(?: -?\d+)*)\]")
 
 def live_state(cam_status: object, camera_id: int) -> str | None:
     """This camera's row of OneTime's ``CamStatus`` ("[3 2 3 1 50 0 0 0],[4 …]"): eight
-    numbers where the guide documents seven; the eighth is shown raw."""
+    numbers where the guide documents seven; any past the seventh is shown by its place in
+    the row, marked undocumented (#811)."""
     for match in _STATUS_ROW.finditer(str(cam_status or "")):
         nums = [int(n) for n in match.group(1).split()]
         if not nums or nums[0] != camera_id:
@@ -113,7 +126,7 @@ def live_state(cam_status: object, camera_id: int) -> str | None:
             elif i < len(labels):
                 parts.append(f"{labels[i]} {value}")
             else:
-                parts.append(f"field {i + 2}: {value}")
+                parts.append(f"value {i + 2}: {value} {UNDOCUMENTED}")
         return ", ".join(parts)
     return None
 
@@ -125,9 +138,8 @@ def _stream(stream: object) -> str:
     lead = [text(s.get("resolution"))]
     if s.get("fps"):
         lead.append(f"{text(s['fps'])} fps")
-    rest = ", ".join(
-        f"{k}: {value_text(v)}" for k, v in shown_items(s) if k not in ("resolution", "fps")
-    )
+    # The rest under the guide's <Stream Setting Object> descriptions (#811).
+    rest = inline_fields(s, STREAM, skip=("resolution", "fps"), values=STREAM_VALUES)
     return ", ".join(lead) + (f" ({rest})" if rest else "")
 
 
@@ -154,16 +166,19 @@ def motion_lines(data: object) -> list[tuple[str, str]]:
         ("shortLiveSecond", "Short-lived seconds"),
     ):
         if key in md:
-            pairs.append((f"  {label}", _setting(md[key])))
+            # <MDParam Object> documents the first four, not `history` or
+            # `shortLiveSecond` (#811).
+            mark = "" if key in MD_PARAM else f" {UNDOCUMENTED}"
+            pairs.append((f"  {label}", _setting(md[key]) + mark))
     region = md.get("region")
     if isinstance(region, str) and region:
-        pairs.append(("  Region", f"{region.count('1')} of {len(region)} cells"))
+        cells = f"{region.count('1')} of {len(region)} cells {UNDOCUMENTED}"
+        pairs.append(("  Region", cells))
     known = {"source", "sensitivity", "threshold", "percentage", "objectSize", "history",
              "shortLiveSecond", "region"}  # fmt: skip
-    pairs.extend(other_fields(md, known, prefix="  "))
-    for key, value in shown_items(d):
-        if key != "MDParam" and value is not None:
-            pairs.append((f"  {key}", value_text(value)))
+    pairs.extend(other_fields(md, known, MD_PARAM, prefix="  "))
+    rest = {k: v for k, v in d.items() if v is not None}
+    pairs.extend(other_fields(rest, {"MDParam"}, MOTION, prefix="  "))
     return pairs
 
 
@@ -213,15 +228,15 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     if detail is not None:
         rows = dicts(as_dict(detail).get("cameras"))
         info = next((c for c in rows if str(c.get("id")) == str(camera_id)), {})
-        privs = ", ".join(f"{k}: {value_text(info[k])}" for k in _PRIV_KEYS if k in info)
+        privs = inline_fields({k: info[k] for k in _PRIV_KEYS if k in info}, CAMERA_DETAIL)
         pairs.append(("Your access", privs or "—"))
     if motion is not None:
         pairs.extend(motion_lines(motion))
     if ptz is not None:
         presets = dicts(as_dict(ptz).get("presets"))
         pairs.append(("PTZ presets", ", ".join(_preset(p) for p in presets) or "none"))
-        pairs.extend(other_fields(as_dict(ptz), _PTZ_KNOWN, prefix="PTZ "))
-    pairs.extend(other_fields(cam, _CAMERA_KNOWN))
+        pairs.extend(other_fields(as_dict(ptz), _PTZ_KNOWN, PTZ, prefix="PTZ "))
+    pairs.extend(other_fields(cam, _CAMERA_KNOWN, CAMERA, values=CAMERA_VALUES))
     name = cam.get("newName")
     title = f"Camera {camera_id} ({text(name)})" if name else f"Camera {camera_id}"
     return format_key_value(pairs, title=title) + notes_block(notes)
@@ -234,9 +249,9 @@ _PTZ_KNOWN = {"presets", "cameraId", "offset", "total"}
 def _preset(preset: dict[str, Any]) -> str:
     """``4: Preset 01 (blFromCamera: no, position: -1, speed: 3, type: 1)``: every field
     DSM sends (spec)."""
-    rest = [f"{k}: {value_text(v)}" for k, v in shown_items(preset) if k not in ("id", "name")]
+    rest = inline_fields(preset, PRESET, skip=("id", "name"))
     head = f"{value_text(preset.get('id'))}: {value_text(preset.get('name'))}"
-    return head + (f" ({', '.join(rest)})" if rest else "")
+    return head + (f" ({rest})" if rest else "")
 
 
 # --- get_camera_image -------------------------------------------------------------------

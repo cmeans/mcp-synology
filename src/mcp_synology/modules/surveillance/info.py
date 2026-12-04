@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.formatting import format_key_value
+from mcp_synology.modules.surveillance.guide import HOME, INFO, LICENSE, UNDOCUMENTED
 from mcp_synology.modules.surveillance.helpers import (
     HOME_TYPES,
     NO_PROFILE,
@@ -14,6 +15,8 @@ from mcp_synology.modules.surveillance.helpers import (
     as_dict,
     call,
     dicts,
+    guide_pair,
+    inline_fields,
     masked,
     named,
     notes_block,
@@ -30,7 +33,8 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 _INFO_KNOWN = {"version", "cameraNumber", "maxCameraSupport", "userPriv", "DSModelName", "serial"}
-_LICENSE_KNOWN = {"key_used", "key_total", "license_num", "license", "success"}
+# Shown first, in this order; then the rest as DSM sends them (#811).
+_LICENSE_FIRST = ("key_used", "key_total", "license_num")
 
 
 def version_text(version: object) -> str:
@@ -47,11 +51,17 @@ def privilege_text(level: object) -> str:
 
 
 def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    """Each installed license, its key never shown (spec, "What's shown")."""
-    pairs = []
-    for i, lic in enumerate(licenses, 1):
-        fields = ", ".join(f"{k}: {value_text(v)}" for k, v in shown_items(lic))
-        pairs.append((f"  License {i}", fields or "—"))
+    """Each installed license: the guide documents none of its fields, so each is marked;
+    its key is never shown (spec, "What's shown")."""
+    return [(f"  License {i}", inline_fields(lic, {}) or "—") for i, lic in enumerate(licenses, 1)]
+
+
+def _license_pairs(lic: dict[str, Any]) -> list[tuple[str, str]]:
+    """``License Load``'s fields as one flat list under the guide's own descriptions, as
+    the API returns them: nothing says how the counters add up (#811, maintainer)."""
+    pairs = [guide_pair(k, lic[k], LICENSE) for k in _LICENSE_FIRST if k in lic]
+    pairs.extend(other_fields(lic, {*_LICENSE_FIRST, "license"}, LICENSE))
+    pairs.extend(_license_rows(dicts(lic.get("license"))))
     return pairs
 
 
@@ -68,22 +78,13 @@ async def get_surveillance_info(client: DsmClient) -> str:
             f"{value_text(info.get('maxCameraSupport'))} on this NAS",
         ),
     ]
-    if isinstance(lic, dict):
-        installed = lic.get("license_num")
-        pairs.append(
-            (
-                "Licenses",
-                f"{value_text(lic.get('key_used'))} in use of {value_text(lic.get('key_total'))} "
-                f"({value_text(installed)} license{'' if installed == 1 else 's'} installed)",
-            )
-        )
-        pairs.extend(_license_rows(dicts(lic.get("license"))))
     pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
     pairs.append(("Model", value_text(info.get("DSModelName"))))
     pairs.append(("Serial", value_text(info.get("serial"))))
-    pairs.extend(other_fields(info, _INFO_KNOWN))
+    pairs.extend(other_fields(info, _INFO_KNOWN, INFO))
     if isinstance(lic, dict):
-        pairs.extend(other_fields(lic, _LICENSE_KNOWN, prefix="license: "))
+        pairs.append(("Licenses", ""))
+        pairs.extend((f"  {label}", shown) for label, shown in _license_pairs(lic))
     text = format_key_value(
         pairs, title=f"Surveillance Station {version_text(info.get('version'))}"
     )
@@ -151,24 +152,23 @@ async def get_home_mode(client: DsmClient) -> str:
     home = as_dict(await call(client, op, "HomeMode", "GetInfo"))
     pairs: list[tuple[str, str]] = [
         ("Home Mode", _on_off(home.get("on"))),
-        # The guide gives `reason` only as "Reason for the last switching of home mode",
-        # without its values, so the code is shown as DSM sends it.
-        ("Last switched by", f"reason code {value_text(home.get('reason'))}"),
+        # The guide documents the field but not its values, so the code is shown as sent.
+        guide_pair("reason", home.get("reason"), HOME),
     ]
-    nxt = home.get("mode_schedule_next_time")
-    sched_on = home.get("mode_schedule_on")
-    pairs.append(("Schedule", _on_off(sched_on)))
-    # Shown whether the schedule is on or off: every field DSM sends is (spec; pre-QA r20).
-    pairs += schedule_pairs("  Plan", home.get("mode_schedule"), HOME_TYPES, indent="    ")
-    pairs.append(("  Next switch", _next_switch(nxt)))
+    # The schedule in the guide's words (#811: "Schedule: on" above "Plan: off" read as a
+    # contradiction). Shown whether it's on or off: every field DSM sends is (pre-QA r20).
+    pairs.append((HOME["mode_schedule_on"], _on_off(home.get("mode_schedule_on"))))
+    pairs += schedule_pairs(
+        f"  {HOME['mode_schedule']}", home.get("mode_schedule"), HOME_TYPES, indent="    "
+    )
+    pairs.append(
+        (f"  {HOME['mode_schedule_next_time']}", _next_switch(home.get("mode_schedule_next_time")))
+    )
     for which in ("enable", "disable"):
         if f"onetime_{which}_on" in home:
-            pairs.append(
-                (
-                    f"One-time {which}",
-                    _one_time(home.get(f"onetime_{which}_on"), home.get(f"onetime_{which}_time")),
-                )
-            )
+            # Not in the guide: read from its fields' names and values.
+            on, at = home.get(f"onetime_{which}_on"), home.get(f"onetime_{which}_time")
+            pairs.append((f"One-time {which}", f"{_one_time(on, at)} {UNDOCUMENTED}"))
     pairs.append(("While on", ""))
     pairs.append(("  Own recording schedule", _on_off(home.get("rec_schedule_on"))))
     pairs += schedule_pairs("    Plan", home.get("rec_schedule"), RECORD_TYPES, indent="      ")
@@ -176,12 +176,9 @@ async def get_home_mode(client: DsmClient) -> str:
     events = home.get("notify_event_list")
     if isinstance(events, list):
         pairs.append(("    Notification events", f"{len(events)} set"))
-    pairs.append(
-        (
-            "  Streaming profile",
-            f"{_on_off(home.get('streaming_on'))} ({value_text(home.get('stream_profile'))})",
-        )
-    )
+    # Each in the guide's words: the profile list's values aren't documented (#811).
+    pairs.append((f"  {HOME['streaming_on']}", _on_off(home.get("streaming_on"))))
+    pairs.append((f"  {HOME['stream_profile']}", value_text(home.get("stream_profile"))))
     pairs.append(("  Action rules", f"{_on_off(home.get('actrule_on'))} "
                   f"({_all_or_list(home.get('actrules'))})"))  # fmt: skip
     pairs.append(("  Cameras", _all_or_list(home.get("cameras"))))
@@ -203,9 +200,9 @@ async def get_home_mode(client: DsmClient) -> str:
         )
     updated = home.get("last_update_time")
     if isinstance(updated, (int, float)) and not isinstance(updated, bool):
-        # Microseconds (verified: 1793638804474778); 0 or less is "not set".
-        pairs.append(("Last changed", _epoch_or_unset(updated)))
+        # Not in the guide; microseconds (verified: 1793638804474778); 0 or less is "not set".
+        pairs.append(("Last changed", f"{_epoch_or_unset(updated)} {UNDOCUMENTED}"))
     elif updated is not None:
-        pairs.append(("Last changed", value_text(updated)))
-    pairs.extend(other_fields(home, _HOME_KNOWN))
+        pairs.append(("Last changed", f"{value_text(updated)} {UNDOCUMENTED}"))
+    pairs.extend(other_fields(home, _HOME_KNOWN, HOME))
     return format_key_value(pairs, title="Home Mode")

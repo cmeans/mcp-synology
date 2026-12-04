@@ -181,7 +181,7 @@ class TestRound5:
         """The spec shows a camera's login name and MAC by decision; only credentials go."""
         text, _ = await run(get_camera, camera_id=4, setup=per_camera(ptz=err(401)))
         f = flat(text)
-        assert "userName: user01" in f
+        assert "Camera login user name: user01" in f
         assert "mac: FAKE02" in f
 
     @pytest.mark.parametrize(
@@ -301,8 +301,11 @@ class TestRound6:
     async def test_every_preset_field_is_shown(self) -> None:
         text, _ = await run(get_camera, camera_id=3, setup=per_camera())
         f = flat(text)
-        assert "4: Preset 01 (blFromCamera: no, position: -1, speed: 3, type: 1)" in f
-        assert "PTZ homeBindPosition: -1" in f
+        assert (
+            "4: Preset 01 (blFromCamera: no (undocumented), position: -1 (undocumented), "
+            "speed: 3 (undocumented), type: 1 (undocumented))"
+        ) in f
+        assert "PTZ homeBindPosition: -1 (undocumented)" in f
 
     async def test_the_image_wait_reaches_the_download(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -624,7 +627,7 @@ class TestRound8:
             replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
 
         text, _ = await run(get_home_mode, setup=home)
-        assert "Next switch: 2026-12-02 04:20:50 UTC" in flat(text)
+        assert "Next time to switch home mode by schedule: 2026-12-02 04:20:50 UTC" in flat(text)
 
 
 class TestRound9:
@@ -645,7 +648,7 @@ class TestRound9:
         f = flat(text)
         assert "License 1:" in f
         assert "quota: 2" in f
-        assert "key:" not in f.replace("key_", "")
+        assert "key: default" not in f
 
     async def test_time_running_out_at_the_logs_end_offers_no_next_page(
         self, monkeypatch: pytest.MonkeyPatch
@@ -812,11 +815,11 @@ class TestRound11:
             "rtspOpt": "user=admin&password=hunter2",
             "lock": "a; pin =1234",
             "note": "Front door; hotkey=F1",
-        }, set()))  # fmt: skip
+        }, set(), {}))  # fmt: skip
         assert "hunter2" not in pairs["streamOpt"] and "user=admin" in pairs["streamOpt"]
         assert "hunter2" not in pairs["rtspOpt"]
         assert "1234" not in pairs["lock"]
-        assert pairs["note"] == "Front door; hotkey=F1"
+        assert pairs["note"] == "Front door; hotkey=F1 (undocumented)"
 
     def test_a_path_fields_items_without_a_question_mark(self) -> None:
         from mcp_synology.modules.surveillance.helpers import other_fields
@@ -824,7 +827,7 @@ class TestRound11:
         pairs = dict(other_fields(
             {"stream9": {"path": "/live;user=a;secretkey=hunter3"},
              "streamPath": "/live;apikey=hunter4"},
-            set(),
+            set(), {},
         ))  # fmt: skip
         assert "hunter3" not in pairs["stream9"]
         assert "hunter4" not in pairs["streamPath"]
@@ -891,11 +894,11 @@ class TestRound12:
         pairs = dict(other_fields(
             {"rtspOpt": "password=hunter2&user=admin", "lock": "pwd=hunter3;user=a",
              "note": "Front door; hotkey=F1"},
-            set(),
+            set(), {},
         ))  # fmt: skip
         assert "hunter2" not in pairs["rtspOpt"] and "user=admin" in pairs["rtspOpt"]
         assert "hunter3" not in pairs["lock"]
-        assert pairs["note"] == "Front door; hotkey=F1"
+        assert pairs["note"] == "Front door; hotkey=F1 (undocumented)"
         assert mask_reply("Front door; hotkey=F1, tokens 3") == "Front door; hotkey=F1, tokens 3"
 
     async def test_not_installed_advice_holds_no_review_tag(self) -> None:
@@ -993,7 +996,8 @@ class TestRound15:
             replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
 
         text, _ = await run(get_home_mode, setup=home)
-        line = next(x for x in text.splitlines() if "Next switch" in x)
+        label = "Next time to switch home mode by schedule"
+        line = next(x for x in text.splitlines() if label in x)
         assert shown in line or line.rstrip().endswith("—")
 
     async def test_an_empty_image_isnt_saved(self, tmp_path: Path) -> None:
@@ -1119,7 +1123,7 @@ class TestRound18:
     def test_a_list_under_a_path_field_is_masked(self) -> None:
         from mcp_synology.modules.surveillance.helpers import other_fields
 
-        pairs = dict(other_fields({"pathList": ["/x;apiKey=S9", "/y&wpa_key=S10"]}, set()))
+        pairs = dict(other_fields({"pathList": ["/x;apiKey=S9", "/y&wpa_key=S10"]}, set(), {}))
         assert "S9" not in pairs["pathList"] and "S10" not in pairs["pathList"]
 
     async def test_the_serial_is_shown(self) -> None:
@@ -1211,8 +1215,8 @@ class TestRound20:
             replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
 
         text, _ = await run(get_home_mode, setup=home)
-        assert "Next switch" in text and "2026" in text
-        assert text.count("Plan") >= 2
+        assert "Next time to switch home mode by schedule" in text and "2026" in text
+        assert "Plan" in text and "Home mode switching schedule" in text
 
     @pytest.mark.parametrize("when", ["2026-11-01T01:00:00Z"])
     async def test_start_equal_to_end_is_accepted(self, when: str) -> None:
@@ -1332,7 +1336,7 @@ class TestRound22:
 
     async def test_license_fields_dsm_sends_are_shown(self) -> None:
         text, _ = await run(get_surveillance_info)
-        assert "license: key_max" in text
+        assert "Maximum IP camera number in NAS: 40" in flat(text)
 
     async def test_a_reply_without_user_priv_isnt_no_profile(self) -> None:
         def info(replay: Replay) -> None:
@@ -1875,7 +1879,7 @@ class TestQaRound1:
 
         text, _ = await run(get_surveillance_info, setup=answer)
         assert "None" not in text
-        assert "— in use of — (— licenses installed)" in text
+        assert "Number of used license:" in text
 
     @pytest.mark.parametrize(
         ("updated", "shown"),

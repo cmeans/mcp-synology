@@ -36,6 +36,7 @@ from mcp_synology.core.formatting import (
 )
 from mcp_synology.core.redaction import redact_secrets
 from mcp_synology.core.surveillance_errors import NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE
+from mcp_synology.modules.surveillance.guide import UNDOCUMENTED
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -72,12 +73,14 @@ NOT_INSTALLED = (
     "then restart mcp-synology: it reads the NAS's list of APIs when it starts."
 )
 
-# userPriv (Info GetInfo): verified 0, 1 and 4; 2 from the guide.
+# userPriv (Info GetInfo): the guide's names (PRIV_AUTH_NO_ACCESS 0x00, _ADMIN 0x01,
+# _MANAGER 0x02, _VIEWER 0x04, _ALL 0xFF; #811); verified 0, 1 and 4.
 PRIVILEGES = {
-    0: "none (no Surveillance Station privilege profile)",
-    1: "administrator",
+    0: "no access (no Surveillance Station privilege profile)",
+    1: "admin",
     2: "manager",
-    4: "spectator (view only)",
+    4: "viewer",
+    0xFF: "all",
 }
 
 # Camera List `status` (verified 1; the rest from the guide).
@@ -828,11 +831,55 @@ def value_text(value: object) -> str:
     return str(value)
 
 
-def other_fields(obj: dict[str, Any], known: set[str], prefix: str = "") -> list[tuple[str, str]]:
-    """Every field not already shown, under its own name, credentials left out."""
-    return [
-        (f"{prefix}{key}", value_text(value)) for key, value in shown_items(obj) if key not in known
-    ]
+def guide_pair(
+    key: str,
+    value: object,
+    labels: dict[str, str],
+    values: dict[str, dict[int, str]] | None = None,
+) -> tuple[str, str]:
+    """A field under the guide's description of it, its value by the guide's name for it
+    when the guide lists one; a field the guide doesn't document keeps DSM's name and its
+    value is marked (#811, ``guide.py``)."""
+    label = labels.get(key)
+    if label is None:
+        return key, f"{value_text(value)} {UNDOCUMENTED}"
+    names = (values or {}).get(key)
+    if names is not None and isinstance(value, int) and not isinstance(value, bool):
+        return label, names.get(value, value_text(value))
+    return label, value_text(value)
+
+
+def inline_fields(
+    obj: dict[str, Any],
+    labels: dict[str, str],
+    skip: tuple[str, ...] = (),
+    values: dict[str, dict[int, str]] | None = None,
+) -> str:
+    """An object's fields on one line, ``label: value`` each, as ``guide_pair`` writes
+    them, credentials left out."""
+    return ", ".join(
+        "{}: {}".format(*guide_pair(k, v, labels, values))
+        for k, v in shown_items(obj)
+        if k not in skip
+    )
+
+
+def other_fields(
+    obj: dict[str, Any],
+    known: set[str],
+    labels: dict[str, str],
+    prefix: str = "",
+    values: dict[str, dict[int, str]] | None = None,
+) -> list[tuple[str, str]]:
+    """Every field not already shown, as ``guide_pair`` writes it, credentials left out:
+    the ones the guide documents first, then the rest, each in the order DSM sent them."""
+    rest = [(k, v) for k, v in shown_items(obj) if k not in known]
+    ordered = [kv for kv in rest if kv[0] in labels] + [kv for kv in rest if kv[0] not in labels]
+    pairs = []
+    for key, value in ordered:
+        label, shown = guide_pair(key, value, labels, values)
+        pairs.append((f"{prefix}{label}", shown))
+    return pairs
 
 
 def notes_block(notes: list[str]) -> str:

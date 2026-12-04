@@ -92,7 +92,7 @@ class TestGetCamera:
         f = flat(text)
         assert text.startswith("Camera 3 (Camera 1)")
         assert "Live state: running, video H.264, audio yes, volume 50" in f  # [3 2 3 1 50 0 0 0]
-        assert "field 8: 0" in f
+        assert "value 8: 0 (undocumented)" in f
         assert "Stream: 1280x720, 15 fps" in f
         assert "Recording file length: 30 min" in f
         assert "Recording schedule: continuous, all week" in f
@@ -148,7 +148,8 @@ class TestLiveState:
     def test_finds_its_own_row(self) -> None:
         state = live_state("[3 2 3 1 50 0 0 0],[4 4 1 0 50 1 0 7]", 4)
         assert state == (
-            "stopped, video MJPEG, audio no, volume 50, mute yes, alert trigger level 0, field 8: 7"
+            "stopped, video MJPEG, audio no, volume 50, mute yes, alert trigger level 0, "
+            "value 8: 7 (undocumented)"
         )
 
     def test_no_row(self) -> None:
