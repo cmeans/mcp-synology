@@ -77,7 +77,7 @@ MODULE_INFO = ModuleInfo(
                 "Get Surveillance Station's version, how many cameras are added and how many "
                 "the NAS and its licenses allow, and what this account may do in Surveillance "
                 "Station (its privilege level). Start here when cameras seem to be missing: an "
-                "account with no Surveillance Station privilege sees none."
+                "account with no Surveillance Station privilege profile sees none."
             ),
             permission_tier=PermissionTier.READ,
         ),

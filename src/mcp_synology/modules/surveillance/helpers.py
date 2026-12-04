@@ -5,8 +5,8 @@ Every call is a GET pinned to the version the real-NAS captures used
 Station has its own privilege profiles: an account without one gets empty camera lists,
 not an error, so an empty list is checked against ``Info GetInfo``'s ``userPriv`` before
 it's reported. An account without DSM's application privilege for Surveillance Station gets
-105 from every call, ``Info GetInfo`` too, which no account with the privilege gets (#810):
-that's how a 105 is told apart.
+105 from every call but ``HomeMode GetInfo`` (160), ``Info GetInfo`` too, which no account
+with the privilege gets (#810): that's how a 105 is told apart.
 """
 
 from __future__ import annotations
