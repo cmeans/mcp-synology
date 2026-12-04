@@ -60,7 +60,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Synology Photos](#synology-photos) | `photos` | 4 · Most | 15 · Most | Any, with the Photos privilege | 7.1 – 7.4.1 (favorites and concepts: 7.2.2+) |
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
 | [Storage](#storage) | `storage` | 11 · Most | — | Admin only | 7.1 – 7.4.1 |
-| [Surveillance Station](#surveillance-station) | `surveillance` | 8 · Partial | — | Any; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
+| [Surveillance Station](#surveillance-station) | `surveillance` | 8 · Partial | — | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -443,7 +443,7 @@ modules:
 
 **Tools.** Start with `get_surveillance_info`: the version, the cameras and licenses, and the account's own privilege in Surveillance Station. Cameras are named by their id from `list_cameras`. Recording and snapshot times are UTC; log times are the NAS's own clock. `get_camera_image` saves a JPEG on this machine (the reply says where); Surveillance Station doesn't keep it. A camera's password and other credential fields are never shown. A credential written in a stream's address or other NAS text is masked in the common forms the Surveillance Station spec lists; masking text is best effort, so one written another way may show.
 
-**Accounts.** Surveillance Station has its own privilege profiles, apart from DSM's (an administrator assigns one in **Surveillance Station: User > Edit > Privilege profile**, as the tools' advice says): an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
+**Accounts.** The account needs the Surveillance Station application privilege (**Control Panel → Application Privileges → Surveillance Station**); without it every tool refuses, and says so. Surveillance Station also has its own privilege profiles, apart from DSM's (an administrator assigns one in **Surveillance Station: User > Edit > Privilege profile**, as the tools' advice says): an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
 
 **DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
 

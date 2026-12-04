@@ -45,7 +45,7 @@ def _filters(camera_ids: list[int], start: int | None, end: int | None) -> str:
 
 async def _empty_check(client: DsmClient, operation: str, camera_ids: list[int]) -> None:
     """An empty list with no camera filter may be the account having no profile."""
-    if not camera_ids and await user_priv(client) == 0:
+    if not camera_ids and await user_priv(client, operation) == 0:
         refuse_no_profile(operation)
 
 

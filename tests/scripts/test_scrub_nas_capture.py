@@ -530,7 +530,7 @@ def test_a_short_camera_name_leaves_dsm_text_and_api_names_alone(sc: ModuleType,
     "name",
     ["1", "42", "Camera", "camera", "Cam", "Type", "jpg", "mp4", "SYSTEM", "System", "admin",
      "Admin", "user", "User", "spectator",
-     "noprofile", "DiskStation",
+     "noprofile", "noapp", "DiskStation",
      "Local host"],
 )  # fmt: skip
 def test_a_camera_named_like_a_word_of_the_fakes_is_refused(
@@ -979,7 +979,7 @@ def test_a_label_account_is_mapped_or_reported(sc: ModuleType) -> None:
     # An account no reply names: check() asks for a role label instead.
     other = {"kpatel:SYNO.SurveillanceStation.Info.GetInfo.v8": _ss("Info", "GetInfo", {})}
     assert sc.check(sc.scrub(other)) == [
-        "label account kpatel (label captures by role: admin, noprofile, spectator, user)"
+        "label account kpatel (label captures by role: admin, noapp, noprofile, spectator, user)"
     ]
 
 

@@ -1,11 +1,11 @@
 # Surveillance Station Module — Tool Specifications
 
-> **Version:** 0.2 | **Updated:** 2026-12-02. Phase 1 implemented (#238): 8 READ tools. Written before the code from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
+> **Version:** 0.3 | **Updated:** 2026-12-03 (#810: an account without DSM's application privilege). Phase 1 implemented (#238): 8 READ tools. Written before the code from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
 > **Parent doc:** `docs/specs/architecture.md`
 >
-> **Verified on:** a real NAS only: a DS1618+ on DSM 7.1.1 with Surveillance Station 9.3.0-12143 and two cameras (a D-Link DCS-5029L, a supported pan/tilt model, and a user-defined MJPEG-over-HTTP camera), read-only, as three accounts: an administrator, a non-admin user with Surveillance Station's All-Object Spectator profile, and the same user before it had any Surveillance Station privilege. Surveillance Station can't run on vdsm (below). Request shapes come from Synology's Surveillance Station Web API guide (version 3.11, 2021, the legacy API; and the 9.3.0 OpenAPI document of the newer ThirdParty API), then each call was sent and its reply recorded. A claim marked **verified** has a capture; **inferred** marks a reading of evidence that no capture proves outright; **guide** marks what only the guide says.
+> **Verified on:** a real NAS only: a DS1618+ on DSM 7.1.1 with Surveillance Station 9.3.0-12143 and two cameras (a D-Link DCS-5029L, a supported pan/tilt model, and a user-defined MJPEG-over-HTTP camera), read-only, as three accounts: an administrator, a non-admin user with Surveillance Station's All-Object Spectator profile, and the same user before it had any Surveillance Station privilege; and, for #810, the calls the module sends as an account without DSM's application privilege for Surveillance Station (two accounts, 2026-12-03, recorded during live round ss1's rehearsal and the round itself). Surveillance Station can't run on vdsm (below). Request shapes come from Synology's Surveillance Station Web API guide (version 3.11, 2021, the legacy API; and the 9.3.0 OpenAPI document of the newer ThirdParty API), then each call was sent and its reply recorded. A claim marked **verified** has a capture; **inferred** marks a reading of evidence that no capture proves outright; **guide** marks what only the guide says.
 >
-> **Fixtures:** `tests/modules/surveillance/fixtures/dsm-7.1.1-ss-9.3.0-realnas.json`: the three accounts' captures merged by persona (`admin`, `spectator`, `noprofile`), then scrubbed as one file with `scripts/scrub_nas_capture.py`, which has this module's rules (open item 1), so each persona gets the same fakes. The raw captures stay outside the repo, and so do the captured images: a live image shows the inside of the maintainer's home, so tests use a stand-in JPEG they build.
+> **Fixtures:** `tests/modules/surveillance/fixtures/dsm-7.1.1-ss-9.3.0-realnas.json`: the accounts' captures merged by persona (`admin`, `spectator`, `noprofile`, and `noapp` for the account without the application privilege), then scrubbed as one file with `scripts/scrub_nas_capture.py`, which has this module's rules (open item 1), so each persona gets the same fakes. The raw captures stay outside the repo, and so do the captured images: a live image shows the inside of the maintainer's home, so tests use a stand-in JPEG they build.
 >
 > Kept in sync with the code by `tests/test_module_specs.py`: tool headings, permission tiers, parameter names and the exact LLM-facing descriptions must match what ships. While `list_camera_alerts` is held (open item 4), its section is outside the numbered tool list (Held, below), so the headings match the registered tools.
 
@@ -65,20 +65,22 @@ So the module is tested against fixtures built from scrubbed real-NAS captures (
 
 ### Who can use it
 
-Surveillance Station has its own privilege profiles, apart from DSM's application privilege (which only lets an account open the package). `Info GetInfo`'s `userPriv` reports the account's level (verified: admin 1, All-Object Spectator 4, a user with no profile 0; the guide adds manager 2).
+An account needs two things: DSM's application privilege for Surveillance Station (Control Panel > Application Privileges, or the user's Applications tab), without which no Surveillance Station call answers, and one of Surveillance Station's own privilege profiles, which decides what it sees. `Info GetInfo`'s `userPriv` reports the profile's level (verified: admin 1, All-Object Spectator 4, a user with no profile 0; the guide adds manager 2).
 
-| Call | Administrator | Spectator | No profile |
-|---|---|---|---|
-| `Info GetInfo` | ✓ | ✓ (same shape) | ✓, full reply (`cameraNumber` counts the NAS's cameras, which this account can't see) |
-| `Camera List`, `Camera GetInfo`, `Recording List`, `SnapShot List`, `Alert Enum` | ✓ | ✓ (same shapes) | ✓, but 0 cameras and 0 items |
-| `Camera.Status OneTime`, `Camera.Event MotionEnum`, `PTZ ListPreset`, `Log List` | ✓ | ✓ | **105** |
-| `HomeMode GetInfo` | ✓ | ✓ | ✓ (full reply) |
-| `License Load` v1 | ✓ with license keys | ✓ without keys | ✓ without keys |
-| `Camera GetSnapshot` | ✓ | ✓ | not captured |
+| Call | Administrator | Spectator | No profile | No application privilege |
+|---|---|---|---|---|
+| `Info GetInfo` | ✓ | ✓ (same shape) | ✓, full reply (`cameraNumber` counts the NAS's cameras, which this account can't see) | **105** |
+| `Camera List`, `Camera GetInfo`, `Recording List`, `SnapShot List`, `Alert Enum` | ✓ | ✓ (same shapes) | ✓, but 0 cameras and 0 items | **105** (`Camera List`, `Recording List`, `SnapShot List`; the others aren't sent: the module stops at the first refusal) |
+| `Camera.Status OneTime`, `Camera.Event MotionEnum`, `PTZ ListPreset`, `Log List` | ✓ | ✓ | **105** | **105** (`Log List`; the others aren't sent) |
+| `HomeMode GetInfo` | ✓ | ✓ | ✓ (full reply) | **160** |
+| `License Load` v1 | ✓ with license keys | ✓ without keys | ✓ without keys | not sent |
+| `Camera GetSnapshot` | ✓ | ✓ | not captured | not sent |
 
-(all verified). A Spectator's `Log List` total was 7,179, where the administrator's was 7,256 about 89 minutes earlier (newest entries 23:50:08 and 22:21:29, verified). The later count being lower suggests some entries are hidden from a Spectator (inferred), but log rotation between the two would explain it too; a capture by both accounts at the same moment settles it (open item 4).
+(all verified; the last column on two accounts, 2026-12-03, #810). A Spectator's `Log List` total was 7,179, where the administrator's was 7,256 about 89 minutes earlier (newest entries 23:50:08 and 22:21:29, verified). The later count being lower suggests some entries are hidden from a Spectator (inferred), but log rotation between the two would explain it too; a capture by both accounts at the same moment settles it (open item 4).
 
-An account with no profile gets empty lists, not an error, from the camera and recording calls. So `list_cameras`, `get_camera`, `list_recordings`, `get_camera_image` and `list_camera_snapshots`, when a list call comes back empty, and every tool on a 105, read `userPriv` from `Info GetInfo` at that moment (never cached, so a profile assigned or removed takes effect on the next call) and, when it's 0, say so instead of reporting "no cameras". `get_surveillance_info` reports it itself, and `get_home_mode` answers with no profile. The text: `This account has no Surveillance Station privilege profile, so it sees no cameras. An administrator can assign one in Surveillance Station: User > Edit > Privilege profile.` A 105 maps to `permission_denied` with the same advice, and never triggers a re-auth.
+An account with no profile gets empty lists, not an error, from the camera and recording calls. So `list_cameras`, `get_camera`, `list_recordings`, `get_camera_image` and `list_camera_snapshots`, when a list call comes back empty, and every tool on a 105, read `userPriv` from `Info GetInfo` at that moment (never cached, so a profile assigned or removed takes effect on the next call) and, when it's 0, say so instead of reporting "no cameras". `get_surveillance_info` reports it itself, and `get_home_mode` answers with no profile. The text: `This account has no Surveillance Station privilege profile, so it can't see any cameras, recordings, snapshots or log entries. An administrator can assign one in Surveillance Station: User > Edit > Privilege profile.` A 105 maps to `permission_denied` with the same advice, and never triggers a re-auth.
+
+An account without DSM's application privilege gets 105 from every call, `Info GetInfo` included, which answers for every account that has the privilege (the table above). So on a 105, the `Info GetInfo` read that checks `userPriv` tells the cases apart: a 105 there (or from `get_surveillance_info`'s own call, which isn't asked again) means no application privilege; `userPriv` 0 means no profile; anything else, or a read that fails another way, means a profile that doesn't allow the call. `HomeMode GetInfo`'s 160 means the same as the first (verified; DSM's guide doesn't list 160, and Photos answers it in the same situation). Both map to `permission_denied`: `<Operation> failed (DSM error 105): This account can't use Surveillance Station: it has no DSM application privilege for it.` (160 for Home Mode), with the suggestion `A DSM administrator grants it in Control Panel > Application Privileges > Surveillance Station.`, never the profile's advice (#810).
 
 The server instructions get a short section when the module is enabled:
 
@@ -166,13 +168,14 @@ Camera status (`Camera List` `status`, verified value 1; the rest from the guide
 
 | Situation | `code` | Retryable |
 |---|---|---|
-| No Surveillance Station privilege profile (`userPriv` 0) or a 105 | `permission_denied`, with the advice above | no |
+| No DSM application privilege for Surveillance Station (a 105 where `Info GetInfo` answers 105 too, or `HomeMode GetInfo`'s 160) | `permission_denied`, with the Control Panel advice above | no |
+| No Surveillance Station privilege profile (`userPriv` 0) or another 105 | `permission_denied`, with the profile advice above | no |
 | An unknown camera ID | `not_found`, listing valid camera IDs | no |
 | A time that can't be read, a log time with a zone, or `start` after `end` | `invalid_parameter` | no |
 | Surveillance Station not installed (`SYNO.SurveillanceStation.Info` missing) | `api_not_found` | no |
 | Any other DSM error | mapped by `synology_error_response` (Surveillance Station's own codes, below) | per code |
 
-Surveillance Station's own codes (guide; the captures saw 401 and 117): 400 execution failed, 401 parameter invalid (and an unknown camera for `GetSnapshot`, verified), 402 camera disabled, 405 CMS server connection failed, 407 CMS closed, 412 need to add license, 413 platform maximum reached, 414 some events don't exist, 418 object doesn't exist. They're added to a `core/surveillance_errors.py` dispatched for any `SYNO.SurveillanceStation*` API, as `core/photos_errors.py` is for Photos.
+Surveillance Station's own codes (guide; the captures saw 401 and 117): 400 execution failed, 401 parameter invalid (and an unknown camera for `GetSnapshot`, verified), 402 camera disabled, 405 CMS server connection failed, 407 CMS closed, 412 need to add license, 413 platform maximum reached, 414 some events don't exist, 418 object doesn't exist. They're added to a `core/surveillance_errors.py` dispatched for any `SYNO.SurveillanceStation*` API, as `core/photos_errors.py` is for Photos, with 160 (not in the guide; captured, above) as `permission_denied`.
 
 ---
 

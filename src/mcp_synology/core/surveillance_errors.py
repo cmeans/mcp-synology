@@ -2,8 +2,9 @@
 
 Surveillance Station numbers its own errors in the 400s, apart from File Station's and
 Download Station's. The table is the Surveillance Station Web API guide's (3.11); the
-real-NAS captures saw 401 (also an unknown camera for ``Camera GetSnapshot``) and 117. See
-``docs/specs/surveillance-module-spec.md`` (Errors).
+real-NAS captures saw 401 (also an unknown camera for ``Camera GetSnapshot``) and 117, and
+160 (``HomeMode GetInfo`` for an account without DSM's application privilege for Surveillance
+Station, #810; not in the guide). See ``docs/specs/surveillance-module-spec.md`` (Errors).
 
 To add a new code: add an entry below; its ``ErrorCode`` must have a section in
 docs/error-codes.md (tests/core/test_help_urls.py enforces that).
@@ -29,7 +30,18 @@ class SurveillanceError(SynologyError):
         self.error_code = error_code
 
 
+# An account without DSM's application privilege: every other call answers 105, so the module
+# tells the two apart by Info GetInfo (modules/surveillance/helpers.py, refuse_permission).
+NO_APP_PRIVILEGE = (
+    "This account can't use Surveillance Station: it has no DSM application privilege for it"
+)
+NO_APP_PRIVILEGE_ADVICE = (
+    "A DSM administrator grants it in Control Panel > Application Privileges > "
+    "Surveillance Station."
+)
+
 SURVEILLANCE_ERROR_CODES: dict[int, tuple[ErrorCode, str, str]] = {
+    160: (ErrorCode.PERMISSION_DENIED, NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE),
     400: (
         ErrorCode.DSM_ERROR,
         "Surveillance Station couldn't carry out the request",

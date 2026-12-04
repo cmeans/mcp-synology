@@ -1,12 +1,14 @@
 """Replay the real NAS's captured Surveillance Station replies at the HTTP boundary.
 
 The fixture (``fixtures/dsm-7.1.1-ss-9.3.0-realnas.json``, scrubbed by
-``scripts/scrub_nas_capture.py``) holds three accounts' captures: ``admin`` (an
-administrator), ``spectator`` (Surveillance Station's All-Object Spectator profile) and
-``noprofile`` (no Surveillance Station profile). Each request is answered with the capture
-whose request has the same ``api``, ``method``, ``version`` and other parameters, so a wrong
-method, version or parameter fails the test (an unmatched request answers 599 and is
-recorded in ``unmatched``, which ``run`` checks whether the tool succeeds or fails). A test's
+``scripts/scrub_nas_capture.py``) holds four accounts' captures: ``admin`` (an
+administrator), ``spectator`` (Surveillance Station's All-Object Spectator profile),
+``noprofile`` (no Surveillance Station profile) and ``noapp`` (no DSM application privilege
+for Surveillance Station, #810: only the calls the module sends before its first refusal).
+Each request is answered with the capture whose request has the same ``api``, ``method``,
+``version`` and other parameters, so a wrong method, version or parameter fails the test (an
+unmatched request answers 599 and is recorded in ``unmatched``, which ``run`` checks whether
+the tool succeeds or fails). A test's
 override (``Replay.answer``) matches only the parameters it names, but the version is still
 checked: a request at a version no capture answered successfully is unmatched. The API cache
 is the NAS's own ``SYNO.API.Info``, so a call that drops its version pin goes out at the
