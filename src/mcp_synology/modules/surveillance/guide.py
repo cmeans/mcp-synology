@@ -7,8 +7,9 @@ sent it keeps DSM's own name, and its value is marked ``(undocumented)``: nothin
 means, so nobody should read meaning into it (an all-ones ``strInaAdvancedPriv`` reads like full
 access, ss1). Where the guide lists a field's values, the value is shown by its name.
 
-Each table is one reply object, named by the call that sends it. Section numbers are the
-guide's.
+Each table is one reply object, named by the call that sends it (``userName`` is the one
+exception: see ``CAMERA``). Section numbers are the guide's. A value outside a field's listed
+names is shown as sent, marked like an undocumented field.
 """
 
 from __future__ import annotations
@@ -81,8 +82,9 @@ HOME = {
     "notify_event_list": "Notification setting in home mode",
 }
 
-# 2.3.4.2 Camera List (v9) reply, with the same Camera API's 2.3.4.1 Save (v9) parameters
-# for the fields List's table names without a description of its own (``userName``).
+# 2.3.4.2 Camera List (v9) reply. ``userName`` isn't in List's table: its label is the
+# same Camera API's 2.3.4.1 Save (v9) parameter's, the one field labeled from another
+# call (maintainer, #811: the camera's login name is shown on purpose; never its password).
 CAMERA = {
     "DONum": "Digital output number",
     "DINum": "Digital input number",
@@ -142,7 +144,6 @@ PRESET = {"id": "Unique preset ID", "name": "Preset name"}
 
 # Values the guide lists by name, by table.
 CAMERA_VALUES: dict[str, dict[int, str]] = {
-    # 2.3.4.1 Save's list (List's stops at 3).
     "audioCodec": {
         0: "Unknown", 1: "PCM", 2: "G711", 3: "G726", 4: "AAC", 5: "AMR", 6: "UserDefine",
     },

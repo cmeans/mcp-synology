@@ -120,8 +120,17 @@ class TestGuidePair:
     def test_a_listed_value(self) -> None:
         assert guide_pair("a", 2, {"a": "The a"}, {"a": {2: "two"}}) == ("The a", "two")
 
-    def test_an_unlisted_value_is_shown_as_sent(self) -> None:
-        assert guide_pair("a", 9, {"a": "The a"}, {"a": {2: "two"}}) == ("The a", "9")
+    def test_an_unlisted_value_is_shown_as_sent_and_marked(self) -> None:
+        assert guide_pair("a", 9, {"a": "The a"}, {"a": {2: "two"}}) == (
+            "The a",
+            "9 (undocumented)",
+        )
+
+    def test_a_listed_value_sent_as_digits(self) -> None:
+        assert guide_pair("a", "2", {"a": "The a"}, {"a": {2: "two"}}) == ("The a", "two")
+
+    def test_other_text_isnt_a_listed_value(self) -> None:
+        assert guide_pair("a", "²", {"a": "The a"}, {"a": {2: "two"}}) == ("The a", "²")
 
     def test_a_boolean_isnt_a_listed_value(self) -> None:
         assert guide_pair("a", True, {"a": "The a"}, {"a": {1: "one"}}) == ("The a", "yes")
@@ -135,3 +144,57 @@ async def test_a_field_a_newer_version_adds_is_marked() -> None:
 
     text, _ = await run(info.get_surveillance_info, setup=newer)
     assert "newField: 7 (undocumented)" in flat(text)
+
+
+async def test_documented_fields_come_first() -> None:
+    text, _ = await run(info.get_surveillance_info)
+    lines = [line.strip() for line in text.splitlines()]
+    first_marked = next(i for i, x in enumerate(lines) if x.endswith(UNDOCUMENTED))
+    documented = lines.index(
+        "UI path to Surveillance Station:         /webman/3rdparty/SurveillanceStation/"
+    )
+    assert documented < first_marked
+    assert lines[first_marked].startswith("CMSMinVersion:")
+
+
+async def test_the_stream_line() -> None:
+    text, _ = await run(cameras.get_camera, camera_id=3, setup=per_camera())
+    assert (
+        "Stream: 1280x720, 15 fps (The bitrate control type: Variable bitrate, "
+        "The constant bitrate value: 1024, "
+        "An integer ranged from 1 to 5 to indicate the quality of the stream: 5)"
+    ) in flat(text)
+
+
+async def test_every_stream_the_guide_documents_gets_a_line() -> None:
+    def two(replay: Replay) -> None:
+        per_camera()(replay)
+        reply = captured("admin", f"{SS}.Camera.List.v9")
+        cam = next(c for c in reply["data"]["cameras"] if c["id"] == 3)
+        cam["stream2"] = {"resolution": "704x480", "fps": 10, "bitrateCtrl": 2}
+        replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+    text, _ = await run(cameras.get_camera, camera_id=3, setup=two)
+    f = flat(text)
+    assert "Stream 2: 704x480, 10 fps (The bitrate control type: Constant bitrate)" in f
+    assert "stream2:" not in text
+
+
+async def test_both_spellings_of_the_license_count_give_one_line() -> None:
+    def both(replay: Replay) -> None:
+        reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+        reply["data"]["licenseNumber"] = 2
+        replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+    text, _ = await run(info.get_surveillance_info, setup=both)
+    assert text.count("The total number of installed licenses") == 1
+
+
+async def test_an_empty_license_reply() -> None:
+    def empty(replay: Replay) -> None:
+        replay.answer({"api": f"{SS}.License", "method": "Load"}, {"success": True, "data": {}})
+
+    text, _ = await run(info.get_surveillance_info, setup=empty)
+    assert text.rstrip().endswith("Licenses:                                —") or (
+        "Licenses: —" in flat(text)
+    )

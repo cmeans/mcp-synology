@@ -182,6 +182,7 @@ def motion_lines(data: object) -> list[tuple[str, str]]:
     return pairs
 
 
+_OTHER_STREAM = re.compile(r"stream([2-9]|[1-9][0-9]+)\Z")
 _CAMERA_KNOWN = {
     "id", "newName", "status", "vendor", "model", "ip", "port", "videoCodec", "stream1",
     "recordTime", "preRecordTime", "postRecordTime", "enableRecordingKeepDays",
@@ -220,6 +221,10 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
         ("Address", address(cam)),
         ("Codec", codec(cam.get("videoCodec"))),
         ("Stream", _stream(cam.get("stream1"))),
+    ]
+    # The guide's `streamXX`: one <Stream Setting Object> per stream number (#811 pre-QA).
+    pairs += [(f"Stream {k[6:]}", _stream(v)) for k, v in cam.items() if _OTHER_STREAM.match(k)]
+    pairs += [
         ("Recording file length", f"{value_text(cam.get('recordTime'))} min"),
         ("Pre / post record", pre_post(cam)),
         ("Kept", kept(cam)),
@@ -236,7 +241,8 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
         presets = dicts(as_dict(ptz).get("presets"))
         pairs.append(("PTZ presets", ", ".join(_preset(p) for p in presets) or "none"))
         pairs.extend(other_fields(as_dict(ptz), _PTZ_KNOWN, PTZ, prefix="PTZ "))
-    pairs.extend(other_fields(cam, _CAMERA_KNOWN, CAMERA, values=CAMERA_VALUES))
+    streams = {k for k in cam if _OTHER_STREAM.match(k)}
+    pairs.extend(other_fields(cam, _CAMERA_KNOWN | streams, CAMERA, values=CAMERA_VALUES))
     name = cam.get("newName")
     title = f"Camera {camera_id} ({text(name)})" if name else f"Camera {camera_id}"
     return format_key_value(pairs, title=title) + notes_block(notes)

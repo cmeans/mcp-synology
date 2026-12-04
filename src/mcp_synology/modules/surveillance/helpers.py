@@ -844,8 +844,13 @@ def guide_pair(
     if label is None:
         return key, f"{value_text(value)} {UNDOCUMENTED}"
     names = (values or {}).get(key)
-    if names is not None and isinstance(value, int) and not isinstance(value, bool):
-        return label, names.get(value, value_text(value))
+    if names is not None:
+        code = value if isinstance(value, int) and not isinstance(value, bool) else None
+        if isinstance(value, str) and value.isascii() and value.isdigit():
+            code = int(value)
+        if code is not None:
+            # A value the guide's list doesn't name is shown as sent, marked.
+            return label, names.get(code, f"{value_text(value)} {UNDOCUMENTED}")
     return label, value_text(value)
 
 

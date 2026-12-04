@@ -81,10 +81,13 @@ async def get_surveillance_info(client: DsmClient) -> str:
     pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
     pairs.append(("Model", value_text(info.get("DSModelName"))))
     pairs.append(("Serial", value_text(info.get("serial"))))
-    pairs.extend(other_fields(info, _INFO_KNOWN, INFO))
+    # DSM spells it `liscenseNumber`; the guide `licenseNumber`. Both would be one line twice.
+    known = _INFO_KNOWN | ({"liscenseNumber"} if "licenseNumber" in info else set())
+    pairs.extend(other_fields(info, known, INFO))
     if isinstance(lic, dict):
-        pairs.append(("Licenses", ""))
-        pairs.extend((f"  {label}", shown) for label, shown in _license_pairs(lic))
+        licenses = _license_pairs(lic)
+        pairs.append(("Licenses", "" if licenses else "—"))
+        pairs.extend((f"  {label}", shown) for label, shown in licenses)
     text = format_key_value(
         pairs, title=f"Surveillance Station {version_text(info.get('version'))}"
     )
