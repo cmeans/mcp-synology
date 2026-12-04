@@ -19,8 +19,8 @@ class TestSurveillanceInfo:
         assert text.startswith("Surveillance Station 9.3.0-12143")
         f = flat(text)
         assert "Cameras: 2 added, up to 40 on this NAS" in f
-        assert "Licenses: 2 in use of 2 (1 license installed)" in f
-        assert "Your privilege: administrator" in f
+        assert "Number of used license: 2 Number of total license: 2 Number of license key: 1" in f
+        assert "Your privilege: admin " in f
         assert "Model: DS1618+" in f
         assert "privilege profile" not in f
         # License Load at v1: v2 answers 103 (verified).
@@ -28,11 +28,11 @@ class TestSurveillanceInfo:
 
     async def test_spectator(self) -> None:
         text, _ = await run(get_surveillance_info, persona="spectator")
-        assert "Your privilege: spectator (view only)" in flat(text)
+        assert "Your privilege: viewer " in flat(text)
 
     async def test_no_profile_gets_the_advice(self) -> None:
         text, _ = await run(get_surveillance_info, persona="noprofile")
-        assert "Your privilege: none" in flat(text)
+        assert "Your privilege: no access" in flat(text)
         assert text.rstrip().endswith("Privilege profile.")
 
     async def test_license_keys_are_never_shown(self) -> None:
@@ -84,8 +84,12 @@ class TestHomeMode:
         text, _ = await run(get_home_mode)
         f = flat(text)
         assert "Home Mode: on" in f
-        assert "Last switched by: reason code 1" in f
-        assert "Schedule: on Plan: off, all week Next switch: none" in f
+        assert "Reason for the last switching of home mode: 1" in f
+        assert (
+            "Is the home mode schedule switching enabled: on "
+            "Home mode switching schedule: off, all week "
+            "Next time to switch home mode by schedule: none"
+        ) in f
         assert "One-time enable: not set" in f
         assert "Own recording schedule: on Plan: continuous, all week" in f
         # Unset location and network read as unset, never 0°, 0° or an empty name.
