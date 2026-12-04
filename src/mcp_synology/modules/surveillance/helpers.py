@@ -4,7 +4,9 @@ Every call is a GET pinned to the version the real-NAS captures used
 (docs/specs/surveillance-module-spec.md, "Request encoding and versions"). Surveillance
 Station has its own privilege profiles: an account without one gets empty camera lists,
 not an error, so an empty list is checked against ``Info GetInfo``'s ``userPriv`` before
-it's reported.
+it's reported. An account without DSM's application privilege for Surveillance Station gets
+105 from every call but ``HomeMode GetInfo`` (160), ``Info GetInfo`` too, which no account
+with the privilege gets (#810): that's how a 105 is told apart.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.redaction import redact_secrets
+from mcp_synology.core.surveillance_errors import NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -60,8 +63,9 @@ VERSIONS: dict[tuple[str, str], int] = {
 }
 
 NO_PROFILE = (
-    "This account has no Surveillance Station privilege profile, so it sees no cameras. An "
-    "administrator can assign one in Surveillance Station: User > Edit > Privilege profile."
+    "This account has no Surveillance Station privilege profile, so it can't see any cameras, "
+    "recordings, snapshots or log entries. An administrator can assign one in Surveillance "
+    "Station: User > Edit > Privilege profile."
 )
 NOT_INSTALLED = (
     "Install Surveillance Station from Package Center, or check that it's running on the NAS, "
@@ -384,17 +388,35 @@ async def raw_call(
     )
 
 
-async def user_priv(client: DsmClient) -> int | None:
-    """This account's privilege level right now (never cached), or None if unreadable."""
+async def user_priv(client: DsmClient, operation: str) -> int | None:
+    """This account's privilege level right now (never cached), or None if unreadable. An
+    ``Info GetInfo`` that answers 105 refuses ``operation``: the account has no DSM
+    application privilege for Surveillance Station (#810)."""
     try:
         data = await raw_call(client, "Info", "GetInfo")
-    except (SynologyError, httpx.TransportError) as e:
-        # Unreadable, so the caller's general answer stands: a timeout here never replaces
-        # the 105 or the empty list it's explaining (pre-QA r8).
+    except SynologyError as e:
+        if e.code == 105:
+            refuse_no_app(operation)
+        # Unreadable, so the caller's general answer stands (pre-QA r8).
+        logger.debug("Info GetInfo failed while checking userPriv: %r", e)
+        return None
+    except httpx.TransportError as e:
+        # A timeout here never replaces the 105 or the empty list it's explaining (pre-QA r8).
         logger.debug("Info GetInfo failed while checking userPriv: %r", e)
         return None
     value = data.get("userPriv") if isinstance(data, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def refuse_no_app(operation: str) -> NoReturn:
+    """No DSM application privilege for Surveillance Station: every call answers 105 (and
+    ``HomeMode GetInfo`` 160, mapped in ``core/surveillance_errors.py``), #810."""
+    error_response(
+        ErrorCode.PERMISSION_DENIED,
+        f"{operation} failed (DSM error 105): {NO_APP_PRIVILEGE}.",
+        retryable=False,
+        suggestion=NO_APP_PRIVILEGE_ADVICE,
+    )
 
 
 def refuse_no_profile(operation: str) -> NoReturn:
@@ -407,8 +429,9 @@ def refuse_no_profile(operation: str) -> NoReturn:
 
 
 async def refuse_permission(client: DsmClient, operation: str) -> NoReturn:
-    """A 105: no profile at all, or a profile that doesn't allow this."""
-    if await user_priv(client) == 0:
+    """A 105: no DSM application privilege, no profile at all, or a profile that doesn't
+    allow this."""
+    if await user_priv(client, operation) == 0:
         refuse_no_profile(operation)
     error_response(
         ErrorCode.PERMISSION_DENIED,
@@ -442,6 +465,8 @@ async def call(
         if stall_raises and proxy_stall(e):
             raise
         if e.code == 105:
+            if (short, method) == ("Info", "GetInfo"):
+                refuse_no_app(operation)  # no need to ask it again (#810)
             await refuse_permission(client, operation)
         synology_error_response(operation, e)
 
@@ -553,7 +578,7 @@ async def list_all_cameras(client: DsmClient, operation: str) -> list[dict[str, 
 async def cameras_or_refuse(client: DsmClient, operation: str) -> list[dict[str, Any]]:
     """The cameras, refusing when the list is empty because the account has no profile."""
     cams = await list_all_cameras(client, operation)
-    if not cams and await user_priv(client) == 0:
+    if not cams and await user_priv(client, operation) == 0:
         refuse_no_profile(operation)
     return cams
 

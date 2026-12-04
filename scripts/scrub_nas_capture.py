@@ -74,7 +74,7 @@ Surveillance Station captures (#238) add:
 - account names: log entries' ``user_name`` and cameras' login ``userName``: ``userNN``,
   also as a whole word in any such string and as a capture label's account (``SYSTEM`` and
   the factory login ``admin`` stay; an account named like another capture role, ``user``,
-  ``spectator`` or ``noprofile``, is refused);
+  ``spectator``, ``noprofile`` or ``noapp``, is refused);
 - Home Mode's Wi-Fi network (``wifi_ssid``: ``SSID01``), location (``geo_lat`` and
   ``geo_lng``: ``FAKE_GEO``) and phones (``geo_mobiles``, nested values too: names
   ``Device NN``, other text ``FAKENN``, numbers the phone's number); unset values (an empty
@@ -162,8 +162,9 @@ USER_KEYS = {"user_name", "userName"}
 KEPT_USERS = {"SYSTEM", "admin"}
 # A capture label is <account>:<api>...: captures are labeled by role, never by login name.
 # The capture scripts write admin and user; a module's merged fixture names its personas
-# (Surveillance Station's: spectator, a Spectator profile; noprofile, no profile).
-LABEL_ROLES = {"admin", "user", "spectator", "noprofile"}
+# (Surveillance Station's: spectator, a Spectator profile; noprofile, no profile; noapp, no
+# DSM application privilege for Surveillance Station, #810).
+LABEL_ROLES = {"admin", "user", "spectator", "noprofile", "noapp"}
 # A URL's login (scheme://user[:password]@) or an email address: one pattern, so a URL's
 # host isn't read as an email address's domain, except after an email that ran into the URL's
 # scheme (`jane@web.de://bob@cam.example.net/`): the first pass then fakes the login as an

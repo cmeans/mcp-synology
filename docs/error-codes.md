@@ -138,10 +138,12 @@ Common causes:
 - Storage: Storage Manager answers only a DSM administrator, so every storage tool
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
-- Surveillance Station: the account has no Surveillance Station privilege profile (its
-  profiles are its own, apart from DSM's), or the profile doesn't allow this camera or
-  call. An administrator assigns one in **Surveillance Station: User > Edit > Privilege
-  profile**; the error says when the account has none.
+- Surveillance Station: the account has no Surveillance Station application privilege
+  (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
+  privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
+  allow this camera or call. The error says which: the application privilege is granted in
+  DSM's Control Panel, a profile in **Surveillance Station: User > Edit > Privilege
+  profile**.
 - Synology Photos (DSM codes 160, 801, 803): **160** means the account has no Synology
   Photos application privilege; **801** that Shared Space is off or the account has no
   access to it (DSM uses one code for both); **803** that the account has Shared Space
@@ -164,7 +166,10 @@ Fix:
 5. For Download Station: grant the application privilege via **Control Panel →
    Application Privileges → Download Station**. Manager-only operations
    additionally need an admin account.
-6. For Synology Photos: 160 is fixed in **Control Panel → Application Privileges →
+6. For Surveillance Station: grant the application privilege via **Control Panel →
+   Application Privileges → Surveillance Station**, then a privilege profile in
+   Surveillance Station.
+7. For Synology Photos: 160 is fixed in **Control Panel → Application Privileges →
    Synology Photos**; 801 in **Synology Photos → Settings → Shared Space** (enable it,
    then grant the account access); 803 by a Shared Space manager, who grants folder
    permissions in Synology Photos.

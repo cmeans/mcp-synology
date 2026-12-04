@@ -2773,7 +2773,8 @@ class TestInstructionComments:
 # action changes sharing and where to read it (list_photo_collections' Shared column).
 # +5,547 by the Surveillance Station module (#238): its 8 READ tools, the SURVEILLANCE STATION
 # section and get_camera_image's LOCAL PATHS line.
-PAYLOAD_BUDGET_CHARS = 69_383
+# +8 by #810: get_surveillance_info's description says "privilege profile".
+PAYLOAD_BUDGET_CHARS = 69_391
 
 
 class TestPayloadBudget:

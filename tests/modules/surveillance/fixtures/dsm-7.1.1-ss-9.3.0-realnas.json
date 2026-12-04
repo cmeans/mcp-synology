@@ -3648,6 +3648,122 @@
   },
   "step": "3"
  },
+ "noapp:SYNO.SurveillanceStation.Camera.List.v9": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "method": "List",
+   "version": 9
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.HomeMode.GetInfo.v1": {
+  "reply": {
+   "error": {
+    "code": 160
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.HomeMode",
+   "method": "GetInfo",
+   "version": 1
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.Info.GetInfo.v8": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Info",
+   "method": "GetInfo",
+   "version": 8
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.Log.List.v3:{\"limit\": 500, \"start\": 0}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Log",
+   "limit": 500,
+   "method": "List",
+   "start": 0,
+   "version": 3
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.Recording.List.v5:{\"limit\": 5, \"offset\": 0}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 0,
+   "version": 5
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.Recording.List.v5:{\"limit\": 5, \"offset\": 5}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "limit": 5,
+   "method": "List",
+   "offset": 5,
+   "version": 5
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 5, \"start\": 0}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.SnapShot",
+   "imgSize": 0,
+   "limit": 5,
+   "method": "List",
+   "start": 0,
+   "version": 1
+  }
+ },
+ "noapp:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 50, \"start\": 0}": {
+  "reply": {
+   "error": {
+    "code": 105
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.SnapShot",
+   "imgSize": 0,
+   "limit": 50,
+   "method": "List",
+   "start": 0,
+   "version": 1
+  }
+ },
  "noprofile:SYNO.Core.Network.get.v1": {
   "reply": {
    "error": {
