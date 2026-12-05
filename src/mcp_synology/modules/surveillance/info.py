@@ -8,6 +8,7 @@ from mcp_synology.core.formatting import format_key_value
 from mcp_synology.modules.surveillance.guide import HOME, INFO, LICENSE, UNDOCUMENTED
 from mcp_synology.modules.surveillance.helpers import (
     HOME_TYPES,
+    HOME_WHOLE_WEEK,
     NO_PROFILE,
     PRIVILEGES,
     RECORD_TYPES,
@@ -162,7 +163,11 @@ async def get_home_mode(client: DsmClient) -> str:
     # contradiction). Shown whether it's on or off: every field DSM sends is (pre-QA r20).
     pairs.append((HOME["mode_schedule_on"], _on_off(home.get("mode_schedule_on"))))
     pairs += schedule_pairs(
-        f"  {HOME['mode_schedule']}", home.get("mode_schedule"), HOME_TYPES, indent="    "
+        f"  {HOME['mode_schedule']}",
+        home.get("mode_schedule"),
+        HOME_TYPES,
+        indent="    ",
+        whole_week=HOME_WHOLE_WEEK,
     )
     pairs.append(
         (f"  {HOME['mode_schedule_next_time']}", _next_switch(home.get("mode_schedule_next_time")))
