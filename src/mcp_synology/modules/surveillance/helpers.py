@@ -947,8 +947,8 @@ RECORD_TYPES = {
 # Home Mode's mode_schedule: 1 is Home Mode on (inferred: the guide defines only the
 # recording schedule's digits).
 HOME_TYPES = {"0": "off", "1": "on"}
-# A Home Mode plan that's all 0 has no switching times set, which "off, all week" read as
-# Home Mode held off all week (ss2 live round: all three testers stopped to explain it).
+# A Home Mode plan that's all 0 has no switching times set, which "off, all week" could
+# read as Home Mode held off all week (ss2 live round: a tester couldn't tell which).
 # Only the whole-week line changes: a day's "off" runs stay as they are.
 HOME_WHOLE_WEEK = {"0": "no times set"}
 

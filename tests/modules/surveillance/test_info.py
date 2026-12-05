@@ -123,7 +123,7 @@ class TestSchedules:
         ]
 
     def test_home_plan_with_no_times_set(self) -> None:
-        """An all-0 Home Mode plan has no switching times, not Home Mode off all week (ss2);
+        """An all-0 Home Mode plan has no switching times, not Home Mode off all week (ss2):
         only that whole-week line changes."""
         assert schedule_lines("0" * 336, HOME_TYPES, HOME_WHOLE_WEEK) == ["no times set"]
         assert schedule_lines("1" * 336, HOME_TYPES, HOME_WHOLE_WEEK) == ["on, all week"]
