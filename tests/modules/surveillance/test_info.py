@@ -8,7 +8,13 @@ import pytest
 
 from mcp_synology.core.errors import SynologyError, error_from_code
 from mcp_synology.core.surveillance_errors import SURVEILLANCE_ERROR_CODES, SurveillanceError
-from mcp_synology.modules.surveillance.helpers import schedule_lines, schedule_pairs
+from mcp_synology.modules.surveillance.helpers import (
+    HOME_TYPES,
+    HOME_WHOLE_WEEK,
+    RECORD_TYPES,
+    schedule_lines,
+    schedule_pairs,
+)
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, run, run_error
 
@@ -87,7 +93,7 @@ class TestHomeMode:
         assert "Reason for the last switching of home mode: 1" in f
         assert (
             "Is the home mode schedule switching enabled: on "
-            "Home mode switching schedule: off, all week "
+            "Home mode switching schedule: no times set "
             "Next time to switch home mode by schedule: none"
         ) in f
         assert "One-time enable: not set" in f
@@ -115,6 +121,29 @@ class TestSchedules:
         assert schedule_lines("2" * 336, {"2": "motion detection"}) == [
             "motion detection, all week"
         ]
+
+    def test_home_plan_with_no_times_set(self) -> None:
+        """An all-0 Home Mode plan has no switching times, not Home Mode off all week (ss2):
+        only that whole-week line changes."""
+        assert schedule_lines("0" * 336, HOME_TYPES, HOME_WHOLE_WEEK) == ["no times set"]
+        assert schedule_lines("1" * 336, HOME_TYPES, HOME_WHOLE_WEEK) == ["on, all week"]
+        lines = schedule_lines("0" * 16 + "1" * 320, HOME_TYPES, HOME_WHOLE_WEEK)
+        assert lines[0] == "Sun: 00:00–08:00 off, 08:00–24:00 on"
+        # The recording plan keeps its own whole-week wording.
+        assert schedule_lines("0" * 336, RECORD_TYPES) == ["no recording, all week"]
+
+    async def test_home_plan_with_times_set(self) -> None:
+        def planned(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.HomeMode.GetInfo.v1")
+            reply["data"].update(mode_schedule="1" * 48 + "0" * 48 * 6)
+            replay.answer({"api": f"{SS}.HomeMode", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_home_mode, setup=planned)
+        f = flat(text)
+        assert "Home mode switching schedule: by day" in f
+        assert "Sun: 00:00–24:00 on" in f
+        assert "Mon: 00:00–24:00 off" in f
+        assert "no times set" not in f
 
     def test_by_day(self) -> None:
         day = "0" * 16 + "1" * 32

@@ -947,16 +947,24 @@ RECORD_TYPES = {
 # Home Mode's mode_schedule: 1 is Home Mode on (inferred: the guide defines only the
 # recording schedule's digits).
 HOME_TYPES = {"0": "off", "1": "on"}
+# A Home Mode plan that's all 0 has no switching times set (inferred: the real NAS has Home
+# Mode on with the schedule enabled and this plan, next switch -1), which "off, all week" could
+# read as Home Mode held off all week (ss2 live round: a tester couldn't tell which).
+# Only the whole-week line changes: a day's "off" runs stay as they are.
+HOME_WHOLE_WEEK = {"0": "no times set"}
 
 
 def _clock(slot: int) -> str:
     return f"{slot // 2:02d}:{30 * (slot % 2):02d}"
 
 
-def schedule_lines(plan: object, types: dict[str, str]) -> list[str]:
+def schedule_lines(
+    plan: object, types: dict[str, str], whole_week: dict[str, str] | None = None
+) -> list[str]:
     """A weekly half-hour plan (48 digits a day, Sunday first: inferred from DSM's other
     weekly plans) as one line for a plan that's the same all week, else one per day with
-    its runs ('00:00–08:00 motion detection, 08:00–24:00 continuous')."""
+    its runs ('00:00–08:00 motion detection, 08:00–24:00 continuous'). ``whole_week`` gives
+    the one line's own text for a digit, in place of '<type>, all week'."""
     text = str(plan or "")
     if len(text) != 48 * 7:
         return [f"unreadable ({len(text)} digits, expected {48 * 7})"]
@@ -964,6 +972,8 @@ def schedule_lines(plan: object, types: dict[str, str]) -> list[str]:
     # as its number, the rest of the plan still read (pre-QA r7).
     types = {d: types.get(d, f"type {d}") for d in set(text)}
     if len(set(text)) == 1:
+        if whole_week and text[0] in whole_week:
+            return [whole_week[text[0]]]
         return [f"{types[text[0]]}, all week"]
     lines = []
     for day, name in enumerate(_DAYS):
@@ -979,11 +989,15 @@ def schedule_lines(plan: object, types: dict[str, str]) -> list[str]:
 
 
 def schedule_pairs(
-    label: str, plan: object, types: dict[str, str], indent: str = "  "
+    label: str,
+    plan: object,
+    types: dict[str, str],
+    indent: str = "  ",
+    whole_week: dict[str, str] | None = None,
 ) -> list[tuple[str, str]]:
     """``schedule_lines`` as key-value pairs: one plan for the whole week on the label's own
     line, else ``by day`` and a line per day, keyed by the day."""
-    lines = schedule_lines(plan, types)
+    lines = schedule_lines(plan, types, whole_week)
     if len(lines) == 1:
         return [(label, lines[0])]
     pairs = [(label, "by day")]
