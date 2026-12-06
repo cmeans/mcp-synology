@@ -289,7 +289,7 @@ async def list_surveillance_logs(
         # left out by a filter (pre-QA r1).
         left_out = read - len(found) - repeats - untimed
         reasons = []
-        if shown and left_out:
+        if left_out:  # only a filter leaves an entry out once repeats and untimed are taken off
             reasons.append(
                 "the filters left out the one entry read"
                 if read == 1
