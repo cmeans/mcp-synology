@@ -43,7 +43,11 @@ bounded, and the userinfo scan looks at a fixed window after each ``://`` (#465)
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote_plus, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MASK = "***"
 
@@ -120,6 +124,24 @@ _KEY = rf"{_PAGING}(?:[A-Za-z0-9]{{1,32}}[_-]){{0,3}}(?:{_CREDENTIAL_KEYS})"
 # `/share/token=abc/file.txt` is a name (decided in pre-QA r6 on #514); a logged form body is
 # masked by parameter name (`client._log_safe`). A prefix joins with `_` or `-` (`access-token`).
 _CREDENTIAL_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)("[^"\n]*"?|'[^'\n]*'?|[^\s&;#"'<>]+)""")
+# Names mode's credential pass reads a URL's query items only inside a match of this: as
+# `_URL_IN_TEXT`, but where a credential key's `=` (after `?`, `&` or `;`, as
+# `_CREDENTIAL_PARAM` reads one) is followed by a quote, its value runs to the closing quote,
+# whatever follows it, or unclosed to the line's end, and the URL goes on after it. So a
+# credential's quoted value is read as the full pass reads it; with `_URL_IN_TEXT` the match
+# ended at the quote and `?password="hunter2"` was shown (#809). Any other quote still ends the
+# URL, as before: a quoted URL in prose (`'…?ref=' to '/v/a;sid=1.mkv'`) keeps the names after it
+# (pre-QA r1 on #809's narrowed fix). A URL's trailing comma is prose, as in `_URL_IN_TEXT`, except
+# at a line's end, where an unclosed value takes it: without that, the match gave the value back
+# and `?password="a,` was shown (pre-QA r2). A credential key with an empty value right before the
+# URL's own closing quote reads that quote as opening its value, and the URL goes on past the
+# next quote: what follows on the line is masked as the full pass masks it (declared on #809).
+_URL_WITH_QUOTED_VALUES_NAMES = re.compile(
+    rf"""(?:{_OPAQUE_START}|{_SCHEME}://)"""
+    rf"""(?:(?i:(?<=[?&;]){_KEY}=)"""
+    r"""(?:"[^"\n]*"|'[^'\n]*'|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
+    rf"""|{_URL_CHAR})+(?:(?<!,)|(?=\n|\Z))"""
+)
 # DSM's CSRF header, as a log line or an error quotes it.
 # The header's name, then `:`, `=` or a tuple's `,` (httpcore's DEBUG log writes headers as
 # `(b'Name', b'value')`), with any quote, `b` prefix or JSON escape around the value.
@@ -327,7 +349,17 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
             lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1]), part
         )
 
-    text = _URL_IN_TEXT.sub(lambda m: params(m.group(0)), text) if names else params(text)
+    # JSON and repr members with a quoted value before the URL pass too: names mode's URL match
+    # takes a credential's closed quoted value whatever follows it, so a credential member right
+    # after a URL's `token=` would have its key read as that value, and its own value shown
+    # (#809). Quoted values only: a number masked here would change what the header pass reads
+    # before it (pre-QA r1 on #809's narrowed fix); the pass at the end masks every value.
+    text = _redact_members(text, names, quoted_only=True)
+    text = (
+        _URL_WITH_QUOTED_VALUES_NAMES.sub(lambda m: params(m.group(0)), text)
+        if names
+        else params(text)
+    )
     text = _CREDENTIAL_HEADER.sub(
         lambda m: f"{m.group(1)}{MASK}" if not names or _header_context(m) else m.group(0), text
     )
@@ -349,6 +381,12 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
         return m.group(1) + opener + _COOKIE_ITEM.sub(item, value)
 
     text = _COOKIE.sub(cookie, text)
+    return _redact_members(text, names)
+
+
+def _redact_members(text: str, names: bool, *, quoted_only: bool = False) -> str:
+    """Mask credential JSON and repr members (escaped JSON too); with ``quoted_only``, only those
+    whose value is quoted."""
     escaped, member, item = (
         (_NAMES_JSON_ESCAPED, _NAMES_JSON, _NAMES_REPR)
         if names
@@ -358,14 +396,20 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
     def escaped_value(m: re.Match[str]) -> str:
         value = m.group(2)
         if not value.startswith('\\"'):
-            return m.group(1) + MASK
+            return m.group(0) if quoted_only else m.group(1) + MASK
         # Names mode takes the closing `\"` into the value: it's given back (pre-QA r6).
         closed = names and len(value) > 2 and value.endswith('\\"')
         return f'{m.group(1)}\\"{MASK}{chr(92) + chr(34) if closed else ""}'
 
     text = escaped.sub(escaped_value, text)
-    text = member.sub(lambda m: m.group(1) + _masked_value(m.group(2), '"'), text)
-    return item.sub(lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1]), text)
+
+    def unless_bare(mask: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
+        return lambda m: m.group(0) if quoted_only and m.group(2)[:1] not in "\"'" else mask(m)
+
+    text = member.sub(unless_bare(lambda m: m.group(1) + _masked_value(m.group(2), '"')), text)
+    return item.sub(
+        unless_bare(lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1])), text
+    )
 
 
 def _header_context(m: re.Match[str]) -> bool:

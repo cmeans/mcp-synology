@@ -365,6 +365,11 @@ LONG_INPUTS = [
     pytest.param("https://u:p@h/x?a=1 " * 5_000, id="many-urls"),
     pytest.param("https://h/" + "@" * 60_000, id="at-run"),
     pytest.param(("https://a@" + "b@" * 60 + " ") * 500, id="ats-after-userinfo"),
+    # Names mode's URL match runs past quoted values (#809).
+    pytest.param("http://h/?a=" + '"b"' * 30_000, id="quoted-values"),
+    pytest.param("http://h/?a=" + '"=' * 30_000, id="quotes-and-equals"),
+    pytest.param("http://h/?a=1" + '&token="x"' * 20_000, id="quoted-credentials"),
+    pytest.param("http://h/?a=1" + '&token="' * 20_000, id="unclosed-credentials"),
     pytest.param("https://u:" + "p@" * 60_000 + "h/x", id="one-long-password-of-ats"),
 ]
 
@@ -734,8 +739,93 @@ def test_a_nested_url_with_long_userinfo_is_masked() -> None:
             "Can't copy '/a/fortune cookie' = 'id=3.txt'",
         ),
         ("['/a/x-syno-token', 'notes.txt']", "['/a/x-syno-token', 'notes.txt']"),
+        # A quote that isn't a credential's value still ends a URL, so a name after it on the
+        # line stays (pre-QA r1 on #809's narrowed fix: the URL ran on past a quoted value).
+        (
+            "Can't add 'http://h/?ref=' to '/video/a;sid=1.mkv'",
+            "Can't add 'http://h/?ref=' to '/video/a;sid=1.mkv'",
+        ),
+        (
+            "Link 'https://h/s/YWJj==' saved as 'dl.php?id=7&token=a1b2c3.zip'",
+            "Link 'https://h/s/YWJj==' saved as 'dl.php?id=7&token=a1b2c3.zip'",
+        ),
+        ('["http://h/?a=", "/video/x;sid=2.mkv"]', '["http://h/?a=", "/video/x;sid=2.mkv"]'),
+        ('http://h/?ref="a" to "/v/x;sid=1.txt"', 'http://h/?ref="a" to "/v/x;sid=1.txt"'),
+        ('"http://h/a" and "/v/x;sid=1.txt"', '"http://h/a" and "/v/x;sid=1.txt"'),
     ],
 )
 def test_names_mode_masks_query_items_only_inside_urls(text: str, expected: str) -> None:
     """The model-facing sinks pass ``names=True`` (maintainer, 2026-11-10)."""
     assert redact_secrets(text, names=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('http://h/?password="hunter2"', 'http://h/?password="***"'),
+        ("http://h/?password='hunter2'", "http://h/?password='***'"),
+        # Whatever follows the closing quote.
+        ('http://h/?password="hunter2"x', 'http://h/?password="***"x'),
+        ('see http://h/x?token="hunter2").', 'see http://h/x?token="***").'),
+        ('see http://h/x?token="hunter2"/more', 'see http://h/x?token="***"/more'),
+        ('http://h/?password="a"&token="hunter2"', 'http://h/?password="***"&token="***"'),
+        # A value opening with `,` or `]`, as a JSON list's separator would.
+        ('GET https://nas/x?password=",hunter2"', 'GET https://nas/x?password="***"'),
+        ('GET https://nas/x?password="]hunter2"x', 'GET https://nas/x?password="***"x'),
+        ("['http://h/?password=',hunter2'']", "['http://h/?password='***'']"),
+        # A path parameter and a magnet's passkey.
+        ('http://h/a;_sid="hunter2"x', 'http://h/a;_sid="***"x'),
+        ('magnet:?xt=urn:btih:a&passkey="hunter2"x', 'magnet:?xt=urn:btih:a&passkey="***"x'),
+        # No closing quote: masked to the line's end, as the full pass does.
+        ('http://h/?password="hunter2 more', 'http://h/?password="***'),
+        ('http://h/?password="hunter2"\nnext line', 'http://h/?password="***"\nnext line'),
+        # A JSON or repr credential member right after a URL's `key=`: its key isn't taken as
+        # the item's value, so the member's value is still masked.
+        ('http://h/?a="password": "hunter2"', 'http://h/?a="password": "***"'),
+        ("http://h/?a='passwd': 'hunter2'", "http://h/?a='passwd': '***'"),
+        # After a credential key, whose value is masked: the member's value too.
+        ('http://h/?token="password": "hunter2"', 'http://h/?token="***": "***"'),
+        # Escaped JSON after a URL's `token=` (pre-QA r2 on #809's narrowed fix).
+        (
+            'http://h/?token=\\"password\\": \\"hunter2\\"}',
+            'http://h/?token=***"password\\": \\"***\\"}',
+        ),
+        # An unclosed value ending in a comma at the line's end (pre-QA r2).
+        ('http://h/?password="hunter2,', 'http://h/?password="***'),
+        ("http://h/?password='hunter2,", "http://h/?password='***"),
+        ('http://h/?password=",', 'http://h/?password="***'),
+        ('http://h/?password="hunter2,\nnext', 'http://h/?password="***\nnext'),
+        # The URL's own closing quote after an empty credential value (declared, fails closed).
+        (
+            "Can't add 'http://h/?token=' to '/video/a;sid=1.mkv'",
+            "Can't add 'http://h/?token='***'/video/a;sid=***'",
+        ),
+        ("http://h/?token='passwd': 'hunter2'", "http://h/?token='***': '***'"),
+        # A non-credential value stays, and so does a quoted URL in prose or a JSON list.
+        ('http://h/?ref="a b"&x=1', 'http://h/?ref="a b"&x=1'),
+        ("Can't add 'http://h/?ref=': failed", "Can't add 'http://h/?ref=': failed"),
+        ('["http://h/?a=","https://h2/?b=1"]', '["http://h/?a=","https://h2/?b=1"]'),
+        ('a "http://h/?q=1" b', 'a "http://h/?q=1" b'),
+        # A credential key with an empty value just before a quote: what follows, up to the next
+        # quote, is read as its value, as the full pass reads it (it fails closed).
+        ("Can't add 'http://h/?token=': failed", "Can't add 'http://h/?token='***"),
+        ('["http://h/?token=","https://h2/x"]', '["http://h/?token="***"https://h2/x"]'),
+    ],
+)
+def test_names_mode_masks_a_quoted_credential_in_a_url(text: str, expected: str) -> None:
+    """A quoted query value ended the URL match, so names mode showed `?password="…"` (#809).
+    Inside a URL, names mode now reads a credential's value as the full pass does."""
+    assert redact_secrets(text, names=True) == expected
+    assert redact_secrets(text) == expected
+
+
+def test_a_bare_member_value_is_masked_after_the_header_pass() -> None:
+    """The member pass before the URL pass takes quoted values only: a number masked there would
+    change what the header pass reads, and a cookie glued to the header was then shown (pre-QA r1
+    on #809's narrowed fix)."""
+    out = redact_secrets('"otp_code": 1X-SYNO-Token: aCookie: id=SECRET')
+    assert "SECRET" not in out, out
+    assert out == '"otp_code": ***X-SYNO-Token: aCookie: id=***'
+    # And as escaped JSON (pre-QA r2).
+    out = redact_secrets('\\"otp_code\\": 1X-SYNO-Token: aCookie: id=SECRET')
+    assert "SECRET" not in out, out
