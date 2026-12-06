@@ -785,6 +785,21 @@ def test_names_mode_masks_query_items_only_inside_urls(text: str, expected: str)
         ("http://h/?a='passwd': 'hunter2'", "http://h/?a='passwd': '***'"),
         # After a credential key, whose value is masked: the member's value too.
         ('http://h/?token="password": "hunter2"', 'http://h/?token="***": "***"'),
+        # Escaped JSON after a URL's `token=` (pre-QA r2 on #809's narrowed fix).
+        (
+            'http://h/?token=\\"password\\": \\"hunter2\\"}',
+            'http://h/?token=***"password\\": \\"***\\"}',
+        ),
+        # An unclosed value ending in a comma at the line's end (pre-QA r2).
+        ('http://h/?password="hunter2,', 'http://h/?password="***'),
+        ("http://h/?password='hunter2,", "http://h/?password='***"),
+        ('http://h/?password=",', 'http://h/?password="***'),
+        ('http://h/?password="hunter2,\nnext', 'http://h/?password="***\nnext'),
+        # The URL's own closing quote after an empty credential value (declared, fails closed).
+        (
+            "Can't add 'http://h/?token=' to '/video/a;sid=1.mkv'",
+            "Can't add 'http://h/?token='***'/video/a;sid=***'",
+        ),
         ("http://h/?token='passwd': 'hunter2'", "http://h/?token='***': '***'"),
         # A non-credential value stays, and so does a quoted URL in prose or a JSON list.
         ('http://h/?ref="a b"&x=1', 'http://h/?ref="a b"&x=1'),
@@ -811,3 +826,6 @@ def test_a_bare_member_value_is_masked_after_the_header_pass() -> None:
     out = redact_secrets('"otp_code": 1X-SYNO-Token: aCookie: id=SECRET')
     assert "SECRET" not in out, out
     assert out == '"otp_code": ***X-SYNO-Token: aCookie: id=***'
+    # And as escaped JSON (pre-QA r2).
+    out = redact_secrets('\\"otp_code\\": 1X-SYNO-Token: aCookie: id=SECRET')
+    assert "SECRET" not in out, out

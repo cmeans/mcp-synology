@@ -131,12 +131,16 @@ _CREDENTIAL_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)("[^"\n]*"?|'[^'\n]*'
 # credential's quoted value is read as the full pass reads it; with `_URL_IN_TEXT` the match
 # ended at the quote and `?password="hunter2"` was shown (#809). Any other quote still ends the
 # URL, as before: a quoted URL in prose (`'…?ref=' to '/v/a;sid=1.mkv'`) keeps the names after it
-# (pre-QA r1 on #809's narrowed fix).
+# (pre-QA r1 on #809's narrowed fix). A URL's trailing comma is prose, as in `_URL_IN_TEXT`, except
+# at a line's end, where an unclosed value takes it: without that, the match gave the value back
+# and `?password="a,` was shown (pre-QA r2). A credential key with an empty value right before the
+# URL's own closing quote reads that quote as opening its value, and the URL goes on past the
+# next quote: what follows on the line is masked as the full pass masks it (declared on #809).
 _URL_WITH_QUOTED_VALUES_NAMES = re.compile(
     rf"""(?:{_OPAQUE_START}|{_SCHEME}://)"""
     rf"""(?:(?i:(?<=[?&;]){_KEY}=)"""
     r"""(?:"[^"\n]*"|'[^'\n]*'|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
-    rf"""|{_URL_CHAR})+(?<!,)"""
+    rf"""|{_URL_CHAR})+(?:(?<!,)|(?=\n|\Z))"""
 )
 # DSM's CSRF header, as a log line or an error quotes it.
 # The header's name, then `:`, `=` or a tuple's `,` (httpcore's DEBUG log writes headers as
