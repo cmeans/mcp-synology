@@ -281,7 +281,16 @@ async def list_surveillance_logs(
             "start. Older entries follow it, unless the NAS's clock was set back further."
         )
     if more:
-        lines.append(f"Next page: offset={position}")
+        # With filters, the offset is DSM's position in the whole log, not a count of what
+        # was listed: say so, or `offset=20` after 10 entries reads as a skipped page (#816).
+        left_out = read - len(found)
+        why = (
+            f" (a position in the whole log: the filters left out {left_out:,} of the "
+            f"{read:,} {'entry' if read == 1 else 'entries'} read)"
+            if shown and left_out
+            else ""
+        )
+        lines.append(f"Next page: offset={position}{why}")
     elif shown and not (repeated or interrupted or bounded):
         lines.append(f"{read_note}.")
     return "\n\n".join(lines)

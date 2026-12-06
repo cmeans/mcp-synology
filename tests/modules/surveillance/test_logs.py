@@ -193,3 +193,30 @@ async def test_no_profile() -> None:
     error, replay = await run_error(list_surveillance_logs, persona="noprofile", setup=deny)
     assert error["code"] == "permission_denied"
     assert "no Surveillance Station privilege profile" in error["message"]
+
+
+async def test_a_filtered_next_page_says_why_it_skips_ahead() -> None:
+    """The level filter's tenth match was DSM's 20th entry: `offset=20` after 10 entries read
+    as a skipped page until the reply said why (#816)."""
+    text, _ = await run(list_surveillance_logs, level="warning", limit=3, setup=log_of(100))
+    last = text.rstrip().splitlines()[-1]
+    count = sum(1 for e in (entry(i) for i in range(100)) if e["type"] == 2)
+    assert count > 3  # the fixture has more warnings than the page
+    assert last.startswith("Next page: offset=")
+    offset = int(last.split("=")[1].split(" ")[0])
+    assert last == (
+        f"Next page: offset={offset} (a position in the whole log: the filters left out "
+        f"{offset - 3} of the {offset} entries read)"
+    )
+
+
+async def test_an_unfiltered_next_page_has_no_reason() -> None:
+    text, _ = await run(list_surveillance_logs, limit=10, setup=log_of(100))
+    assert text.rstrip().splitlines()[-1] == "Next page: offset=10"
+
+
+async def test_a_filter_that_left_nothing_out_gives_no_reason() -> None:
+    """Every entry read matched: the offset is the count listed, nothing to explain."""
+    text, _ = await run(list_surveillance_logs, keyword="(", limit=10, setup=log_of(100))
+    assert "(10 entries" in text
+    assert text.rstrip().splitlines()[-1] == "Next page: offset=10"
