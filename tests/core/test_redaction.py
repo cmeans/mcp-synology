@@ -368,6 +368,8 @@ LONG_INPUTS = [
     # Names mode's URL match runs past quoted values (#809).
     pytest.param("http://h/?a=" + '"b"' * 30_000, id="quoted-values"),
     pytest.param("http://h/?a=" + '"=' * 30_000, id="quotes-and-equals"),
+    pytest.param("http://h/?a=1" + '&token="x"' * 20_000, id="quoted-credentials"),
+    pytest.param("http://h/?a=1" + '&token="' * 20_000, id="unclosed-credentials"),
     pytest.param("https://u:" + "p@" * 60_000 + "h/x", id="one-long-password-of-ats"),
 ]
 
@@ -737,6 +739,19 @@ def test_a_nested_url_with_long_userinfo_is_masked() -> None:
             "Can't copy '/a/fortune cookie' = 'id=3.txt'",
         ),
         ("['/a/x-syno-token', 'notes.txt']", "['/a/x-syno-token', 'notes.txt']"),
+        # A quote that isn't a credential's value still ends a URL, so a name after it on the
+        # line stays (pre-QA r1 on #809's narrowed fix: the URL ran on past a quoted value).
+        (
+            "Can't add 'http://h/?ref=' to '/video/a;sid=1.mkv'",
+            "Can't add 'http://h/?ref=' to '/video/a;sid=1.mkv'",
+        ),
+        (
+            "Link 'https://h/s/YWJj==' saved as 'dl.php?id=7&token=a1b2c3.zip'",
+            "Link 'https://h/s/YWJj==' saved as 'dl.php?id=7&token=a1b2c3.zip'",
+        ),
+        ('["http://h/?a=", "/video/x;sid=2.mkv"]', '["http://h/?a=", "/video/x;sid=2.mkv"]'),
+        ('http://h/?ref="a" to "/v/x;sid=1.txt"', 'http://h/?ref="a" to "/v/x;sid=1.txt"'),
+        ('"http://h/a" and "/v/x;sid=1.txt"', '"http://h/a" and "/v/x;sid=1.txt"'),
     ],
 )
 def test_names_mode_masks_query_items_only_inside_urls(text: str, expected: str) -> None:
@@ -787,3 +802,12 @@ def test_names_mode_masks_a_quoted_credential_in_a_url(text: str, expected: str)
     Inside a URL, names mode now reads a credential's value as the full pass does."""
     assert redact_secrets(text, names=True) == expected
     assert redact_secrets(text) == expected
+
+
+def test_a_bare_member_value_is_masked_after_the_header_pass() -> None:
+    """The member pass before the URL pass takes quoted values only: a number masked there would
+    change what the header pass reads, and a cookie glued to the header was then shown (pre-QA r1
+    on #809's narrowed fix)."""
+    out = redact_secrets('"otp_code": 1X-SYNO-Token: aCookie: id=SECRET')
+    assert "SECRET" not in out, out
+    assert out == '"otp_code": ***X-SYNO-Token: aCookie: id=***'

@@ -43,7 +43,11 @@ bounded, and the userinfo scan looks at a fixed window after each ``://`` (#465)
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote_plus, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MASK = "***"
 
@@ -81,18 +85,6 @@ _URL_CHAR = (
 # An ed2k link after such a comma is a URI of its own, so it's matched
 # here too, or its query would stay as it is (#466: `ftp://h/a,ED2K:foo?token=…`).
 _URL_IN_TEXT = re.compile(rf"""(?:{_OPAQUE_START}|{_SCHEME}://){_URL_CHAR}+(?<!,)""")
-# Names mode's credential pass reads a URL's query items only inside a match of this: as
-# `_URL_IN_TEXT`, but a quote right after an `=` opens a value that runs to its closing quote
-# (whatever follows it) or, unclosed, to the line's end, and the URL goes on after it. So a
-# credential's quoted value is read as the full pass reads it; with `_URL_IN_TEXT` the match
-# ended at the quote and `?password="hunter2"` was shown (#809). Only a credential key's value is
-# masked, so a quoted URL in prose (`'…?ref=': failed`) keeps its text.
-_URL_WITH_QUOTED_VALUES_NAMES = re.compile(
-    rf"""(?:{_OPAQUE_START}|{_SCHEME}://){_URL_CHAR}+"""
-    rf"""(?:(?<==)(?:"[^"\n]*"|'[^'\n]*'"""
-    r"""|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
-    rf"""{_URL_CHAR}*)*(?<!,)"""
-)
 
 # A whole host after an `@`, as userinfo ends: a name (IDN too) or a bracketed address, maybe a
 # port, then the end of the authority. An `@` later in the path or the prose isn't followed by
@@ -132,6 +124,20 @@ _KEY = rf"{_PAGING}(?:[A-Za-z0-9]{{1,32}}[_-]){{0,3}}(?:{_CREDENTIAL_KEYS})"
 # `/share/token=abc/file.txt` is a name (decided in pre-QA r6 on #514); a logged form body is
 # masked by parameter name (`client._log_safe`). A prefix joins with `_` or `-` (`access-token`).
 _CREDENTIAL_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)("[^"\n]*"?|'[^'\n]*'?|[^\s&;#"'<>]+)""")
+# Names mode's credential pass reads a URL's query items only inside a match of this: as
+# `_URL_IN_TEXT`, but where a credential key's `=` (after `?`, `&` or `;`, as
+# `_CREDENTIAL_PARAM` reads one) is followed by a quote, its value runs to the closing quote,
+# whatever follows it, or unclosed to the line's end, and the URL goes on after it. So a
+# credential's quoted value is read as the full pass reads it; with `_URL_IN_TEXT` the match
+# ended at the quote and `?password="hunter2"` was shown (#809). Any other quote still ends the
+# URL, as before: a quoted URL in prose (`'…?ref=' to '/v/a;sid=1.mkv'`) keeps the names after it
+# (pre-QA r1 on #809's narrowed fix).
+_URL_WITH_QUOTED_VALUES_NAMES = re.compile(
+    rf"""(?:{_OPAQUE_START}|{_SCHEME}://)"""
+    rf"""(?:(?i:(?<=[?&;]){_KEY}=)"""
+    r"""(?:"[^"\n]*"|'[^'\n]*'|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
+    rf"""|{_URL_CHAR})+(?<!,)"""
+)
 # DSM's CSRF header, as a log line or an error quotes it.
 # The header's name, then `:`, `=` or a tuple's `,` (httpcore's DEBUG log writes headers as
 # `(b'Name', b'value')`), with any quote, `b` prefix or JSON escape around the value.
@@ -339,10 +345,12 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
             lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1]), part
         )
 
-    # JSON and repr members before the URL pass too: names mode's URL match takes a closed quoted
-    # value whatever follows it, so a credential member right after a URL's `key=` would have
-    # its key read as that item's value, and its own value shown (#809).
-    text = _redact_members(text, names)
+    # JSON and repr members with a quoted value before the URL pass too: names mode's URL match
+    # takes a credential's closed quoted value whatever follows it, so a credential member right
+    # after a URL's `token=` would have its key read as that value, and its own value shown
+    # (#809). Quoted values only: a number masked here would change what the header pass reads
+    # before it (pre-QA r1 on #809's narrowed fix); the pass at the end masks every value.
+    text = _redact_members(text, names, quoted_only=True)
     text = (
         _URL_WITH_QUOTED_VALUES_NAMES.sub(lambda m: params(m.group(0)), text)
         if names
@@ -372,7 +380,9 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
     return _redact_members(text, names)
 
 
-def _redact_members(text: str, names: bool) -> str:
+def _redact_members(text: str, names: bool, *, quoted_only: bool = False) -> str:
+    """Mask credential JSON and repr members (escaped JSON too); with ``quoted_only``, only those
+    whose value is quoted."""
     escaped, member, item = (
         (_NAMES_JSON_ESCAPED, _NAMES_JSON, _NAMES_REPR)
         if names
@@ -382,14 +392,20 @@ def _redact_members(text: str, names: bool) -> str:
     def escaped_value(m: re.Match[str]) -> str:
         value = m.group(2)
         if not value.startswith('\\"'):
-            return m.group(1) + MASK
+            return m.group(0) if quoted_only else m.group(1) + MASK
         # Names mode takes the closing `\"` into the value: it's given back (pre-QA r6).
         closed = names and len(value) > 2 and value.endswith('\\"')
         return f'{m.group(1)}\\"{MASK}{chr(92) + chr(34) if closed else ""}'
 
     text = escaped.sub(escaped_value, text)
-    text = member.sub(lambda m: m.group(1) + _masked_value(m.group(2), '"'), text)
-    return item.sub(lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1]), text)
+
+    def unless_bare(mask: Callable[[re.Match[str]], str]) -> Callable[[re.Match[str]], str]:
+        return lambda m: m.group(0) if quoted_only and m.group(2)[:1] not in "\"'" else mask(m)
+
+    text = member.sub(unless_bare(lambda m: m.group(1) + _masked_value(m.group(2), '"')), text)
+    return item.sub(
+        unless_bare(lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1])), text
+    )
 
 
 def _header_context(m: re.Match[str]) -> bool:
