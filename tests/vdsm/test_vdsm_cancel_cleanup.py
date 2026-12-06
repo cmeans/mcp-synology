@@ -6,7 +6,8 @@ left its Search or DirSize task running on the NAS. Each test starts a real task
 cancels the call while its first poll is in flight, so the task exists on DSM and its
 result has not been read. Each checks that DSM answered the cleanup's requests (stop, and
 clean for Search) despite the cancellation, then asks DSM about the task: a cleaned Search
-task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``), and a
+task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``, or
+error 600 when DSM is slow to drop it: #820), and a
 stopped DirSize task answers ``status`` with error 599.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_cancel_cleanup.py
@@ -32,15 +33,17 @@ async def _cancel_during_first_poll(
     monkeypatch: pytest.MonkeyPatch,
     *,
     hold: float = 0.0,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[tuple[str, str]]]:
     """Run ``run()``, hold its first ``poll_method`` request, and cancel it like the SDK.
 
-    Returns the task IDs the call used, and the methods DSM answered (a reply or a DSM
-    error, not a cancellation). The held poll never reaches DSM, so the task is still
-    there for the cleanup to stop, however fast DSM would have finished it.
+    Returns the task IDs the call used, and each request DSM answered (not canceled) as a
+    (method, task ID) pair; one DSM refused with an error has ``(error <code>)`` after its
+    method. The held poll never reaches
+    DSM, so the task is still there for the cleanup to stop, however fast DSM would have
+    finished it.
     """
     seen: list[str] = []
-    answered: list[str] = []
+    answered: list[tuple[str, str]] = []
     polling = asyncio.Event()
     real = module.task_request
 
@@ -59,10 +62,12 @@ async def _cancel_during_first_poll(
             await anyio.sleep_forever()
         try:
             result = await real(client, api, method, taskid, **kwargs)
-        except SynologyError:
-            answered.append(method)
+        except SynologyError as e:
+            # Recorded, so an assertion's message shows it, but never as the plain method:
+            # a refused stop or clean doesn't pass the tests' checks.
+            answered.append((f"{method} (error {e.code})", taskid))
             raise
-        answered.append(method)
+        answered.append((method, taskid))
         return result
 
     monkeypatch.setattr(module, "task_request", spy)
@@ -95,8 +100,19 @@ async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
 
 
 def _gone(reply: dict[str, Any]) -> bool:
-    """DSM's answer for a Search task it no longer holds: finished, with no results list,
-    no total and no error (the bare ``{"finished": true}``, #121)."""
+    """DSM's answer for a Search task it no longer holds.
+
+    Usually the bare ``{"finished": true}``: finished, with no results list, no total and
+    no error (#121). On a CI runner DSM sometimes answers error 600 instead, after about
+    5 s, probably because it's slow to drop a record it was told to clean (inferred in
+    #730; seen on DSM 7.1, and on 7.3.2 in #820). #820's local probe on 7.3.2, with the
+    test's 300 ms hold, never got it (60 of 60 runs, some on a fresh boot or with the VM
+    held to 0.3 CPU). A 600 alone counts as gone. It can't hide a missing clean: the test
+    first checks that DSM accepted a ``clean`` for this task's own ID, and a task stopped
+    but not cleaned lists its files locally. A made-up task ID gets the bare answer.
+    """
+    if reply == {"error": 600}:
+        return True
     return bool(reply.get("finished")) and not ({"files", "total", "error"} & reply.keys())
 
 
@@ -112,10 +128,13 @@ async def test_canceled_search_is_stopped_and_cleaned(
 
     seen, answered = await _cancel_during_first_poll(search, "list", run, monkeypatch, hold=0.3)
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
-    # request is canceled at its first await and neither is answered.
-    assert "stop" in answered and "clean" in answered, answered
-    # A cleaned task is gone: DSM answers a bare {"finished": true}. A task left uncleaned
-    # lists what it found (the first poll was held 300 ms, so it has found some).
+    # request is canceled at its first await and neither is answered. DSM accepted both, for
+    # this task's own ID: with a 600 counted as gone (#820), a refused clean or a clean of
+    # another task would otherwise pass wherever DSM answers 600.
+    assert ("stop", seen[0]) in answered and ("clean", seen[0]) in answered, answered
+    # A cleaned task is gone: DSM answers a bare {"finished": true}, or on a slow CI runner
+    # error 600 (#820, see `_gone`). A task left uncleaned lists what it found (the first
+    # poll was held 300 ms, so it has found some), so the files check comes first.
     reply = await _search_list(client, seen[0])
     assert not reply.get("files"), f"the task wasn't cleaned: {reply}"
     assert _gone(reply), reply
@@ -133,7 +152,7 @@ async def test_canceled_dir_size_is_stopped(
         await metadata.get_dir_size(client, path="/testshare")
 
     seen, answered = await _cancel_during_first_poll(metadata, "status", run, monkeypatch)
-    assert "stop" in answered, answered
+    assert ("stop", seen[0]) in answered, answered
     with pytest.raises(SynologyError) as exc:
         await task_request(client, "SYNO.FileStation.DirSize", "status", seen[0])
     assert exc.value.code == 599
