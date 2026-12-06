@@ -33,15 +33,16 @@ async def _cancel_during_first_poll(
     monkeypatch: pytest.MonkeyPatch,
     *,
     hold: float = 0.0,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[tuple[str, str]]]:
     """Run ``run()``, hold its first ``poll_method`` request, and cancel it like the SDK.
 
-    Returns the task IDs the call used, and the methods DSM answered (a reply or a DSM
-    error, not a cancellation). The held poll never reaches DSM, so the task is still
-    there for the cleanup to stop, however fast DSM would have finished it.
+    Returns the task IDs the call used, and each request DSM answered (a reply or a DSM
+    error, not a cancellation) as a (method, task ID) pair. The held poll never reaches
+    DSM, so the task is still there for the cleanup to stop, however fast DSM would have
+    finished it.
     """
     seen: list[str] = []
-    answered: list[str] = []
+    answered: list[tuple[str, str]] = []
     polling = asyncio.Event()
     real = module.task_request
 
@@ -61,9 +62,9 @@ async def _cancel_during_first_poll(
         try:
             result = await real(client, api, method, taskid, **kwargs)
         except SynologyError:
-            answered.append(method)
+            answered.append((method, taskid))
             raise
-        answered.append(method)
+        answered.append((method, taskid))
         return result
 
     monkeypatch.setattr(module, "task_request", spy)
@@ -100,11 +101,12 @@ def _gone(reply: dict[str, Any]) -> bool:
 
     Usually the bare ``{"finished": true}``: finished, with no results list, no total and
     no error (#121). On a CI runner DSM sometimes answers error 600 instead, after about
-    5 s, when it's slow to drop a record it was told to clean (DSM 7.1 in #730, 7.3.2 in
-    #820); a local probe never got it, even on a fresh boot with the VM held to 0.3 CPU.
-    Neither failure this test guards against answers 600: a task stopped but not cleaned
-    (or a clean sent for another ID) lists its files, which the caller checks first, and a
-    made-up task ID gets the bare answer. So a 600 alone counts as gone.
+    5 s, probably because it's slow to drop a record it was told to clean (inferred in
+    #730; seen on DSM 7.1, and on 7.3.2 in #820). #820's local probe on 7.3.2, with the
+    test's 300 ms hold, never got it (60 of 60 runs, some on a fresh boot or with the VM
+    held to 0.3 CPU). A 600 alone counts as gone. It can't hide a missing clean: the test
+    first checks that DSM answered a ``clean`` for this task's own ID, and a task stopped
+    but not cleaned lists its files locally. A made-up task ID gets the bare answer.
     """
     if reply == {"error": 600}:
         return True
@@ -123,8 +125,10 @@ async def test_canceled_search_is_stopped_and_cleaned(
 
     seen, answered = await _cancel_during_first_poll(search, "list", run, monkeypatch, hold=0.3)
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
-    # request is canceled at its first await and neither is answered.
-    assert "stop" in answered and "clean" in answered, answered
+    # request is canceled at its first await and neither is answered. Both went to this
+    # task's own ID: with a 600 counted as gone (#820), a clean of another task would
+    # otherwise pass wherever DSM answers 600.
+    assert ("stop", seen[0]) in answered and ("clean", seen[0]) in answered, answered
     # A cleaned task is gone: DSM answers a bare {"finished": true}, or on a slow CI runner
     # error 600 (#820, see `_gone`). A task left uncleaned lists what it found (the first
     # poll was held 300 ms, so it has found some), so the files check comes first.
@@ -145,7 +149,7 @@ async def test_canceled_dir_size_is_stopped(
         await metadata.get_dir_size(client, path="/testshare")
 
     seen, answered = await _cancel_during_first_poll(metadata, "status", run, monkeypatch)
-    assert "stop" in answered, answered
+    assert ("stop", seen[0]) in answered, answered
     with pytest.raises(SynologyError) as exc:
         await task_request(client, "SYNO.FileStation.DirSize", "status", seen[0])
     assert exc.value.code == 599
