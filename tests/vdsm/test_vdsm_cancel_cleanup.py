@@ -36,8 +36,9 @@ async def _cancel_during_first_poll(
 ) -> tuple[list[str], list[tuple[str, str]]]:
     """Run ``run()``, hold its first ``poll_method`` request, and cancel it like the SDK.
 
-    Returns the task IDs the call used, and each request DSM answered (a reply or a DSM
-    error, not a cancellation) as a (method, task ID) pair. The held poll never reaches
+    Returns the task IDs the call used, and each request DSM answered (not canceled) as a
+    (method, task ID) pair; one DSM refused with an error has ``(error <code>)`` after its
+    method. The held poll never reaches
     DSM, so the task is still there for the cleanup to stop, however fast DSM would have
     finished it.
     """
@@ -61,8 +62,10 @@ async def _cancel_during_first_poll(
             await anyio.sleep_forever()
         try:
             result = await real(client, api, method, taskid, **kwargs)
-        except SynologyError:
-            answered.append((method, taskid))
+        except SynologyError as e:
+            # Recorded, so an assertion's message shows it, but never as the plain method:
+            # a refused stop or clean doesn't pass the tests' checks.
+            answered.append((f"{method} (error {e.code})", taskid))
             raise
         answered.append((method, taskid))
         return result
@@ -105,7 +108,7 @@ def _gone(reply: dict[str, Any]) -> bool:
     #730; seen on DSM 7.1, and on 7.3.2 in #820). #820's local probe on 7.3.2, with the
     test's 300 ms hold, never got it (60 of 60 runs, some on a fresh boot or with the VM
     held to 0.3 CPU). A 600 alone counts as gone. It can't hide a missing clean: the test
-    first checks that DSM answered a ``clean`` for this task's own ID, and a task stopped
+    first checks that DSM accepted a ``clean`` for this task's own ID, and a task stopped
     but not cleaned lists its files locally. A made-up task ID gets the bare answer.
     """
     if reply == {"error": 600}:
@@ -125,9 +128,9 @@ async def test_canceled_search_is_stopped_and_cleaned(
 
     seen, answered = await _cancel_during_first_poll(search, "list", run, monkeypatch, hold=0.3)
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
-    # request is canceled at its first await and neither is answered. Both went to this
-    # task's own ID: with a 600 counted as gone (#820), a clean of another task would
-    # otherwise pass wherever DSM answers 600.
+    # request is canceled at its first await and neither is answered. DSM accepted both, for
+    # this task's own ID: with a 600 counted as gone (#820), a refused clean or a clean of
+    # another task would otherwise pass wherever DSM answers 600.
     assert ("stop", seen[0]) in answered and ("clean", seen[0]) in answered, answered
     # A cleaned task is gone: DSM answers a bare {"finished": true}, or on a slow CI runner
     # error 600 (#820, see `_gone`). A task left uncleaned lists what it found (the first
