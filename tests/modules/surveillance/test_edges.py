@@ -560,7 +560,11 @@ class TestRound8:
         )
         assert "entry 1" in text  # page 1's match kept
         assert "reading stopped at offset 10" in text
-        assert text.rstrip().endswith("Next page: offset=10")
+        assert (
+            text.rstrip()
+            .splitlines()[-1]
+            .startswith("Next page: offset=10 (a position in the whole log: ")
+        )
 
     async def test_a_stall_on_the_first_page_fails(self) -> None:
         error, _ = await run_error(list_surveillance_logs, setup=_paged_log(50, 0, 504))
@@ -574,7 +578,11 @@ class TestRound8:
         text, replay = await run(list_surveillance_logs, keyword="nothing", setup=_paged_log(50))
         assert len(replay.calls("Log", "List")) == 1
         assert "this call's 0 s for reading the log ran out" in text
-        assert text.rstrip().endswith("Next page: offset=10")
+        assert (
+            text.rstrip()
+            .splitlines()[-1]
+            .startswith("Next page: offset=10 (a position in the whole log: ")
+        )
         assert logs.SCAN_SECONDS == 0.0
         monkeypatch.undo()
         assert logs.SCAN_SECONDS == 40.0
@@ -738,7 +746,11 @@ class TestRound10:
 
         text, _ = await run(list_surveillance_logs, keyword="zzz", setup=same)
         assert "new entries may have pushed older ones down" in text
-        assert text.rstrip().endswith("Next page: offset=6")
+        # 3 left out by the filter, 3 sent again: not "left out 3 of 6" (pre-QA r1 on #816).
+        assert text.rstrip().splitlines()[-1] == (
+            "Next page: offset=6 (a position in the whole log: the filters left out 3 of the 6 "
+            "entries read; DSM sent 3 entries a second time)"
+        )
         assert text.count("Read 6 entries") == 1
 
     async def test_the_read_count_isnt_repeated_after_a_stop(
