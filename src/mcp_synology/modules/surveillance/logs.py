@@ -130,6 +130,7 @@ async def list_surveillance_logs(
     position, read, total = offset, 0, None
     reached_start = bounded = False
     untimed = 0  # entries a time range can't place: left out and counted (pre-QA r2)
+    repeats = 0  # entries DSM sent again, read once: no filter left them out (#816)
     short_page = False
     page_end = offset  # where DSM's last page ended: entries before it not yet listed
     # After the first page, a stall or this call's time ends the read with what was found
@@ -173,6 +174,7 @@ async def list_surveillance_logs(
             entry_id = entry.get("id")
             if isinstance(entry_id, (int, str)):  # a list or dict can't be one (pre-QA r32)
                 if entry_id in seen_ids:
+                    repeats += 1
                     continue
                 seen_ids.add(entry_id)
             new_in_page += 1
@@ -283,13 +285,21 @@ async def list_surveillance_logs(
     if more:
         # With filters, the offset is DSM's position in the whole log, not a count of what
         # was listed: say so, or `offset=20` after 10 entries reads as a skipped page (#816).
-        left_out = read - len(found)
-        why = (
-            f" (a position in the whole log: the filters left out {left_out:,} of the "
-            f"{read:,} {'entry' if read == 1 else 'entries'} read)"
-            if shown and left_out
-            else ""
-        )
+        # Neither entries DSM sent again nor those whose time can't be read (said above) were
+        # left out by a filter (pre-QA r1).
+        left_out = read - len(found) - repeats - untimed
+        reasons = []
+        if shown and left_out:
+            reasons.append(
+                "the filters left out the one entry read"
+                if read == 1
+                else f"the filters left out {left_out:,} of the {read:,} entries read"
+            )
+        if repeats:
+            reasons.append(
+                f"DSM sent {repeats:,} {'entry' if repeats == 1 else 'entries'} a second time"
+            )
+        why = f" (a position in the whole log: {'; '.join(reasons)})" if reasons else ""
         lines.append(f"Next page: offset={position}{why}")
     elif shown and not (repeated or interrupted or bounded):
         lines.append(f"{read_note}.")

@@ -746,10 +746,10 @@ class TestRound10:
 
         text, _ = await run(list_surveillance_logs, keyword="zzz", setup=same)
         assert "new entries may have pushed older ones down" in text
-        assert (
-            text.rstrip()
-            .splitlines()[-1]
-            .startswith("Next page: offset=6 (a position in the whole log: ")
+        # 3 left out by the filter, 3 sent again: not "left out 3 of 6" (pre-QA r1 on #816).
+        assert text.rstrip().splitlines()[-1] == (
+            "Next page: offset=6 (a position in the whole log: the filters left out 3 of the 6 "
+            "entries read; DSM sent 3 entries a second time)"
         )
         assert text.count("Read 6 entries") == 1
 
