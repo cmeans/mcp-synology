@@ -81,6 +81,18 @@ _URL_CHAR = (
 # An ed2k link after such a comma is a URI of its own, so it's matched
 # here too, or its query would stay as it is (#466: `ftp://h/a,ED2K:foo?token=…`).
 _URL_IN_TEXT = re.compile(rf"""(?:{_OPAQUE_START}|{_SCHEME}://){_URL_CHAR}+(?<!,)""")
+# Names mode's credential pass reads a URL's query items only inside a match of this: as
+# `_URL_IN_TEXT`, but a quote right after an `=` opens a value that runs to its closing quote
+# (whatever follows it) or, unclosed, to the line's end, and the URL goes on after it. So a
+# credential's quoted value is read as the full pass reads it; with `_URL_IN_TEXT` the match
+# ended at the quote and `?password="hunter2"` was shown (#809). Only a credential key's value is
+# masked, so a quoted URL in prose (`'…?ref=': failed`) keeps its text.
+_URL_WITH_QUOTED_VALUES_NAMES = re.compile(
+    rf"""(?:{_OPAQUE_START}|{_SCHEME}://){_URL_CHAR}+"""
+    rf"""(?:(?<==)(?:"[^"\n]*"|'[^'\n]*'"""
+    r"""|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
+    rf"""{_URL_CHAR}*)*(?<!,)"""
+)
 
 # A whole host after an `@`, as userinfo ends: a name (IDN too) or a bracketed address, maybe a
 # port, then the end of the authority. An `@` later in the path or the prose isn't followed by
@@ -327,7 +339,15 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
             lambda m: m.group(1) + _masked_value(m.group(2), m.group(2)[:1]), part
         )
 
-    text = _URL_IN_TEXT.sub(lambda m: params(m.group(0)), text) if names else params(text)
+    # JSON and repr members before the URL pass too: names mode's URL match takes a closed quoted
+    # value whatever follows it, so a credential member right after a URL's `key=` would have
+    # its key read as that item's value, and its own value shown (#809).
+    text = _redact_members(text, names)
+    text = (
+        _URL_WITH_QUOTED_VALUES_NAMES.sub(lambda m: params(m.group(0)), text)
+        if names
+        else params(text)
+    )
     text = _CREDENTIAL_HEADER.sub(
         lambda m: f"{m.group(1)}{MASK}" if not names or _header_context(m) else m.group(0), text
     )
@@ -349,6 +369,10 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
         return m.group(1) + opener + _COOKIE_ITEM.sub(item, value)
 
     text = _COOKIE.sub(cookie, text)
+    return _redact_members(text, names)
+
+
+def _redact_members(text: str, names: bool) -> str:
     escaped, member, item = (
         (_NAMES_JSON_ESCAPED, _NAMES_JSON, _NAMES_REPR)
         if names
