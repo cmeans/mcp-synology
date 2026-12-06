@@ -97,7 +97,7 @@ MODULE_INFO = ModuleInfo(
                 "Get everything about one camera: what list_cameras shows plus its live "
                 "connection state, stream settings (resolution, frame rate, bitrate), recording "
                 "file length, motion detection settings (who detects it, sensitivity, "
-                "threshold), recording schedule, and PTZ presets if it can pan and tilt. Hides "
+                "threshold), recording schedule, and its PTZ capability and presets. Hides "
                 "the camera's password and masks stream credentials."
             ),
             permission_tier=PermissionTier.READ,

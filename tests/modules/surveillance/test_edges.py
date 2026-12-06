@@ -2090,7 +2090,12 @@ class TestNotes:
         assert "Licenses: not available in this Surveillance Station version" in text
 
     async def test_no_presets_reads_none(self) -> None:
-        text, _ = await run(get_camera, camera_id=4, setup=per_camera(ptz=ok({"presets": []})))
+        def setup(replay: Replay) -> None:
+            per_camera(ptz=ok({"presets": []}))(replay)
+            cap = ok({"ptzPan": 1, "ptzTilt": 1, "ptzPresetNumber": 8})
+            replay.answer({"api": f"{SS}.Camera", "method": "GetCapabilityByCamId"}, cap)
+
+        text, _ = await run(get_camera, camera_id=4, setup=setup)
         assert "PTZ presets: none" in flat(text)
 
     async def test_a_location_on_the_equator_is_shown(self) -> None:

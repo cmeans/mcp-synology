@@ -1117,6 +1117,81 @@
    "version": 1
   }
  },
+ "admin:SYNO.SurveillanceStation.Camera.GetCapabilityByCamId.v8:{\"cameraId\": 3}": {
+  "reply": {
+   "data": {
+    "audioOut": true,
+    "blEnableCustomizeFisheye": false,
+    "fisheyeParam": {},
+    "ptzAbs": false,
+    "ptzAutoFocus": false,
+    "ptzAutoPanType": 0,
+    "ptzDirection": 32,
+    "ptzFocus": 0,
+    "ptzHasObjTracking": false,
+    "ptzHome": true,
+    "ptzIris": 0,
+    "ptzPan": 1,
+    "ptzPresetNumber": 32,
+    "ptzSpeed": false,
+    "ptzTilt": 1,
+    "ptzZoom": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraId": 3,
+   "method": "GetCapabilityByCamId",
+   "version": 8
+  },
+  "step": "6"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetCapabilityByCamId.v8:{\"cameraId\": 4}": {
+  "reply": {
+   "data": {
+    "audioOut": false,
+    "blEnableCustomizeFisheye": false,
+    "fisheyeParam": {},
+    "ptzAbs": false,
+    "ptzAutoFocus": false,
+    "ptzAutoPanType": 0,
+    "ptzDirection": 0,
+    "ptzFocus": 0,
+    "ptzHasObjTracking": false,
+    "ptzHome": false,
+    "ptzIris": 0,
+    "ptzPan": 0,
+    "ptzPresetNumber": 0,
+    "ptzSpeed": false,
+    "ptzTilt": 0,
+    "ptzZoom": 0
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraId": 4,
+   "method": "GetCapabilityByCamId",
+   "version": 8
+  },
+  "step": "6"
+ },
+ "admin:SYNO.SurveillanceStation.Camera.GetCapabilityByCamId.v8:{\"cameraId\": 99}": {
+  "reply": {
+   "error": {
+    "code": 401
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Camera",
+   "cameraId": 99,
+   "method": "GetCapabilityByCamId",
+   "version": 8
+  },
+  "step": "6"
+ },
  "admin:SYNO.SurveillanceStation.Camera.GetInfo.v8:{\"cameraIds\": \"3,4\"}": {
   "reply": {
    "data": {
@@ -2590,6 +2665,36 @@
    "method": "ListPreset",
    "version": 6
   }
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 4}": {
+  "reply": {
+   "error": {
+    "code": 400
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 4,
+   "method": "ListPreset",
+   "version": 6
+  },
+  "step": "6"
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 99}": {
+  "reply": {
+   "error": {
+    "code": 401
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 99,
+   "method": "ListPreset",
+   "version": 6
+  },
+  "step": "6"
  },
  "admin:SYNO.SurveillanceStation.Recording.Download.v6:{\"_bin\": \"rec-128767-2s\", \"id\": 128767, \"mountId\": 0, \"offsetTimeMs\": 0, \"playTimeMs\": 2000}": {
   "reply": {
