@@ -6,7 +6,8 @@ left its Search or DirSize task running on the NAS. Each test starts a real task
 cancels the call while its first poll is in flight, so the task exists on DSM and its
 result has not been read. Each checks that DSM answered the cleanup's requests (stop, and
 clean for Search) despite the cancellation, then asks DSM about the task: a cleaned Search
-task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``), and a
+task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``, or
+error 600 when DSM is slow to drop it: #820), and a
 stopped DirSize task answers ``status`` with error 599.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_cancel_cleanup.py
@@ -95,8 +96,18 @@ async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
 
 
 def _gone(reply: dict[str, Any]) -> bool:
-    """DSM's answer for a Search task it no longer holds: finished, with no results list,
-    no total and no error (the bare ``{"finished": true}``, #121)."""
+    """DSM's answer for a Search task it no longer holds.
+
+    Usually the bare ``{"finished": true}``: finished, with no results list, no total and
+    no error (#121). On a CI runner DSM sometimes answers error 600 instead, after about
+    5 s, when it's slow to drop a record it was told to clean (DSM 7.1 in #730, 7.3.2 in
+    #820); a local probe never got it, even on a fresh boot with the VM held to 0.3 CPU.
+    Neither failure this test guards against answers 600: a task stopped but not cleaned
+    (or a clean sent for another ID) lists its files, which the caller checks first, and a
+    made-up task ID gets the bare answer. So a 600 alone counts as gone.
+    """
+    if reply == {"error": 600}:
+        return True
     return bool(reply.get("finished")) and not ({"files", "total", "error"} & reply.keys())
 
 
@@ -114,8 +125,9 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # The cleanup ran to the end despite the cancellation: without the shield, the stop
     # request is canceled at its first await and neither is answered.
     assert "stop" in answered and "clean" in answered, answered
-    # A cleaned task is gone: DSM answers a bare {"finished": true}. A task left uncleaned
-    # lists what it found (the first poll was held 300 ms, so it has found some).
+    # A cleaned task is gone: DSM answers a bare {"finished": true}, or on a slow CI runner
+    # error 600 (#820, see `_gone`). A task left uncleaned lists what it found (the first
+    # poll was held 300 ms, so it has found some), so the files check comes first.
     reply = await _search_list(client, seen[0])
     assert not reply.get("files"), f"the task wasn't cleaned: {reply}"
     assert _gone(reply), reply
