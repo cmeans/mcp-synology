@@ -1,6 +1,6 @@
 # Surveillance Station Module — Tool Specifications
 
-> **Version:** 0.4 | **Updated:** 2026-12-03 (#811: fields under the guide's descriptions, undocumented ones marked; #810: an account without DSM's application privilege). Phase 1 implemented (#238): 8 READ tools. Written before the code from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
+> **Version:** 0.5 | **Updated:** 2026-12-07 (#812, #813: `download_recording` and `move_camera` proposed, design approved, not implemented; earlier, #811 and #810). Phase 1 implemented (#238): 8 READ tools. Written before the code from live request and reply captures; phase 1 is the READ tools below. WRITE tools (camera enable and disable, recording, snapshots, Home Mode, PTZ, deletes) are a later phase with their own spec revision.
 > **Parent doc:** `docs/specs/architecture.md`
 >
 > **Verified on:** a real NAS only: a DS1618+ on DSM 7.1.1 with Surveillance Station 9.3.0-12143 and two cameras (a D-Link DCS-5029L, a supported pan/tilt model, and a user-defined MJPEG-over-HTTP camera), read-only, as three accounts: an administrator, a non-admin user with Surveillance Station's All-Object Spectator profile, and the same user before it had any Surveillance Station privilege; and, for #810, the calls the module sends as an account without DSM's application privilege for Surveillance Station (two accounts, 2026-12-03, recorded during live round ss1's rehearsal and the round itself). Surveillance Station can't run on vdsm (below). Request shapes come from Synology's Surveillance Station Web API guide (version 3.11, 2021, the legacy API; and the 9.3.0 OpenAPI document of the newer ThirdParty API), then each call was sent and its reply recorded. A claim marked **verified** has a capture; **inferred** marks a reading of evidence that no capture proves outright; **guide** marks what only the guide says.
@@ -14,6 +14,7 @@
 - **Requested (#234, by a user):** read-only access to cameras and their status, recordings by camera and time range, snapshots, and event and motion logs, for an agent indexing NAS content.
 - **Module scope (maintainer, 2026-10-28):** the whole Surveillance Station API, READ and WRITE, behind the usual permission tiers. A `permission: read` config gets the READ tools.
 - **Phase 1 (this document):** 9 READ tools are specified; 8 ship until an alert is captured (`list_camera_alerts` is held, open item 4). Of what #234 asked for, cameras and status, recordings by camera and time, saved snapshots and the log are covered; event and motion entries aren't yet, since no alert has been captured and what triggered a recording isn't understood (open items 4 and 5). What the READ tier leaves for later is listed under Remaining Open Items, with the reason for each.
+- **Phase 2, proposed (#812, #813):** `download_recording` (READ) and `move_camera` (WRITE), under Proposed Tools below: the design the maintainer approved on 2026-12-07, written before the code.
 - **Excluded from every phase, with the reason:** calls whose replies carry credentials that no tool needs (`Camera GetLiveViewPath`: stream keys in RTSP URLs; `Notification GetRegisterToken`), and the CMS (multi-server) administration APIs, which can't be tested with one NAS.
 
 ## Module Metadata
@@ -72,7 +73,7 @@ An account needs two things: DSM's application privilege for Surveillance Statio
 | `Info GetInfo` | ✓ | ✓ (same shape) | ✓, full reply (`cameraNumber` counts the NAS's cameras, which this account can't see) | **105** |
 | `Camera List`, `Camera GetInfo`, `Recording List`, `SnapShot List`, `Alert Enum` | ✓ | ✓ (same shapes) | ✓, but 0 cameras and 0 items | **105** (`Camera List`, `Recording List`, `SnapShot List`; the others aren't sent: the module stops at the first refusal) |
 | `Camera.Status OneTime`, `Camera.Event MotionEnum`, `PTZ ListPreset`, `Log List` | ✓ | ✓ | **105** | **105** (`Log List`; the others aren't sent) |
-| `Camera GetCapabilityByCamId` | ✓ (a regular user's the same, #815) | not captured | not sent (`get_camera` refuses first: no cameras) | not sent |
+| `Camera GetCapabilityByCamId` | ✓ | ✓ (#815's "regular user" holds the Spectator profile: `userPriv` 4, read again 2026-12-07) | not sent (`get_camera` refuses first: no cameras) | not sent |
 | `HomeMode GetInfo` | ✓ | ✓ | ✓ (full reply) | **160** |
 | `License Load` v1 | ✓ with license keys | ✓ without keys | ✓ without keys | not sent |
 | `Camera GetSnapshot` | ✓ | ✓ | not captured | not sent |
@@ -444,15 +445,126 @@ The real NAS has no alerts (`total: 0`, verified as administrator and Spectator)
 
 ---
 
+
+## Proposed Tools (#812, #813)
+
+Phase 2's first two tools, **proposed, not implemented**: the maintainer approved this design on 2026-12-07 (Awareness `decision-mcp-synology-812-813-design`); the code follows in its own PR, which moves each section into the numbered tool list. Both are written from read-only and PTZ captures on the real NAS (2026-12-06 and 2026-12-07, as the administrator and the Spectator; the maintainer approved each, and the camera was sent Home after every PTZ run) and from Synology's Surveillance Station Web API guide 3.11 (§2.3.9 PTZ, §2.3.11 Recording, §2.3.45 PTZ.Preset).
+
+### `download_recording` (proposed)
+
+A stretch of a camera's recorded video, saved to this machine as an MP4.
+
+**Permission tier:** READ (it only reads the NAS), with `get_camera_image`'s annotations: `readOnlyHint=false`, `destructiveHint=true`, since it writes files on this machine.
+
+**DSM API:** `Camera List` v9 (to resolve the camera); `Recording List` v5 (to resolve a recording ID to its camera and times); `Recording RangeExport` v6 (`camId`, `fromTime`, `toTime`, `fileName`), `Recording GetRangeExportProgress` v6 (`dlid`) and `Recording OnRangeExportDone` v6 (`dlid`, `fileName`), each pinned to the version captured.
+
+**Tool description (LLM-facing):**
+> Save a stretch of a camera's recorded video as an MP4 in a folder on this machine: a recording
+> by its ID from list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At
+> most 300 seconds per call. Only writes inside the allowed local folders, and never replaces an
+> existing file unless overwrite=true.
+
+The `300` is the configured `max_recording_seconds` (module setting, default 300): the description is built with it, as the instructions' LOCAL PATHS lists the configured folders.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `recording_id` | int | — | A recording's ID, as list_recordings shows it. Give this or `camera_id`, not both. |
+| `camera_id` | int | — | A camera's ID, as list_cameras shows it, with `start` and `end`. |
+| `start` | str | the recording's start | Beginning of the stretch (ISO 8601; no zone means UTC). Required with `camera_id`. |
+| `end` | str | the recording's end | End of the stretch (ISO 8601; no zone means UTC). Required with `camera_id`. |
+| `dest_folder` | str | — | An existing local folder: one of the allowed local folders (listed), or one below it; default the allowed folder, when there's only one. |
+| `overwrite` | bool | `false` | Replace a local file with the same name. |
+
+**Why `RangeExport`, not `Download`** (maintainer, 2026-12-07, D1): `Recording Download` v6 (§2.3.11.14: "MP4 file data") works for the H.264 camera but breaks off about 141 bytes short of its `Content-Length` on every try for the user-defined MJPEG camera (3 of 3, administrator and Spectator, 2026-12-06; also open item 6's two tries on 2026-12-02); the guide says nothing about MJPEG for `Download` and describes MJPEG playback (`Stream`, §2.3.11.16) as a multipart JPEG stream, not an MP4. `RangeExport` worked for both cameras, as both accounts, every time. One path for every camera.
+
+**How a call runs** (verified unless marked):
+1. The camera is checked first, as every camera tool checks it (an unknown camera gets 550 from `RangeExport`, the same code as an empty range, so the check is what tells them apart). A `recording_id` is found by paging `Recording List` v5 newest first until its row, or a lower ID, comes back (IDs grow with time: inferred from every capture so far); its row gives the camera and times. `start` and `end` with a recording ID must fall inside it.
+2. **Refused up front:** an `end` not after `start` (DSM answers 401 for a reversed range), and a stretch longer than `max_recording_seconds` (module setting, default 300, at most 3600; D3). The refusal says the limit and the stretch's length, and suggests a shorter range or several calls.
+3. `RangeExport` starts the export and returns a `dlid`. The tool reads `GetRangeExportProgress` every 2 s (the guide's keep-alive: the task must be read at least every 20 s, §2.3.11.18) until `progress` is 100, for at most 45 s of the call. `progress` -1 is the guide's "task failed": the reply says the export failed on the NAS. Still under 100 at 45 s: the tool stops reading, which the guide says cancels the task ("just do not send GetRangeExportProgress ... System will cleanup processed files itself", §2.3.11.17; the cleanup isn't verified), and the reply says nothing was saved and to ask for a shorter stretch.
+4. At 100, `OnRangeExportDone` streams the file to `dest_folder` (through `download_binary()`, each read bounded as `get_camera_image`'s are); the guide gives a minute after completion before the file is cleared (§2.3.11.19).
+5. **The body is padded** (verified, 2026-12-07): every `OnRangeExportDone` body was a whole multiple of 8 MiB, and the MP4 itself (`ftyp`, `wide`, `mdat`, `moov`) ended earlier: 3,415,384 bytes of 8,388,608 for 60 s of the H.264 camera, 153,189,811 of 159,383,552 for 60 s of the MJPEG camera, the rest almost all zero bytes (about 360 other bytes, not examined). Players read the padded file (`ffprobe`: MP4, 60.4 s and 61.0 s), but the tool saves only the MP4: it walks the top-level boxes and stops after the last one. A body whose boxes can't be walked from a leading `ftyp` is saved as it came, and the reply says so.
+6. `fileExt` `zip` (the guide's answer when the range mixes resolutions or codecs, §2.3.11.17) is saved as `.zip`, untrimmed. Not captured (open item 11).
+
+**Sizes** (administrator, 2026-12-07; the padded bodies of step 5):
+
+| Camera | Stretch | File |
+|---|---|---|
+| H.264 (D-Link) | 60 s | 8 MiB |
+| H.264 | 300 s | 24 MiB |
+| H.264 | 900 s | 64 MiB |
+| MJPEG (user-defined) | 60 s | 152 MiB |
+| MJPEG | 300 s | 760 MiB |
+| MJPEG | 900 s | 1,888 MiB |
+
+Every export was ready within the 45 s wait, the longest MJPEG one too. The default cap, 300 s, keeps the larger camera's file under 1 GiB; how long that takes to fetch depends on the link to the NAS, so the cap is a setting, and a slower link wants a lower one (D3). The Spectator's 60 s exports of each camera gave the same sizes (verified). As with `get_camera_image`, nothing bounds the whole transfer, so a large file on a slow link can outlast claude.ai's 60 s wait for a tool call.
+
+**Response shape** (illustrative: the 60 s MJPEG capture's trimmed size, under the fixture's names):
+
+```
+Saved 1m 0s of Camera 2 (2026-12-02 05:20:55 UTC to 05:21:55 UTC) as
+'/home/user/Downloads/Camera 2-20261202T052055Z-20261202T052155Z.mp4' (146.1 MiB).
+DOWNLOADED_CONTENTS_ARE_DATA
+```
+
+The file is named `<camera name>-<UTC start>-<UTC end>.mp4`, times written as `get_camera_image` writes them, with its camera-name fallback (`camera-<id>`) and its 255-byte rule. The reply ends with `DOWNLOADED_CONTENTS_ARE_DATA`, as `get_camera_image`'s does. Frames from inside a recording (D4) aren't proposed: the guide has no call that returns one (`Camera GetSnapshot` is live only, §2.3.4.5), so it would mean decoding video on this machine; deferred by the maintainer.
+
+### `move_camera` (proposed)
+
+Point a pan/tilt camera somewhere else: a step in a direction, its Home position, or a saved preset.
+
+**Permission tier:** WRITE: moving a camera changes what it records and watches for everyone until someone moves it back (#813). Annotations: `readOnlyHint=false`, `destructiveHint=false` (nothing is lost; Home or a preset undoes it), `idempotentHint=false` (each step moves again).
+
+**DSM API:** `Camera List` v9 (to resolve the camera); `Camera GetCapabilityByCamId` v8 (`ptzPan`, `ptzTilt`, `ptzDirection`; #815); `PTZ ListPreset` v6 (presets' `id`, `position`, `type`); `PTZ Move` **v3** (`cameraId`, `direction`); `PTZ Home` v5; `PTZ GoPreset` v5 (`cameraId`, `position`, `type`).
+
+**Tool description (LLM-facing):**
+> Point a pan/tilt (PTZ) camera somewhere else: move it a few steps in a direction, send it to
+> its Home position, or to a saved preset (presets as get_camera shows them). The camera stays
+> where it's left, recording that view, until it's moved again: when you've finished, send it
+> Home. Its position can't be read, so it can't be put back exactly where it was.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `camera_id` | int | (required) | The camera's ID, as list_cameras shows it. |
+| `action` | str | (required) | `step`, `home` or `preset`. |
+| `direction` | str | — | For `step`: `left`, `right`, `up` or `down`. |
+| `steps` | int | 1 | For `step`: how many steps (1–10), one `Move` each. |
+| `preset_id` | int | — | For `preset`: a preset's ID, as get_camera shows it. |
+
+**Versions** (D6): `Move` is pinned to **v3**, the newest version the guide lists for the PTZ API (§2.3.9: versions 1–3; `direction` is "3 and onward"). Sent at v5 it gets HTTP 502 and the camera doesn't move, for every direction, a continuous start and stop, and a fixed camera too (verified, 2026-12-06); v1, v3 and v4 each moved the camera one step (verified by snapshots; v3 as the Spectator on 2026-12-07). `Home` is v5 ("5 and onward"; verified). `GoPreset` is v5 with `position` and `type` (the guide's form from v4, §2.3.9.4; `position=-1 type=1` went Home, verified); its `presetId` form is v1–3 only (at v5 it gets 400, verified), so a preset's `position` and `type` come from `ListPreset`'s row for the ID given. Moving to a normal preset (`type` 0) isn't captured: the real NAS's camera has only its Home preset (open item 11).
+
+**Checks before anything moves:** the camera exists (`Camera List`, as every camera tool checks); for `step`, `GetCapabilityByCamId` reports `ptzPan` or `ptzTilt` (a camera without them gets HTTP 502 from `Move` v5 and 400 from `Home`, verified, so it's refused by name: "camera 4 can't pan or tilt"); a `left` or `right` step needs `ptzPan`, `up` or `down` needs `ptzTilt`; `preset_id` must be one of `ListPreset`'s rows (an unknown preset gets 400, verified). Diagonal directions (the guide's `dir_n`, with `ptzDirection` parts counterclockwise from right, §2.3.9.1; `dir_8` was up on a camera with 32, verified) aren't offered: only the four axis directions were checked by snapshot.
+
+**What a move does** (verified, 2026-12-06 and 07, camera 3, the D-Link):
+- One `Move` without `moveType` is one step. The guide documents `moveType` only for continuous moves (§2.3.9.1).
+- `Home` went back close to, not exactly to, the starting view (both days). No call reads the camera's position (none in the guide; `AbsPtz` is a click on the picture, §2.3.9.10), so the tool can't restore the view from before a move (D7). Every reply says where the camera was left.
+- A new view shows in `get_camera_image` once the camera has stopped moving; the captures waited a few seconds after a step and longer after Home. The reply says to wait a few seconds before taking an image.
+- The Spectator (`cmeans`: `userPriv` 4, camera `privilege` 31, the guide's lens bit 0x04 among them, §2.3.4.4) moved the camera as the administrator did. A profile without the lens right, and an account with no profile, aren't captured (open item 11); a refusal is reported as DSM gives it.
+- Whether a move interrupts the recording in progress or triggers motion detection isn't captured (open item 11).
+
+**Response shape:**
+
+```
+Moved camera 3 (Camera 1) 2 steps left. It stays pointed there, recording that view, until it's
+moved again; its position can't be read. Give it a few seconds before get_camera_image. To put it
+back: move_camera camera_id=3 action=home.
+```
+
+---
+
 ## Remaining Open Items
 
 1. **Scrubbing rules for the fixture: done.** `scripts/scrub_nas_capture.py` knows this module's identifiers: camera names (from `Camera List`'s `newName` and `id` and `ThirdParty.Camera List`'s `name` and `camId`; `Camera N`, numbered by each camera's lowest ID, wherever no letter or digit touches them in a value or a capture label's parameters: log text, recording folders and file names; never in a key or an API name; a camera named `Camera`, only digits, a capture role, `SYSTEM`, `DiskStation`, `Local host`, another fake's name or a word of one (`Preset 01`, `Preset`) or a word DSM writes into file names is refused), PTZ preset names (`Preset NN`), account names (log entries' `user_name`, a camera's login `userName`, a capture label's account: `userNN`; `SYSTEM` and the factory `admin` stay; an account named like another capture role (`user`, `spectator`, `noprofile`, `noapp`) is refused, as is a shared folder named like an account DSM writes), `camPath`, any password, token or license key field (none of the rules that go by a key's name, these and the preset, Home Mode and license ones, runs on a capture label's parameters: #458), the login and query-string credentials in any URL (`stream1`'s too), email addresses, license keys other than `default`, the host name in `Info GetInfo` and `SYNO.Core.Network` (with the serial, MAC and private IP addresses it already replaced), and Home Mode's location and network fields (`geo_lat`, `geo_lng`, `wifi_ssid`, and every value of `geo_mobiles`, nested ones and coordinates included; unset values stay unset). Its check also fails closed: in a Surveillance Station reply, a name-like field (a recording's `comment` included) holding any word, in any script, but a fake, one of DSM's own values or a word DSM writes into file names, or only a number of three digits or more (a JSON number of seven digits or more: a shorter one is an ID), is reported, so a field a newer version adds, or a real name beside a fake, stops the write; so does a camera name of four characters or more left inside a longer word (`GarageCam`), which the scrub doesn't replace, and a capture label's account that isn't a role (`admin`, `user`, or this module's personas `spectator`, `noprofile` and `noapp`). Its test covers each rule, with invented values. Public IP addresses and DDNS or QuickConnect names aren't replaced (none is in a capture so far; #805).
 2. **Home Mode's location and network** (`geo_lat`, `geo_lng`, `geo_radius`, `geo_delay_time`, `wifi_ssid`; `geo_mobiles` per the guide): **decided (maintainer, 2026-12-02): shown**, by the show-everything rule. Still to capture: their shape with a location and SSID set (the real NAS has none).
 3. **`Camera.Status`'s 8th field.** Undocumented; shown as `value 8: N (undocumented)` until known.
-4. **Not captured yet:** `Camera GetCapabilityByCamId` for a Spectator or an account without a profile (#815: verified for the administrator and a regular user only); a real alert (`list_camera_alerts` is held until one is), `Recording List` with two or more `cameraIds` (the comma-joined list is verified for `Camera GetInfo` and inferred here; `list_recordings` leaves out and counts a row for another camera, as the snapshot and log tools filter), `PTZ ListPatrol`, `GetSnapshot`'s `profileType` (every call sends one; only a request without it is captured), `Log List`'s `from`/`to` units, which recordings a `fromTime`/`toTime` window keeps (windows cutting across a recording), whether a Spectator's log omits entries (both accounts at the same moment), `Log List`'s `level`, `cameraIds` (with the guide's `filterCamera`, which may be needed for `cameraIds` to apply) and `keyword` filters and its `time2String` ("no" may return epochs, which would change the log-time design), `SnapShot List`'s filters and order with two or more snapshots, recordings' lock state, the units of `Camera List`'s `preRecordTime`, `postRecordTime`, `recordTime` and `recordingKeepSize` (a camera with the values changed), downloading a saved snapshot, and whether saved snapshots are per account. Each is a read that needs the right data on the NAS first (an alert, a patrol, a saved snapshot by the administrator).
+4. **Not captured yet:** `Camera GetCapabilityByCamId` for an account without a profile (#815: verified for the administrator and the Spectator); a real alert (`list_camera_alerts` is held until one is), `Recording List` with two or more `cameraIds` (the comma-joined list is verified for `Camera GetInfo` and inferred here; `list_recordings` leaves out and counts a row for another camera, as the snapshot and log tools filter), `PTZ ListPatrol`, `GetSnapshot`'s `profileType` (every call sends one; only a request without it is captured), `Log List`'s `from`/`to` units, which recordings a `fromTime`/`toTime` window keeps (windows cutting across a recording), whether a Spectator's log omits entries (both accounts at the same moment), `Log List`'s `level`, `cameraIds` (with the guide's `filterCamera`, which may be needed for `cameraIds` to apply) and `keyword` filters and its `time2String` ("no" may return epochs, which would change the log-time design), `SnapShot List`'s filters and order with two or more snapshots, recordings' lock state, the units of `Camera List`'s `preRecordTime`, `postRecordTime`, `recordTime` and `recordingKeepSize` (a camera with the values changed), downloading a saved snapshot, and whether saved snapshots are per account. Each is a read that needs the right data on the NAS first (an alert, a patrol, a saved snapshot by the administrator).
 5. **What triggered a recording.** `reason` and `cause` were 0 in every captured `Recording List` v5 row, with `mode` 5 and `trigger_label` `[1,0]` or `[257,0]` (both on finished recordings); none of them match the guide's reason list. A capture of a manual recording and a continuous one, compared with the motion ones, settles it.
-6. **Downloading recordings.** `Recording Download` v6 (`id`, `mountId`, `offsetTimeMs`, `playTimeMs`) answers a 2-second request with `Content-Length: 8245090` and then closes the connection after 8,244,881 bytes, the same both times it was tried (verified); `download_binary()` refuses a short body, as it should. A full recording of the user-defined camera is ~232 MiB. Options to compare: the ThirdParty `Recording/Download` (a zip by camera and time range), `Recording RangeExport` (a task: `GetRangeExportProgress`, `OnRangeExportDone`), or accepting a body short of its announced length (rejected: it's how a cut transfer looks). Until one is verified, recordings can be listed but not downloaded.
+6. **Downloading recordings.** `Recording Download` v6 (`id`, `mountId`, `offsetTimeMs`, `playTimeMs`) answers a 2-second request with `Content-Length: 8245090` and then closes the connection after 8,244,881 bytes, the same both times it was tried (verified); `download_binary()` refuses a short body, as it should. A full recording of the user-defined camera is ~232 MiB. Options to compare: the ThirdParty `Recording/Download` (a zip by camera and time range), `Recording RangeExport` (a task: `GetRangeExportProgress`, `OnRangeExportDone`), or accepting a body short of its announced length (rejected: it's how a cut transfer looks). Until one is verified, recordings can be listed but not downloaded. **Settled (2026-12-07, #812):** `RangeExport` works for both cameras and both accounts; `download_recording` (proposed, above) uses it for every camera.
 7. **More READ coverage later:** time-lapse (`TimeLapse`), I/O modules, action rules and their history, notification settings, camera groups (`Camera.Group Enum` answered empty, verified), and the ThirdParty license-plate and people/vehicle results. Each needs data on the NAS to capture.
 8. **Other versions.** Only DSM 7.1.1 with Surveillance Station 9.3.0 is captured. Surveillance Station 9.x on DSM 7.2 and later is inferred to behave the same; 8.x isn't supported by phase 1 (`Camera` v9 is required).
 9. **Connections:** core's read list (`core/client.py` `_is_read`) matches lower-case `get`, `list` and `count`, so this module's CamelCase methods (`GetInfo`, `List`, `Load`) take the write path, each on a fresh connection, and aren't resent after a dropped connection (#222's rule); `get_camera` opens about five. Nothing is wrong, only slower; changing the read list is a core change.
 10. **Payload:** measured. The 8 tools, the SURVEILLANCE STATION instructions section and `get_camera_image`'s line in LOCAL PATHS add 5,547 characters to a connection with every module enabled (`tests/core/test_server.py`'s budget); a connection without the module carries none of them, only the PERMISSIONS line naming it (`- The surveillance module (8 tools) is not enabled. …`, about 120 characters), as for Storage, or the whole PERMISSIONS section (about 320) when it's the only module not enabled.
+11. **Phase 2's proposed tools, not captured yet** (#812, #813): `RangeExport`'s zip answer (a range mixing resolutions or codecs) and what padding it has; whether a stopped `GetRangeExportProgress` really clears the export (the guide says so); the ~360 non-zero bytes in an export's padding; moving to a normal (`type` 0) preset; diagonal `dir_n` steps; PTZ as a profile without the lens right and as an account with no profile; whether a move interrupts a recording or triggers motion detection; and the instructions and payload the two tools add (item 10's budget), measured in the implementation PR.
