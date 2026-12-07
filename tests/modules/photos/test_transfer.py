@@ -970,7 +970,7 @@ class TestUpload:
         )
         install(fake)
         client = make_client()
-        with caplog.at_level("DEBUG", logger="mcp_synology.modules.photos.transfer"):
+        with caplog.at_level("DEBUG", logger="mcp_synology.modules.photos"):
             async with client:
                 out = await upload_photos(
                     client,
@@ -980,11 +980,15 @@ class TestUpload:
                     folder_path="/",
                 )
         assert "renamed  id 9" in out and "(as " not in out
+        assert "Reading the renamed items back failed (no answer from DSM (ReadTimeout))" in out
         assert (
             "Couldn't add them to album 4 mcp-spec-album: DSM didn't answer (ReadTimeout). "
             "Check the album with list_photos before adding again."
         ) in out
-        assert "Couldn't read the renamed items' names: ReadTimeout" in caplog.text
+        assert (
+            "Reading back after a write DSM accepted failed: no answer from DSM (ReadTimeout)"
+            in caplog.text
+        )
 
     @respx.mock
     async def test_time_limit_stops_starting_files_and_lists_the_rest(
@@ -1286,6 +1290,7 @@ class TestUpload:
             )
         assert "a.jpg  failed   couldn't read the file (Permission denied)" in out
         assert "renamed  id 9" in out and "(as " not in out
+        assert "Reading the renamed items back failed (DSM error 117: " in out
         assert "Couldn't add them to album 4 mcp-spec-album:" in out
 
     async def test_outside_roots_refused_first(self, tmp_path: Path) -> None:

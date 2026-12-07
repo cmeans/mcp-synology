@@ -6,9 +6,11 @@ from __future__ import annotations
 import datetime
 import logging
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from mcp_synology.core.errors import SynologyError
+import httpx
+
+from mcp_synology.core.errors import DsmTimeoutError, DsmUnavailableError, SynologyError
 from mcp_synology.core.formatting import (
     escape_controls,
     format_size,
@@ -21,6 +23,7 @@ from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
     Photos,
+    ReadBackFailed,
     Ref,
     add_rejected,
     check_folder_path,
@@ -33,10 +36,12 @@ from mcp_synology.modules.photos.helpers import (
     one_ref,
     parse_expires,
     quoted_name,
+    read_back,
     refs,
     rejected_text,
     shown_folder,
     space_label,
+    why_failed,
 )
 
 if TYPE_CHECKING:
@@ -155,12 +160,19 @@ async def tag_photos(
         if found:
             # Resolved now, never cached: 1.9.1 renumbers tags on re-index (spec).
             resolved = await ph.tag_ids(names, param="tags")
+            created: list[str] = []
             if action == "add":
                 for tag, tag_id in resolved.items():
                     if tag_id is None:
                         # Idempotent by name: returns the existing tag's ID (verified).
-                        made = await ph.call("Browse.GeneralTag", "create", {"name": tag})
+                        try:
+                            made = await ph.call("Browse.GeneralTag", "create", {"name": tag})
+                        except (SynologyError, httpx.TransportError) as e:
+                            if created:
+                                _created_before_failure(e, created)
+                            raise
                         resolved[tag] = int(made["tag"]["id"])
+                        created.append(tag)
             tag_ids = [i for i in resolved.values() if i is not None]
             unknown = [t for t, i in resolved.items() if i is None]
             rejected: list[Any] = []
@@ -171,6 +183,9 @@ async def tag_photos(
                 replies = await in_batches(
                     list(found),
                     lambda batch: ph.call("Browse.Item", method, {"id": batch, "tag": tag_ids}),
+                    # A failed add says which tags it had already created (#788): they stay,
+                    # on no item until a retry adds them.
+                    before=_created_text(created) if created else "",
                 )
                 for data in replies:
                     add_rejected(rejected, data.get("error_list") or [])
@@ -199,6 +214,28 @@ async def tag_photos(
         return "\n".join(lines)
     except SynologyError as e:
         synology_error_response(op, e)
+
+
+def _created_text(created: list[str]) -> str:
+    """The tags a failed ``tag_photos`` add had already created (#788): they stay."""
+    return f"Created the tag(s) {', '.join(quoted_name(t) for t in created)} (they stay)."
+
+
+def _created_before_failure(
+    e: SynologyError | httpx.TransportError, created: list[str]
+) -> NoReturn:
+    """A tag's create failed after others were created (#788): the error names them. No
+    item was tagged yet, and a retry finds the created tags by name."""
+    detail = f"{_created_text(created)} No item was tagged."
+    if isinstance(e, httpx.TransportError):
+        kind = DsmTimeoutError if isinstance(e, httpx.TimeoutException) else DsmUnavailableError
+        raise kind(
+            f"{why_failed(e)}. {detail}", suggestion="Check the tags before trying again."
+        ) from e
+    text = str(e).rstrip()
+    stop = "" if text.endswith((".", "!", "?")) else "."
+    e.args = (f"{text}{stop} {detail}",)
+    raise e
 
 
 # -- edit_photo -------------------------------------------------------------------
@@ -358,6 +395,14 @@ def person_line(person: dict[str, Any]) -> str:
     )
 
 
+# A hidden person is listed only with include_hidden (QA r1 on #831).
+def _person_check(sp: str) -> str:
+    """Where a person a note couldn't show is listed (#788): hidden ones only with
+    include_hidden, and Shared Space's only with space=shared."""
+    where = " space=shared" if sp == "shared" else ""
+    return f"list_photo_collections type=person include_hidden=true{where} shows it"
+
+
 async def _person_now(ph: Photos, person_id: int) -> dict[str, Any]:
     data = await ph.call("Browse.Person", "get", {"id": [person_id], "additional": ["thumbnail"]})
     listed = data.get("list", [])
@@ -397,12 +442,19 @@ async def edit_person(
         pid = int(target["id"])
         if action == "rename":
             await ph.call("Browse.Person", "set", {"id": pid, "name": name})
+            done = f"Renamed person {pid} to {quoted_name(name)}."
         elif action in ("hide", "unhide"):
             await ph.call("Browse.Person", "show", {"id": [pid], "show": action == "unhide"})
+            done = f"Person {pid} is now {'visible' if action == 'unhide' else 'hidden'}."
         else:
             # photo_id is an item of this person; DSM picks that item's face (verified).
             await ph.call("Browse.Person", "set_cover", {"id": pid, "photo_id": item_id})
-        return person_line(await _person_now(ph, pid))
+            done = f"Person {pid}'s cover is now from item {item_id}."
+        now = await read_back(_person_now(ph, pid))
+        if isinstance(now, ReadBackFailed):
+            # Done, though it can't be shown (#788).
+            return "\n".join([done, now.note("the person", _person_check(sp))])
+        return person_line(now)
     except SynologyError as e:
         synology_error_response(op, e)
 
@@ -457,7 +509,17 @@ async def merge_people(
             {"target_id": keep_id, "merged_id": list(merged), "name": final},
             version=2,
         )
-        now = await _person_now(ph, keep_id)
+        now = await read_back(_person_now(ph, keep_id))
+        if isinstance(now, ReadBackFailed):
+            # Merged, though the result can't be shown (#788); a retry would find the merged
+            # people gone.
+            return "\n".join(
+                [
+                    f"Merged {len(merged):,} people into person {keep_id}"
+                    + (f", named {quoted_name(name)}." if name is not None else "."),
+                    now.note("the person", _person_check(sp)),
+                ]
+            )
         items = now.get("item_count")
         count = f"{int(items):,}" if items is not None else "?"
         return (
@@ -620,9 +682,23 @@ async def photo_request(
         if not fields:
             invalid(op, "nothing to change.", param="action", value=action)
         await ph.call("PhotoRequest", "update", {"passphrase": request, **fields}, personal=True)
-        now = {str(e.get("passphrase")): e for e in await ph.walk("PhotoRequest", personal=True)}
+        listed = await read_back(ph.walk("PhotoRequest", personal=True))
         # The fallback shows this call's own text: escaped as DSM's would be (#604).
         shown = {k: escape_controls(v) if isinstance(v, str) else v for k, v in fields.items()}
-        return _request_block(now.get(str(request), {**existing[str(request)], **shown}))
+        sent = {**existing[str(request)], **shown}
+        if "folder_home_path" in fields:
+            # Checked above: the old listing's "folder no longer exists" isn't this one's.
+            sent.pop("is_folder_valid", None)
+        if isinstance(listed, ReadBackFailed):
+            # Updated, though it can't be read back (#788): the block is what was sent.
+            return "\n".join(
+                [
+                    _request_block(sent),
+                    f"  Reading the request back failed ({listed.why}), so this shows what "
+                    "was sent: photo_request action=list shows it.",
+                ]
+            )
+        now = {str(e.get("passphrase")): e for e in listed}
+        return _request_block(now.get(str(request), sent))
     except SynologyError as e:
         synology_error_response(op, e)
