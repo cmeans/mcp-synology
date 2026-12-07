@@ -163,10 +163,9 @@ MODULE_INFO = ModuleInfo(
                 "password, expiry and members, or stop sharing. A password or an expiry needs "
                 "public view or download: Photos drops them on a link without public access, so "
                 "they're refused there. Stopping keeps the link, and sharing again brings it "
-                "back with its settings reset. Personal space albums only. Every action can change "
-                "sharing (a stop on an album that isn't shared changes nothing): to see "
-                "whether an album is shared, use list_photo_collections type=album (its "
-                "Shared column)."
+                "back with its settings reset. Personal space albums only. Every action but a "
+                "stop on an album that isn't shared changes sharing: to see whether an album "
+                "is shared, use list_photo_collections type=album (its Shared column)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
