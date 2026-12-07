@@ -671,10 +671,10 @@ Otherwise:
 
 1. Check NAS health first: call `get_resource_usage` to confirm CPU and RAM
    are not pinned. If they are, fix that before retrying.
-2. For search: narrow the path to a subfolder, use a
-   more specific keyword. (Before 0.6.0, mcp-synology sent search task IDs
-   unquoted, so DSM lost most tasks and never cleaned them up, which looked
-   like an exhausted search service; see #121.)
+2. For search: narrow the path to a subfolder, use a more specific keyword.
+   (Before 0.6.0, mcp-synology sent search task IDs unquoted, so DSM lost most
+   tasks and never cleaned them up, which looked like an exhausted search
+   service; see #121.)
 3. For copy, move, delete and restore: a long operation isn't an error, and
    neither is a NAS that stops answering during the wait; both are handed off
    (see above). Call `file_task` with the handle, or with no handle, to see

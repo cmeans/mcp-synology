@@ -68,8 +68,8 @@ class FakeDsm:
 
     def _task(self, params: dict[str, str]) -> Any:
         raw = params.get("taskid", "")
-        if self.reject_quoted_taskid and raw.startswith('"'):
-            return 600
+        if self.reject_quoted_taskid and raw.startswith('"') and params.get("method") == "list":
+            return 600  # a search of `/`: 600 on every `list`; stop and clean succeed (#821)
         value = _dsm_value(raw)
         return value if isinstance(value, str) and value in self.tasks else None
 
@@ -194,7 +194,7 @@ class TestSearchTaskId:
 
     @respx.mock
     async def test_a_600_on_the_quoted_taskid_is_reported_not_retried_unquoted(
-        self, mock_client: DsmClient
+        self, mock_client: DsmClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         """#821: a `list` answering 600 was retried with the ID unquoted, which matched no
         task, and the reply said DSM lost the search (retryable). On vdsm DSM 7.1-7.4.1 the
@@ -210,6 +210,7 @@ class TestSearchTaskId:
         task_calls = [c for c in fake.calls if "taskid" in c]
         assert [c["method"] for c in task_calls] == ["list", "stop", "clean"]
         assert all(c["taskid"] == '"1791844378C7E86B33"' for c in task_calls)
+        assert "cleanup" not in caplog.text  # stop and clean succeeded
 
     @respx.mock
     async def test_number_like_extension_is_quoted(
