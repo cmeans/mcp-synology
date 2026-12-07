@@ -422,8 +422,8 @@ FILESTATION_ERROR_CODES: dict[int, tuple[str, str]] = {
     599: ("No such task", "Background task not found (may have already completed)."),
     600: (
         "Search folder access denied",
-        "The user may not have permission to search this folder. "
-        "Try searching a specific share instead of the root path.",
+        "The user may not have permission to search this folder: check that the account can "
+        "read it.",
     ),
     # Synology's guide: "Failed to delete file(s)/folder(s)"; with a cause from `errors`
     # (#749) it read as a crash ("Unexpected server error: No such file or directory").

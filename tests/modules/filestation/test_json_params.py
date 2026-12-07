@@ -212,21 +212,6 @@ class TestSearchTaskId:
         assert all(c["taskid"] == '"1791844378C7E86B33"' for c in task_calls)
 
     @respx.mock
-    async def test_root_is_refused_before_any_request(self, mock_client: DsmClient) -> None:
-        """#821: DSM starts a search of `/` and answers every `list` with 600 (vdsm DSM
-        7.1-7.4.1, admin too), so it's refused before anything is sent, not retryable."""
-        fake = FakeDsm()
-        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=fake)
-        with pytest.raises(ToolError) as exc:
-            await search_files(mock_client, folder_path="/", pattern="hit")
-        envelope = _envelope(exc.value)
-        assert envelope["code"] == "invalid_parameter"
-        assert envelope["retryable"] is False
-        assert envelope["param"] == "folder_path"
-        assert "list_shares" in envelope["suggestion"]
-        assert fake.calls == []
-
-    @respx.mock
     async def test_number_like_extension_is_quoted(
         self, mock_client: DsmClient, fake: FakeDsm
     ) -> None:
@@ -249,8 +234,8 @@ class TestDirSizeTaskId:
 
     @respx.mock
     async def test_unknown_task_is_an_error_not_a_guess(self, mock_client: DsmClient) -> None:
-        """599 no longer means "finished too fast": quoted and unquoted both
-        miss, so say so instead of reporting sizes as unknown."""
+        """599 no longer means "finished too fast": a quoted 599 is reported, not guessed
+        or resent unquoted (#821)."""
         fake = FakeDsm()
         fake.forget_tasks = True
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=fake)

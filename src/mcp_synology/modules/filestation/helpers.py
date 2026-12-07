@@ -244,21 +244,28 @@ def normalize_path(path: str) -> str:
     return path
 
 
+def share_part_problem(path: str) -> str | None:
+    """The share check's refusals that need no share list: no shared folder at all (``/``,
+    ``''``, ``//``), or ``#recycle`` in its place. Returns the error message, or None."""
+    parts = normalize_path(path).split("/")
+    # parts[0] is empty string (before leading /), parts[1] is the share name
+    if len(parts) < 2 or not parts[1]:
+        return f"Invalid path {path!r}: must start with a shared folder name."
+    # Strip #recycle if present — user might be browsing recycle bin
+    if parts[1] == "#recycle":
+        return f"Invalid path {path!r}: must start with a shared folder name, not #recycle."
+    return None
+
+
 def validate_share_path(path: str, known_shares: set[str]) -> str | None:
     """Validate that the first path component is a known shared folder.
 
     Returns an error message if invalid, or None if valid.
     """
-    normalized = normalize_path(path)
-    parts = normalized.split("/")
-    # parts[0] is empty string (before leading /), parts[1] is the share name
-    if len(parts) < 2 or not parts[1]:
-        return f"Invalid path {path!r}: must start with a shared folder name."
-
-    share = parts[1]
-    # Strip #recycle if present — user might be browsing recycle bin
-    if share == "#recycle":
-        return f"Invalid path {path!r}: must start with a shared folder name, not #recycle."
+    problem = share_part_problem(path)
+    if problem:
+        return problem
+    share = normalize_path(path).split("/")[1]
 
     # DSM takes an ordinary share in any case: /TESTSHARE/... works for share "testshare"
     # (DSM 7.1 and 7.2.2; QA R1 on #173). The user home service doesn't: /Home is 408 (#353).
@@ -989,7 +996,9 @@ async def ensure_known_shares(
     first use and reloaded once when a path names a share it doesn't hold, so a share
     created since is still found. For an account that isn't an admin, the list is the
     shares it can see, which is what it should be told about. If DSM won't list shares,
-    the check is skipped, ``paths`` come back unchanged and DSM's own error stands.
+    only a path with no shared folder (``/``) or ``#recycle`` in its place is refused (#821:
+    DSM starts a search of ``/`` and answers every poll with 600); other ``paths`` come back
+    unchanged and DSM's own error stands.
     """
     if not paths:
         return []
@@ -1005,20 +1014,28 @@ async def ensure_known_shares(
             normalize_path(p).split("/")[1].casefold() for p in paths if len(normalize_path(p)) > 1
         }
 
+    def _refuse(path: str, param: str, problem: str) -> None:
+        error_response(
+            ErrorCode.NOT_FOUND,
+            problem,
+            retryable=False,
+            param=param,
+            value=path,
+            suggestion=suggestion or "Call list_shares to see the shared folders on this NAS.",
+        )
+
     known = {s.casefold() for s in known_shares}
     if (not known_shares or not _shares() <= known) and not await _refresh_known_shares(
         client, known_shares
     ):
+        # The list is needed only to tell a share from an unknown name (#821).
+        for path, param in zip(paths, names, strict=True):
+            problem = share_part_problem(path)
+            if problem:
+                _refuse(path, param, problem)
         return list(paths)
     for path, param in zip(paths, names, strict=True):
         problem = validate_share_path(path, known_shares)
         if problem:
-            error_response(
-                ErrorCode.NOT_FOUND,
-                problem,
-                retryable=False,
-                param=param,
-                value=path,
-                suggestion=suggestion or "Call list_shares to see the shared folders on this NAS.",
-            )
+            _refuse(path, param, problem)
     return [_with_listed_share_name(path, known_shares) for path in paths]

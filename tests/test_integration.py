@@ -451,15 +451,17 @@ class TestSearch:
         )
         assert "0 results found" in result
 
-    async def test_search_from_root_is_refused(self, nas_client: Any) -> None:
+    async def test_search_from_root_reports_dsms_600(self, nas_client: Any) -> None:
         """#821: DSM starts a search of `/` and answers every `list` with 600 (vdsm DSM
-        7.1-7.4.1, admin too), so the tool refuses `/` before sending anything."""
+        7.1-7.4.1, admin too). The tool's share check refuses `/` before this function is
+        reached; called directly, the 600 is reported as DSM's, never resent with the task
+        ID unquoted and read as a lost task."""
         client, _, _, _ = _unpack(nas_client)
         with pytest.raises(ToolError) as exc:
             await search_files(client, folder_path="/", pattern="test")
         error = json.loads(str(exc.value))["error"]
-        assert error["code"] == "invalid_parameter"
-        assert error["retryable"] is False
+        assert "600" in error["message"]
+        assert "lost" not in error["message"]
 
 
 # ---------------------------------------------------------------------------
