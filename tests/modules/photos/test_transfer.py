@@ -984,7 +984,7 @@ class TestUpload:
             "Couldn't add them to album 4 mcp-spec-album: DSM didn't answer (ReadTimeout). "
             "Check the album with list_photos before adding again."
         ) in out
-        assert "Reading back after a write failed: ReadTimeout" in caplog.text
+        assert "Reading back after a write DSM accepted failed: no answer from DSM (ReadTimeout)" in caplog.text
 
     @respx.mock
     async def test_time_limit_stops_starting_files_and_lists_the_rest(

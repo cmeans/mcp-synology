@@ -82,7 +82,8 @@ async def read_back(read: Awaitable[_T]) -> _T | ReadBackFailed:
     try:
         return await read
     except (SynologyError, httpx.TransportError) as e:
-        logger.debug("Reading back after a write failed: %s", type(e).__name__)
+        # A warning: the reply says it, but a log shows it with no tool call to read.
+        logger.warning("Reading back after a write DSM accepted failed: %s", why_failed(e))
         return ReadBackFailed(why_failed(e))
 
 

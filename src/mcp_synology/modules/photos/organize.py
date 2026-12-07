@@ -6,9 +6,11 @@ from __future__ import annotations
 import datetime
 import logging
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from mcp_synology.core.errors import SynologyError
+import httpx
+
+from mcp_synology.core.errors import DsmTimeoutError, DsmUnavailableError, SynologyError
 from mcp_synology.core.formatting import (
     escape_controls,
     format_size,
@@ -39,6 +41,7 @@ from mcp_synology.modules.photos.helpers import (
     rejected_text,
     shown_folder,
     space_label,
+    why_failed,
 )
 
 if TYPE_CHECKING:
@@ -162,7 +165,12 @@ async def tag_photos(
                 for tag, tag_id in resolved.items():
                     if tag_id is None:
                         # Idempotent by name: returns the existing tag's ID (verified).
-                        made = await ph.call("Browse.GeneralTag", "create", {"name": tag})
+                        try:
+                            made = await ph.call("Browse.GeneralTag", "create", {"name": tag})
+                        except (SynologyError, httpx.TransportError) as e:
+                            if created:
+                                _created_before_failure(e, created)
+                            raise
                         resolved[tag] = int(made["tag"]["id"])
                         created.append(tag)
             tag_ids = [i for i in resolved.values() if i is not None]
@@ -177,12 +185,7 @@ async def tag_photos(
                     lambda batch: ph.call("Browse.Item", method, {"id": batch, "tag": tag_ids}),
                     # A failed add says which tags it had already created (#788): they stay,
                     # on no item until a retry adds them.
-                    before=(
-                        f"Created the tag(s) {', '.join(quoted_name(t) for t in created)}; "
-                        "they stay, on no item."
-                        if created
-                        else ""
-                    ),
+                    before=_created_text(created) if created else "",
                 )
                 for data in replies:
                     add_rejected(rejected, data.get("error_list") or [])
@@ -211,6 +214,28 @@ async def tag_photos(
         return "\n".join(lines)
     except SynologyError as e:
         synology_error_response(op, e)
+
+
+def _created_text(created: list[str]) -> str:
+    """The tags a failed ``tag_photos`` add had already created (#788): they stay."""
+    return f"Created the tag(s) {', '.join(quoted_name(t) for t in created)} (they stay)."
+
+
+def _created_before_failure(
+    e: SynologyError | httpx.TransportError, created: list[str]
+) -> NoReturn:
+    """A tag's create failed after others were created (#788): the error names them. No
+    item was tagged yet, and a retry finds the created tags by name."""
+    detail = f"{_created_text(created)} No item was tagged."
+    if isinstance(e, httpx.TransportError):
+        kind = DsmTimeoutError if isinstance(e, httpx.TimeoutException) else DsmUnavailableError
+        raise kind(
+            f"{why_failed(e)}. {detail}", suggestion="Check the tags before trying again."
+        ) from e
+    text = str(e).rstrip()
+    stop = "" if text.endswith((".", "!", "?")) else "."
+    e.args = (f"{text}{stop} {detail}",)
+    raise e
 
 
 # -- edit_photo -------------------------------------------------------------------
@@ -652,6 +677,9 @@ async def photo_request(
         # The fallback shows this call's own text: escaped as DSM's would be (#604).
         shown = {k: escape_controls(v) if isinstance(v, str) else v for k, v in fields.items()}
         sent = {**existing[str(request)], **shown}
+        if "folder_home_path" in fields:
+            # Checked above: the old listing's "folder no longer exists" isn't this one's.
+            sent.pop("is_folder_valid", None)
         if isinstance(listed, ReadBackFailed):
             # Updated, though it can't be read back (#788): the block is what was sent.
             return "\n".join(

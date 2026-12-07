@@ -18,9 +18,15 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 import respx
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.photos.albums import photo_album, photo_share_link
-from mcp_synology.modules.photos.organize import edit_person, merge_people, photo_request
+from mcp_synology.modules.photos.organize import (
+    edit_person,
+    merge_people,
+    photo_request,
+    tag_photos,
+)
 from mcp_synology.modules.photos.tasks import photo_task
 from tests.modules.photos.dsm import PEOPLE, FakePhotos, captured, install, make_client
 
@@ -56,9 +62,6 @@ def _album(**over: Any) -> dict[str, Any]:
 
 def _items(*ids: int) -> dict[str, Any]:
     return {"list": [{"id": i, "filename": f"f{i}.jpg", "folder_id": 10} for i in ids]}
-
-
-Run = "Callable[[Any], Awaitable[str]]"
 
 
 def _album_case(
@@ -316,3 +319,76 @@ def test_every_read_after_a_write_goes_through_read_back() -> None:
     seen = {(file, fn, call) for file, fn, call, _ in found}
     stale = [key for key in NOT_AFTER_A_WRITE if key not in seen]
     assert not stale, f"NOT_AFTER_A_WRITE entries that no longer match: {stale}"
+
+
+# -- tag_photos: the tags a failed add had created are named --------------------------
+
+TAG = "SYNO.Foto.Browse.GeneralTag"
+
+
+async def _tag(fake: FakePhotos, ids: list[int], tags: list[str]) -> str:
+    install(fake)
+    client = make_client()
+    async with client:
+        with pytest.raises(ToolError) as exc:
+            await tag_photos(client, action="add", ids=ids, tags=tags)
+    return str(exc.value)
+
+
+@respx.mock
+@pytest.mark.parametrize("failure", list(FAILURES))
+async def test_a_failed_first_tagging_names_the_created_tags(failure: str) -> None:
+    fail, why = FAILURES[failure]
+    fake = FakePhotos().on(ITEM, "get", 2, _items(12)).on(TAG, "list", 1, {"list": []})
+    fake.on(TAG, "create", 1, {"tag": {"id": 9, "name": "new"}}).on(ITEM, "add_tag", 1, fail)
+    err = await _tag(fake, [12], ["new"])
+    assert "Created the tag(s) new (they stay)." in err, err
+    assert why in err, err
+    assert "on no item" not in err  # an add with no answer may have tagged it
+
+
+@respx.mock
+async def test_a_failed_later_batch_names_the_created_tags_and_the_tagged_items() -> None:
+    fake = FakePhotos().on(ITEM, "get", 2, _items(*range(1, 151)))
+    fake.on(TAG, "list", 1, {"list": []}).on(TAG, "create", 1, {"tag": {"id": 9, "name": "new"}})
+    fake.on(ITEM, "add_tag", 1, {"error_list": []}, _dsm_error)
+    err = await _tag(fake, list(range(1, 151)), ["new"])
+    assert "Created the tag(s) new (they stay). Already changed 100 of 150 item(s)" in err, err
+
+
+@respx.mock
+@pytest.mark.parametrize("failure", list(FAILURES))
+async def test_a_failed_later_create_names_the_tags_created_before(failure: str) -> None:
+    fail, why = FAILURES[failure]
+    fake = FakePhotos().on(ITEM, "get", 2, _items(12)).on(TAG, "list", 1, {"list": []})
+    fake.on(TAG, "create", 1, {"tag": {"id": 9, "name": "new"}}, fail)
+    err = await _tag(fake, [12], ["new", "newer"])
+    assert "Created the tag(s) new (they stay). No item was tagged." in err, err
+    assert why in err, err
+    assert not fake.of(ITEM, "add_tag")
+
+
+@respx.mock
+async def test_a_failed_first_create_is_the_plain_error() -> None:
+    fake = FakePhotos().on(ITEM, "get", 2, _items(12)).on(TAG, "list", 1, {"list": []})
+    fake.on(TAG, "create", 1, _dsm_error)
+    err = await _tag(fake, [12], ["new"])
+    assert "Created" not in err, err
+
+
+@respx.mock
+async def test_a_moved_request_doesnt_repeat_the_old_folder_warning() -> None:
+    """Pre-QA: the fallback merged the old listing, whose folder was gone, with the new
+    folder the call had just checked."""
+    listed = captured("request-list")
+    listed["list"][0]["is_folder_valid"] = False
+    fake = FakePhotos().on(REQ, "list", 1, listed, _dsm_error).on(REQ, "update", 1, {})
+    fake.on("SYNO.Foto.Browse.Folder", "get", 2, captured("folder-get-by-name"))
+    install(fake)
+    client = make_client()
+    async with client:
+        out = await photo_request(
+            client, action="update", request="ZxOc9Ep8q", folder_path="/mcp-spec-capture"
+        )
+    assert "no longer exists" not in out, out
+    assert "Reading the request back failed" in out, out
