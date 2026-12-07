@@ -3,8 +3,9 @@
 The MCP SDK cancels a call through a level-triggered anyio scope. Without a shield, the
 cleanup's stop and clean requests were canceled at their first await, so a canceled call
 left its Search or DirSize task running on the NAS. Each test starts a real task and
-cancels the call while its first poll is in flight, so the task exists on DSM and its
-result has not been read. Each checks that DSM answered the cleanup's requests (stop, and
+cancels the call while its own first poll is in flight and unanswered, so the task still
+exists on DSM (the Search test first reads the task directly until it lists files, #829).
+Each checks that DSM answered the cleanup's requests (stop, and
 clean for Search) despite the cancellation, then asks DSM about the task: a cleaned Search
 task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``, an
 empty, finished, total-0 list (#829), or error 600 when DSM is slow to drop it: #820), and a
@@ -188,7 +189,8 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # the cancel), so the files check comes first. DSM 7.2.2 can still list them for a
     # moment after it has accepted the clean (#829: 1 of 20 local runs right after the
     # clean, gone 0.5 s later), so the task is read again for up to 10 s; a task stopped
-    # and not cleaned kept its files for all 75 s watched (2 of 2).
+    # and not cleaned kept its files for all 75 s watched (2 of 2 on each of the four
+    # versions, every one a search that had finished before the stop).
     reply = await _search_list(client, seen[0])
     with anyio.move_on_after(10):
         while reply.get("files"):
