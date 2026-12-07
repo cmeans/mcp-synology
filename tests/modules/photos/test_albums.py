@@ -652,21 +652,24 @@ class TestShareLink:
         async with client:
             out = await photo_share_link(client, action="stop", album_id=4)
         assert not fake.of(SHARE)
-        assert out == "Album 4 wasn't shared; nothing changed.", out
+        assert out == "Album 4 isn't shared; nothing changed.", out
 
     @pytest.mark.parametrize(
         "sharing",
         [
             {"privacy_type": "public-view"},
             {"permission": [{"id": 101, "name": "administrators", "role": "view"}]},
+            {"shared": True},
         ],
-        ids=["public-access", "members"],
+        ids=["public-access", "members", "private-link"],
     )
     @respx.mock
     async def test_stop_trusts_any_sign_of_sharing(self, sharing: dict[str, Any]) -> None:
         """An album with public access or members is stopped even if its ``shared`` flag is
-        off: a stop is never skipped on an album that shows as shared anywhere (#800)."""
-        album = _album(shared=False)
+        off, and a link with neither by the flag alone: a stop is never skipped on an album
+        that shows as shared anywhere (#800)."""
+        sharing = dict(sharing)
+        album = _album(shared=sharing.pop("shared", False))
         info = album["list"][0].setdefault("additional", {}).setdefault("sharing_info", {})
         info.update(sharing)
         fake = FakePhotos().on(ALBUM, "get", 1, album)

@@ -501,7 +501,7 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             # #800: DSM answers a stop on an album that was never shared with success (and
             # gives it a passphrase), so the tool checks first and sends nothing.
             out = await photo_share_link(photos, action="stop", album_name=name)
-            assert out.endswith("wasn't shared; nothing changed."), out
+            assert out.endswith("isn't shared; nothing changed."), out
 
             out = await photo_share_link(
                 photos,
@@ -538,7 +538,9 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             assert link in again and "Public:    none" in again
             # #645: an unknown member is refused before anything changes; it used to be
             # looked up after set_shared, leaving the album shared.
-            await photo_share_link(photos, action="stop", album_name=name)
+            # A link with no public access and no members is shared by the flag alone (#800).
+            out = await photo_share_link(photos, action="stop", album_name=name)
+            assert "no longer shared" in out, out
             with pytest.raises(ToolError) as exc:
                 await photo_share_link(
                     photos, action="share", album_name=name, members=[{"name": "mcp-no-645"}]
@@ -558,7 +560,7 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             out = await photo_share_link(photos, action="stop", album_name=name)
             assert "no longer shared" in out, out
             out = await photo_share_link(photos, action="stop", album_name=name)
-            assert out.endswith("wasn't shared; nothing changed."), out
+            assert out.endswith("isn't shared; nothing changed."), out
         finally:
             out = await delete_photo_albums(photos, album_names=made)
             assert f"Deleted {len(made)} album(s)" in out

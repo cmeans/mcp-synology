@@ -557,9 +557,9 @@ Album 9: Trip 2024 · normal · 2 item(s) · 2024-07-04 – 2024-07-06 · not sh
 > Share a Synology Photos album by link, change the link's public access, password, expiry and
 > members, or stop sharing. A password or an expiry needs public view or download: Photos drops them
 > on a link without public access, so they're refused there. Stopping keeps the link, and sharing
-> again brings it back with its settings reset. Personal space albums only. Every action changes
-> sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared
-> column).
+> again brings it back with its settings reset. Personal space albums only. Every action can change
+> sharing (a stop on an album that isn't shared changes nothing): to see whether an album is shared,
+> use list_photo_collections type=album (its Shared column).
 
 **Parameters:**
 
@@ -584,7 +584,7 @@ Album 9 Trip 2024 is shared.
   Members:   alex (download), family (view)
 ```
 
-`stop` says `Album 9 is no longer shared; the link stops working (DSM keeps it, so sharing again may restore it).` On an album that isn't shared it sends nothing and says `Album 9 wasn't shared; nothing changed.` (#800). On an HTTP connection, a line says the password crossed the network unencrypted.
+`stop` says `Album 9 is no longer shared; the link stops working (DSM keeps it, so sharing again may restore it).` On an album that isn't shared it sends nothing and says `Album 9 isn't shared; nothing changed.` (#800). On an HTTP connection, a line says the password crossed the network unencrypted.
 
 **Design notes:**
 - `share` looks up any `members` first (`list_user_group`), so an unknown one is refused before anything changes (#645: they were looked up after `set_shared`, which left the album shared with an error that didn't say so); then it sends `set_shared` `enabled: true`, then `update` for any settings; the reply has `passphrase` and `sharing_link` (`http(s)://<host>/mo/sharing/<passphrase>`). `stop` sends `enabled: false`; its reply still carries the passphrase and link (verified). `stop` first checks the album is shared (#800): DSM answers `enabled: false` with success on an album that was never shared, and gives it a passphrase it didn't have (vdsm DSM 7.1), so the reply said it stopped a share that never existed. The album's `shared` flag is set for a link with public access, with invited members only, or with neither, and cleared by a stop (members cleared too); the tool also counts public access or members as shared, so a stop is never skipped on an album that shows as shared anywhere. Sharing again restores **the same link with its settings reset**: public access none, no password, no expiry, no members (verified on both).
