@@ -11,7 +11,7 @@ task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true
 empty, finished, total-0 list (#829), or error 600 when DSM is slow to drop it: #820), and a
 stopped DirSize task answers ``status`` with error 599.
 
-Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_cancel_cleanup.py
+Run with: uv run pytest -m vdsm -v --no-cov tests/vdsm/test_vdsm_cancel_cleanup.py
 """
 
 from __future__ import annotations
@@ -110,14 +110,16 @@ async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
 
 
 async def _until_it_found_files(client: Any, taskid: str) -> None:
-    """Wait until a running Search task lists at least one file (#829).
+    """Wait until a Search task lists at least one file (#829).
 
     The canceled-search test tells a cleaned task from an uncleaned one by its files: an
     uncleaned task lists what it found. That holds only if it had found something before the
     cancel; on a slow CI runner it may not have by the 300 ms hold (#829: DSM 7.1 answered
     an empty, finished, total-0 list after a clean DSM had accepted, twice in a day, and the
     test couldn't tell whether DSM had kept the cleaned task's record or the task had found
-    nothing). This reads the task directly, outside the call being tested, so the call's
+    nothing). On vdsm the task has usually finished by then (every probe run in #829), so
+    the test mostly stops a finished task: its point is that the shielded stop and clean
+    are answered. This reads the task directly, outside the call being tested, so the call's
     own first poll stays held. A 600 is read again: a slow DSM answers it for a live task
     too (#821). Any other error, or a finished task with no files, fails at once.
     """
@@ -150,11 +152,12 @@ def _gone(reply: dict[str, Any]) -> bool:
     but not cleaned lists its files locally. A made-up task ID gets the bare answer.
 
     A kept record counts as gone too: DSM 7.1 can keep a cleaned task's record for a while
-    and answer it as an empty, finished list (``{"files": [], "finished": true, "offset": 0,
-    "total": 0}``; #730's probe). CI got that shape twice in #829, where the test couldn't
-    tell a kept record from a task that had found nothing. The test has now seen this task list
-    files before the cancel (`_until_it_found_files`), so an uncleaned one would list them:
-    an empty list here means DSM cleaned it, and a total-0 reply can't hide a missing clean.
+    and answer it as an empty, finished list (``{"files": [], "finished": true, "total":
+    0}``; #730's probe). CI got that shape, with ``"offset": 0``, twice in #829, where the
+    test couldn't tell a kept record from a task that had found nothing. The test has now
+    seen this task list files before the cancel (`_until_it_found_files`), so an uncleaned
+    one would list them: an empty list here means DSM cleaned it, and a total-0 reply can't
+    hide a missing clean.
     (The probes behind that, a task stopped and not cleaned keeping its files on all four
     versions, were all of searches that had finished before the stop; one stopped while
     still running wasn't probed, #829.)
