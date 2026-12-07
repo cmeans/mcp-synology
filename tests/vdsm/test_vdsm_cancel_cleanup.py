@@ -129,6 +129,7 @@ async def _until_it_found_files(client: Any, taskid: str) -> None:
                 if reply.get("files"):
                     return
                 if reply != {"error": 600}:
+                    assert reply != {"finished": True}, f"DSM lost the search task: {reply}"
                     assert "error" not in reply, f"the search task failed: {reply}"
                     assert not reply.get("finished"), f"the search found nothing: {reply}"
                 await anyio.sleep(0.1)
@@ -154,6 +155,9 @@ def _gone(reply: dict[str, Any]) -> bool:
     tell a kept record from a task that had found nothing. The test has now seen this task list
     files before the cancel (`_until_it_found_files`), so an uncleaned one would list them:
     an empty list here means DSM cleaned it, and a total-0 reply can't hide a missing clean.
+    (The probes behind that, a task stopped and not cleaned keeping its files on all four
+    versions, were all of searches that had finished before the stop; one stopped while
+    still running wasn't probed, #829.)
     """
     if reply == {"error": 600}:
         return True
