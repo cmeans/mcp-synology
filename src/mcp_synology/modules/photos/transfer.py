@@ -632,7 +632,9 @@ async def upload_photos(
         if isinstance(named, ReadBackFailed):
             names_failed = (
                 f"  Reading the renamed items back failed ({named.why}), so their new names "
-                "aren't shown: list_photos shows them."
+                "aren't shown: list_photos"
+                + (" space=shared" if sp == "shared" else "")
+                + " shows them."
             )
         else:
             names = {int(i["id"]): str(i.get("filename", "")) for i in named.get("list", [])}

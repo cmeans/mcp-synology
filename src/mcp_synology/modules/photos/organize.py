@@ -396,7 +396,11 @@ def person_line(person: dict[str, Any]) -> str:
 
 
 # A hidden person is listed only with include_hidden (QA r1 on #831).
-_PERSON_CHECK = "list_photo_collections type=person include_hidden=true shows it"
+def _person_check(sp: str) -> str:
+    """Where a person a note couldn't show is listed (#788): hidden ones only with
+    include_hidden, and Shared Space's only with space=shared."""
+    where = " space=shared" if sp == "shared" else ""
+    return f"list_photo_collections type=person include_hidden=true{where} shows it"
 
 
 async def _person_now(ph: Photos, person_id: int) -> dict[str, Any]:
@@ -449,7 +453,7 @@ async def edit_person(
         now = await read_back(_person_now(ph, pid))
         if isinstance(now, ReadBackFailed):
             # Done, though it can't be shown (#788).
-            return "\n".join([done, now.note("the person", _PERSON_CHECK)])
+            return "\n".join([done, now.note("the person", _person_check(sp))])
         return person_line(now)
     except SynologyError as e:
         synology_error_response(op, e)
@@ -513,7 +517,7 @@ async def merge_people(
                 [
                     f"Merged {len(merged):,} people into person {keep_id}"
                     + (f", named {quoted_name(name)}." if name is not None else "."),
-                    now.note("the person", _PERSON_CHECK),
+                    now.note("the person", _person_check(sp)),
                 ]
             )
         items = now.get("item_count")

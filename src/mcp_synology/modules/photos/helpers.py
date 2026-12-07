@@ -69,7 +69,7 @@ class ReadBackFailed:
     why: str
 
     def note(self, what: str, check: str) -> str:
-        """``  Reading it back failed (DSM error 117: …), so its details aren't shown:
+        """``  Reading <what> back failed (DSM error 117: …), so its details aren't shown:
         <check>.``"""
         return f"  Reading {what} back failed ({self.why}), so its details aren't shown: {check}."
 
@@ -848,10 +848,8 @@ async def in_batches(
                 parts.append(note)
             detail = " ".join(parts)
             if unsure or isinstance(e, httpx.TransportError):
-                if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
-                    what = f"couldn't reach DSM ({type(e).__name__})"
-                elif isinstance(e, httpx.TransportError):
-                    what = f"no answer from DSM ({type(e).__name__})"
+                if isinstance(e, httpx.TransportError):
+                    what = why_failed(e)  # one wording for both (pre-QA r3 on #831)
                 else:
                     what = str(e).rstrip().rstrip(".")
                 kind = (

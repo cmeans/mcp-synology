@@ -1,17 +1,17 @@
 """A Photos write DSM accepted is never reported as failing because reading back failed (#788).
 
 Each tool that reads an item back after a write goes through ``helpers.read_back``. The matrix
-makes every write succeed and the reread fail (a DSM error, and no answer), and checks that
-the reply says what was done, that reading it back failed, and that the write was sent once:
-an error there would read as the write failing, and a retry would repeat it (a second album).
-The structural test finds every read that follows a write in a Photos tool and fails on one
-not passed through ``read_back``.
+makes every write succeed and the reread fail four ways (a DSM error, no answer, a proxy's 502,
+a refused connection), and checks that the reply's first line says what was done, that a line
+says reading it back failed and where to check, that a warning is logged, and that the write
+was sent once: an error there would read as the write failing, and a retry would repeat it (a
+second album). The structural test finds every read that follows a write in a Photos tool and
+fails on one not passed through ``read_back``.
 """
 
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +20,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client import _is_read as client_reads
 from mcp_synology.modules.photos.albums import photo_album, photo_share_link
 from mcp_synology.modules.photos.organize import (
     edit_person,
@@ -238,6 +239,8 @@ async def test_a_failed_read_back_is_no_error(
         async with client:
             out = await call(client)  # not an error: the write went through
     assert out.splitlines()[0].startswith(DONE[case]), out
+    if case == "request update":
+        assert "10 MiB per file" in out, out  # what was sent, not the old listing
     assert "back failed (" in out, out
     assert why in out, out
     assert check in out, out
@@ -290,22 +293,28 @@ async def test_an_unexpected_error_in_a_read_back_is_raised() -> None:
 # -- structural guard ---------------------------------------------------------------
 
 ROOT = Path(__file__).parents[3] / "src" / "mcp_synology" / "modules" / "photos"
-# A DSM method that only reads (the client's own read names, core/client.py, plus `peek`).
-_READ = re.compile(r"(get|list|count|peek)\w*\Z|(query|status|me|info)\Z")
+
+
+def _reads(method: str) -> bool:
+    """A DSM method that only reads: the client's own rule (core/client.py), plus `peek`."""
+    return client_reads(method) or method.startswith("peek")
+
+
 # Reads that follow a write in the file but not when the tool runs: (file, function, the
-# call as written) -> why.
+# call as written) -> (how many such unwrapped calls, why). Counted, so wrapping one and
+# leaving another identical call bare is still caught (pre-QA r3 on #831).
 NOT_AFTER_A_WRITE = {
     (
         "albums.py",
         "_photo_album",
         "ph.call('Browse.ConditionAlbum', 'peek_item_count', {'condition': cond}, version=2, "
         "personal=True)",
-    ): "each smart-album branch counts before its own write",
+    ): (2, "each smart-album branch counts before its own write"),
     (
         "tasks.py",
         "photo_task",
         "ph.call('BackgroundTask.Info', 'list_user_task', personal=True)",
-    ): "the listing branch, which writes nothing",
+    ): (1, "the listing branch, which writes nothing"),
 }
 
 
@@ -325,7 +334,7 @@ def _is_read(call: ast.Call) -> bool:
     if isinstance(f, ast.Name) and f.id.endswith("_now"):  # _album_now, _person_now
         return True
     method = _method(call)
-    return method is not None and bool(_READ.match(method))
+    return method is not None and _reads(method)
 
 
 def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
@@ -343,9 +352,7 @@ def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
                 if isinstance(n.func, ast.Name) and n.func.id == "read_back"
                 for a in n.args
             }
-            writes = [
-                n.lineno for n in nodes if (m := _method(n)) is not None and not _READ.match(m)
-            ]
+            writes = [n.lineno for n in nodes if (m := _method(n)) is not None and not _reads(m)]
             if not writes:
                 continue
             for n in nodes:
@@ -357,14 +364,13 @@ def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
 def test_every_read_after_a_write_goes_through_read_back() -> None:
     found = _reads_after_writes()
     assert any(wrapped for *_, wrapped in found)  # the walk sees read_back's reads
-    bare = [
-        (file, fn, call)
-        for file, fn, call, wrapped in found
-        if not wrapped and (file, fn, call) not in NOT_AFTER_A_WRITE
-    ]
-    assert not bare, f"reads after a write not passed through read_back (#788): {bare}"
-    seen = {(file, fn, call) for file, fn, call, _ in found}
-    stale = [key for key in NOT_AFTER_A_WRITE if key not in seen]
+    bare: dict[tuple[str, str, str], int] = {}
+    for file, fn, call, wrapped in found:
+        if not wrapped:
+            bare[(file, fn, call)] = bare.get((file, fn, call), 0) + 1
+    unexpected = {key: n for key, n in bare.items() if n != NOT_AFTER_A_WRITE.get(key, (0, ""))[0]}
+    assert not unexpected, f"reads after a write not passed through read_back (#788): {unexpected}"
+    stale = [key for key in NOT_AFTER_A_WRITE if key not in bare]
     assert not stale, f"NOT_AFTER_A_WRITE entries that no longer match: {stale}"
 
 
@@ -456,3 +462,17 @@ async def test_a_merge_whose_read_back_fails_names_what_was_set(name: str | None
     first = out.splitlines()[0]
     want = "into person 12, named Jo." if name else "into person 12."
     assert first.endswith(want), out
+
+
+@respx.mock
+@pytest.mark.parametrize("space", ["personal", "shared"])
+async def test_a_person_note_points_at_the_persons_space(space: str) -> None:
+    api = PERSON if space == "personal" else PERSON.replace("Foto.", "FotoTeam.")
+    fake = FakePhotos().on(api, "get", 1, captured("person-get", PEOPLE), _dsm_error)
+    fake.on(api, "show", 1, {})
+    install(fake)
+    client = make_client()
+    async with client:
+        out = await edit_person(client, action="hide", person_id=12, space=space)
+    shared = " space=shared" if space == "shared" else ""
+    assert f"list_photo_collections type=person include_hidden=true{shared} shows it" in out, out
