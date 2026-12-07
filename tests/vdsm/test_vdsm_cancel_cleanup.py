@@ -84,9 +84,10 @@ async def _cancel_during_first_poll(
 async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
     """A Search task's ``list`` reply, or ``{"error": code}`` for a DSM error.
 
-    Sent directly, with the task ID quoted, and no unquoted retry: `task_request`'s retry
-    would send an ID that is valid JSON unquoted, which DSM misreads and answers with the
-    bare ``{"finished": true}`` this test takes as "cleaned" (#121).
+    Sent directly, with the task ID quoted, so a DSM error comes back as ``{"error": code}``
+    rather than a ToolError. (Before #821, `task_request` resent a 599 or 600 with the ID
+    unquoted, which DSM can misread and answer with the bare ``{"finished": true}`` this test
+    takes as "cleaned", #121.)
     """
     from mcp_synology.modules.filestation.helpers import dsm_str
 

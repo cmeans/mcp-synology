@@ -1291,6 +1291,37 @@ class TestEnsureKnownShares:
         assert await ensure_known_shares(mock_client, ["/Home/x"], set(), "path") == ["/Home/x"]
 
     @respx.mock
+    @pytest.mark.parametrize("path", ["/", "", "//", " /", "/#recycle/x"])
+    async def test_no_shared_folder_is_refused_when_dsm_wont_list(
+        self, mock_client: DsmClient, path: str
+    ) -> None:
+        """#821: with the share list unavailable, `/` went to DSM, which starts a search of
+        it and answers every poll with 600 (vdsm DSM 7.1-7.4.1). Telling it from a share
+        needs no list, so it's refused before the list is asked for (pre-QA r3: a NAS that
+        doesn't answer gave the connection error), as it is when the list comes back."""
+        route = respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 105}}
+        )
+        with pytest.raises(ToolError) as exc:
+            await ensure_known_shares(mock_client, [path], set(), "folder_path")
+        error = json.loads(str(exc.value))["error"]
+        assert error["code"] == "not_found"
+        assert error["retryable"] is False
+        assert error["param"] == "folder_path"
+        assert "must start with a shared folder name" in error["message"]
+        assert route.call_count == 0
+
+        # A NAS that doesn't answer, and one that lists the shares: the same error.
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(ToolError) as down:
+            await ensure_known_shares(mock_client, [path], set(), "folder_path")
+        assert json.loads(str(down.value))["error"] == error
+        self._route([["video"]], [])
+        with pytest.raises(ToolError) as listed:
+            await ensure_known_shares(mock_client, [path], set(), "folder_path")
+        assert json.loads(str(listed.value))["error"] == error
+
+    @respx.mock
     async def test_recycle_as_share_is_rejected(self, mock_client: DsmClient) -> None:
         calls: list[str] = []
         self._route([["writable"]], calls)

@@ -54,12 +54,6 @@ def dsm_str(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-# A quoted task ID that DSM rejects outright. Reported once on DSM 7.2.2
-# (esausilva/synology-api-sdk#1), never seen on vdsm 7.1/7.2.2 or a real
-# DS1618+, so it's a fallback, not the default.
-_QUOTED_TASKID_REJECTED = frozenset({599, 600})
-
-
 def describe_transport_error(exc: httpx.TransportError) -> str:
     """``ReadTimeout``, or ``ConnectError: [Errno 111] ...``; never empty (#237).
 
@@ -123,25 +117,15 @@ async def task_request(
 
     An unquoted ID whose first character after the 10-digit timestamp is a
     digit is misread, so ``list`` answers DSM's unknown-task reply, ``status``
-    fails with 599, and ``stop``/``clean`` silently clean nothing. If DSM
-    rejects the quoted form (599/600), retry once unquoted.
+    fails with 599, and ``stop``/``clean`` silently clean nothing.
+
+    DSM's error is raised as it is, never retried with the ID unquoted (#821): that retry
+    rescued nothing on vdsm DSM 7.1-7.4.1. A quoted 600 was a search of ``/``, which the
+    unquoted ID answered with the unknown-task reply, and a 599 is a task DSM doesn't know.
     """
-    base = dict(params or {})
-    try:
-        return await client.request(
-            api, method, version=version, params={**base, "taskid": dsm_str(taskid)}
-        )
-    except SynologyError as e:
-        if e.code not in _QUOTED_TASKID_REJECTED:
-            raise
-        logger.warning(
-            "%s/%s rejected quoted taskid %s (DSM %s); retrying unquoted",
-            api,
-            method,
-            taskid,
-            e.code,
-        )
-        return await client.request(api, method, version=version, params={**base, "taskid": taskid})
+    return await client.request(
+        api, method, version=version, params={**dict(params or {}), "taskid": dsm_str(taskid)}
+    )
 
 
 # The `additional` fields get_file_info accepts: exactly the ones its output shows,
@@ -260,21 +244,28 @@ def normalize_path(path: str) -> str:
     return path
 
 
+def share_part_problem(path: str) -> str | None:
+    """The share check's refusals that need no share list: no shared folder at all (``/``,
+    ``''``, ``//``), or ``#recycle`` in its place. Returns the error message, or None."""
+    parts = normalize_path(path).split("/")
+    # parts[0] is empty string (before leading /), parts[1] is the share name
+    if len(parts) < 2 or not parts[1]:
+        return f"Invalid path {path!r}: must start with a shared folder name."
+    # Strip #recycle if present — user might be browsing recycle bin
+    if parts[1] == "#recycle":
+        return f"Invalid path {path!r}: must start with a shared folder name, not #recycle."
+    return None
+
+
 def validate_share_path(path: str, known_shares: set[str]) -> str | None:
     """Validate that the first path component is a known shared folder.
 
     Returns an error message if invalid, or None if valid.
     """
-    normalized = normalize_path(path)
-    parts = normalized.split("/")
-    # parts[0] is empty string (before leading /), parts[1] is the share name
-    if len(parts) < 2 or not parts[1]:
-        return f"Invalid path {path!r}: must start with a shared folder name."
-
-    share = parts[1]
-    # Strip #recycle if present — user might be browsing recycle bin
-    if share == "#recycle":
-        return f"Invalid path {path!r}: must start with a shared folder name, not #recycle."
+    problem = share_part_problem(path)
+    if problem:
+        return problem
+    share = normalize_path(path).split("/")[1]
 
     # DSM takes an ordinary share in any case: /TESTSHARE/... works for share "testshare"
     # (DSM 7.1 and 7.2.2; QA R1 on #173). The user home service doesn't: /Home is 408 (#353).
@@ -1004,8 +995,10 @@ async def ensure_known_shares(
     ``known_shares`` is a cache owned by the caller (cleared on re-auth). It's filled on
     first use and reloaded once when a path names a share it doesn't hold, so a share
     created since is still found. For an account that isn't an admin, the list is the
-    shares it can see, which is what it should be told about. If DSM won't list shares,
-    the check is skipped, ``paths`` come back unchanged and DSM's own error stands.
+    shares it can see, which is what it should be told about. A path with no shared folder
+    (``/``) or ``#recycle`` in its place is refused before the list is asked for (#821: DSM
+    starts a search of ``/`` and answers every poll with 600). If DSM won't list shares, the
+    other ``paths`` come back unchanged and DSM's own error stands.
     """
     if not paths:
         return []
@@ -1021,6 +1014,23 @@ async def ensure_known_shares(
             normalize_path(p).split("/")[1].casefold() for p in paths if len(normalize_path(p)) > 1
         }
 
+    def _refuse(path: str, param: str, problem: str) -> None:
+        error_response(
+            ErrorCode.NOT_FOUND,
+            problem,
+            retryable=False,
+            param=param,
+            value=path,
+            suggestion=suggestion or "Call list_shares to see the shared folders on this NAS.",
+        )
+
+    # Before the share list (#821): this needs none, so a NAS that won't list the shares, or
+    # doesn't answer, can't let `/` through or hold its refusal up.
+    for path, param in zip(paths, names, strict=True):
+        problem = share_part_problem(path)
+        if problem:
+            _refuse(path, param, problem)
+
     known = {s.casefold() for s in known_shares}
     if (not known_shares or not _shares() <= known) and not await _refresh_known_shares(
         client, known_shares
@@ -1029,12 +1039,5 @@ async def ensure_known_shares(
     for path, param in zip(paths, names, strict=True):
         problem = validate_share_path(path, known_shares)
         if problem:
-            error_response(
-                ErrorCode.NOT_FOUND,
-                problem,
-                retryable=False,
-                param=param,
-                value=path,
-                suggestion=suggestion or "Call list_shares to see the shared folders on this NAS.",
-            )
+            _refuse(path, param, problem)
     return [_with_listed_share_name(path, known_shares) for path in paths]
