@@ -134,6 +134,35 @@ MD_PARAM = {
     "percentage": "The percentage's detail informations",
 }
 
+# 2.3.4.8 Camera GetCapabilityByCamId (v4-8; the module calls v8, #815). The guide lists
+# ``ptzPan``, ``ptzTilt`` and ``ptzZoom`` twice: as booleans from v4 and as the numbers below
+# from v5, so each takes the v4 description and the v5 values. ``ptzPresetNumber`` takes the
+# first sentence of its description: the second ("0 stands for preset incapability") made it the
+# module's longest label, and every key of a reply is padded to the longest (pre-QA r1); the PTZ
+# summary line says what 0 means instead.
+CAPABILITY = {
+    "ptzPan": "Capability to perform pan action",
+    "ptzTilt": "Capability to perform tilt action",
+    "ptzZoom": "Capability to perform zoom action",
+    "ptzHome": "Capability to perform home action",
+    "ptzPresetNumber": "The maximum number of preset supported by the model",
+    "ptzIris": "Capability to perform iris action",
+    "ptzFocus": "Capability to perform focus action",
+    "ptzAbs": "Capability to perform absolute PTZ action",
+    "ptzAutoFocus": "Capability to perform auto focus action",
+    "ptzDirection": "The PTZ directions that camera support",
+    "ptzSpeed": "Capability to perform change speed",
+    "audioOut": "Capability to perform audio output to camera",
+}
+CAPABILITY_VALUES: dict[str, dict[int, str]] = {
+    f"ptz{action.title()}": {
+        0: f"doesn't support {action} action",
+        1: "support step operation",
+        2: "support continuous operation",
+    }
+    for action in ("pan", "tilt", "zoom", "iris", "focus")
+}
+
 # 2.3.9.3 PTZ ListPreset (v1): its reply and <Preset Object>.
 PTZ = {
     "total": "The number of total presets",

@@ -26,6 +26,8 @@ from mcp_synology.modules.surveillance.guide import (
     CAMERA,
     CAMERA_DETAIL,
     CAMERA_VALUES,
+    CAPABILITY,
+    CAPABILITY_VALUES,
     MD_PARAM,
     MOTION,
     PRESET,
@@ -205,9 +207,20 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     motion = await optional(
         client, notes, "Motion detection", "Camera.Event", "MotionEnum", {"camId": camera_id}
     )
-    # Camera List has no PTZ capability field (verified), so every camera is asked; one
-    # without PTZ gets a note.
-    ptz = await optional(client, notes, "PTZ presets", "PTZ", "ListPreset", {"cameraId": camera_id})
+    # Camera List has no PTZ capability field (verified); GetCapabilityByCamId does (guide
+    # 2.3.4.8). Presets are asked for unless it says the camera holds none: a fixed camera
+    # answers ListPreset with 400, which read as a fault (#815). Unread, they're asked as before.
+    cap = await optional(
+        client, notes, "PTZ capability", "Camera", "GetCapabilityByCamId", {"cameraId": camera_id}
+    )
+    no_presets = cap is not None and _preset_count(cap) == 0
+    ptz = (
+        None
+        if no_presets
+        else await optional(
+            client, notes, "PTZ presets", "PTZ", "ListPreset", {"cameraId": camera_id}
+        )
+    )
 
     pairs: list[tuple[str, str]] = [
         ("ID", text(cam.get("id"))),
@@ -237,6 +250,8 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
         pairs.append(("Your access", privs or "—"))
     if motion is not None:
         pairs.extend(motion_lines(motion))
+    if cap is not None:
+        pairs.extend(ptz_lines(cap))
     if ptz is not None:
         presets = dicts(as_dict(ptz).get("presets"))
         pairs.append(("PTZ presets", ", ".join(_preset(p) for p in presets) or "none"))
@@ -246,6 +261,43 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     name = cam.get("newName")
     title = f"Camera {camera_id} ({text(name)})" if name else f"Camera {camera_id}"
     return format_key_value(pairs, title=title) + notes_block(notes)
+
+
+def _preset_count(cap: object) -> int | None:
+    """``ptzPresetNumber`` when DSM sent a whole number (0: no presets, guide), else None."""
+    n = as_dict(cap).get("ptzPresetNumber")
+    return n if isinstance(n, int) and not isinstance(n, bool) else None
+
+
+def _move_code(value: object) -> int | None:
+    """A move field as a number, read as ``guide_pair`` reads it (a digit string is its
+    number; the guide's v4 booleans are 0 and 1), so the summary and the field's own line
+    agree (pre-QA r1)."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    return None
+
+
+_MOVES = (("pan", "ptzPan"), ("tilt", "ptzTilt"), ("zoom", "ptzZoom"))
+
+
+def ptz_lines(cap: object) -> list[tuple[str, str]]:
+    """``PTZ: pan, tilt, up to 32 presets`` (or ``none``), then every field DSM sent under the
+    guide's description of it (#815)."""
+    d = as_dict(cap)
+    moves = [name for name, key in _MOVES if (_move_code(d.get(key)) or 0) > 0]
+    count = _preset_count(d)
+    if count is not None and count > 0:  # the guide documents nothing below 0
+        moves.append(f"up to {count} preset{'' if count == 1 else 's'}")
+    summary = ", ".join(moves) or ("none" if count == 0 else "—")
+    return [
+        ("PTZ", summary),
+        *other_fields(d, set(), CAPABILITY, prefix="  ", values=CAPABILITY_VALUES),
+    ]
 
 
 # ListPreset's paging fields and the camera it answered for: shown elsewhere or not data.

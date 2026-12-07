@@ -53,6 +53,7 @@ VERSIONS: dict[tuple[str, str], int] = {
     ("Camera", "List"): 9,
     ("Camera", "GetSnapshot"): 9,
     ("Camera", "GetInfo"): 8,
+    ("Camera", "GetCapabilityByCamId"): 8,
     ("Camera.Status", "OneTime"): 1,
     ("Camera.Event", "MotionEnum"): 1,
     ("License", "Load"): 1,
