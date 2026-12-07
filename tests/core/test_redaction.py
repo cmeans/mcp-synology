@@ -381,10 +381,18 @@ LONG_INPUTS = [
     ids=["urls", "secrets", "names", "title"],
 )
 def test_long_inputs_take_linear_time(redact: object, text: str) -> None:
+    # This process's CPU time, and the best of up to three runs: one wall-clock run under
+    # `-n auto` on a shared CI runner took 1.07 s where it takes about 0.25 s (#826). A
+    # quadratic pattern takes far longer every time (#465, #681).
     assert callable(redact)
-    started = time.perf_counter()
-    redact(text)
-    assert time.perf_counter() - started < 1.0
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        redact(text)
+        took.append(time.process_time() - started)
+        if took[-1] < 1.0:
+            return
+    raise AssertionError(f"each run took over 1 s of CPU time: {took}")
 
 
 # --- #514 PR 1, pre-QA: userinfo next to other `@`s, false positives, key forms ---
