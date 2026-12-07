@@ -113,10 +113,7 @@ class TestGetCamera:
         f = flat(text)
         assert "Not shown" not in text
         assert "PTZ: none" in f
-        assert (
-            "The maximum number of preset supported by the model. 0 stands for preset "
-            "incapability: 0" in f
-        )
+        assert "The maximum number of preset supported by the model: 0" in f
         assert "Capability to perform pan action: doesn't support pan action" in f
         assert "PTZ presets" not in text
         assert replay.calls("PTZ", "ListPreset") == []
@@ -143,6 +140,30 @@ class TestGetCamera:
         text, replay = await run(get_camera, camera_id=4, setup=setup)
         assert len(replay.calls("PTZ", "ListPreset")) == 1
         assert "PTZ presets: couldn't be read (DSM error 400)" in text.split("Not shown:")[1]
+        if cap == ok({}):
+            # Nothing said: not "none", which would read as a camera without PTZ (pre-QA r1).
+            assert "PTZ: —" in flat(text)
+
+    @pytest.mark.parametrize(
+        ("cap", "summary"),
+        [
+            ({"ptzZoom": 2, "ptzPresetNumber": 1}, "PTZ: zoom, up to 1 preset"),
+            ({"ptzPan": True, "ptzTilt": False, "ptzPresetNumber": 0}, "PTZ: pan"),
+            # Digit strings read as guide_pair reads them: "0" is no pan (pre-QA r1).
+            ({"ptzPan": "0", "ptzTilt": "2", "ptzPresetNumber": 0}, "PTZ: tilt"),
+            ({"ptzPan": "0", "ptzTilt": 0, "ptzPresetNumber": 0}, "PTZ: none"),
+            # Nothing below 0 is documented: no presets claimed, the value shown as sent.
+            ({"ptzPan": 1, "ptzPresetNumber": -1}, "PTZ: pan"),
+        ],
+    )
+    async def test_the_ptz_summary(self, cap: dict[str, object], summary: str) -> None:
+        def setup(replay: Replay) -> None:
+            per_camera(ptz=ok({"presets": []}))(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetCapabilityByCamId"}, ok(cap))
+
+        text, _ = await run(get_camera, camera_id=4, setup=setup)
+        assert summary in flat(text)
+        assert f"{summary}," not in flat(text)
 
     async def test_secrets_and_stream_address_are_never_shown(self) -> None:
         def secret(replay: Replay) -> None:

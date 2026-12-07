@@ -368,6 +368,19 @@ class TestRound7:
         assert "PTZ presets: not asked (the NAS didn't answer an earlier request)" in text
         assert replay.calls("PTZ", "ListPreset") == []
 
+    async def test_no_answer_for_the_ptz_capability_skips_presets(self) -> None:
+        """The capability is asked before presets: after it stalls, presets aren't asked
+        (#815 pre-QA r1)."""
+
+        def stall(replay: Replay) -> None:
+            per_camera()(replay)
+            replay.answer({"api": f"{SS}.Camera", "method": "GetCapabilityByCamId"}, _no_answer)
+
+        text, replay = await run(get_camera, camera_id=3, setup=stall)
+        assert "PTZ capability: no answer (ReadTimeout)" in text
+        assert "PTZ presets: not asked (the NAS didn't answer an earlier request)" in text
+        assert replay.calls("PTZ", "ListPreset") == []
+
     async def test_a_refused_connection_in_a_section(self) -> None:
         def stall(replay: Replay) -> None:
             per_camera()(replay)

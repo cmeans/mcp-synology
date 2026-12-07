@@ -269,6 +269,19 @@ def _preset_count(cap: object) -> int | None:
     return n if isinstance(n, int) and not isinstance(n, bool) else None
 
 
+def _move_code(value: object) -> int | None:
+    """A move field as a number, read as ``guide_pair`` reads it (a digit string is its
+    number; the guide's v4 booleans are 0 and 1), so the summary and the field's own line
+    agree (pre-QA r1)."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    return None
+
+
 _MOVES = (("pan", "ptzPan"), ("tilt", "ptzTilt"), ("zoom", "ptzZoom"))
 
 
@@ -276,9 +289,9 @@ def ptz_lines(cap: object) -> list[tuple[str, str]]:
     """``PTZ: pan, tilt, up to 32 presets`` (or ``none``), then every field DSM sent under the
     guide's description of it (#815)."""
     d = as_dict(cap)
-    moves = [name for name, key in _MOVES if d.get(key) not in (None, 0, False)]
+    moves = [name for name, key in _MOVES if (_move_code(d.get(key)) or 0) > 0]
     count = _preset_count(d)
-    if count:
+    if count is not None and count > 0:  # the guide documents nothing below 0
         moves.append(f"up to {count} preset{'' if count == 1 else 's'}")
     summary = ", ".join(moves) or ("none" if count == 0 else "—")
     return [
