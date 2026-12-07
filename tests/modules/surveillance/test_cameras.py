@@ -162,8 +162,8 @@ class TestGetCamera:
             replay.answer({"api": f"{SS}.Camera", "method": "GetCapabilityByCamId"}, ok(cap))
 
         text, _ = await run(get_camera, camera_id=4, setup=setup)
-        assert summary in flat(text)
-        assert f"{summary}," not in flat(text)
+        (line,) = [ln for ln in text.splitlines() if ln.lstrip().startswith("PTZ:")]
+        assert " ".join(line.split()) == summary  # the whole line: "1 preset", not "1 presets"
 
     async def test_secrets_and_stream_address_are_never_shown(self) -> None:
         def secret(replay: Replay) -> None:
