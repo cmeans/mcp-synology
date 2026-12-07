@@ -1431,7 +1431,9 @@ def test_problem_lines_never_print_a_license_key_or_device_token(sc: ModuleType)
     assert not [p for p in problems if "SECRET-LIC" in p or "Tok3nSecret" in p]
 
 
-@pytest.mark.parametrize("make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n])
+@pytest.mark.parametrize(
+    "make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n], ids=["pwd", "ip"]
+)
 def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: Any) -> None:
     # 4x the matches take about 4x the time; a quadratic splice (one string rebuilt per
     # match) takes about 16x. Each size's time is this process's CPU time, the best of three
@@ -1451,7 +1453,10 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
     for _ in range(3):
         small = min(small, took(20_000))
         large = min(large, took(80_000))
-    assert large < 8 * small + 0.2
+    assert large < 8 * small + 0.2, (
+        f"80,000 took {large:.3f} s, 20,000 {small:.3f} s: {large / small:.1f}x"
+        " (CPU time, best of 3)"
+    )
 
 
 def test_the_locator_never_prints_a_label_parameter_or_a_secret_key(sc: ModuleType) -> None:
