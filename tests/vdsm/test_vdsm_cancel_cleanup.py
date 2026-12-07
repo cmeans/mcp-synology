@@ -6,8 +6,8 @@ left its Search or DirSize task running on the NAS. Each test starts a real task
 cancels the call while its first poll is in flight, so the task exists on DSM and its
 result has not been read. Each checks that DSM answered the cleanup's requests (stop, and
 clean for Search) despite the cancellation, then asks DSM about the task: a cleaned Search
-task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``, or
-error 600 when DSM is slow to drop it: #820), and a
+task gets DSM's answer for a task it no longer holds (a bare ``{"finished": true}``, an
+empty, finished, total-0 list (#829), or error 600 when DSM is slow to drop it: #820), and a
 stopped DirSize task answers ``status`` with error 599.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_cancel_cleanup.py
@@ -37,8 +37,8 @@ async def _cancel_during_first_poll(
 ) -> tuple[list[str], list[tuple[str, str]]]:
     """Run ``run()``, hold its first ``poll_method`` request, and cancel it like the SDK.
 
-    ``ready(taskid)``, if given, is awaited before the hold, so a test can wait until the
-    task is in the state its checks assume (#829).
+    ``ready(taskid)``, if given, is awaited after the ``hold`` sleep and before the first
+    poll is held, so a test can wait until the task is in the state its checks assume (#829).
 
     Returns the task IDs the call used, and each request DSM answered (not canceled) as a
     (method, task ID) pair; one DSM refused with an error has ``(error <code>)`` after its
@@ -58,9 +58,11 @@ async def _cancel_during_first_poll(
             # record of a Search task stopped and cleaned within ~50 ms of its start (5 of 80
             # local runs at 0-50 ms, none of 80 at 200 ms or 1 s), and a task stopped that
             # early may have found nothing (1 run in 30), so a clean that didn't happen
-            # couldn't be told from a kept record. By 300 ms an uncleaned task lists what it
-            # found. DirSize takes none: on /testshare it has finished by about 340 ms, so
-            # with a hold the test would only ever stop a finished task.
+            # couldn't be told from a kept record. The hold keeps the cancel past that
+            # window; `ready` then confirms the task has found files (#829: on a slow CI
+            # runner it may not have by 300 ms). DirSize takes none: on /testshare it has
+            # finished by about 340 ms, so with a hold the test would only ever stop a
+            # finished task.
             await anyio.sleep(hold)
             if ready is not None:
                 await ready(taskid)
@@ -112,16 +114,24 @@ async def _until_it_found_files(client: Any, taskid: str) -> None:
     uncleaned task lists what it found. That holds only if it had found something before the
     cancel; on a slow CI runner it may not have by the 300 ms hold (#829: DSM 7.1 answered
     an empty, finished, total-0 list after a clean DSM had accepted, twice in a day, and the
-    test couldn't tell a kept record from a task that found nothing). This reads the task
-    directly, outside the call being tested, so the call's own first poll stays held.
+    test couldn't tell whether DSM had kept the cleaned task's record or the task had found
+    nothing). This reads the task directly, outside the call being tested, so the call's
+    own first poll stays held. A 600 is read again: a slow DSM answers it for a live task
+    too (#821). Any other error, or a finished task with no files, fails at once.
     """
-    with anyio.fail_after(30):
-        while True:
-            reply = await _search_list(client, taskid)
-            if reply.get("files"):
-                return
-            assert "error" not in reply, f"the search task failed before the cancel: {reply}"
-            await anyio.sleep(0.1)
+    reply: dict[str, Any] = {}
+    try:
+        with anyio.fail_after(30):
+            while True:
+                reply = await _search_list(client, taskid)
+                if reply.get("files"):
+                    return
+                if reply != {"error": 600}:
+                    assert "error" not in reply, f"the search task failed: {reply}"
+                    assert not reply.get("finished"), f"the search found nothing: {reply}"
+                await anyio.sleep(0.1)
+    except TimeoutError:
+        raise AssertionError(f"the search listed no files within 30 s: {reply}") from None
 
 
 def _gone(reply: dict[str, Any]) -> bool:
@@ -138,7 +148,8 @@ def _gone(reply: dict[str, Any]) -> bool:
 
     A kept record counts as gone too: DSM 7.1 can keep a cleaned task's record for a while
     and answer it as an empty, finished list (``{"files": [], "finished": true, "offset": 0,
-    "total": 0}``; #730's probe, and CI twice in #829). The test has seen this task list
+    "total": 0}``; #730's probe). CI got that shape twice in #829, where the test couldn't
+    tell a kept record from a task that had found nothing. The test has now seen this task list
     files before the cancel (`_until_it_found_files`), so an uncleaned one would list them:
     an empty list here means DSM cleaned it, and a total-0 reply can't hide a missing clean.
     """
