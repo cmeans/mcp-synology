@@ -995,10 +995,10 @@ async def ensure_known_shares(
     ``known_shares`` is a cache owned by the caller (cleared on re-auth). It's filled on
     first use and reloaded once when a path names a share it doesn't hold, so a share
     created since is still found. For an account that isn't an admin, the list is the
-    shares it can see, which is what it should be told about. If DSM won't list shares,
-    only a path with no shared folder (``/``) or ``#recycle`` in its place is refused (#821:
-    DSM starts a search of ``/`` and answers every poll with 600); other ``paths`` come back
-    unchanged and DSM's own error stands.
+    shares it can see, which is what it should be told about. A path with no shared folder
+    (``/``) or ``#recycle`` in its place is refused before the list is asked for (#821: DSM
+    starts a search of ``/`` and answers every poll with 600). If DSM won't list shares, the
+    other ``paths`` come back unchanged and DSM's own error stands.
     """
     if not paths:
         return []
@@ -1024,15 +1024,17 @@ async def ensure_known_shares(
             suggestion=suggestion or "Call list_shares to see the shared folders on this NAS.",
         )
 
+    # Before the share list (#821): this needs none, so a NAS that won't list the shares, or
+    # doesn't answer, can't let `/` through or hold its refusal up.
+    for path, param in zip(paths, names, strict=True):
+        problem = share_part_problem(path)
+        if problem:
+            _refuse(path, param, problem)
+
     known = {s.casefold() for s in known_shares}
     if (not known_shares or not _shares() <= known) and not await _refresh_known_shares(
         client, known_shares
     ):
-        # The list is needed only to tell a share from an unknown name (#821).
-        for path, param in zip(paths, names, strict=True):
-            problem = share_part_problem(path)
-            if problem:
-                _refuse(path, param, problem)
         return list(paths)
     for path, param in zip(paths, names, strict=True):
         problem = validate_share_path(path, known_shares)

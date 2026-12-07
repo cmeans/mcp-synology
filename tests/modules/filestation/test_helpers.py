@@ -1297,7 +1297,8 @@ class TestEnsureKnownShares:
     ) -> None:
         """#821: with the share list unavailable, `/` went to DSM, which starts a search of
         it and answers every poll with 600 (vdsm DSM 7.1-7.4.1). Telling it from a share
-        needs no list, so it's refused as it is when the list comes back."""
+        needs no list, so it's refused before the list is asked for (pre-QA r3: a NAS that
+        doesn't answer gave the connection error), as it is when the list comes back."""
         route = respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             json={"success": False, "error": {"code": 105}}
         )
@@ -1308,9 +1309,13 @@ class TestEnsureKnownShares:
         assert error["retryable"] is False
         assert error["param"] == "folder_path"
         assert "must start with a shared folder name" in error["message"]
-        assert route.call_count == 1  # list_share only
+        assert route.call_count == 0
 
-        # The same error as when DSM lists the shares.
+        # A NAS that doesn't answer, and one that lists the shares: the same error.
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(ToolError) as down:
+            await ensure_known_shares(mock_client, [path], set(), "folder_path")
+        assert json.loads(str(down.value))["error"] == error
         self._route([["video"]], [])
         with pytest.raises(ToolError) as listed:
             await ensure_known_shares(mock_client, [path], set(), "folder_path")
