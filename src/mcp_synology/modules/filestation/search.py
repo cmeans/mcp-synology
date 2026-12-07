@@ -71,6 +71,19 @@ async def search_files(
     logger = logging.getLogger(__name__)
 
     normalized = normalize_path(folder_path)
+    if normalized == "/":
+        # DSM starts a search of `/` and then answers every `list` with 600 (vdsm DSM 7.1-7.4.1,
+        # admin too, #821): the root holds only the shared folders, and isn't one itself.
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            "Search files failed: / is the NAS's list of shared folders, not a folder DSM can "
+            "search.",
+            retryable=False,
+            param="folder_path",
+            value=folder_path,
+            suggestion="Search inside a shared folder (`/video`); to search several, search each "
+            "in turn. list_shares lists them.",
+        )
 
     # Pin to version 2 — v3 uses JSON request format with different parameter encoding
     # that causes silent failures (same issue as CopyMove/Delete).

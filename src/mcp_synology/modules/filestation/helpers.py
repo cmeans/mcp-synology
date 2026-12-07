@@ -54,12 +54,6 @@ def dsm_str(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-# A quoted task ID that DSM rejects outright. Reported once on DSM 7.2.2
-# (esausilva/synology-api-sdk#1), never seen on vdsm 7.1/7.2.2 or a real
-# DS1618+, so it's a fallback, not the default.
-_QUOTED_TASKID_REJECTED = frozenset({599, 600})
-
-
 def describe_transport_error(exc: httpx.TransportError) -> str:
     """``ReadTimeout``, or ``ConnectError: [Errno 111] ...``; never empty (#237).
 
@@ -123,25 +117,15 @@ async def task_request(
 
     An unquoted ID whose first character after the 10-digit timestamp is a
     digit is misread, so ``list`` answers DSM's unknown-task reply, ``status``
-    fails with 599, and ``stop``/``clean`` silently clean nothing. If DSM
-    rejects the quoted form (599/600), retry once unquoted.
+    fails with 599, and ``stop``/``clean`` silently clean nothing.
+
+    DSM's error is raised as it is, never retried with the ID unquoted (#821): that retry
+    rescued nothing on vdsm DSM 7.1-7.4.1. A quoted 600 was a search of ``/``, which the
+    unquoted ID answered with the unknown-task reply, and a 599 is a task DSM doesn't know.
     """
-    base = dict(params or {})
-    try:
-        return await client.request(
-            api, method, version=version, params={**base, "taskid": dsm_str(taskid)}
-        )
-    except SynologyError as e:
-        if e.code not in _QUOTED_TASKID_REJECTED:
-            raise
-        logger.warning(
-            "%s/%s rejected quoted taskid %s (DSM %s); retrying unquoted",
-            api,
-            method,
-            taskid,
-            e.code,
-        )
-        return await client.request(api, method, version=version, params={**base, "taskid": taskid})
+    return await client.request(
+        api, method, version=version, params={**dict(params or {}), "taskid": dsm_str(taskid)}
+    )
 
 
 # The `additional` fields get_file_info accepts: exactly the ones its output shows,

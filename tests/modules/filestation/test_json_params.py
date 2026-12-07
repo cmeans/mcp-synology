@@ -193,16 +193,38 @@ class TestSearchTaskId:
         assert "0 results" not in envelope["message"]
 
     @respx.mock
-    async def test_falls_back_to_unquoted_taskid_when_quoted_is_rejected(
+    async def test_a_600_on_the_quoted_taskid_is_reported_not_retried_unquoted(
         self, mock_client: DsmClient
     ) -> None:
-        """One DSM 7.2.2 report (esausilva/synology-api-sdk#1) saw error 600 for a
-        quoted taskid; then retry once unquoted."""
-        fake = FakeDsm(taskid="1791844378C7E86B33")  # unquoted lookup works for this one
+        """#821: a `list` answering 600 was retried with the ID unquoted, which matched no
+        task, and the reply said DSM lost the search (retryable). On vdsm DSM 7.1-7.4.1 the
+        600 was a search of `/`, and the unquoted ID always got the unknown-task reply."""
+        fake = FakeDsm(taskid="1791844378C7E86B33")  # unquoted, this one would match
         fake.reject_quoted_taskid = True
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=fake)
-        result = await search_files(mock_client, folder_path="/video", pattern="hit")
-        assert "hit0" in result
+        with pytest.raises(ToolError) as exc:
+            await search_files(mock_client, folder_path="/video", pattern="hit")
+        envelope = _envelope(exc.value)
+        assert "600" in envelope["message"]
+        assert "lost" not in envelope["message"]
+        task_calls = [c for c in fake.calls if "taskid" in c]
+        assert [c["method"] for c in task_calls] == ["list", "stop", "clean"]
+        assert all(c["taskid"] == '"1791844378C7E86B33"' for c in task_calls)
+
+    @respx.mock
+    async def test_root_is_refused_before_any_request(self, mock_client: DsmClient) -> None:
+        """#821: DSM starts a search of `/` and answers every `list` with 600 (vdsm DSM
+        7.1-7.4.1, admin too), so it's refused before anything is sent, not retryable."""
+        fake = FakeDsm()
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=fake)
+        with pytest.raises(ToolError) as exc:
+            await search_files(mock_client, folder_path="/", pattern="hit")
+        envelope = _envelope(exc.value)
+        assert envelope["code"] == "invalid_parameter"
+        assert envelope["retryable"] is False
+        assert envelope["param"] == "folder_path"
+        assert "list_shares" in envelope["suggestion"]
+        assert fake.calls == []
 
     @respx.mock
     async def test_number_like_extension_is_quoted(
@@ -235,6 +257,9 @@ class TestDirSizeTaskId:
         with pytest.raises(ToolError) as exc:
             await get_dir_size(mock_client, path="/video")
         assert "599" in _envelope(exc.value)["message"]
+        # #821: a 599 is DSM's answer, never resent with the ID unquoted.
+        task_calls = [c for c in fake.calls if "taskid" in c]
+        assert task_calls and all(c["taskid"].startswith('"') for c in task_calls)
 
 
 class TestFreeTextValues:

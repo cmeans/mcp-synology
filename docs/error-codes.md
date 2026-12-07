@@ -838,8 +838,9 @@ Fix:
    DSM (with the default `filetype=all`), whatever the folder's permissions.
    It now sends `pattern="*"` in that case and lists everything (#306). A folder
    the account can't read is refused before the search starts, as
-   `permission_denied` (#703). If 600 still appears, check that the account can
-   read the folder.
+   `permission_denied` (#703), and a search of `/`, which DSM answers with 600
+   on every poll, is refused as `invalid_parameter` (#821). If 600 still appears,
+   check that the account can read the folder.
 6. **"DSM couldn't list … (DSM error 408), though it's a folder that exists"
    from `list_files`:** DSM refused the listing as missing, but a check right
    after found the folder (it was probably created in between). Retry; if it
