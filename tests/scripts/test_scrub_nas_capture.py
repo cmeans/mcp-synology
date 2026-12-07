@@ -1437,7 +1437,9 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
     # match) takes about 16x. Each size's time is this process's CPU time, the best of three
     # runs taken in turn with the other size's, as `timeit` advises and as the Surveillance
     # Station guard does: one wall-clock sample each under `-n auto` on a shared CI runner
-    # took 10.8x to 14x (#826, #836), most likely because the runner slowed one of them.
+    # took 10.8x to 17.8x (#826, #836), most likely because the runner slowed one of them.
+    # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes the 0.2 s
+    # allowance let a quadratic splice through on Python 3.15 (pre-QA r2 on #838).
     def took(n: int) -> float:
         raw = {"admin:x": _ss("Info", "GetInfo", {"note": "http://h/x?a=1" + make(n)})}
         start = time.process_time()
@@ -1447,8 +1449,8 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
     took(1000)
     small = large = float("inf")
     for _ in range(3):
-        small = min(small, took(10_000))
-        large = min(large, took(40_000))
+        small = min(small, took(20_000))
+        large = min(large, took(80_000))
     assert large < 8 * small + 0.2
 
 
