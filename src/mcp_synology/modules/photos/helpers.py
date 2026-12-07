@@ -17,7 +17,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeVar
 
 import httpx
 
@@ -45,6 +45,46 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+
+
+def why_failed(e: SynologyError | httpx.TransportError) -> str:
+    """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
+    is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
+    only (its text can hold the request's URL)."""
+    if isinstance(e, httpx.TransportError):
+        return f"no answer from DSM ({type(e).__name__})"
+    text = str(e).rstrip(".")
+    return f"DSM error {e.code}: {text}" if e.code is not None else text
+
+
+@dataclass(frozen=True)
+class ReadBackFailed:
+    """Reading an item back after a write DSM accepted failed (#788)."""
+
+    why: str
+
+    def note(self, what: str, check: str) -> str:
+        """``  Reading it back failed (DSM error 117: …), so its details aren't shown:
+        <check>.``"""
+        return f"  Reading {what} back failed ({self.why}), so its details aren't shown: {check}."
+
+
+async def read_back(read: Awaitable[_T]) -> _T | ReadBackFailed:
+    """The one way a Photos tool reads an item back after a write DSM accepted (#788).
+
+    The write is done, so a failed read is no failure of the call: an error would read as the
+    write failing, and a retry would send it again (a second album, #788). The tool reports
+    what it did with ``ReadBackFailed.note``. Any DSM error, a proxy's error or page, and no
+    answer count; anything else (a bug) is raised. Guard:
+    ``tests/modules/photos/test_read_back.py``."""
+    try:
+        return await read
+    except (SynologyError, httpx.TransportError) as e:
+        logger.debug("Reading back after a write failed: %s", type(e).__name__)
+        return ReadBackFailed(why_failed(e))
+
 
 Space = Literal["personal", "shared"]
 SPACES: tuple[Space, ...] = ("personal", "shared")

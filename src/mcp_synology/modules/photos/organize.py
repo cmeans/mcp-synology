@@ -21,6 +21,7 @@ from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
     Photos,
+    ReadBackFailed,
     Ref,
     add_rejected,
     check_folder_path,
@@ -33,6 +34,7 @@ from mcp_synology.modules.photos.helpers import (
     one_ref,
     parse_expires,
     quoted_name,
+    read_back,
     refs,
     rejected_text,
     shown_folder,
@@ -155,12 +157,14 @@ async def tag_photos(
         if found:
             # Resolved now, never cached: 1.9.1 renumbers tags on re-index (spec).
             resolved = await ph.tag_ids(names, param="tags")
+            created: list[str] = []
             if action == "add":
                 for tag, tag_id in resolved.items():
                     if tag_id is None:
                         # Idempotent by name: returns the existing tag's ID (verified).
                         made = await ph.call("Browse.GeneralTag", "create", {"name": tag})
                         resolved[tag] = int(made["tag"]["id"])
+                        created.append(tag)
             tag_ids = [i for i in resolved.values() if i is not None]
             unknown = [t for t, i in resolved.items() if i is None]
             rejected: list[Any] = []
@@ -171,6 +175,14 @@ async def tag_photos(
                 replies = await in_batches(
                     list(found),
                     lambda batch: ph.call("Browse.Item", method, {"id": batch, "tag": tag_ids}),
+                    # A failed add says which tags it had already created (#788): they stay,
+                    # on no item until a retry adds them.
+                    before=(
+                        f"Created the tag(s) {', '.join(quoted_name(t) for t in created)}; "
+                        "they stay, on no item."
+                        if created
+                        else ""
+                    ),
                 )
                 for data in replies:
                     add_rejected(rejected, data.get("error_list") or [])
@@ -397,12 +409,19 @@ async def edit_person(
         pid = int(target["id"])
         if action == "rename":
             await ph.call("Browse.Person", "set", {"id": pid, "name": name})
+            done = f"Renamed person {pid} to {quoted_name(name)}."
         elif action in ("hide", "unhide"):
             await ph.call("Browse.Person", "show", {"id": [pid], "show": action == "unhide"})
+            done = f"Person {pid} is now {'visible' if action == 'unhide' else 'hidden'}."
         else:
             # photo_id is an item of this person; DSM picks that item's face (verified).
             await ph.call("Browse.Person", "set_cover", {"id": pid, "photo_id": item_id})
-        return person_line(await _person_now(ph, pid))
+            done = f"Person {pid}'s cover is now from item {item_id}."
+        now = await read_back(_person_now(ph, pid))
+        if isinstance(now, ReadBackFailed):
+            # Done, though it can't be shown (#788).
+            return "\n".join([done, now.note("the person", "list_photo_collections shows it")])
+        return person_line(now)
     except SynologyError as e:
         synology_error_response(op, e)
 
@@ -457,7 +476,16 @@ async def merge_people(
             {"target_id": keep_id, "merged_id": list(merged), "name": final},
             version=2,
         )
-        now = await _person_now(ph, keep_id)
+        now = await read_back(_person_now(ph, keep_id))
+        if isinstance(now, ReadBackFailed):
+            # Merged, though the result can't be shown (#788); a retry would find the merged
+            # people gone.
+            return "\n".join(
+                [
+                    f"Merged {len(merged):,} people into person {keep_id}.",
+                    now.note("the person", "list_photo_collections shows it"),
+                ]
+            )
         items = now.get("item_count")
         count = f"{int(items):,}" if items is not None else "?"
         return (
@@ -620,9 +648,20 @@ async def photo_request(
         if not fields:
             invalid(op, "nothing to change.", param="action", value=action)
         await ph.call("PhotoRequest", "update", {"passphrase": request, **fields}, personal=True)
-        now = {str(e.get("passphrase")): e for e in await ph.walk("PhotoRequest", personal=True)}
+        listed = await read_back(ph.walk("PhotoRequest", personal=True))
         # The fallback shows this call's own text: escaped as DSM's would be (#604).
         shown = {k: escape_controls(v) if isinstance(v, str) else v for k, v in fields.items()}
-        return _request_block(now.get(str(request), {**existing[str(request)], **shown}))
+        sent = {**existing[str(request)], **shown}
+        if isinstance(listed, ReadBackFailed):
+            # Updated, though it can't be read back (#788): the block is what was sent.
+            return "\n".join(
+                [
+                    _request_block(sent),
+                    f"  Reading the request back failed ({listed.why}), so this shows what "
+                    "was sent: photo_request action=list shows it.",
+                ]
+            )
+        now = {str(e.get("passphrase")): e for e in listed}
+        return _request_block(now.get(str(request), sent))
     except SynologyError as e:
         synology_error_response(op, e)

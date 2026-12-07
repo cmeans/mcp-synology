@@ -970,7 +970,7 @@ class TestUpload:
         )
         install(fake)
         client = make_client()
-        with caplog.at_level("DEBUG", logger="mcp_synology.modules.photos.transfer"):
+        with caplog.at_level("DEBUG", logger="mcp_synology.modules.photos"):
             async with client:
                 out = await upload_photos(
                     client,
@@ -984,7 +984,7 @@ class TestUpload:
             "Couldn't add them to album 4 mcp-spec-album: DSM didn't answer (ReadTimeout). "
             "Check the album with list_photos before adding again."
         ) in out
-        assert "Couldn't read the renamed items' names: ReadTimeout" in caplog.text
+        assert "Reading back after a write failed: ReadTimeout" in caplog.text
 
     @respx.mock
     async def test_time_limit_stops_starting_files_and_lists_the_rest(

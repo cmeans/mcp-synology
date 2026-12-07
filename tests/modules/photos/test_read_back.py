@@ -1,0 +1,318 @@
+"""A Photos write DSM accepted is never reported as failing because reading back failed (#788).
+
+Each tool that reads an item back after a write goes through ``helpers.read_back``. The matrix
+makes every write succeed and the reread fail (a DSM error, and no answer), and checks that
+the reply says what was done, that reading it back failed, and that the write was sent once:
+an error there would read as the write failing, and a retry would repeat it (a second album).
+The structural test finds every read that follows a write in a Photos tool and fails on one
+not passed through ``read_back``.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+import respx
+
+from mcp_synology.modules.photos.albums import photo_album, photo_share_link
+from mcp_synology.modules.photos.organize import edit_person, merge_people, photo_request
+from mcp_synology.modules.photos.tasks import photo_task
+from tests.modules.photos.dsm import PEOPLE, FakePhotos, captured, install, make_client
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+ALBUM = "SYNO.Foto.Browse.Album"
+NORMAL = "SYNO.Foto.Browse.NormalAlbum"
+COND = "SYNO.Foto.Browse.ConditionAlbum"
+ITEM = "SYNO.Foto.Browse.Item"
+SHARE = "SYNO.Foto.Sharing.Passphrase"
+PERSON = "SYNO.Foto.Browse.Person"
+REQ = "SYNO.Foto.PhotoRequest"
+INFO = "SYNO.Foto.BackgroundTask.Info"
+
+
+def _dsm_error(_p: dict[str, Any]) -> dict[str, Any]:
+    return {"success": False, "error": {"code": 117}}
+
+
+def _no_answer(_p: dict[str, Any]) -> httpx.Response:
+    raise httpx.ReadTimeout("slow")
+
+
+FAILURES = {"dsm-error": (_dsm_error, "DSM error 117"), "no-answer": (_no_answer, "ReadTimeout")}
+
+
+def _album(**over: Any) -> dict[str, Any]:
+    album = captured("album-get")["list"][0]
+    album.update(over)
+    return {"list": [album]}
+
+
+def _items(*ids: int) -> dict[str, Any]:
+    return {"list": [{"id": i, "filename": f"f{i}.jpg", "folder_id": 10} for i in ids]}
+
+
+Run = "Callable[[Any], Awaitable[str]]"
+
+
+def _album_case(
+    action: str, write: tuple[str, str], reply: Any, lookup: bool = True, **kwargs: Any
+) -> tuple[Callable[[Callable[..., Any]], FakePhotos], Any, tuple[str, str], str]:
+    """``photo_album`` with the album found first (lookup), then the reread failing."""
+
+    def setup(fail: Callable[..., Any]) -> FakePhotos:
+        fake = FakePhotos()
+        if lookup:
+            fake.on(ALBUM, "get", 1, _album(), fail)
+        else:
+            fake.on(ALBUM, "get", 1, fail)
+            fake.on(ALBUM, "list", 2, {"list": []})
+        fake.on(ITEM, "get", 2, _items(12))
+        fake.on("SYNO.Foto.UserInfo", "me", 1, captured("userinfo-me"))
+        fake.on(COND, "peek_item_count", 2, {"count": 1})
+        fake.on(*write, 2 if write[0] == COND else 1, reply)
+        return fake
+
+    def call(client: Any) -> Awaitable[str]:
+        return photo_album(client, action=action, **kwargs)
+
+    return setup, call, write, "list_photo_collections shows it"
+
+
+CASES: dict[str, tuple[Any, Any, tuple[str, str], str]] = {
+    "album create": _album_case(
+        "create", (NORMAL, "create"), captured("album-create"), lookup=False, name="n", ids=[12]
+    ),
+    "album create_smart": _album_case(
+        "create_smart",
+        (COND, "create"),
+        captured("condalbum-create"),
+        lookup=False,
+        name="n",
+        condition={"keywords": ["sun"]},
+    ),
+    "album rename": _album_case("rename", (ALBUM, "set_name"), {}, album_id=4, name="n"),
+    "album add": _album_case("add", (NORMAL, "add_item"), {"error_list": []}, album_id=4, ids=[12]),
+    "album remove": _album_case(
+        "remove", (NORMAL, "delete_item"), {"error_list": []}, album_id=4, ids=[12]
+    ),
+    "album set_cover": _album_case("set_cover", (ALBUM, "set_cover"), {}, album_id=4, ids=[12]),
+    "album copy": _album_case(
+        "copy", (NORMAL, "copy"), captured("album-copy"), album_id=4, name="n"
+    ),
+    "album set_condition": (
+        lambda fail: (
+            FakePhotos()
+            .on(ALBUM, "get", 1, _album(type="condition"), fail)
+            .on("SYNO.Foto.UserInfo", "me", 1, captured("userinfo-me"))
+            .on(COND, "peek_item_count", 2, {"count": 1})
+            .on(COND, "set_condition", 2, {})
+        ),
+        lambda client: photo_album(
+            client, action="set_condition", album_id=4, condition={"keywords": ["sun"]}
+        ),
+        (COND, "set_condition"),
+        "list_photo_collections shows it",
+    ),
+    "share update": (
+        lambda fail: (
+            FakePhotos()
+            .on(ALBUM, "get", 1, captured("album-get-shared"), fail)
+            .on(SHARE, "update", 1, {})
+        ),
+        lambda client: photo_share_link(client, action="update", album_id=4, public="view"),
+        (SHARE, "update"),
+        "check them in Synology Photos",
+    ),
+    **{
+        f"person {action}": (
+            lambda fail, method=method: (
+                FakePhotos()
+                .on(PERSON, "get", 1, captured("person-get", PEOPLE), fail)
+                .on(PERSON, method, 1, {})
+            ),
+            lambda client, kw=kw: edit_person(client, person_id=12, **kw),
+            (PERSON, method),
+            "list_photo_collections shows it",
+        )
+        for action, method, kw in (
+            ("rename", "set", {"action": "rename", "name": "Jo"}),
+            ("hide", "show", {"action": "hide"}),
+            ("set_cover", "set_cover", {"action": "set_cover", "item_id": 2121}),
+        )
+    },
+    "merge people": (
+        lambda fail: (
+            FakePhotos()
+            .on(PERSON, "list", 1, captured("person-list", PEOPLE))
+            .on(PERSON, "merge", 2, captured("person-merge-missing", PEOPLE))
+            .on(PERSON, "get", 1, fail)
+        ),
+        lambda client: merge_people(
+            client, target_name="person 1", merge_names=["Person 2", "Person 3"]
+        ),
+        (PERSON, "merge"),
+        "list_photo_collections shows it",
+    ),
+    "request update": (
+        lambda fail: (
+            FakePhotos().on(REQ, "list", 1, captured("request-list"), fail).on(REQ, "update", 1, {})
+        ),
+        lambda client: photo_request(client, action="update", request="ZxOc9Ep8q", max_file_mib=10),
+        (REQ, "update"),
+        "photo_request action=list shows it",
+    ),
+    "task clear": (
+        lambda fail: (
+            FakePhotos()
+            .on(INFO, "list_user_task", 1, captured("bg-list-user-task"), fail)
+            .on(INFO, "clear_completed_task", 1, {})
+        ),
+        lambda client: photo_task(client, action="clear"),
+        (INFO, "clear_completed_task"),
+        "photo_task with no handle lists what's left",
+    ),
+}
+
+
+@respx.mock
+@pytest.mark.parametrize("failure", list(FAILURES))
+@pytest.mark.parametrize("case", list(CASES))
+async def test_a_failed_read_back_is_no_error(case: str, failure: str) -> None:
+    setup, call, write, check = CASES[case]
+    fail, why = FAILURES[failure]
+    fake = setup(fail)
+    install(fake)
+    client = make_client()
+    async with client:
+        out = await call(client)  # not an error: the write went through
+    assert "back failed (" in out, out
+    assert why in out, out
+    assert check in out, out
+    fake.one(*write)  # sent once
+
+
+async def _created(fail: Callable[..., Any]) -> tuple[str, FakePhotos]:
+    fake = FakePhotos().on(ALBUM, "get", 1, fail).on(ALBUM, "list", 2, {"list": []})
+    fake.on(ITEM, "get", 2, _items(12)).on(NORMAL, "create", 1, captured("album-create"))
+    install(fake)
+    client = make_client()
+    async with client:
+        out = await photo_album(client, action="create", name="n", ids=[12])
+    return out, fake
+
+
+@respx.mock
+async def test_a_created_album_is_named_with_its_id() -> None:
+    """The issue's case: the album exists, so the reply gives its ID to use, not an error a
+    retry would answer with a second album."""
+    out, fake = await _created(_dsm_error)
+    lines = out.splitlines()
+    assert lines[0] == "Created album n (id 4) with 1 item(s).", out
+    assert lines[-1].startswith("  Reading the album back failed (DSM error 117: "), out
+    fake.one(NORMAL, "create")
+
+
+@respx.mock
+async def test_a_read_back_that_works_shows_the_item() -> None:
+    out, _ = await _created(lambda _p: {"success": True, "data": _album()})
+    assert out.splitlines()[-1].startswith("Album 4: mcp-spec-album · normal"), out
+
+
+@respx.mock
+async def test_an_unexpected_error_in_a_read_back_is_raised() -> None:
+    """Only DSM's and the network's failures are a failed read back; a bug isn't hidden."""
+
+    def broken(_p: dict[str, Any]) -> dict[str, Any]:
+        return {"success": True, "data": {"list": "not a list"}}
+
+    with pytest.raises(Exception) as exc:
+        await _created(broken)
+    assert "back failed" not in str(exc.value)
+
+
+# -- structural guard ---------------------------------------------------------------
+
+ROOT = Path(__file__).parents[3] / "src" / "mcp_synology" / "modules" / "photos"
+# A DSM method that only reads (the client's own read names, core/client.py, plus `peek`).
+_READ = re.compile(r"(get|list|count|peek)\w*\Z|(query|status|me|info)\Z")
+# Reads that follow a write in the file but not when the tool runs: (file, function, the
+# call as written) -> why.
+NOT_AFTER_A_WRITE = {
+    (
+        "albums.py",
+        "_photo_album",
+        "ph.call('Browse.ConditionAlbum', 'peek_item_count', {'condition': cond}, version=2, "
+        "personal=True)",
+    ): "each smart-album branch counts before its own write",
+    (
+        "tasks.py",
+        "photo_task",
+        "ph.call('BackgroundTask.Info', 'list_user_task', personal=True)",
+    ): "the listing branch, which writes nothing",
+}
+
+
+def _method(call: ast.Call) -> str | None:
+    f = call.func
+    if isinstance(f, ast.Attribute) and f.attr == "call" and len(call.args) >= 2:
+        m = call.args[1]
+        if isinstance(m, ast.Constant) and isinstance(m.value, str):
+            return m.value
+    return None
+
+
+def _is_read(call: ast.Call) -> bool:
+    f = call.func
+    if isinstance(f, ast.Attribute) and f.attr == "walk":
+        return True
+    if isinstance(f, ast.Name) and f.id.endswith("_now"):  # _album_now, _person_now
+        return True
+    method = _method(call)
+    return method is not None and bool(_READ.match(method))
+
+
+def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
+    """Every read that follows (by line) a write in a Photos function: (file, function,
+    call, passed to read_back)."""
+    found = []
+    for path in sorted(ROOT.glob("*.py")):
+        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(fn, ast.AsyncFunctionDef):
+                continue
+            nodes = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+            wrapped = {
+                id(a)
+                for n in nodes
+                if isinstance(n.func, ast.Name) and n.func.id == "read_back"
+                for a in n.args
+            }
+            writes = [
+                n.lineno for n in nodes if (m := _method(n)) is not None and not _READ.match(m)
+            ]
+            if not writes:
+                continue
+            for n in nodes:
+                if n.lineno > min(writes) and _is_read(n):
+                    found.append((path.name, fn.name, ast.unparse(n), id(n) in wrapped))
+    return found
+
+
+def test_every_read_after_a_write_goes_through_read_back() -> None:
+    found = _reads_after_writes()
+    assert any(wrapped for *_, wrapped in found)  # the walk sees read_back's reads
+    bare = [
+        (file, fn, call)
+        for file, fn, call, wrapped in found
+        if not wrapped and (file, fn, call) not in NOT_AFTER_A_WRITE
+    ]
+    assert not bare, f"reads after a write not passed through read_back (#788): {bare}"
+    seen = {(file, fn, call) for file, fn, call, _ in found}
+    stale = [key for key in NOT_AFTER_A_WRITE if key not in seen]
+    assert not stale, f"NOT_AFTER_A_WRITE entries that no longer match: {stale}"

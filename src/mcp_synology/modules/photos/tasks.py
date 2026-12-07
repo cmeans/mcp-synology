@@ -41,12 +41,14 @@ from mcp_synology.core.formatting import (
 from mcp_synology.modules.filestation.helpers import describe_transport_error
 from mcp_synology.modules.photos.helpers import (
     Photos,
+    ReadBackFailed,
     Space,
     check_ids,
     check_space,
     invalid,
     not_found,
     one_ref,
+    read_back,
     refs,
     shown_folder,
     space_label,
@@ -541,7 +543,14 @@ async def photo_task(
         if action == "clear":
             before = await ph.call("BackgroundTask.Info", "list_user_task", personal=True)
             await ph.call("BackgroundTask.Info", "clear_completed_task", personal=True)
-            after = await ph.call("BackgroundTask.Info", "list_user_task", personal=True)
+            after = await read_back(ph.call("BackgroundTask.Info", "list_user_task", personal=True))
+            if isinstance(after, ReadBackFailed):
+                # Cleared, though how many can't be counted (#788).
+                return (
+                    "Removed the finished tasks from the list.\n"
+                    f"  Reading the list back failed ({after.why}), so how many isn't known: "
+                    "photo_task with no handle lists what's left."
+                )
             cleared = len(before.get("list", [])) - len(after.get("list", []))
             return f"Removed {max(cleared, 0)} finished task(s) from the list."
         if task_id is None:

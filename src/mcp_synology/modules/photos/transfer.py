@@ -26,10 +26,12 @@ from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
     SETUP_CODES,
     Photos,
+    ReadBackFailed,
     check_space,
     invalid,
     one_ref,
     quoted_name,
+    read_back,
     shown_folder,
     space_label,
 )
@@ -622,18 +624,18 @@ async def upload_photos(
             renamed.append(item_id)
         rows.append((path.name, _ACTIONS.get(action, action), note))
     if renamed:
-        try:
-            data = await ph.call("Browse.Item", "get", {"id": renamed, "additional": []}, version=2)
-            names = {int(i["id"]): str(i.get("filename", "")) for i in data.get("list", [])}
+        # The uploads are done; a failed read loses only the "(as …)" names (#788).
+        named = await read_back(
+            ph.call("Browse.Item", "get", {"id": renamed, "additional": []}, version=2)
+        )
+        if not isinstance(named, ReadBackFailed):
+            names = {int(i["id"]): str(i.get("filename", "")) for i in named.get("list", [])}
             rows = [
                 (name, state, f"{note} (as {_row_name(names[int(note.split()[1])], '(', ')')})")
                 if state == "renamed" and int(note.split()[1]) in names
                 else (name, state, note)
                 for name, state, note in rows
             ]
-        except (SynologyError, httpx.TransportError) as e:
-            # The uploads are done; only the "(as …)" names are missing.
-            logger.debug("Couldn't read the renamed items' names: %s", type(e).__name__)
     # Each local file's name as `shown` writes one, so padding or a tab shows (#691), and
     # quoted when it holds the columns' two spaces (#699).
     rows = [(_row_name(name), state, note) for name, state, note in rows]

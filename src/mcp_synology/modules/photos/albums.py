@@ -20,6 +20,7 @@ from mcp_synology.core.formatting import (
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     Photos,
+    ReadBackFailed,
     Ref,
     check_ids,
     in_reply_quotes,
@@ -29,7 +30,9 @@ from mcp_synology.modules.photos.helpers import (
     parse_date,
     parse_expires,
     quoted_name,
+    read_back,
     refs,
+    why_failed,
     with_quotes_hint,
 )
 
@@ -206,8 +209,7 @@ async def _photo_album(
                 f"Note: another album already has this name (id {others}); use album_id to "
                 "tell them apart."
             )
-        now = await _album_now(ph, int(created["id"]))
-        return "\n".join([*lines, album_line(now)])
+        return _with_album(lines, await read_back(_album_now(ph, int(created["id"]))))
 
     assert album is not None  # photo_album checked it
     target = await ph.album(album)
@@ -289,7 +291,17 @@ async def _photo_album(
         )
         lines.append(f"Album {album_id}'s condition is replaced.")
         lines.append(f"Matches {int(count.get('count', 0)):,} item(s) now.")
-    return "\n".join([*lines, album_line(await _album_now(ph, album_id))])
+    return _with_album(lines, await read_back(_album_now(ph, album_id)))
+
+
+def _with_album(lines: list[str], now: dict[str, Any] | ReadBackFailed) -> str:
+    """The reply after a write: what was done, then the album as it is now, or a note that
+    reading it back failed (#788): the write went through, so it's no error."""
+    if isinstance(now, ReadBackFailed):
+        end = now.note("the album", "list_photo_collections shows it")
+    else:
+        end = album_line(now)
+    return "\n".join([*lines, end])
 
 
 def _rejected(data: dict[str, Any]) -> list[str]:
@@ -594,13 +606,12 @@ async def photo_share_link(
                     if isinstance(e, httpx.TimeoutException)
                     else ErrorCode.UNAVAILABLE
                 ),
-                f"{op} failed: {_why(e)}. Album {album_id} is now shared; {state}.",
+                f"{op} failed: {why_failed(e)}. Album {album_id} is now shared; {state}.",
                 retryable=e.retryable if isinstance(e, SynologyError) else True,
                 suggestion=f"{first}, or stop sharing it with action=stop. {own or ''}".strip(),
             )
-        try:
-            now = await _album_now(ph, album_id)
-        except (SynologyError, httpx.TransportError) as e:
+        now = await read_back(_album_now(ph, album_id))
+        if isinstance(now, ReadBackFailed):
             # Everything asked for went through; only reading the album back failed. An error
             # here would read as the share failing, and a retry would send it all again
             # (#645 pre-QA). Not "failed" for the call: it's the read-back that did.
@@ -612,7 +623,7 @@ async def photo_share_link(
             else:
                 done, check = "", " in Synology Photos"
             reply = [
-                f"Album {album_id} is shared{done}; reading it back failed ({_why(e)}), so "
+                f"Album {album_id} is shared{done}; reading it back failed ({now.why}), so "
                 f"its settings aren't shown: check them{check}."
             ]
             link = data.get("sharing_link") if action == "share" else None
@@ -640,16 +651,6 @@ async def photo_share_link(
         return "\n".join(lines)
     except SynologyError as e:
         synology_error_response(op, e)
-
-
-def _why(e: SynologyError | httpx.TransportError) -> str:
-    """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
-    is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
-    only (its text can hold the request's URL)."""
-    if isinstance(e, httpx.TransportError):
-        return f"no answer from DSM ({type(e).__name__})"
-    text = str(e).rstrip(".")
-    return f"DSM error {e.code}: {text}" if e.code is not None else text
 
 
 def _unsure(e: SynologyError | httpx.TransportError) -> bool:
