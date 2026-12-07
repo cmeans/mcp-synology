@@ -671,10 +671,10 @@ Otherwise:
 
 1. Check NAS health first: call `get_resource_usage` to confirm CPU and RAM
    are not pinned. If they are, fix that before retrying.
-2. For search: narrow the path to a single share rather than the root, use a
-   more specific keyword. (Before 0.6.0, mcp-synology sent search task IDs
-   unquoted, so DSM lost most tasks and never cleaned them up, which looked
-   like an exhausted search service; see #121.)
+2. For search: narrow the path to a subfolder, use a more specific keyword.
+   (Before 0.6.0, mcp-synology sent search task IDs unquoted, so DSM lost most
+   tasks and never cleaned them up, which looked like an exhausted search
+   service; see #121.)
 3. For copy, move, delete and restore: a long operation isn't an error, and
    neither is a NAS that stops answering during the wait; both are handed off
    (see above). Call `file_task` with the handle, or with no handle, to see
@@ -838,8 +838,9 @@ Fix:
    DSM (with the default `filetype=all`), whatever the folder's permissions.
    It now sends `pattern="*"` in that case and lists everything (#306). A folder
    the account can't read is refused before the search starts, as
-   `permission_denied` (#703). If 600 still appears, check that the account can
-   read the folder.
+   `permission_denied` (#703), and a path with no shared folder (`/`), which DSM
+   answers with 600 on every poll, never reaches DSM (#821). If 600 still appears,
+   check that the account can read the folder.
 6. **"DSM couldn't list … (DSM error 408), though it's a folder that exists"
    from `list_files`:** DSM refused the listing as missing, but a check right
    after found the folder (it was probably created in between). Retry; if it
