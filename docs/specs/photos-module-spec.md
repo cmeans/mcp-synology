@@ -141,6 +141,10 @@ So the ID check below catches this case too, before anything is sent: an item th
 
 So every tool that takes IDs **checks them first** (one `get` or `list` call) and sends the write only for the IDs that exist. The reply lists the others on a "Not found" line; when none exist, nothing is sent. The two `set_cover` actions refuse an unknown ID outright with `not_found`. `error_list` in a reply lists IDs DSM did reject (seen for `add_tag` on an item still being indexed); those are reported per item.
 
+### Reading back after a write (#788)
+
+Tools that show an item as it is after a write (`photo_album`'s actions, `photo_share_link`, `edit_person`, `merge_people`, `photo_request` update, `photo_task` clear, and `upload_photos`' renamed names) read it again once DSM has accepted the write. That read goes through `helpers.read_back`: when it fails (a DSM error, a proxy's error or page, or no answer), the reply still says what was done and adds a line saying reading it back failed and where to check, never an error. An error there would read as the write failing, and a retry would send it again (`photo_album create` made a second album). `tests/modules/photos/test_read_back.py` fails on a read after a write that doesn't go through it. When `tag_photos` add fails after creating tags, the error names the tags it created: they stay, on no item.
+
 ### Missing features (by API, not by choice)
 
 Checked against both web clients and by calling the methods (103 = no such method):
