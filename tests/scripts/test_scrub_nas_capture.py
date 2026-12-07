@@ -1431,16 +1431,32 @@ def test_problem_lines_never_print_a_license_key_or_device_token(sc: ModuleType)
     assert not [p for p in problems if "SECRET-LIC" in p or "Tok3nSecret" in p]
 
 
-@pytest.mark.parametrize("make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n])
+@pytest.mark.parametrize(
+    "make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n], ids=["pwd", "ip"]
+)
 def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: Any) -> None:
+    # 4x the matches take about 4x the time; a quadratic splice (one string rebuilt per
+    # match) takes about 16x. Each size's time is this process's CPU time, the best of three
+    # runs taken in turn with the other size's, as `timeit` advises and as the Surveillance
+    # Station guard does: one wall-clock sample each under `-n auto` on a shared CI runner
+    # took 10.8x to 17.8x (#826, #836), most likely because the runner slowed one of them.
+    # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes the 0.2 s
+    # allowance let a quadratic splice through on Python 3.15 (pre-QA r2 on #838).
     def took(n: int) -> float:
         raw = {"admin:x": _ss("Info", "GetInfo", {"note": "http://h/x?a=1" + make(n)})}
-        start = time.perf_counter()
+        start = time.process_time()
         sc.scrub(raw)
-        return time.perf_counter() - start
+        return time.process_time() - start
 
     took(1000)
-    assert took(40_000) < 8 * took(10_000) + 0.2
+    small = large = float("inf")
+    for _ in range(3):
+        small = min(small, took(20_000))
+        large = min(large, took(80_000))
+    assert large < 8 * small + 0.2, (
+        f"80,000 took {large:.3f} s, 20,000 {small:.3f} s: {large / small:.1f}x"
+        " (CPU time, best of 3)"
+    )
 
 
 def test_the_locator_never_prints_a_label_parameter_or_a_secret_key(sc: ModuleType) -> None:
