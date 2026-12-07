@@ -395,6 +395,10 @@ def person_line(person: dict[str, Any]) -> str:
     )
 
 
+# A hidden person is listed only with include_hidden (QA r1 on #831).
+_PERSON_CHECK = "list_photo_collections type=person include_hidden=true shows it"
+
+
 async def _person_now(ph: Photos, person_id: int) -> dict[str, Any]:
     data = await ph.call("Browse.Person", "get", {"id": [person_id], "additional": ["thumbnail"]})
     listed = data.get("list", [])
@@ -445,7 +449,7 @@ async def edit_person(
         now = await read_back(_person_now(ph, pid))
         if isinstance(now, ReadBackFailed):
             # Done, though it can't be shown (#788).
-            return "\n".join([done, now.note("the person", "list_photo_collections shows it")])
+            return "\n".join([done, now.note("the person", _PERSON_CHECK)])
         return person_line(now)
     except SynologyError as e:
         synology_error_response(op, e)
@@ -509,7 +513,7 @@ async def merge_people(
                 [
                     f"Merged {len(merged):,} people into person {keep_id}"
                     + (f", named {quoted_name(name)}." if name is not None else "."),
-                    now.note("the person", "list_photo_collections shows it"),
+                    now.note("the person", _PERSON_CHECK),
                 ]
             )
         items = now.get("item_count")

@@ -155,11 +155,12 @@ CASES: dict[str, tuple[Any, Any, tuple[str, str], str]] = {
             ),
             lambda client, kw=kw: edit_person(client, person_id=12, **kw),
             (PERSON, method),
-            "list_photo_collections shows it",
+            "list_photo_collections type=person include_hidden=true shows it",
         )
         for action, method, kw in (
             ("rename", "set", {"action": "rename", "name": "Jo"}),
             ("hide", "show", {"action": "hide"}),
+            ("unhide", "show", {"action": "unhide"}),
             ("set_cover", "set_cover", {"action": "set_cover", "item_id": 2121}),
         )
     },
@@ -174,7 +175,7 @@ CASES: dict[str, tuple[Any, Any, tuple[str, str], str]] = {
             client, target_name="person 1", merge_names=["Person 2", "Person 3"]
         ),
         (PERSON, "merge"),
-        "list_photo_collections shows it",
+        "list_photo_collections type=person include_hidden=true shows it",
     ),
     "request update": (
         lambda fail: (
@@ -197,21 +198,54 @@ CASES: dict[str, tuple[Any, Any, tuple[str, str], str]] = {
 }
 
 
+# Each case's first line: what was done, which is #788's point (QA r1 on #831).
+DONE = {
+    "album create": "Created album n (id 4) with 1 item(s).",
+    "album create_smart": "Created smart album n (id 7).",
+    "album rename": "Renamed album 4 to n.",
+    "album add": "Added 1 item(s) to album 4.",
+    "album remove": "Removed 1 item(s) from album 4.",
+    "album set_cover": "Album 4's cover is now item 12.",
+    "album copy": "Copied album 4 to n",
+    "album set_condition": "Album 4's condition is replaced.",
+    "share update": "Album 4 is shared with the requested settings;",
+    "person rename": "Renamed person 12 to Jo.",
+    "person hide": "Person 12 is now hidden.",
+    "person unhide": "Person 12 is now visible.",
+    "person set_cover": "Person 12's cover is now from item 2121.",
+    "merge people": "Merged 2 people into person 12.",
+    "request update": "Photo request mcp spec → /mcp-spec-capture",
+    "task clear": "Removed the finished tasks from the list.",
+}
+
+
+def test_every_case_names_what_was_done() -> None:
+    assert set(DONE) == set(CASES)
+
+
 @respx.mock
 @pytest.mark.parametrize("failure", list(FAILURES))
 @pytest.mark.parametrize("case", list(CASES))
-async def test_a_failed_read_back_is_no_error(case: str, failure: str) -> None:
+async def test_a_failed_read_back_is_no_error(
+    case: str, failure: str, caplog: pytest.LogCaptureFixture
+) -> None:
     setup, call, write, check = CASES[case]
     fail, why = FAILURES[failure]
     fake = setup(fail)
     install(fake)
     client = make_client()
-    async with client:
-        out = await call(client)  # not an error: the write went through
+    with caplog.at_level("WARNING", logger="mcp_synology.modules.photos.helpers"):
+        async with client:
+            out = await call(client)  # not an error: the write went through
+    assert out.splitlines()[0].startswith(DONE[case]), out
     assert "back failed (" in out, out
     assert why in out, out
     assert check in out, out
     fake.one(*write)  # sent once
+    assert any(
+        r.levelname == "WARNING" and "Reading back after a write DSM accepted failed" in r.message
+        for r in caplog.records
+    ), caplog.text
 
 
 async def _created(fail: Callable[..., Any]) -> tuple[str, FakePhotos]:
