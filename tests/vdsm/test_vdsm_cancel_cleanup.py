@@ -184,9 +184,16 @@ async def test_canceled_search_is_stopped_and_cleaned(
     # A cleaned task is gone: DSM answers a bare {"finished": true}, an empty, finished,
     # total-0 list for a record it kept (#829), or on a slow CI runner error 600 (#820, see
     # `_gone`). A task left uncleaned lists what it found (`ready` saw it list files before
-    # the cancel), so the files check comes first.
+    # the cancel), so the files check comes first. DSM 7.2.2 can still list them for a
+    # moment after it has accepted the clean (#829: 1 of 20 local runs right after the
+    # clean, gone 0.5 s later), so the task is read again for up to 10 s; a task stopped
+    # and not cleaned kept its files for all 75 s watched (2 of 2).
     reply = await _search_list(client, seen[0])
-    assert not reply.get("files"), f"the task wasn't cleaned: {reply}"
+    with anyio.move_on_after(10):
+        while reply.get("files"):
+            await anyio.sleep(0.5)
+            reply = await _search_list(client, seen[0])
+    assert not reply.get("files"), f"the task wasn't cleaned within 10 s: {reply}"
     assert _gone(reply), reply
 
 
