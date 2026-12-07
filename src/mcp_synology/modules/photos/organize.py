@@ -507,7 +507,8 @@ async def merge_people(
             # people gone.
             return "\n".join(
                 [
-                    f"Merged {len(merged):,} people into person {keep_id}.",
+                    f"Merged {len(merged):,} people into person {keep_id}"
+                    + (f", named {quoted_name(name)}." if name is not None else "."),
                     now.note("the person", "list_photo_collections shows it"),
                 ]
             )

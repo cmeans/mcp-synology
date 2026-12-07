@@ -51,7 +51,20 @@ def _no_answer(_p: dict[str, Any]) -> httpx.Response:
     raise httpx.ReadTimeout("slow")
 
 
-FAILURES = {"dsm-error": (_dsm_error, "DSM error 117"), "no-answer": (_no_answer, "ReadTimeout")}
+def _proxy(_p: dict[str, Any]) -> httpx.Response:
+    return httpx.Response(502, text="Bad gateway")
+
+
+def _refused(_p: dict[str, Any]) -> httpx.Response:
+    raise httpx.ConnectError("refused")
+
+
+FAILURES = {
+    "dsm-error": (_dsm_error, "DSM error 117"),
+    "no-answer": (_no_answer, "no answer from DSM (ReadTimeout)"),
+    "proxy-502": (_proxy, "502"),
+    "no-connection": (_refused, "couldn't reach DSM (ConnectError)"),
+}
 
 
 def _album(**over: Any) -> dict[str, Any]:
@@ -392,3 +405,20 @@ async def test_a_moved_request_doesnt_repeat_the_old_folder_warning() -> None:
         )
     assert "no longer exists" not in out, out
     assert "Reading the request back failed" in out, out
+
+
+@respx.mock
+@pytest.mark.parametrize("name", [None, "Jo"])
+async def test_a_merge_whose_read_back_fails_names_what_was_set(name: str | None) -> None:
+    fake = FakePhotos().on(PERSON, "list", 1, captured("person-list", PEOPLE))
+    fake.on(PERSON, "merge", 2, captured("person-merge-missing", PEOPLE))
+    fake.on(PERSON, "get", 1, _dsm_error)
+    install(fake)
+    client = make_client()
+    async with client:
+        out = await merge_people(
+            client, target_name="person 1", merge_names=["Person 2", "Person 3"], name=name
+        )
+    first = out.splitlines()[0]
+    want = "into person 12, named Jo." if name else "into person 12."
+    assert first.endswith(want), out

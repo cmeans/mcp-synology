@@ -53,6 +53,9 @@ def why_failed(e: SynologyError | httpx.TransportError) -> str:
     """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
     is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
     only (its text can hold the request's URL)."""
+    if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
+        # Nothing was sent: as in_batches words it.
+        return f"couldn't reach DSM ({type(e).__name__})"
     if isinstance(e, httpx.TransportError):
         return f"no answer from DSM ({type(e).__name__})"
     text = str(e).rstrip(".")

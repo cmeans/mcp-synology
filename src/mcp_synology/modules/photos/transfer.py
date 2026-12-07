@@ -623,12 +623,18 @@ async def upload_photos(
         elif action == "rename":
             renamed.append(item_id)
         rows.append((path.name, _ACTIONS.get(action, action), note))
+    names_failed = ""
     if renamed:
         # The uploads are done; a failed read loses only the "(as …)" names (#788).
         named = await read_back(
             ph.call("Browse.Item", "get", {"id": renamed, "additional": []}, version=2)
         )
-        if not isinstance(named, ReadBackFailed):
+        if isinstance(named, ReadBackFailed):
+            names_failed = (
+                f"  Reading the renamed items back failed ({named.why}), so their new names "
+                "aren't shown: list_photos shows them."
+            )
+        else:
             names = {int(i["id"]): str(i.get("filename", "")) for i in named.get("list", [])}
             rows = [
                 (name, state, f"{note} (as {_row_name(names[int(note.split()[1])], '(', ')')})")
@@ -648,6 +654,8 @@ async def upload_photos(
     target_shown = shown_folder(target.get("name"))
     lines = [f"{head} to {target_shown} ({space_label(sp)})"]
     lines += [f"  {label:<{width}}  {state:<8} {note}" for label, state, note in rows]
+    if names_failed:
+        lines.append(names_failed)
     if target_album is not None and uploaded:
         # The album's ID, then its name: `photo_album` writes `to album 9`, so a name alone
         # (`to album 2024`) read as an ID (QA r7 on #709).
