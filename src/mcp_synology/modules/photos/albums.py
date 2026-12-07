@@ -100,6 +100,14 @@ def _shared(album: dict[str, Any]) -> str:
     return f"shared ({privacy})"
 
 
+def _is_shared(album: dict[str, Any]) -> bool:
+    """Whether the album is shared in any way, as ``_shared`` reads it: the ``shared`` flag,
+    which DSM sets for a link with public access, with invited members only, or with neither,
+    and clears on a stop (vdsm DSM 7.1 and 7.4.1, #800), or public access, or members, so an
+    album that shows as shared anywhere is never left shared by a stop."""
+    return _shared(album) != "not shared"
+
+
 def album_line(album: dict[str, Any]) -> str:
     """``Album 9: Trip 2024 · normal · 2 item(s) · 2024-07-04 – 2024-07-06 · not shared``."""
     return (
@@ -507,6 +515,11 @@ async def photo_share_link(
         info = (target.get("additional") or {}).get("sharing_info") or {}
         lines: list[str] = []
         if action == "stop":
+            if not _is_shared(target):
+                # #800: DSM answers set_shared enabled=false with success on an album that
+                # isn't shared, and gives it a passphrase it didn't have (vdsm DSM 7.1, 7.4.1), so
+                # nothing is sent: the reply used to say it stopped a share that never existed.
+                return f"Album {album_id} isn't shared; nothing changed."
             await ph.call(
                 "Sharing.Passphrase",
                 "set_shared",

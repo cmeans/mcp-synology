@@ -498,6 +498,11 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             made.append(smart)
             assert "Matches 3 item(s) now." in out
 
+            # #800: DSM answers a stop on an album that was never shared with success (and
+            # gives it a passphrase), so the tool checks first and sends nothing.
+            out = await photo_share_link(photos, action="stop", album_name=name)
+            assert out.endswith("isn't shared; nothing changed."), out
+
             out = await photo_share_link(
                 photos,
                 action="share",
@@ -533,7 +538,9 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             assert link in again and "Public:    none" in again
             # #645: an unknown member is refused before anything changes; it used to be
             # looked up after set_shared, leaving the album shared.
-            await photo_share_link(photos, action="stop", album_name=name)
+            # A link with no public access and no members is shared by the flag alone (#800).
+            out = await photo_share_link(photos, action="stop", album_name=name)
+            assert "no longer shared" in out, out
             with pytest.raises(ToolError) as exc:
                 await photo_share_link(
                     photos, action="share", album_name=name, members=[{"name": "mcp-no-645"}]
@@ -542,6 +549,18 @@ async def test_albums_and_share_links(photos: DsmClient) -> None:
             with pytest.raises(ToolError) as exc:  # still not shared
                 await photo_share_link(photos, action="update", album_name=name, public="view")
             assert "action=share first" in _error(exc)["suggestion"], _error(exc)
+            # #800: a link with invited members only counts as shared and is stopped; a
+            # second stop finds nothing to stop.
+            await photo_share_link(
+                photos,
+                action="share",
+                album_name=name,
+                members=[{"name": "administrators", "type": "group", "role": "view"}],
+            )
+            out = await photo_share_link(photos, action="stop", album_name=name)
+            assert "no longer shared" in out, out
+            out = await photo_share_link(photos, action="stop", album_name=name)
+            assert out.endswith("isn't shared; nothing changed."), out
         finally:
             out = await delete_photo_albums(photos, album_names=made)
             assert f"Deleted {len(made)} album(s)" in out

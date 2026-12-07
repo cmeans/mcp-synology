@@ -2774,7 +2774,9 @@ class TestInstructionComments:
 # +5,547 by the Surveillance Station module (#238): its 8 READ tools, the SURVEILLANCE STATION
 # section and get_camera_image's LOCAL PATHS line.
 # +8 by #810: get_surveillance_info's description says "privilege profile".
-PAYLOAD_BUDGET_CHARS = 69_391
+# +37 by #800: photo_share_link's description says a stop on an album that isn't shared
+# changes nothing.
+PAYLOAD_BUDGET_CHARS = 69_428
 
 
 class TestPayloadBudget:

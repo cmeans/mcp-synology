@@ -643,6 +643,45 @@ class TestShareLink:
         assert "no longer shared" in out
 
     @respx.mock
+    async def test_stop_on_an_album_never_shared_changes_nothing(self) -> None:
+        """#800: DSM answers set_shared enabled=false with success on an album that isn't
+        shared, so the reply said it stopped a share that never existed."""
+        fake = FakePhotos().on(ALBUM, "get", 1, _album())
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await photo_share_link(client, action="stop", album_id=4)
+        assert not fake.of(SHARE)
+        assert out == "Album 4 isn't shared; nothing changed.", out
+
+    @pytest.mark.parametrize(
+        "sharing",
+        [
+            {"privacy_type": "public-view"},
+            {"permission": [{"id": 101, "name": "administrators", "role": "view"}]},
+            {"shared": True},
+        ],
+        ids=["public-access", "members", "private-link"],
+    )
+    @respx.mock
+    async def test_stop_trusts_any_sign_of_sharing(self, sharing: dict[str, Any]) -> None:
+        """An album with public access or members is stopped even if its ``shared`` flag is
+        off, and a link with neither by the flag alone: a stop is never skipped on an album
+        that shows as shared anywhere (#800)."""
+        sharing = dict(sharing)
+        album = _album(shared=sharing.pop("shared", False))
+        info = album["list"][0].setdefault("additional", {}).setdefault("sharing_info", {})
+        info.update(sharing)
+        fake = FakePhotos().on(ALBUM, "get", 1, album)
+        fake.on(SHARE, "set_shared", 1, captured("share-stop"))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await photo_share_link(client, action="stop", album_id=4)
+        assert fake.one(SHARE, "set_shared").params["enabled"] is False
+        assert "no longer shared" in out
+
+    @respx.mock
     async def test_unknown_member(self) -> None:
         fake = FakePhotos().on(ALBUM, "get", 1, captured("album-get-shared"))
         fake.on("SYNO.Foto.Sharing.Misc", "list_user_group", 1, captured("share-list-user-group"))
