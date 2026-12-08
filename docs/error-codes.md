@@ -697,7 +697,16 @@ Common causes:
   After a stop that went through, the message ends "The stop was requested; its
   status couldn't be read."; for the stop request itself, "The stop may or may
   not have taken effect.", or "Nothing was stopped." when the connection
-  couldn't be opened ("DSM couldn't be reached for the stop request").
+  couldn't be opened ("DSM couldn't be reached for the stop request"), or when
+  DSM refused the stop with an expired session and logging in again took too
+  long or failed ("(ConnectTimeout: logging in again took over N s)", "(ConnectError:
+  logging in again failed (<cause>))"). `photo_task` ends about 45 s after it starts
+  (#638), so a request it cut off says "(ReadTimeout: no answer within N s)".
+- `photo_task` `action="clear"` names the request that got no answer: "Photo task
+  failed: DSM didn't answer the clear request (…). The finished tasks may or may not
+  have been removed." (clearing again does no harm), or "… couldn't be reached for
+  the list request (…). Nothing was removed." A first list DSM is slow to answer
+  doesn't stop the clear: the reply then says how many were removed isn't known.
 
 Fix:
 
@@ -805,8 +814,10 @@ the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused
 `photo_task` reports either case as "Photo task failed for `photos:<id>`: …",
 ending "The stop was requested; its status couldn't be read." after a stop that
 went through, or "The stop may or may not have taken effect." when the stop
-request itself failed. A Photos copy, move or delete that's waiting hands the
-task off instead, saying what the NAS answered.
+request itself failed; `photo_task` `action="clear"` says "Photo task failed: the
+clear request got no usable answer (…)", then whether anything was removed. A
+Photos copy, move or delete that's waiting hands the task off instead, saying what
+the NAS answered.
 
 Synology Photos also reports two setup problems this way: DSM code **602** (the
 account has no personal space because the user home service is off; an administrator

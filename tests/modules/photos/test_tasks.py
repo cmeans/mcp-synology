@@ -13,7 +13,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.errors import DsmHttpError
+from mcp_synology.core.errors import AuthenticationError, DsmHttpError
 from mcp_synology.modules.photos import tasks
 from mcp_synology.modules.photos.tasks import (
     copy_or_move,
@@ -1252,6 +1252,86 @@ class TestPhotoTaskDeadline:
                 await photo_task(client, handle=handle, action=action)
         assert time.monotonic() - started < 0.95
         assert message in _error(exc)["message"], _error(exc)["message"]
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            httpx.ReadTimeout("login read timed out"),
+            httpx.ReadError("reset"),
+            DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502),
+        ],
+        ids=["read-timeout", "read-error", "proxy-502"],
+    )
+    @pytest.mark.parametrize(
+        ("action", "refused", "done"),
+        [
+            ("stop", "abort_task", "Nothing was stopped."),
+            ("clear", "clear_completed_task", "Nothing was removed."),
+        ],
+    )
+    async def test_a_relogin_that_fails_did_nothing(
+        self, action: str, refused: str, done: str, failure: Exception
+    ) -> None:
+        """Pre-QA r6 on #638: at the default timeout httpx's own read timeout usually ends a hung
+        login before the clock does; the request DSM refused (119) was still never carried out,
+        as file_task (#847) and Surveillance Station say."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.error(INFO, refused, 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_login)
+        handle = "photos:5" if action == "stop" else None
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle=handle, action=action)
+        message = _error(exc)["message"]
+        assert f"(ConnectError: logging in again failed ({type(failure).__name__}))" in message, (
+            message
+        )
+        assert message.endswith(done), message
+
+    @respx.mock
+    async def test_a_login_dsm_refuses_stays_its_own_error(self) -> None:
+        """Credentials DSM refused aren't a request never sent: the login's own error."""
+        fake = FakePhotos().error(INFO, "abort_task", 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def refused_login() -> None:
+            raise AuthenticationError("wrong password", code=400)
+
+        client.set_re_auth_callback(refused_login)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle="photos:5", action="stop")
+        assert "logging in again" not in _error(exc)["message"], _error(exc)["message"]
+
+    @respx.mock
+    async def test_a_first_list_whose_relogin_is_slow_still_clears(self) -> None:
+        """Pre-QA r6: a slow re-login on the counting list is slow, not unreachable."""
+        fake = FakePhotos().error(INFO, "list_user_task", 1, 119)
+        fake.on(INFO, "clear_completed_task", 1, {})
+        sent = self._install(fake, {})
+        client = make_client()
+        logins = 0
+
+        async def slow_first_login() -> None:
+            nonlocal logins
+            logins += 1
+            if logins == 1:
+                await asyncio.sleep(30)
+            client.sid = "fresh"
+
+        client.set_re_auth_callback(slow_first_login)
+        async with client:
+            out = await photo_task(client, action="clear")
+        assert out.startswith("Removed the finished tasks from the list.\n  DSM was too slow"), out
+        assert "clear_completed_task" in sent, sent
 
     @respx.mock
     async def test_a_stop_with_a_stalled_folder_lookup_shows_its_id(self) -> None:

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import anyio
 import httpx
 
-from mcp_synology.core.deadline import CallDeadline
+from mcp_synology.core.deadline import CallDeadline, during_relogin
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
@@ -542,9 +542,9 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
 
 
 # A stop's abort_task and a clear's clear request wait at most the default connection.timeout
-# (30 s), so a NAS that answers within it gets the same reply as before #638; the request after
-# them gets what's left of the call. (A larger configured timeout no longer applies to
-# photo_task: the call ends by CALL_DEADLINE.)
+# (30 s), so a NAS that answers within it gets that request's reply as before #638; the
+# request after them gets what's left of the call. (A larger configured timeout no longer
+# applies to photo_task: the call ends by CALL_DEADLINE.)
 REQUEST_CAP = 30.0
 # The clock's cut-off waits this much past REQUEST_CAP, so at the default timeout httpx's own
 # timeouts fire first and a connection that couldn't be opened is still told apart from a
@@ -599,9 +599,10 @@ async def _clear(ph: Photos, call: CallDeadline) -> str:
             ph.call("BackgroundTask.Info", "list_user_task", personal=True), COUNT_WAIT
         )
     except httpx.TimeoutException as e:
-        if _never_sent(e):
+        # Slow, a re-login that was slow included (pre-QA r6): clear without a count.
+        if _never_sent(e) and not (isinstance(e, httpx.ConnectTimeout) and during_relogin(e)):
             _clear_failed(e, "list", " Nothing was removed.")
-        before = None  # Slow: clear without a count.
+        before = None
     except _NO_ANSWER as e:
         _clear_failed(e, "list", " Nothing was removed.")
     try:

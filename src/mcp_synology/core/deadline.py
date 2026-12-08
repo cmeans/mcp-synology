@@ -22,11 +22,27 @@ import anyio
 import httpx
 
 from mcp_synology.core.client import trace_calls
+from mcp_synology.core.errors import DsmHttpError, DsmReplyError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
 T = TypeVar("T")
+
+_RELOGIN_ATTR = "mcp_synology_relogin"
+
+
+def during_relogin(exc: BaseException) -> bool:
+    """Whether ``CallDeadline.cut`` raised ``exc`` for a re-login that was cut off or failed:
+    DSM refused the request with an expired session, so it wasn't carried out (pre-QA r5 and
+    r6 on #638)."""
+    return bool(getattr(exc, _RELOGIN_ATTR, False))
+
+
+def _relogin_error(exc: httpx.TransportError) -> httpx.TransportError:
+    setattr(exc, _RELOGIN_ATTR, True)
+    return exc
+
 
 # A call ends by this many seconds from its start, under the 60 s limit with time to spare
 # for the reply and the client's own overhead (#630).
@@ -67,14 +83,28 @@ class CallDeadline:
         request with an expired session (``trace_calls``), the request wasn't carried out and
         hasn't been sent again, so it raises ``httpx.ConnectTimeout``: the caller's "couldn't be
         reached" handling applies, nothing done (pre-QA r5 on #638, as Surveillance Station's
-        ``_bounded`` tells them apart).
+        ``_bounded`` tells them apart). A re-login that fails with no answer, a dropped
+        connection, a proxy's error or a page that isn't DSM's raises ``httpx.ConnectError`` the
+        same way (pre-QA r6: at the default timeout httpx's own read timeout usually ends a hung
+        login before the clock does); a login DSM refuses (``AuthenticationError``) and any
+        other error stay as they were raised. ``during_relogin`` tells both apart.
         """
         left = self.left()
         limit = max(MIN_READ, left if cap is None else min(cap, left))
-        with trace_calls() as trace, anyio.move_on_after(limit):
-            return await awaitable
-        if trace.relogin:
-            raise httpx.ConnectTimeout(f"logging in again took over {limit:.0f} s")
+        with trace_calls() as trace:
+            try:
+                with anyio.move_on_after(limit):
+                    return await awaitable
+            except (httpx.TransportError, DsmHttpError, DsmReplyError) as e:
+                if trace.relogin:
+                    raise _relogin_error(
+                        httpx.ConnectError(f"logging in again failed ({type(e).__name__})")
+                    ) from e
+                raise
+            if trace.relogin:
+                raise _relogin_error(
+                    httpx.ConnectTimeout(f"logging in again took over {limit:.0f} s")
+                )
         raise httpx.ReadTimeout(f"no answer within {limit:.0f} s")
 
     async def within(self, awaitable: Awaitable[T]) -> T:
