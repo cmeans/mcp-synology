@@ -677,8 +677,12 @@ Common causes:
   stop DSM refused, a status read with no answer says it wasn't accepted; for the
   stop, that it may or may not have taken effect, or, when the connection couldn't be
   opened ("DSM couldn't be reached for the stop request"), that nothing was stopped. A
-  stop whose effect isn't known is noted on the task's record (#657), when the server holds
-  one and a status read hasn't shown a proxy answering instead of DSM (#643). A stop DSM got but didn't
+  stop whose effect isn't known is noted on the task's record (#657), except for a handle
+  the server has no record of when no status read showed its task, and a stop after a status
+  read got a 500, 502, 503 or 504 that then got an HTTP error, a page or no answer itself (the
+  same proxy, most likely, #643). A stop whose request met an expired session and whose
+  re-login failed says "logging in again failed" and that nothing was stopped, with nothing
+  noted (#847). A stop DSM got but didn't
   answer within 15 s isn't an error (#630): DSM 7.1 sometimes answers a `stop`
   only after about 60 s, although the stop takes effect at once, so the task's
   status decides the reply: stopped when the task is gone (on three reads; one with no
@@ -783,8 +787,8 @@ saved.", retryable); a small body of a type DSM doesn't send files as is checked
 error envelope, and an envelope there is that DSM error. In each case the local
 file that was there is kept as it was (#642).
 `file_task` reports either case as "Check task failed for `<handle>`: …", or for
-a stop "Stop task failed for `<handle>`: … Nothing was stopped." (a stop's status read got a
-HTTP error other than 500, 502, 503 or 504, or a page that isn't DSM's; those four there send the stop anyway, and the reply says whether
+a stop "Stop task failed for `<handle>`: … Nothing was stopped." (a stop's status read got an
+HTTP error other than 500, 502, 503 or 504, or a page that isn't DSM's; those four send the stop anyway, and the reply says whether
 it stopped isn't known, #643), "… The stop wasn't accepted." (the status read after a stop DSM
 refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
