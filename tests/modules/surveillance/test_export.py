@@ -1026,7 +1026,7 @@ class TestPreQaRound3:
     async def test_too_long_names_what_was_given(
         self, tmp_path: Path, given: dict[str, int], param: str
     ) -> None:
-        """Live run, 2026-12-08: a recording ID alone was refused under end."""
+        """Live run, 2026-12-07: a recording ID alone was refused under end."""
         error, _ = await run_error(
             download_recording,
             setup=recordings(row(20)),

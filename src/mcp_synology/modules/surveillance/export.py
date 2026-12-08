@@ -157,7 +157,7 @@ def _check_stretch(
 ) -> None:
     """The range checks (spec, step 2): ``end`` after ``start``, and no longer than the
     limit, with ``fits`` the range the refusal suggests; ``param`` is the argument a
-    too-long refusal names (one the caller gave: live run, 2026-12-08)."""
+    too-long refusal names (one the caller gave: live run, 2026-12-07)."""
     if end <= start:
         # DSM answers 401 for a reversed range (verified).
         _refuse("end must be after start.", param="end")
