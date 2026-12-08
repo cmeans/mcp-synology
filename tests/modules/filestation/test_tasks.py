@@ -3098,6 +3098,32 @@ class TestFileTask:
         ), text
 
     @respx.mock
+    async def test_a_proxys_5xx_on_both_status_and_stop_isnt_noted(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Pre-QA r3: a proxy answering 503 to everything most likely kept the stop from DSM
+        too, so the stop isn't noted and a later status call doesn't hold off another one."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        page = httpx.Response(503, text="<html>maintenance</html>")
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": page, "stop": page}, calls)
+        )
+        records = TaskRecords()
+        handle = Handle("delete", "FileStation_D1")
+        records.add(TaskRecord(handle, ["/s/a"]))
+        with pytest.raises(ToolError) as exc_info:
+            await file_task(
+                mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+            )
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert message.endswith("The stop may or may not have taken effect."), message
+        record = records.get(handle)
+        assert record is not None and record.stop is None
+
+    @respx.mock
     async def test_a_login_page_on_a_stops_status_read_sends_nothing(
         self, mock_client: DsmClient
     ) -> None:

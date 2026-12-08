@@ -671,8 +671,9 @@ Common causes:
   couldn't be reached for <path> (…); it wasn't started", retryable when nothing before
   it was done; with other paths, it's listed under `Not started` (#665).
 - `file_task` didn't get an answer to its status or stop request for a
-  handle. A stop whose status read gets no answer sends the stop anyway and
-  isn't an error: the reply says whether it stopped isn't known (#643). After a
+  handle. A stop whose status read gets no answer sends the stop anyway (unless
+  the task's final result is remembered); when DSM accepts that stop, or is slow to
+  answer it, the reply isn't an error and says whether it stopped isn't known (#643). After a
   stop DSM refused, a status read with no answer says it wasn't accepted; for the
   stop, that it may or may not have taken effect, or, when the connection couldn't be
   opened ("DSM couldn't be reached for the stop request"), that nothing was stopped. A

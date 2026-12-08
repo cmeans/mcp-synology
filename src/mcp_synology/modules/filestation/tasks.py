@@ -1334,11 +1334,13 @@ _CHECK_BEFORE_ANOTHER = (
 
 class _StatusUnreadError(Exception):
     """A status read before a stop got no answer, or one that couldn't be read (#643): the stop
-    is sent anyway. ``failed`` says how the read failed, to end "the status check before it"."""
+    is sent anyway. ``failed`` says how the read failed, to end "the status check before it";
+    ``http_5xx``: the read got a 5xx."""
 
-    def __init__(self, failed: str) -> None:
+    def __init__(self, failed: str, *, http_5xx: bool = False) -> None:
         super().__init__(failed)
         self.failed = failed
+        self.http_5xx = http_5xx
 
 
 def _unanswered(
@@ -1521,8 +1523,8 @@ async def _file_task_reply(
                 # or captive portal) would answer the stop the same way, so nothing would reach
                 # DSM, and "Nothing was stopped." stays true (pre-QA r1, r2 on #643).
                 if stopping and unread_sends and isinstance(e, DsmHttpError) and e.status >= 500:
-                    # A fixed phrase, never the error's text (as a hand-off's reply says it).
-                    raise _StatusUnreadError(f"got HTTP {e.status}") from e
+                    # A fixed phrase, never the error's text.
+                    raise _StatusUnreadError(f"got HTTP {e.status}", http_5xx=True) from e
                 _unreadable(
                     parsed,
                     e,
@@ -1646,10 +1648,15 @@ async def _file_task_reply(
         """The line before a finished task's result in a stop's reply."""
         return partway_line() or f"{_NOT_STOPPED}\n"
 
-    async def send_stop(*, before: dict[str, Any] | None) -> int | str | None:
+    async def send_stop(
+        *, before: dict[str, Any] | None, after_5xx: bool = False
+    ) -> int | str | None:
         """Send the stop. DSM's code when it says it has no such task (401, 599), the reply
         when DSM didn't answer within ``STOP_WAIT`` (the status decides it, #630), or None.
-        ``before``: the running task's status read just before, when there was one."""
+        ``before``: the running task's status read just before, when there was one.
+        ``after_5xx``: the status read before it got a 5xx, so an HTTP error on the stop too
+        most likely came from the same proxy, never reaching DSM: it isn't noted (pre-QA r3
+        on #643), so no later reply holds off another stop."""
         sent = (time.time(), records.now())  # the note's time is when the stop went (#657)
         try:
             await client.request(
@@ -1665,7 +1672,8 @@ async def _file_task_reply(
             if e.status in (502, 504):
                 # A proxy giving up on the stop before DSM answered: the same slow stop (#630).
                 return await unanswered_stop(before, sent)
-            note_unconfirmed(sent, before)
+            if not after_5xx:
+                note_unconfirmed(sent, before)
             _unreadable(
                 parsed, e, operation="Stop task", note=" The stop may or may not have taken effect."
             )
@@ -1823,14 +1831,14 @@ async def _file_task_reply(
             f"DSM's File Station.{earlier_skip()}"
         )
 
-    async def stop_unread(failed: str) -> str:
+    async def stop_unread(failed: str, *, http_5xx: bool) -> str:
         """#643: a status read before the stop failed (``failed``); a stop is sent anyway, and
         the reply says whether it stopped isn't known."""
         if record is not None and record.final_status is not None:
             final = await final_in_time(record.final_status)
             return ended_first() + final
         logger.warning("Status read before stopping %s %s; sending the stop anyway", parsed, failed)
-        refused = await send_stop(before=None)
+        refused = await send_stop(before=None, after_5xx=http_5xx)
         if isinstance(refused, str):
             return refused
         if refused is not None:
@@ -1850,7 +1858,7 @@ async def _file_task_reply(
         # A stop whose read a proxy refuses (4xx) sends nothing: the stop would be refused too.
         status = await status_or_none(" Nothing was stopped.", unread_sends=True)
     except _StatusUnreadError as unread:
-        return await stop_unread(unread.failed)
+        return await stop_unread(unread.failed, http_5xx=unread.http_5xx)
 
     if action == "stop":
         # Read the status first: CopyMove stop answers success for any taskid, finished,
