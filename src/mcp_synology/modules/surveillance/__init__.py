@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from mcp.types import ToolAnnotations
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
@@ -196,6 +196,19 @@ MODULE_INFO = ModuleInfo(
 # A camera ID: the shared numeric ID type (`modules.WholeId`), as Photos' PhotoId: pydantic
 # alone would read `camera_id: true` as camera 1 (pre-QA r1 on PR B).
 CameraId = WholeId
+
+
+def _whole_count(value: object) -> object:
+    """A count as a whole number, or its digits: pydantic would read ``true`` as 1, and
+    ``steps: true`` moved a camera a step (pre-QA r1 on #813)."""
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("a count is a whole number")
+
+
+WholeCount = Annotated[int, BeforeValidator(_whole_count)]
 
 _CAMERA_ID = "The camera's ID, as list_cameras shows it."
 _CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
@@ -446,7 +459,7 @@ def register(ctx: "RegisterContext") -> None:
                 Field(description="For step: left, right, up or down."),
             ] = None,
             steps: Annotated[
-                int | None,
+                WholeCount | None,
                 Field(description=f"For step: how many steps (1–{MAX_STEPS}); omitted means 1."),
             ] = None,
             preset_id: Annotated[

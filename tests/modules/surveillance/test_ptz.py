@@ -324,14 +324,46 @@ class TestFailures:
             "DSM reported the move failed (DSM error 400). Nothing was moved." in (error["message"])
         )
 
-    async def test_a_105_is_the_profiles_lens_right(self) -> None:
+    async def test_a_105_as_every_tool_reports_it(self) -> None:
+        """The approved design: refuse_permission's text, with what was done before it."""
         error, _ = await run_error(
             move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
         )
         assert error["code"] == "permission_denied" and error["retryable"] is False
-        assert "doesn't allow moving this camera" in error["message"]
-        assert error["message"].endswith("Nothing was moved.")
-        assert "lens control" in error["suggestion"]
+        assert error["message"] == (
+            "Move camera failed: this account's Surveillance Station privilege profile doesn't "
+            "allow it (DSM error 105). Nothing was moved."
+        )
+
+    async def test_a_105_after_a_step_says_where_it_is(self) -> None:
+        answers = [ok(), err(105)]
+
+        def setup(replay: Replay) -> None:
+            replay.answer({"api": PTZ, "method": "Move"}, lambda _: answers.pop(0))
+
+        error, _ = await run_error(
+            move_camera, setup=setup, camera_id=3, action="step", direction="up", steps=2
+        )
+        assert error["code"] == "permission_denied"
+        assert error["message"].endswith(
+            "1 step up was made before it, so the camera is left there."
+        )
+
+    async def test_a_105_whose_wording_read_doesnt_answer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ptz, "REQUEST_CUTOFF", 0.05)
+
+        async def slow(*_: Any) -> None:
+            await anyio.sleep(60)
+
+        monkeypatch.setattr(ptz, "refuse_permission", slow)
+        error, _ = await run_error(
+            move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
+        )
+        assert error["message"] == (
+            "Move camera failed: the step got DSM error 105 (permission denied). Nothing was moved."
+        )
 
     async def test_an_http_error_may_have_moved_it(self) -> None:
         """As Move v5's 502 was (spec): sent, so never retryable."""
@@ -427,6 +459,10 @@ class TestSessions:
 
 
 class TestTimeLimits:
+    def test_the_limits_keep_the_call_inside_60_s(self) -> None:
+        """No move starts after 40 s, and each is cut off at 15 s: 55 s at most (spec)."""
+        assert (ptz.DEADLINE, ptz.REQUEST_CUTOFF) == (40.0, 15.0)
+
     async def test_a_step_is_cut_off(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -459,7 +495,7 @@ class TestTimeLimits:
         assert "deadline passed after" in caplog.text
 
     async def test_checks_past_the_deadline_move_nothing(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         monkeypatch.setattr(ptz, "DEADLINE", 0.1)
         real = helpers.raw_call
@@ -471,7 +507,9 @@ class TestTimeLimits:
 
         monkeypatch.setattr(helpers, "raw_call", slow)
         began = anyio.current_time()
-        error, replay = await run_error(move_camera, camera_id=3, action="home")
+        with caplog.at_level(logging.WARNING):
+            error, replay = await run_error(move_camera, camera_id=3, action="home")
+        assert "checking camera 3 (the camera, its PTZ capability and presets)" in caplog.text
         # Cut off at the deadline, not after the slow check answered (mutation check).
         assert anyio.current_time() - began < 2
         assert error["code"] == "timeout" and error["retryable"] is True
@@ -527,3 +565,76 @@ class TestRemainingPaths:
         assert error["code"] == "timeout" and error["retryable"] is True
         assert "took the call's 40 s. Nothing was moved." in error["message"]
         assert not [q for q in replay.seen if q.get("method") in ("Move", "Home")]
+
+
+class TestPreQaRound1:
+    """Pre-QA r1 on #813."""
+
+    async def test_a_last_unsent_step_is_named_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ticks = iter([0.0] * 10)  # the deadline is read once, then before each of 10 steps
+        monkeypatch.setattr(ptz, "_clock", lambda: next(ticks, 100.0))
+        text, replay = await run(
+            move_camera, setup=moves(), camera_id=3, action="step", direction="left", steps=10
+        )
+        assert len(replay.calls("PTZ", "Move")) == 9
+        assert "9 steps left of the 10 asked for: the call's 40 s ran out, so step 10 " in text
+        assert "wasn't sent." in flat(text)
+
+    @pytest.mark.parametrize(
+        ("action", "kwargs", "fields"),
+        [
+            ("step", {"direction": "left"}, {"ptzPan": None, "ptzTilt": None}),
+            ("step", {"direction": "up"}, {"ptzTilt": None}),
+            ("home", {}, {"ptzHome": None}),
+            ("preset", {"preset_id": 4}, {"ptzPresetNumber": None}),
+        ],
+    )
+    async def test_a_missing_capability_field_isnt_cant(
+        self, action: str, kwargs: dict[str, Any], fields: dict[str, Any]
+    ) -> None:
+        data = captured(
+            "admin", 'SYNO.SurveillanceStation.Camera.GetCapabilityByCamId.v8:{"cameraId": 3}'
+        )
+        for key in fields:
+            del data["data"][key]
+
+        def setup(replay: Replay) -> None:
+            replay.answer({"api": CAM, "method": "GetCapabilityByCamId", "cameraId": 3}, data)
+
+        error, replay = await run_error(
+            move_camera, setup=setup, camera_id=3, action=action, **kwargs
+        )
+        assert error["code"] == "unavailable"
+        assert "PTZ capability couldn't be read" in error["message"]
+        assert not [q for q in replay.seen if q.get("api") == PTZ]
+
+    async def test_the_ptz_api_missing_says_nothing_moved(self) -> None:
+        error, _ = await run_error(move_camera, drop=(PTZ,), camera_id=3, action="home")
+        assert error["message"].endswith("Nothing was moved.")
+
+    NAME = "pw=hunter2 http://bob:sekrit@cam.local/x?token=abc"
+
+    def _named(self) -> Callable[[Replay], None]:
+        rows = {
+            "presets": [{"id": 4, "name": self.NAME, "position": -1, "type": 1}],
+            "total": 1,
+        }
+
+        def setup(replay: Replay) -> None:
+            replay.answer({"api": PTZ, "method": "ListPreset"}, ok(rows))
+
+        return setup
+
+    async def test_a_preset_name_is_masked_in_an_error(self) -> None:
+        error, _ = await run_error(
+            move_camera, setup=self._named(), camera_id=3, action="preset", preset_id=5
+        )
+        assert "hunter2" not in error["message"] and "sekrit" not in error["message"]
+        assert error["message"].endswith("Nothing was moved.")
+
+    async def test_a_preset_name_doesnt_swallow_the_reply(self) -> None:
+        text, _ = await run(
+            move_camera, setup=self._named(), camera_id=3, action="preset", preset_id=4
+        )
+        assert "hunter2" not in text and "sekrit" not in text
+        assert STAYS in flat(text) and HOME_HINT in flat(text)

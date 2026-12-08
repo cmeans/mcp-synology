@@ -450,7 +450,7 @@ modules:
 
 **DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only and PTZ captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
 
-**Not covered:** no camera settings, recording, Home Mode or settings changes; no zoom, diagonal moves or patrols (`move_camera` moves a camera only left, right, up and down, Home and to a preset). No list of alerts (not yet captured), still frames from inside a recording, live streams or Central Management System.
+**Not covered:** no camera settings, recording or Home Mode changes; no zoom, diagonal moves or patrols (`move_camera` moves a camera only left, right, up and down, Home and to a preset). No list of alerts (not yet captured), still frames from inside a recording, live streams or Central Management System.
 
 Spec: [`docs/specs/surveillance-module-spec.md`](docs/specs/surveillance-module-spec.md).
 

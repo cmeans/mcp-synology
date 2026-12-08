@@ -157,6 +157,20 @@ class TestMoveCamera:
         assert error["code"] == "invalid_parameter"
         assert "move_camera" not in calls
 
+    @pytest.mark.parametrize("steps", [True, False, 2.0, "2.5", -1.5])
+    async def test_steps_must_be_a_whole_number(self, calls: dict[str, Any], steps: Any) -> None:
+        """Pre-QA r1: pydantic read `steps: true` as 1, and the camera moved a step."""
+        args = {"camera_id": 3, "action": "step", "direction": "left", "steps": steps}
+        error = _error(await _call(calls, "move_camera", args))
+        assert error["code"] == "invalid_parameter"
+        assert "steps" in error["message"]
+        assert "move_camera" not in calls
+
+    async def test_steps_as_digits(self, calls: dict[str, Any]) -> None:
+        args = {"camera_id": 3, "action": "step", "direction": "left", "steps": "3"}
+        await _call(calls, "move_camera", args)
+        assert calls["move_camera"] == ((3, "step", "left", 3, None), {})
+
     async def test_a_read_config_doesnt_get_it(self, calls: dict[str, Any]) -> None:
         config = make_test_config(
             modules={"surveillance": {"enabled": True}},

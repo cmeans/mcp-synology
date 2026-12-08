@@ -28,8 +28,10 @@ from mcp_synology.modules.surveillance.helpers import (
     camera_label,
     dicts,
     failure,
+    mask_reply,
     masked,
     raw_call,
+    refuse_permission,
     require_installed,
     resolve_cameras,
     value_text,
@@ -150,6 +152,16 @@ async def _checks(
             f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
             code=ErrorCode.UNAVAILABLE,
         )
+    needed = {
+        "step": ("ptzPan", "ptzTilt"),
+        "home": ("ptzHome",),
+        "preset": ("ptzPresetNumber",),
+    }[action]
+    if any(move_code(cap.get(k)) is None for k in needed):
+        _refuse(
+            f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
+            code=ErrorCode.UNAVAILABLE,
+        )
     pan = (move_code(cap.get("ptzPan")) or 0) > 0
     tilt = (move_code(cap.get("ptzTilt")) or 0) > 0
     home = (move_code(cap.get("ptzHome")) or 0) > 0
@@ -177,7 +189,7 @@ async def _checks(
     )
     preset = next((p for p in rows if str(p.get("id")) == str(preset_id)), None)
     if preset is None:
-        shown = ", ".join(f"{value_text(p.get('id'))} ({value_text(p.get('name'))})" for p in rows)
+        shown = ", ".join(f"{value_text(p.get('id'))} ({_preset_name(p)})" for p in rows)
         error_response(
             ErrorCode.NOT_FOUND,
             f"{OP} failed: camera {label} has no preset {preset_id}. "
@@ -216,8 +228,7 @@ def _done_text(target: _Target, action: str, direction: str | None, made: int, p
     if action == "home":
         return f"camera {target.label} to its Home position"
     return (
-        f"camera {target.label} to preset {value_text(preset.get('id'))} "
-        f"({value_text(preset.get('name'))})"
+        f"camera {target.label} to preset {value_text(preset.get('id'))} ({_preset_name(preset)})"
     )
 
 
@@ -265,33 +276,56 @@ def _cause(what: str, e: BaseException) -> tuple[str, ErrorCode, bool, bool]:
     raise e
 
 
-def _failed(target: _Target, what: str, made: int, direction: str | None, e: Exception) -> NoReturn:
+def _made_text(made: int, direction: str | None, sent: bool) -> str:
+    """What was done before a failed move: the steps made, or that nothing moved."""
+    if made:
+        plural = "s" if made > 1 else ""
+        return (
+            f" {made} step{plural} {direction} {'were' if made > 1 else 'was'} made before it, "
+            "so the camera is left there."
+        )
+    return "" if sent else " Nothing was moved."
+
+
+async def _refuse_105(
+    client: DsmClient, target: _Target, what: str, made: int, direction: str | None
+) -> NoReturn:
+    """A 105 on a move, reported as every tool reports one (``refuse_permission``, its
+    ``Info GetInfo`` cut off at ``REQUEST_CUTOFF``), with what was done before it added."""
+    logger.warning("%s failed for camera %s: %s got DSM error 105", OP, target.label, what)
+    where = _made_text(made, direction, sent=False).strip()
+    try:
+        with anyio.move_on_after(REQUEST_CUTOFF):
+            await refuse_permission(client, OP)
+        error_response(
+            ErrorCode.PERMISSION_DENIED,
+            f"{OP} failed: {what} got DSM error 105 (permission denied).",
+            retryable=False,
+            suggestion=(
+                "An administrator can check the account's Surveillance Station privilege "
+                "profile: User > Edit > Privilege profile."
+            ),
+        )
+    except ToolError as error:
+        raise _ended_with(error, where) from None
+
+
+async def _failed(
+    client: DsmClient,
+    target: _Target,
+    what: str,
+    made: int,
+    direction: str | None,
+    e: Exception,
+) -> NoReturn:
     """A move that failed. ``what`` names it (``step 3 of 5``, ``the move``); ``made`` steps
     were made before it. Retryable only when nothing ran or may have, and the cause allows it
     (spec, as File Station's ``failure_error``)."""
     if isinstance(e, SynologyError) and e.code == 105:
-        # The camera check already refused an account without a profile or without the
-        # application privilege, so this is the profile's lens right (spec).
-        cause, code, sent, flag = (
-            f"{what} got DSM error 105: this account's Surveillance Station privilege "
-            "profile doesn't allow moving this camera",
-            ErrorCode.PERMISSION_DENIED,
-            False,
-            False,
-        )
-    else:
-        cause, code, sent, flag = _cause(what, e)
+        await _refuse_105(client, target, what, made, direction)
+    cause, code, sent, flag = _cause(what, e)
     logger.warning("%s failed for camera %s: %s", OP, target.label, cause)
-    if made:
-        plural = "s" if made > 1 else ""
-        where = (
-            f" {made} step{plural} {direction} {'were' if made > 1 else 'was'} made before it, "
-            "so the camera is left there."
-        )
-    elif sent:
-        where = ""
-    else:
-        where = " Nothing was moved."
+    where = _made_text(made, direction, sent)
     may = " It was sent, so it may or may not have moved the camera." if sent else ""
     moved = bool(made) or sent
     error_response(
@@ -324,7 +358,10 @@ async def move_camera(
     deadline = _clock() + DEADLINE
     direction, count = _check_arguments(action, direction, steps, preset_id)
 
-    require_installed(client, OP, "SYNO.SurveillanceStation.PTZ")
+    try:
+        require_installed(client, OP, "SYNO.SurveillanceStation.PTZ")
+    except ToolError as error:
+        raise _nothing_moved(error) from None
     target: _Target | None = None
     preset: dict[str, Any] | None = None
     with anyio.move_on_after(DEADLINE) as scope:
@@ -346,7 +383,11 @@ async def move_camera(
             )
     if scope.cancelled_caught or target is None:
         logger.warning(
-            "%s: the checks of camera %s got no answer in %.0f s", OP, camera_id, DEADLINE
+            "%s: checking camera %s (the camera, its PTZ capability and presets) got no "
+            "answer in %.0f s; nothing was moved",
+            OP,
+            camera_id,
+            DEADLINE,
         )
         error_response(
             ErrorCode.TIMEOUT,
@@ -371,7 +412,7 @@ async def move_camera(
         try:
             await _send(client, method, params)
         except Exception as e:  # every failure is classified in _failed
-            _failed(target, "the move", 0, None, e)
+            await _failed(client, target, "the move", 0, None, e)
         logger.debug("%s: sent %s", OP, _done_text(target, action, None, 0, preset))
         return f"Sent {_done_text(target, action, None, 0, preset)}. {_STAYS}" + (
             "" if action == "home" else target.home_hint()
@@ -382,6 +423,8 @@ async def move_camera(
         if _clock() >= deadline:
             if made == 0:
                 _late(target)
+            unsent = f"step {k}" if k == count else f"steps {k}–{count}"
+            verb = "wasn't" if k == count else "weren't"
             logger.warning(
                 "%s: the %.0f s deadline passed after %d of %d steps of camera %s",
                 OP,
@@ -392,13 +435,14 @@ async def move_camera(
             )
             return (
                 f"Moved {_done_text(target, 'step', direction, made, None)} of the {count} asked "
-                f"for: the call's {DEADLINE:.0f} s ran out, so steps {k}–{count} weren't sent. "
+                f"for: the call's {DEADLINE:.0f} s ran out, so {unsent} {verb} sent. "
                 f"{_STAYS}{target.home_hint()}"
             )
         try:
             await _send(client, "Move", {"cameraId": camera_id, "direction": direction})
         except Exception as e:  # every failure is classified in _failed
-            _failed(target, f"step {k} of {count}" if count > 1 else "the step", made, direction, e)
+            what = f"step {k} of {count}" if count > 1 else "the step"
+            await _failed(client, target, what, made, direction, e)
         made += 1
     logger.debug("%s: moved %s", OP, _done_text(target, "step", direction, made, None))
     return (
@@ -406,17 +450,29 @@ async def move_camera(
     )
 
 
-def _nothing_moved(error: ToolError) -> ToolError:
-    """A check's error, ending with "Nothing was moved." (spec: a refusal before any move
-    says so)."""
+def _preset_name(preset: dict[str, Any]) -> str:
+    """A preset's name, masked as ``camera_label`` masks a camera's: errors are raised past
+    ``masked``, and in a reply the whole line's masking would swallow what follows a name
+    like ``pw=…`` (pre-QA r1 on #813)."""
+    return mask_reply(value_text(preset.get("name")))
+
+
+def _ended_with(error: ToolError, more: str) -> ToolError:
+    """``error`` with ``more`` added as its message's last sentence."""
     try:
         body = json.loads(str(error))
         message = str(body["error"]["message"])
     except (ValueError, KeyError, TypeError):  # pragma: no cover - error_response's JSON
         return error
-    if not message.endswith("Nothing was moved."):
-        body["error"]["message"] = f"{sentence(message)} Nothing was moved."
+    if more and not message.endswith(more):
+        body["error"]["message"] = f"{sentence(message)} {more}"
     return rewrapped_error(body)
+
+
+def _nothing_moved(error: ToolError) -> ToolError:
+    """A check's error, ending with "Nothing was moved." (spec: a refusal before any move
+    says so)."""
+    return _ended_with(error, "Nothing was moved.")
 
 
 def _late(target: _Target) -> NoReturn:
