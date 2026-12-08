@@ -2664,6 +2664,51 @@ class TestFileTask:
         assert later.startswith("[+] Deleted"), later
 
     @respx.mock
+    @pytest.mark.parametrize("path", ["finished", "remembered"])
+    async def test_a_status_checks_final_result_keeps_to_the_deadline(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch, path: str
+    ) -> None:
+        """#638: a status check of a finished delete (read now, or remembered) gets its summary
+        within what's left of the call's deadline, as a stop's does: the status read and the
+        recycle-bin probe each waited the client's default timeout, 60 s together, an MCP
+        client's limit. Out of time, the reply is the status's result and says what wasn't
+        checked; a later file_task gives the rest."""
+        import time as real_time
+
+        import mcp_synology.modules.filestation.tasks as tasks
+        from mcp_synology.modules.filestation.tasks import Handle, TaskRecord, file_task
+
+        monkeypatch.setattr(tasks, "STOP_DEADLINE", 1.5)
+        slow = {"probe": True}
+
+        async def respond(request: httpx.Request) -> httpx.Response:
+            params = dict(request.url.params)
+            if params.get("method") == "status":
+                return _err(599) if path == "remembered" else _ok(DELETE_FINISHED)
+            if params.get("api") == "SYNO.FileStation.List":  # the recycle-bin probe
+                if slow["probe"]:
+                    await asyncio.sleep(10)
+                return _ok({"files": [], "total": 0, "offset": 0})
+            raise AssertionError(f"unexpected request {params}")
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=respond)
+        records = TaskRecords()
+        h = Handle("delete", "FileStation_D1")
+        record = TaskRecord(handle=h, paths=["/s/a"], recursive=True, recycle={})
+        if path == "remembered":
+            record.final_status = DELETE_FINISHED
+        records.add(record)
+        started = real_time.monotonic()
+        text = await file_task(mock_client, records=records, handle=str(h))
+        assert real_time.monotonic() - started < 5, text
+        assert "DSM was too slow to check the details" in text, text
+        assert "file_task with this handle shows them" in text
+        slow["probe"] = False
+        later = await file_task(mock_client, records=records, handle=str(h))
+        assert "DSM was too slow" not in later, later
+        assert later.startswith("[+] Deleted"), later
+
+    @respx.mock
     async def test_a_summary_that_needs_no_request_is_whole_with_no_time_left(
         self, mock_client: DsmClient, clock: list[float]
     ) -> None:

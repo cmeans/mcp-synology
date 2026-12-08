@@ -1004,3 +1004,115 @@ def test_progress_counts_separate_thousands() -> None:
     assert tasks._counts(status) == (
         "1,500 of 12,000 processed, 1,200 skipped (already there), 0 overwritten, 1,001 failed"
     )
+
+
+class TestPhotoTaskDeadline:
+    """#638: photo_task's requests each waited the client's default timeout (30 s), so a stop
+    (abort, status, the folder's name), a finished task's status (status, folder, failed
+    items), the list (one folder lookup a task) or a clear could pass an MCP client's 60 s
+    limit. Each request here takes its whole read timeout on a fake clock; the call still
+    ends within 45 s."""
+
+    @pytest.fixture
+    def clock(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        import time
+
+        now = [0.0]
+        monkeypatch.setattr(time, "monotonic", lambda: now[0])
+        return now
+
+    @staticmethod
+    def _slow(fake: FakePhotos, clock: list[float], waits: list[float]) -> None:
+        """Every request takes its whole read timeout, then gets the fake's answer."""
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            wait: float = request.extensions["timeout"]["read"]
+            waits.append(wait)
+            clock[0] += wait
+            return fake.handle(request)
+
+        respx.route(url__startswith="http").mock(side_effect=respond)
+
+    @respx.mock
+    async def test_a_stop_ends_by_its_deadline(self, clock: list[float]) -> None:
+        fake = FakePhotos().on(INFO, "abort_task", 1, {})
+        fake.on(INFO, "get_status", 1, captured("bg-copy-status_last"))
+        fake.on(FOLDER, "get", 2, _DEST)
+        waits: list[float] = []
+        self._slow(fake, clock, waits)
+        client = make_client()
+        async with client:
+            out = await photo_task(client, handle="photos:5", action="stop")
+        assert clock[0] <= 45.0, (clock[0], waits)
+        assert all(w <= 15.0 for w in waits), waits
+        assert "Stop requested" in out
+
+    @respx.mock
+    async def test_a_finished_tasks_failed_items_keep_to_the_deadline(
+        self, clock: list[float]
+    ) -> None:
+        """The status read keeps the client's timeout (30 s); the folder's name gets what's
+        left, and the failed items, with no time left, say they weren't read and how to see
+        them."""
+        fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
+        fake.on(FOLDER, "get", 2, _DEST).on(INFO, "get_error_detail", 1, {"list": []})
+        waits: list[float] = []
+        self._slow(fake, clock, waits)
+        client = make_client()
+        async with client:
+            out = await photo_task(client, handle="photos:5")
+        assert clock[0] <= 45.0, (clock[0], waits)
+        assert waits == [30.0, 15.0], waits
+        assert not fake.of(INFO, "get_error_detail")
+        assert out.endswith(
+            "  (the failed items weren't read: DSM was too slow; photo_task with photos:5 "
+            "lists them)"
+        ), out
+
+    @respx.mock
+    async def test_a_finished_tasks_failed_items_are_read_with_time_left(self) -> None:
+        """With time left, the failed items are read, waiting at most REQUEST_WAIT."""
+        fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
+        fake.on(FOLDER, "get", 2, _DEST)
+        fake.on(INFO, "get_error_detail", 1, {"list": [{"id": 7, "reason": "exists"}]})
+        waits: list[float] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            waits.append(request.extensions["timeout"]["read"])
+            return fake.handle(request)
+
+        respx.route(url__startswith="http").mock(side_effect=respond)
+        client = make_client()
+        async with client:
+            out = await photo_task(client, handle="photos:5")
+        assert out.endswith("  item 7: exists"), out
+        assert waits[0] == 30.0 and all(14 < w <= 15.0 for w in waits[1:]), waits
+
+    @respx.mock
+    async def test_the_list_keeps_to_the_deadline(self, clock: list[float]) -> None:
+        """Each folder lookup answered, slowly: the later rows show the folder's ID."""
+        listed = captured("bg-list-user-task")
+        first = listed["list"][0]
+        listed["list"] = [{**first, "id": int(first["id"]) + n} for n in range(5)]
+        fake = FakePhotos().on(INFO, "list_user_task", 1, listed).on(FOLDER, "get", 2, _DEST)
+        waits: list[float] = []
+        self._slow(fake, clock, waits)
+        client = make_client()
+        async with client:
+            table = await photo_task(client)
+        assert clock[0] <= 45.0, (clock[0], waits)
+        assert len(fake.of(FOLDER, "get")) == 1
+        assert table.count(f"folder {first['target_folder']['id']}") == 4, table
+
+    @respx.mock
+    async def test_a_clear_ends_by_its_deadline(self, clock: list[float]) -> None:
+        listed = captured("bg-list-user-task")
+        fake = FakePhotos().on(INFO, "list_user_task", 1, listed, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        waits: list[float] = []
+        self._slow(fake, clock, waits)
+        client = make_client()
+        async with client:
+            out = await photo_task(client, action="clear")
+        assert clock[0] <= 45.0, (clock[0], waits)
+        assert out == f"Removed {len(listed['list'])} finished task(s) from the list."
