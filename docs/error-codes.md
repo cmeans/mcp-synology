@@ -230,6 +230,11 @@ not an error; only a required call (`load_info`, `Core.Share list`, the snapshot
 fails with `not_supported`. `list_snapshots` also reports `not_supported` when Snapshot
 Replication doesn't offer the version-2 snapshot list (version 1 lists no snapshots).
 
+Surveillance Station: `move_camera` reports `not_supported` when the camera can't do what
+was asked (no pan or tilt for a step, no pan for left or right, no tilt for up or down, no
+Home position, no presets), as its PTZ capability says, before anything is sent to it.
+Another camera, or another action, may work: `get_camera` shows what each camera can do.
+
 Fix:
 
 1. Update the package (and DSM if the newer package needs it) in **Package Center**.
@@ -650,7 +655,14 @@ Common causes:
   with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable
-  `timeout`.
+  `timeout`. `move_camera` (#813) sends one request a step, or one for Home or a preset,
+  each cut off at 15 s, and starts none after 40 s from the call's start. A step that got
+  no answer (`timeout`), an HTTP error or no DSM reply (`unavailable`) may still have
+  moved the camera: the message says how many steps were made before it and that this
+  one may have moved it, and it's never retryable. Checks that ran out of time before the
+  first move, and a first move that never reached the NAS, are retryable: nothing was
+  moved, and the message says so. When the 40 s run out after some steps, the reply isn't
+  an error: it says how many were made and which weren't sent.
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
@@ -744,15 +756,16 @@ other call is `retryable=true`, and a 4xx is `retryable=false`. As with
 `timeout`, a `create_download` that fails this way may still have been applied,
 so it is marked `retryable=false`; check `list_downloads` before retrying. So is
 any failure of `download_recording` once Surveillance Station may have started
-preparing the export (under [`timeout`](#timeout)).
+preparing the export, and of a `move_camera` move that was sent (under
+[`timeout`](#timeout)).
 
 The not-a-DSM-reply case (#282): the answer wasn't a JSON object, typically a
 reverse proxy's or captive portal's login page in front of the NAS. The message
 names the API and method and the Content-Type (for example
 `SYNO.FileStation.List/list_share: the answer wasn't a DSM reply (Content-Type
 text/html).`), never the page itself. It's `retryable=true`, except for a
-`create_download`, which may still have been applied, and a `download_recording`
-once the export may have started. Check what's in front of
+`create_download`, which may still have been applied, a `download_recording`
+once the export may have started, and a `move_camera` move that was sent. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and

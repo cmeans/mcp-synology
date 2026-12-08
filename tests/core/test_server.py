@@ -1649,7 +1649,7 @@ class TestWithheldToolsNotice:
                 "downloadstation": {"enabled": True, "permission": "write"},
                 "photos": {"enabled": True, "permission": "write"},
                 "storage": {"enabled": True},
-                "surveillance": {"enabled": True},
+                "surveillance": {"enabled": True, "permission": "write"},
             }
         )
         assert "PERMISSIONS" not in text
@@ -2779,7 +2779,8 @@ class TestInstructionComments:
 # changes nothing.
 # +1,460 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
 # it beside get_camera_image, and SURVEILLANCE STATION's "Camera images and recorded video".
-PAYLOAD_BUDGET_CHARS = 70_888
+# +342 by #813: move_camera (its description and five parameters).
+PAYLOAD_BUDGET_CHARS = 71_230
 
 
 class TestPayloadBudget:

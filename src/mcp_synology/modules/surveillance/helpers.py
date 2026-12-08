@@ -66,6 +66,11 @@ VERSIONS: dict[tuple[str, str], int] = {
     ("Recording", "RangeExport"): 6,
     ("Recording", "GetRangeExportProgress"): 6,
     ("Recording", "OnRangeExportDone"): 6,
+    # move_camera (#813): Move v3, the newest version the guide gives it (v5 answers an HTTP
+    # 502 and nothing moves); Home and GoPreset v5, as the 2026-12-06 and 12-07 runs sent them.
+    ("PTZ", "Move"): 3,
+    ("PTZ", "Home"): 5,
+    ("PTZ", "GoPreset"): 5,
 }
 
 NO_PROFILE = (

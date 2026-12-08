@@ -187,7 +187,7 @@ modules:
   #   enabled: true   # READ tools only; needs a DSM administrator account
 
   # surveillance:
-  #   enabled: true   # READ tools only; most need a Surveillance Station privilege profile
+  #   enabled: true   # read by default (permission: write adds move_camera); most need a Surveillance Station privilege profile
   #   settings:
   #     allowed_local_paths:   # where get_camera_image and download_recording may
   #                            # save; added to the top-level allowed_local_paths when
