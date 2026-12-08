@@ -3028,6 +3028,9 @@ class TestFileTask:
         }[type(login_fails).__name__]
         assert why in err["message"], err
         assert "<html>" not in err["message"]
+        page = isinstance(login_fails, DsmReplyError)
+        assert ("Try the stop again once that's fixed." in err["suggestion"]) is page
+        assert ("DSM may be busy" in err["suggestion"]) is not page
         assert err["code"] == (
             "timeout" if isinstance(login_fails, httpx.TimeoutException) else "unavailable"
         )
@@ -3077,6 +3080,9 @@ class TestFileTask:
         ), err
         assert err["retryable"] is refused.retryable
         assert "busy" not in err["suggestion"]
+        # The login error's own advice comes first (pre-QA r6 on #847).
+        if code != 599:  # 599 carries no advice of its own
+            assert refused.suggestion and err["suggestion"].startswith(refused.suggestion), err
         record = records.get(Handle("copy", "FileStation_C1"))
         assert record is not None and record.stop is None
 
@@ -3110,8 +3116,15 @@ class TestFileTask:
 
     @pytest.mark.parametrize(
         "unreached",
-        [httpx.ProxyError("503 Service Unavailable"), httpx.PoolTimeout("p")],
-        ids=["proxy-refused", "pool-timeout"],
+        [
+            httpx.ProxyError("503 Service Unavailable"),
+            httpx.PoolTimeout("p"),
+            httpx.ConnectError("c"),
+            httpx.ConnectTimeout("t"),
+            httpx.UnsupportedProtocol("u"),
+            httpx.LocalProtocolError("l"),
+        ],
+        ids=["proxy-refused", "pool-timeout", "connect", "connect-timeout", "scheme", "local"],
     )
     @respx.mock
     async def test_a_proxy_that_refuses_the_connection_stops_nothing(

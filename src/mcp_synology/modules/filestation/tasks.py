@@ -1455,8 +1455,16 @@ def _relogin_failed(
         retryable=retryable,
         param="handle",
         value=str(handle),
-        suggestion=(
-            f"{then} Call file_task with this handle to see whether the task is still running."
+        # The login error's own advice first, as _unreadable does (pre-QA r6 on #847): a 402's
+        # application privilege, a 407's Auto Block.
+        suggestion=" ".join(
+            part
+            for part in (
+                getattr(exc, "suggestion", None),
+                then,
+                "Call file_task with this handle to see whether the task is still running.",
+            )
+            if part
         ),
     )
 
@@ -1770,6 +1778,7 @@ async def _file_task_reply(
                     raise
         except httpx.ReadTimeout as e:
             if after_5xx:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
                 # A proxy that answered the read with a 5xx holding the stop past STOP_WAIT: the
                 # same proxy, not a slow DSM, so not noted (QA r1 on #847).
                 _unanswered(
@@ -1788,6 +1797,8 @@ async def _file_task_reply(
                 return await unanswered_stop(before, sent)
             if not after_5xx:
                 note_unconfirmed(sent, before)
+            else:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unreadable(
                 parsed, e, operation="Stop task", note=" The stop may or may not have taken effect."
             )
@@ -1796,6 +1807,8 @@ async def _file_task_reply(
             reached = not isinstance(e, RequestTooLongError)
             if reached and not after_5xx:
                 note_unconfirmed(sent, before)
+            elif reached:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unreadable(
                 parsed,
                 e,
@@ -1818,6 +1831,8 @@ async def _file_task_reply(
             lost = _not_reached(e)
             if not lost and not after_5xx:
                 note_unconfirmed(sent, before)
+            elif not lost:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unanswered(
                 parsed,
                 e,
