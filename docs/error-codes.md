@@ -642,8 +642,9 @@ Common causes:
   Surveillance Station may have started preparing the export, any failure is never
   retryable. No answer, an HTTP error, a DSM error or the export still not ready 45 s
   into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
-  answer whose name is already taken (`already_exists`); each says nothing was saved,
-  naming the camera, the stretch and the export's ID on the NAS. Surveillance Station
+  answer whose name is already taken (`already_exists`); each, apart from a 105
+  (`permission_denied`), says nothing was saved, naming the camera and the stretch, and
+  the export's ID once the NAS gave one. Surveillance Station
   reporting the export failed (a progress below 0) is `unavailable`: try again, and if
   it fails again the recording may be damaged. A session that expired after the start,
   with a re-login that then failed, is reported as the login's failure.

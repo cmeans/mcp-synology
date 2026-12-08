@@ -1338,7 +1338,7 @@ class TestQaRound1:
         (saved,) = tmp_path.iterdir()
         assert saved.suffix == ".zip"
 
-    @pytest.mark.parametrize("how", ["linked", "resized"])
+    @pytest.mark.parametrize("how", ["linked", "resized", "symlink", "deleted"])
     async def test_a_changed_file_isnt_trimmed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
     ) -> None:
@@ -1353,15 +1353,25 @@ class TestQaRound1:
             if how == "linked":
                 os.link(dest, other / "link.mp4")
                 return len(body)
+            if how in ("symlink", "deleted"):  # pre-QA r6
+                (other / "real.mp4").write_bytes(body)
+                dest.unlink()
+                if how == "symlink":
+                    dest.symlink_to(other / "real.mp4")
+                return len(body)
             return len(body) + 1
 
         monkeypatch.setattr(DsmClient, "download_binary", fetch)
         text, _ = await run(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
-        assert "the saved file changed before it was trimmed" in text
-        saved = next(p for p in tmp_path.iterdir() if p.is_file())
-        assert saved.read_bytes() == body
+        assert "was changed by something else after it was saved" in text
+        assert "may not be the recording" in text
+        assert (other / ("link.mp4" if how == "linked" else "real.mp4")).exists() or (
+            how == "resized"
+        )
+        for p in other.iterdir():
+            assert p.read_bytes() == body  # never trimmed through a link
 
     async def test_a_fetch_failing_after_a_good_relogin_is_the_fetchs(self, tmp_path: Path) -> None:
         """The re-login worked (CallTrace reset), so the resent fetch's 502 is its own."""
@@ -1399,7 +1409,8 @@ class TestQaRound1:
         text, _ = await run(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
-        assert "the saved file changed before it was trimmed" in text
+        assert "was changed by something else after it was saved" in text
+        assert "may not be the recording" in text
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
     async def test_a_dsm_error_after_the_start_suggests_trying_again(
@@ -1448,3 +1459,82 @@ def lookup_then(rest: Callable[[Replay], None]) -> Callable[[Replay], None]:
         rest(replay)
 
     return setup
+
+
+class TestQaRound2:
+    """QA r2 on #842."""
+
+    @pytest.mark.timeout(10)
+    @pytest.mark.parametrize(
+        ("method", "during"),
+        [
+            ("RangeExport", "the request to start the export"),
+            ("GetRangeExportProgress", "a progress read"),
+            ("OnRangeExportDone", "fetching the file"),
+        ],
+    )
+    async def test_the_105_wording_read_is_cut_off(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, during: str
+    ) -> None:
+        """Finding 2: the Info GetInfo behind a 105 refusal waits at most REQUEST_CUTOFF."""
+        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+
+        async def slow_refusal(*_: object) -> None:
+            await anyio.sleep(60)  # Info GetInfo not answering: past the 10 s timeout
+
+        monkeypatch.setattr(export, "refuse_permission", slow_refusal)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": method}, err(105))
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["code"] == "permission_denied" and error["retryable"] is False
+        assert f"{during} got DSM error 105 (permission denied)" in error["message"]
+        assert ("Nothing was saved of camera 4" in error["message"]) is (method != "RangeExport")
+
+    async def test_an_oserror_from_the_fetchs_relogin(self, tmp_path: Path) -> None:
+        """Finding 4: the login's failure, not a local write error."""
+
+        async def locked_login() -> None:
+            raise OSError(errno.EACCES, "keyring locked")
+
+        error, _ = await run_error(
+            _relogin_call(locked_login),
+            setup=_expired("OnRangeExportDone"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert error["code"] == "unavailable" and error["retryable"] is False
+        assert (
+            "the session expired while fetching the file, and logging in again failed "
+            "(PermissionError)" in error["message"]
+        )
+        assert "couldn't write" not in error["message"]
+
+    async def test_a_zip_is_reported_not_asserted(self, tmp_path: Path) -> None:
+        """Finding 5."""
+        text, _ = await run(
+            download_recording,
+            setup=export_ok(b"PK\x03\x04zip", ext="zip"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "Surveillance Station reported a .zip (it sends one when" in flat(text)
+        assert "It's an archive from the NAS: list what's in it before extracting anything" in flat(
+            text
+        )
+
+    def test_an_unreadable_file_is_a_trim_failure_not_a_change(self, tmp_path: Path) -> None:
+        """pre-QA r6: only a gone file, a link or a device in its place counts as changed."""
+        dest = tmp_path / "a.mp4"
+        dest.write_bytes(b"x" * 16)
+        dest.chmod(0)
+        try:
+            with pytest.raises(PermissionError) as caught:
+                export._trim(dest, 16)
+            assert not isinstance(caught.value, export._ChangedError)
+        finally:
+            dest.chmod(0o600)

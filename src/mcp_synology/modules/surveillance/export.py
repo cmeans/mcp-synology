@@ -173,6 +173,28 @@ def _after_export(
     )
 
 
+async def _refuse_105(client: DsmClient, job: _Job | None, during: str) -> NoReturn:
+    """A 105: ``refuse_permission``'s own text, its ``Info GetInfo`` cut off at
+    ``REQUEST_CUTOFF`` (QA r2 on #842: unbounded, it could wait as long as the NAS took),
+    then a plain 105 refusal. This limits that wait; it doesn't keep the call within
+    claude.ai's 60 s, which a 105 after a progress read started near 45 s can pass.
+    After the start it's logged as any later failure."""
+    if job is not None:
+        logger.warning("%s failed for %s: %s got DSM error 105", OP, job, during)
+    with anyio.move_on_after(REQUEST_CUTOFF):
+        await refuse_permission(client, OP)
+    error_response(
+        ErrorCode.PERMISSION_DENIED,
+        f"{OP} failed: {during} got DSM error 105 (permission denied)"
+        + ("." if job is None else f". Nothing was saved of {job}."),
+        retryable=False,
+        suggestion=(
+            "An administrator can check the account's Surveillance Station privilege "
+            "profile: User > Edit > Privilege profile."
+        ),
+    )
+
+
 def _why(e: BaseException) -> str:
     return failure(e) if isinstance(e, SynologyError) else type(e).__name__
 
@@ -367,7 +389,13 @@ def _trim(dest: Path, written: int) -> int | None:
     #842: reopening by path could truncate a file swapped in). Returns the new length, or
     None when ``mp4_end`` says it can't be trimmed (nothing is changed)."""
     flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(dest, flags | getattr(os, "O_BINARY", 0))
+    try:
+        fd = os.open(dest, flags | getattr(os, "O_BINARY", 0))
+    except OSError as e:
+        # Gone, a link in its place, or a device: not the file the fetch wrote (pre-QA r6).
+        if e.errno in (errno.ENOENT, errno.ELOOP, errno.ENXIO):
+            raise _ChangedError(errno.ESTALE, "the saved file changed before it was trimmed") from e
+        raise
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size != written:
@@ -456,8 +484,9 @@ async def download_recording(
         if not overwrite and os.path.lexists(dest):
             _after_export(
                 job,
-                f"Surveillance Station sent a .zip (the stretch mixes resolutions or codecs), "
-                f"and a file with its name is already there: {shown_local(dest)}",
+                "Surveillance Station reported a .zip (it sends one when the stretch mixes "
+                "resolutions or codecs), and a file with its name is already there: "
+                f"{shown_local(dest)}",
                 ErrorCode.ALREADY_EXISTS,
                 suggestion="Pass overwrite=true to replace it, or choose another folder.",
                 finished=True,
@@ -467,9 +496,11 @@ async def download_recording(
 
     note = ""
     if ext == "zip":
+        # QA r2 on #842: what the NAS reported, not a fact; an archive is data to inspect.
         note = (
-            "\nSurveillance Station sent a .zip: the stretch mixes resolutions or codecs, so "
-            "it's saved as it came."
+            "\nSurveillance Station reported a .zip (it sends one when the stretch mixes "
+            "resolutions or codecs), so it's saved as it came. It's an archive from the NAS: "
+            "list what's in it before extracting anything."
         )
     else:
         try:
@@ -477,11 +508,17 @@ async def download_recording(
             end_at = await anyio.to_thread.run_sync(_trim, dest, written)
         except OSError as e:
             logger.warning("Couldn't trim the saved export %s: %s", dest, e)
-            why = e.strerror if isinstance(e, _ChangedError) else type(e).__name__
-            note = (
-                "\nSaved as Surveillance Station sent it: trimming its padding failed on this "
-                f"machine ({why}), so it may end in padding."
-            )
+            if isinstance(e, _ChangedError):  # QA r2 on #842
+                note = (
+                    "\nThe file at that path was changed by something else after it was saved "
+                    "(it's no longer the file this call wrote), so it may not be the recording. "
+                    "It wasn't trimmed."
+                )
+            else:
+                note = (
+                    "\nSaved as Surveillance Station sent it: trimming its padding failed on "
+                    f"this machine ({type(e).__name__}), so it may end in padding."
+                )
         else:
             if end_at is None:
                 note = (
@@ -597,7 +634,7 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
                 suggestion=f"list_recordings (camera_ids=[{cam_id}]) shows what's recorded.",
             )
         if e.code == 105:
-            await refuse_permission(client, OP)
+            await _refuse_105(client, None, "the request to start the export")
         if e.code is not None:
             synology_error_response(OP, e)
         _after_export(
@@ -694,9 +731,8 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
             ErrorCode.TIMEOUT,
         )
     except SynologyError as e:
-        if e.code == 105:  # as RangeExport's (QA r1 on #842), logged as any later failure
-            logger.warning("%s failed for %s: a progress read got DSM error 105", OP, job)
-            await refuse_permission(client, OP)
+        if e.code == 105:  # as RangeExport's (QA r1 on #842)
+            await _refuse_105(client, job, "a progress read")
         _after_export(job, f"a progress read got {failure(e)}", e.error_code, suggestion=_AGAIN)
     except httpx.TransportError as e:
         _after_export(
@@ -758,8 +794,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                 )
             if isinstance(e, SynologyError):
                 if e.code == 105:  # as a progress read's (pre-QA r5)
-                    logger.warning("%s failed for %s: fetching the file got DSM error 105", OP, job)
-                    await refuse_permission(client, OP)
+                    await _refuse_105(client, job, "fetching the file")
                 _after_export(
                     job,
                     f"fetching the file got {failure(e)}",
@@ -774,6 +809,15 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                 finished=True,
             )
         except OSError as e:
+            if trace.relogin:  # raised by the re-login, not by the write (QA r2 on #842)
+                _after_export(
+                    job,
+                    "the session expired while fetching the file, and logging in again "
+                    f"failed ({type(e).__name__})",
+                    ErrorCode.UNAVAILABLE,
+                    suggestion="Try again: a new call logs in and starts a new export.",
+                    finished=True,
+                )
             full = e.errno == errno.ENOSPC
             # The client's "file is X but only Y free" when it checked first (QA r1 on #842).
             why = (
