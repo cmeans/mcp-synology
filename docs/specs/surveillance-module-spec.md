@@ -41,7 +41,7 @@ MODULE_INFO = ModuleInfo(
 
 
 class SurveillanceSettings(ModuleSettings):
-    # Local folders get_camera_image may write to, added to the top-level
+    # Local folders get_camera_image and download_recording may write to, added to the top-level
     # allowed_local_paths, as PhotosSettings' field (#257). Unset with no top-level
     # list: Downloads.
     allowed_local_paths: list[str] | None = Field(default=None, min_length=1)
