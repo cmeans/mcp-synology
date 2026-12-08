@@ -1639,8 +1639,22 @@ class TestPhotoTaskDeadline:
             (httpx.ConnectTimeout("login connect timed out"), True),
             (httpx.PoolTimeout("login pool timed out"), True),
             (httpx.ConnectError("refused"), False),
+            (httpx.RemoteProtocolError("dropped"), False),
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502), False),
+            (DsmReplyError("SYNO.API.Auth/login: not DSM's reply."), False),
+            (error_from_code(407, "SYNO.API.Auth"), False),
         ],
-        ids=["read-timeout", "write-timeout", "connect-timeout", "pool-timeout", "connect-error"],
+        ids=[
+            "read-timeout",
+            "write-timeout",
+            "connect-timeout",
+            "pool-timeout",
+            "connect-error",
+            "dropped",
+            "proxy-502",
+            "page",
+            "dsm-407",
+        ],
     )
     async def test_a_first_list_whose_relogin_times_out_on_its_own_still_clears(
         self, login_error: Exception, clears: bool
