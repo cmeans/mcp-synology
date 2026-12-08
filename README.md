@@ -60,7 +60,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Synology Photos](#synology-photos) | `photos` | 4 · Most | 15 · Most | Any, with the Photos privilege | 7.1 – 7.4.1 (favorites and concepts: 7.2.2+) |
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
 | [Storage](#storage) | `storage` | 11 · Most | — | Admin only | 7.1 – 7.4.1 |
-| [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | — | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
+| [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -69,7 +69,7 @@ What's not covered, in short (each module's section has the full list):
 - **Synology Photos:** timeline and similar-photo views, video streaming, Shared Space folder permissions, face-level People edits, guest uploads to photo requests, changing Photos' own settings.
 - **Download Station:** BT search, RSS feeds, choosing files inside a torrent, editing a torrent's trackers, settings other than speed limits and the default destination.
 - **Storage:** no WRITE tools (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings, TRIM or snapshot changes); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
-- **Surveillance Station:** no WRITE tools (no camera, recording, Home Mode or PTZ changes); no alerts list or live streams, and no Central Management System.
+- **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 
 ## Quick start
 
@@ -421,15 +421,16 @@ Spec: [`docs/specs/storage-module-spec.md`](docs/specs/storage-module-spec.md).
 
 ### Surveillance Station
 
-See Surveillance Station's cameras, recordings, saved snapshots, log and Home Mode, save what a camera sees right now, and save recorded video. Needs the **Surveillance Station** package.
+See Surveillance Station's cameras, recordings, saved snapshots, log and Home Mode, save what a camera sees right now, save recorded video, and point a pan/tilt camera. Needs the **Surveillance Station** package.
 
 - **READ:** `get_surveillance_info`, `list_cameras`, `get_camera`, `list_recordings`, `get_camera_image`, `list_camera_snapshots`, `list_surveillance_logs`, `get_home_mode`, `download_recording`
-- **WRITE:** none
+- **WRITE:** `move_camera`
 
 ```yaml
 modules:
   surveillance:
-    enabled: true           # no write tools, so no permission is needed
+    enabled: true
+    permission: write       # or read (the default): write adds move_camera
     settings:               # optional
       # allowed_local_paths:  # default: your Downloads folder
       #   - ~/Downloads
@@ -443,13 +444,13 @@ modules:
 | `allowed_local_paths` | your Downloads folder | local folders | Local folders `get_camera_image` and `download_recording` save files to. See [Local paths](#local-paths). |
 | `max_recording_seconds` | `300` | 1–900 | The longest stretch of video `download_recording` saves in one call. How large a stretch is depends on the camera, and the file must arrive before your client stops waiting for the tool: lower it on a slow link to the NAS. |
 
-**Tools.** Start with `get_surveillance_info`: the version, the cameras and licenses, and the account's own privilege in Surveillance Station. Cameras are named by their id from `list_cameras`. Recording and snapshot times are UTC; log times are the NAS's own clock. `get_camera_image` saves a JPEG on this machine (the reply says where); Surveillance Station doesn't keep it. `download_recording` saves a stretch of recorded video as an MP4: a recording by its id from `list_recordings`, or a camera and a time range, up to `max_recording_seconds` per call. A camera's password and other credential fields are never shown. A credential written in a stream's address or other NAS text is masked in the common forms the Surveillance Station spec lists; masking text is best effort, so one written another way may show.
+**Tools.** Start with `get_surveillance_info`: the version, the cameras and licenses, and the account's own privilege in Surveillance Station. Cameras are named by their id from `list_cameras`. Recording and snapshot times are UTC; log times are the NAS's own clock. `get_camera_image` saves a JPEG on this machine (the reply says where); Surveillance Station doesn't keep it. `download_recording` saves a stretch of recorded video as an MP4: a recording by its id from `list_recordings`, or a camera and a time range, up to `max_recording_seconds` per call. `move_camera` points a pan/tilt (PTZ) camera: steps in a direction, its Home position or a saved preset. The camera stays where it's left, recording that view, until it's moved again, and its position can't be read, so it can't be put back exactly where it was. A camera's password and other credential fields are never shown. A credential written in a stream's address or other NAS text is masked in the common forms the Surveillance Station spec lists; masking text is best effort, so one written another way may show.
 
 **Accounts.** The account needs the Surveillance Station application privilege (**Control Panel → Application Privileges → Surveillance Station**); without it every tool refuses, and says so. Surveillance Station also has its own privilege profiles, apart from DSM's (an administrator assigns one in **Surveillance Station: User > Edit > Privilege profile**, as the tools' advice says): an administrator has every privilege; another account needs a profile, and sees only the cameras it allows. An account with no profile sees no cameras, and the tools say so.
 
-**DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
+**DSM versions:** DSM 7.1.1 with Surveillance Station 9.3.0, from read-only and PTZ captures on a real NAS. Surveillance Station can't be installed on a virtual DSM, so the module has no virtual-DSM or CI live tests.
 
-**Not covered:** no WRITE tools: no camera, recording, Home Mode, PTZ or settings changes. No list of alerts (not yet captured), still frames from inside a recording, live streams or Central Management System.
+**Not covered:** no camera settings, recording or Home Mode changes; no zoom, diagonal moves or patrols (`move_camera` moves a camera only left, right, up and down, Home and to a preset). No list of alerts (not yet captured), still frames from inside a recording, live streams or Central Management System.
 
 Spec: [`docs/specs/surveillance-module-spec.md`](docs/specs/surveillance-module-spec.md).
 
@@ -509,7 +510,7 @@ modules:
   storage:
     enabled: true          # READ tools only; needs a DSM administrator account
   surveillance:
-    enabled: true          # READ tools only; most need a Surveillance Station privilege profile
+    enabled: true          # read by default (permission: write adds move_camera); most need a Surveillance Station privilege profile
 ```
 
 ### Connection and HTTPS

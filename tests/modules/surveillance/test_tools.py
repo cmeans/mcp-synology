@@ -41,6 +41,7 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         ("info", "get_surveillance_info"),
         ("info", "get_home_mode"),
         ("logs", "list_surveillance_logs"),
+        ("ptz", "move_camera"),
         ("recordings", "list_recordings"),
         ("recordings", "list_camera_snapshots"),
     ]:
@@ -54,9 +55,11 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     return seen
 
 
-async def _call(calls: dict[str, Any], tool: str, args: dict[str, Any]) -> Any:
+async def _call(
+    calls: dict[str, Any], tool: str, args: dict[str, Any], permission: str = "write"
+) -> Any:
     config = make_test_config(
-        modules={"surveillance": {"enabled": True}},
+        modules={"surveillance": {"enabled": True, "permission": permission}},
         allowed_local_paths=[str(calls["_roots"])],
     )
     async with Client(create_server(config)) as client:
@@ -134,6 +137,51 @@ class TestArgumentsReachTheHandler:
         )
 
 
+class TestMoveCamera:
+    async def test_arguments_reach_the_handler(self, calls: dict[str, Any]) -> None:
+        args = {
+            "camera_id": "3",
+            "action": "step",
+            "direction": "left",
+            "steps": 2,
+        }
+        await _call(calls, "move_camera", args)
+        assert calls["move_camera"] == ((3, "step", "left", 2, None), {})
+
+    async def test_a_preset(self, calls: dict[str, Any]) -> None:
+        await _call(calls, "move_camera", {"camera_id": 3, "action": "preset", "preset_id": "4"})
+        assert calls["move_camera"] == ((3, "preset", None, None, 4), {})
+
+    async def test_an_unknown_action_never_reaches_it(self, calls: dict[str, Any]) -> None:
+        error = _error(await _call(calls, "move_camera", {"camera_id": 3, "action": "spin"}))
+        assert error["code"] == "invalid_parameter"
+        assert "move_camera" not in calls
+
+    @pytest.mark.parametrize("steps", [True, False, 2.0, "2.5", -1.5])
+    async def test_steps_must_be_a_whole_number(self, calls: dict[str, Any], steps: Any) -> None:
+        """Pre-QA r1: pydantic read `steps: true` as 1, and the camera moved a step."""
+        args = {"camera_id": 3, "action": "step", "direction": "left", "steps": steps}
+        error = _error(await _call(calls, "move_camera", args))
+        assert error["code"] == "invalid_parameter"
+        assert "steps" in error["message"]
+        assert "move_camera" not in calls
+
+    async def test_steps_as_digits(self, calls: dict[str, Any]) -> None:
+        args = {"camera_id": 3, "action": "step", "direction": "left", "steps": "3"}
+        await _call(calls, "move_camera", args)
+        assert calls["move_camera"] == ((3, "step", "left", 3, None), {})
+
+    async def test_a_read_config_doesnt_get_it(self, calls: dict[str, Any]) -> None:
+        config = make_test_config(
+            modules={"surveillance": {"enabled": True}},
+            allowed_local_paths=[str(calls["_roots"])],
+        )
+        async with Client(create_server(config)) as client:
+            names = {t.name for t in (await client.list_tools()).tools}
+        assert "move_camera" not in names
+        assert "get_camera" in names
+
+
 class TestToolsWithoutArguments:
     """Each is bound to its own handler (pre-QA r4: binding all three to one passed)."""
 
@@ -152,6 +200,7 @@ class TestBooleanIsNoCameraId:
             ("get_camera_image", {"camera_id": True}),
             ("download_recording", {"camera_id": True}),
             ("download_recording", {"recording_id": False}),
+            ("move_camera", {"camera_id": True}),
             ("list_camera_snapshots", {"camera_id": False}),
             ("list_recordings", {"camera_ids": [True, 4]}),
             ("list_surveillance_logs", {"camera_ids": [True]}),

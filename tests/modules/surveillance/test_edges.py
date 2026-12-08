@@ -876,13 +876,13 @@ class TestRound12:
 
     def test_every_tool_handler_masks_its_reply(self) -> None:
         import mcp_synology.modules.surveillance as module
-        from mcp_synology.modules.surveillance import cameras, export, info, logs, recordings
+        from mcp_synology.modules.surveillance import cameras, export, info, logs, ptz, recordings
         from mcp_synology.modules.surveillance.helpers import UNMASKED
 
         # register() imports each handler from these modules when it runs, so these are the
         # objects it registers; it must not unwrap them.
         handlers: dict[str, object] = {}
-        for source in (cameras, export, info, logs, recordings):
+        for source in (cameras, export, info, logs, ptz, recordings):
             handlers.update(vars(source))
         for tool in module.MODULE_INFO.tools:
             handler = handlers[tool.name]
@@ -1189,6 +1189,10 @@ class TestRound19:
             if tool.name in ("get_camera_image", "download_recording"):
                 # Each writes a file on this machine.
                 assert anno.read_only_hint is False and anno.destructive_hint is True
+            elif tool.name == "move_camera":
+                # The view before the move is lost, and each step moves again (#813).
+                assert anno.read_only_hint is False and anno.destructive_hint is True
+                assert anno.idempotent_hint is False
             else:
                 assert anno.read_only_hint is True, tool.name
 

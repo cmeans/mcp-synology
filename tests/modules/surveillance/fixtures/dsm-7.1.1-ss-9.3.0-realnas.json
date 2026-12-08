@@ -2639,6 +2639,64 @@
    "version": 3
   }
  },
+ "admin:SYNO.SurveillanceStation.PTZ.GoPreset.v5:{\"cameraId\": 3, \"position\": -1, \"type\": 1}": {
+  "reply": {
+   "data": {},
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "GoPreset",
+   "position": -1,
+   "type": 1,
+   "version": 5
+  },
+  "step": "ptz813"
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.Home.v5:{\"cameraId\": 3}": {
+  "reply": {
+   "data": {},
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "Home",
+   "version": 5
+  },
+  "step": "ptz813"
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.Home.v5:{\"cameraId\": 4}": {
+  "reply": {
+   "error": {
+    "code": 400
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 4,
+   "method": "Home",
+   "version": 5
+  },
+  "step": "ptz813"
+ },
+ "admin:SYNO.SurveillanceStation.PTZ.Home.v5:{\"cameraId\": 99}": {
+  "reply": {
+   "error": {
+    "code": 401
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 99,
+   "method": "Home",
+   "version": 5
+  },
+  "step": "ptz813"
+ },
  "admin:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 3}": {
   "reply": {
    "data": {
@@ -6759,6 +6817,19 @@
   },
   "step": "2"
  },
+ "spectator:SYNO.SurveillanceStation.PTZ.Home.v5:{\"cameraId\": 3}": {
+  "reply": {
+   "data": {},
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "method": "Home",
+   "version": 5
+  },
+  "step": "ptz813"
+ },
  "spectator:SYNO.SurveillanceStation.PTZ.ListPreset.v6:{\"cameraId\": 3}": {
   "reply": {
    "data": {
@@ -6786,6 +6857,20 @@
    "version": 6
   },
   "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.PTZ.Move.v3:{\"cameraId\": 3, \"direction\": \"left\"}": {
+  "reply": {
+   "data": {},
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.PTZ",
+   "cameraId": 3,
+   "direction": "left",
+   "method": "Move",
+   "version": 3
+  },
+  "step": "ptz813"
  },
  "spectator:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 20456}": {
   "reply": {

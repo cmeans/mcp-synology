@@ -1,7 +1,8 @@
 """Surveillance Station module: MODULE_INFO, register().
 
 9 READ tools over Surveillance Station's legacy API: cameras, recordings and their video,
-live images, saved snapshots, the log and Home Mode (docs/specs/surveillance-module-spec.md).
+live images, saved snapshots, the log and Home Mode; 1 WRITE tool, move_camera, which points a
+pan/tilt camera (docs/specs/surveillance-module-spec.md).
 list_camera_alerts is held until an alert is captured.
 """
 
@@ -10,10 +11,10 @@ list_camera_alerts is held until an alert is captured.
 # Annotated[..., Field(description=...)] metadata when each handler is defined.
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from mcp.types import ToolAnnotations
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
@@ -55,6 +56,10 @@ class SurveillanceSettings(ModuleSettings):
 
 # It only reads the NAS, but it writes a file on this machine (as download_file).
 _ANNO_LOCAL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+
+# What the camera pointed at before the move is lost (spec): Home or a preset points it
+# somewhere known, not back, and each step moves it again.
+_ANNO_MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False)
 
 MODULE_INFO = ModuleInfo(
     name="surveillance",
@@ -170,6 +175,19 @@ MODULE_INFO = ModuleInfo(
             permission_tier=PermissionTier.READ,
             annotations=_ANNO_LOCAL_WRITE,
         ),
+        ToolInfo(
+            name="move_camera",
+            description=(
+                "Point a pan/tilt (PTZ) camera somewhere else: move it a few steps in a "
+                "direction, send it to its Home position, or to a saved preset (presets as "
+                "get_camera shows them). The camera stays where it's left, recording that view, "
+                "until it's moved again: when the user no longer needs that view, offer to send "
+                "it Home. Its position can't be read, so it can't be put back exactly where it "
+                "was."
+            ),
+            permission_tier=PermissionTier.WRITE,
+            annotations=_ANNO_MOVE,
+        ),
     ],
     settings_schema=SurveillanceSettings,
 )
@@ -178,6 +196,19 @@ MODULE_INFO = ModuleInfo(
 # A camera ID: the shared numeric ID type (`modules.WholeId`), as Photos' PhotoId: pydantic
 # alone would read `camera_id: true` as camera 1 (pre-QA r1 on PR B).
 CameraId = WholeId
+
+
+def _whole_count(value: object) -> object:
+    """A count as a whole number, or its digits: pydantic would read ``true`` as 1, and
+    ``steps: true`` moved a camera a step (pre-QA r1 on #813)."""
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("a count is a whole number")
+
+
+WholeCount = Annotated[int, BeforeValidator(_whole_count)]
 
 _CAMERA_ID = "The camera's ID, as list_cameras shows it."
 _CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
@@ -198,6 +229,7 @@ def register(ctx: "RegisterContext") -> None:
     from mcp_synology.modules.surveillance.export import download_recording
     from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
     from mcp_synology.modules.surveillance.logs import list_surveillance_logs
+    from mcp_synology.modules.surveillance.ptz import MAX_STEPS, move_camera
     from mcp_synology.modules.surveillance.recordings import (
         list_camera_snapshots,
         list_recordings,
@@ -412,6 +444,31 @@ def register(ctx: "RegisterContext") -> None:
                 allowed_roots=local_roots,
                 max_seconds=settings.max_recording_seconds,
             )
+
+    if "move_camera" in ctx.allowed_tools:
+
+        @_tool("move_camera")
+        async def tool_move_camera(
+            camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
+            action: Annotated[
+                Literal["step", "home", "preset"],
+                Field(description="step, home or preset."),
+            ],
+            direction: Annotated[
+                Literal["left", "right", "up", "down"] | None,
+                Field(description="For step: left, right, up or down."),
+            ] = None,
+            steps: Annotated[
+                WholeCount | None,
+                Field(description=f"For step: how many steps (1–{MAX_STEPS}); omitted means 1."),
+            ] = None,
+            preset_id: Annotated[
+                WholeId | None,
+                Field(description="For preset: a preset's ID, as get_camera shows it."),
+            ] = None,
+        ) -> str:
+            client = await manager.get_client()
+            return await move_camera(client, camera_id, action, direction, steps, preset_id)
 
 
 def _register_simple(decorator: Any, manager: Any, handler: Any) -> None:

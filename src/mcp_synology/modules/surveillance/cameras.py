@@ -213,7 +213,7 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     cap = await optional(
         client, notes, "PTZ capability", "Camera", "GetCapabilityByCamId", {"cameraId": camera_id}
     )
-    no_presets = cap is not None and _preset_count(cap) == 0
+    no_presets = cap is not None and preset_count(cap) == 0
     ptz = (
         None
         if no_presets
@@ -263,13 +263,13 @@ async def get_camera(client: DsmClient, camera_id: int) -> str:
     return format_key_value(pairs, title=title) + notes_block(notes)
 
 
-def _preset_count(cap: object) -> int | None:
+def preset_count(cap: object) -> int | None:
     """``ptzPresetNumber`` when DSM sent a whole number (0: no presets, guide), else None."""
     n = as_dict(cap).get("ptzPresetNumber")
     return n if isinstance(n, int) and not isinstance(n, bool) else None
 
 
-def _move_code(value: object) -> int | None:
+def move_code(value: object) -> int | None:
     """A move field as a number, read as ``guide_pair`` reads it (a digit string is its
     number; the guide's v4 booleans are 0 and 1), so the summary and the field's own line
     agree (pre-QA r1)."""
@@ -289,8 +289,8 @@ def ptz_lines(cap: object) -> list[tuple[str, str]]:
     """``PTZ: pan, tilt, up to 32 presets`` (or ``none``), then every field DSM sent under the
     guide's description of it (#815)."""
     d = as_dict(cap)
-    moves = [name for name, key in _MOVES if (_move_code(d.get(key)) or 0) > 0]
-    count = _preset_count(d)
+    moves = [name for name, key in _MOVES if (move_code(d.get(key)) or 0) > 0]
+    count = preset_count(d)
     if count is not None and count > 0:  # the guide documents nothing below 0
         moves.append(f"up to {count} preset{'' if count == 1 else 's'}")
     summary = ", ".join(moves) or ("none" if count == 0 else "—")

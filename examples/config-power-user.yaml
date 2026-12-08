@@ -72,7 +72,7 @@ modules:
   storage:
     enabled: true  # read-only (no write tools); needs a DSM administrator account
   surveillance:
-    enabled: true  # read-only; the account needs a Surveillance Station privilege profile
+    enabled: true  # read-only here (permission: write adds move_camera); the account needs a Surveillance Station privilege profile
 
 logging:
   level: debug
