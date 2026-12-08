@@ -51,8 +51,9 @@ MAX_STEPS = 10
 
 # Time limits (spec, Time limits): checks and moves start within 40 s of the call's start,
 # and each move is cut off at 15 s (tasks.STOP_WAIT's value). A 105's wording read gets only
-# what's left of the 55 s, and none once it's gone, so the call ends inside claude.ai's 60 s
-# (QA r1 on #843).
+# what's left of the 55 s, and none once it's gone, so the handler ends within 55 s of its
+# start (QA r1 on #843). A session's first call logs in and lists the APIs before the handler
+# starts, each bounded by connection.timeout, as for every tool (pre-QA r3).
 DEADLINE = 40.0
 REQUEST_CUTOFF = 15.0
 CALL_LIMIT = DEADLINE + REQUEST_CUTOFF
@@ -159,9 +160,11 @@ async def _checks(
         "home": ("ptzHome",),
         "preset": ("ptzPresetNumber",),
     }[action]
-    if any(move_code(cap.get(k)) is None for k in needed) or (
-        action == "preset" and preset_count(cap) is None
-    ):
+    # ptzPresetNumber is read as preset_count reads it, and below 0 isn't a count (QA r1, pre-QA
+    # r3 on #843).
+    presets = preset_count(cap)
+    odd_presets = action == "preset" and (presets is None or presets < 0)
+    if any(move_code(cap.get(k)) is None for k in needed) or odd_presets:
         _refuse(
             f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
             code=ErrorCode.UNAVAILABLE,
@@ -326,6 +329,14 @@ async def _refuse_105(
         raise _ended_with(error, where, _moved_advice(target) if made else None) from None
 
 
+def _own_advice(e: Exception) -> str | None:
+    """A DSM error's own advice, a failed re-login's included (as ``export.py`` keeps it;
+    pre-QA r3 on #843)."""
+    if isinstance(e, _LoginFailedError):
+        e = e.__cause__ if isinstance(e.__cause__, Exception) else e
+    return e.suggestion if isinstance(e, SynologyError) else None
+
+
 async def _failed(
     client: DsmClient,
     target: _Target,
@@ -353,7 +364,7 @@ async def _failed(
             _moved_advice(target)
             if moved
             # A DSM code's own advice (160: DSM's application privilege; QA r1 on #843).
-            else (e.suggestion if isinstance(e, SynologyError) else None)
+            else _own_advice(e)
         ),
     )
 
@@ -367,7 +378,9 @@ async def move_camera(
     steps: int | None = None,
     preset_id: int | None = None,
 ) -> str:
-    deadline = _clock() + DEADLINE
+    started = _clock()
+    deadline = started + DEADLINE
+    ends = started + CALL_LIMIT
     direction, count = _check_arguments(action, direction, steps, preset_id)
 
     try:
@@ -424,7 +437,7 @@ async def move_camera(
         try:
             await _send(client, method, params)
         except Exception as e:  # every failure is classified in _failed
-            await _failed(client, target, "the move", 0, None, e, deadline + REQUEST_CUTOFF)
+            await _failed(client, target, "the move", 0, None, e, ends)
         # IDs only, never names: CodeQL flagged _done_text in a log as clear-text logging
         # (its source is likely value_text's _without_secrets; pre-QA r2 on #843).
         logger.debug(
@@ -462,7 +475,7 @@ async def move_camera(
             await _send(client, "Move", {"cameraId": camera_id, "direction": direction})
         except Exception as e:  # every failure is classified in _failed
             what = f"step {k} of {count}" if count > 1 else "the step"
-            await _failed(client, target, what, made, direction, e, deadline + REQUEST_CUTOFF)
+            await _failed(client, target, what, made, direction, e, ends)
         made += 1
     logger.debug("%s: moved camera %s %d step(s) %s", OP, camera_id, made, direction)
     return (

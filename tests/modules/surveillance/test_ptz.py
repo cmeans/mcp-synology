@@ -338,6 +338,8 @@ class TestFailures:
             "Move camera failed: this account's Surveillance Station privilege profile doesn't "
             "allow it (DSM error 105). Nothing was moved."
         )
+        assert "get_camera_image" not in error["suggestion"]
+        assert "privilege profile" in error["suggestion"]
 
     async def test_a_105_after_a_step_says_where_it_is(self) -> None:
         answers = [ok(), err(105)]
@@ -472,12 +474,20 @@ class TestTimeLimits:
         only what's left of 55 s (spec)."""
         assert (ptz.DEADLINE, ptz.REQUEST_CUTOFF, ptz.CALL_LIMIT) == (40.0, 15.0, 55.0)
 
+    @pytest.mark.parametrize(
+        ("kwargs", "what"),
+        [
+            ({"action": "step", "direction": "up"}, "the step"),
+            ({"action": "home"}, "the move"),
+            ({"action": "preset", "preset_id": 4}, "the move"),
+        ],
+    )
     async def test_a_105_past_the_calls_55_s_reads_nothing(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], what: str
     ) -> None:
         """QA r1 on #843: a move started near 40 s and cut off at 55 s would have had another
         15 s for refuse_permission's Info GetInfo, ending near 70 s."""
-        ticks = iter([0.0, 0.0])  # the deadline, then the step's start
+        ticks = iter([0.0, 0.0])  # the call's start, then the move's
         monkeypatch.setattr(ptz, "_clock", lambda: next(ticks, 55.0))
         read: list[object] = []
 
@@ -485,13 +495,16 @@ class TestTimeLimits:
             read.append(args)
 
         monkeypatch.setattr(ptz, "refuse_permission", refuse)
-        error, _ = await run_error(
-            move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
-        )
+
+        def setup(replay: Replay) -> None:
+            for method in ("Move", "Home", "GoPreset"):
+                replay.answer({"api": PTZ, "method": method}, err(105))
+
+        error, _ = await run_error(move_camera, setup=setup, camera_id=3, **kwargs)
         assert read == []
         assert error["code"] == "permission_denied"
         assert error["message"] == (
-            "Move camera failed: the step got DSM error 105 (permission denied). Nothing was moved."
+            f"Move camera failed: {what} got DSM error 105 (permission denied). Nothing was moved."
         )
 
     async def test_a_step_is_cut_off(
@@ -722,7 +735,7 @@ class TestQaRound1:
         assert "has no position and type to send" in error["message"]
         assert not replay.calls("PTZ", "GoPreset")
 
-    @pytest.mark.parametrize("number", ["1", True, 1.0])
+    @pytest.mark.parametrize("number", ["1", True, 1.0, -1])
     async def test_an_odd_preset_number_is_unreadable(self, number: object) -> None:
         error, replay = await run_error(
             move_camera,
@@ -747,3 +760,20 @@ class TestQaRound1:
 
 def json_text(error: dict[str, Any]) -> str:
     return " ".join(str(v) for v in error.values())
+
+
+class TestPreQaRound3:
+    """Pre-QA r3 on #843."""
+
+    async def test_a_failed_relogin_keeps_its_advice(self) -> None:
+        """As export.py keeps it: the login's own suggestion (store credentials, ...)."""
+
+        async def login() -> None:
+            raise AuthenticationError("refused", code=400, suggestion="CHECK-CREDENTIALS")
+
+        error, _ = await run_error(
+            _relogin(login), setup=moves(err(119)), camera_id=3, action="step", direction="left"
+        )
+        assert error["code"] == "auth_failed"
+        assert error["suggestion"] == "CHECK-CREDENTIALS"
+        assert error["message"].endswith("Nothing was moved.")
