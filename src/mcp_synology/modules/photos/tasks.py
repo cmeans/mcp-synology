@@ -509,6 +509,22 @@ def _never_sent(exc: Exception) -> bool:
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
 
 
+def _relogin_failure(exc: Exception) -> tuple[str, bool, str | None]:
+    """Why logging in again failed, whether retrying can help and the login error's own advice,
+    for a request DSM refused with an expired session (``during_relogin``), worded as
+    file_task's (#847; pre-QA r9 on #638)."""
+    cause = exc.__cause__
+    if isinstance(cause, httpx.TransportError):
+        return describe_transport_error(cause), True, None
+    if isinstance(cause, DsmHttpError):
+        return f"HTTP {cause.status}", cause.retryable, None
+    if isinstance(cause, DsmReplyError):
+        return "an answer that isn't DSM's", cause.retryable, None
+    if isinstance(cause, SynologyError):
+        return f"DSM error {cause.code}: {cause}", cause.retryable, cause.suggestion
+    return str(exc).removeprefix("logging in again ").replace("took", "it took"), True, None
+
+
 def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note: str) -> NoReturn:
     """The structured error for a status or stop request that got no answer, an HTTP error
     status or a reply that isn't DSM's (#282): it names the handle, never the page. The
@@ -516,6 +532,19 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     handle = handle_of(task_id)
     follow_up = "Call photo_task with this handle to see whether the task is still running."
     suggestion = follow_up
+    if during_relogin(exc):
+        why, retryable, hint = _relogin_failure(exc)
+        error_response(
+            ErrorCode.TIMEOUT
+            if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
+            else ErrorCode.UNAVAILABLE,
+            f"{op} failed for `{handle}`: the session had expired when the {request} request "
+            f"was sent, and logging in again failed ({why}).{note}",
+            retryable=retryable,
+            param="handle",
+            value=handle,
+            suggestion=f"{hint} {follow_up}" if hint else follow_up,
+        )
     if isinstance(exc, httpx.TransportError):
         timed_out = isinstance(exc, httpx.TimeoutException)
         code = ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE
@@ -556,6 +585,14 @@ CUT_GRACE = 0.5
 COUNT_WAIT = 14.5
 
 
+def _httpx_cap(ph: Photos) -> float | None:
+    """httpx's own timeouts for the abort and the clear, never past REQUEST_CAP (pre-QA r9 on
+    #638): with a configured timeout over 30 s, a connection that opens but never finishes TLS
+    would otherwise reach the clock's cut-off first and read as "may or may not", though
+    nothing was sent. A shorter configured timeout stays as it is."""
+    return REQUEST_CAP if ph.client.timeout > REQUEST_CAP else None
+
+
 def _capped() -> float:
     """The cut-off for a request capped at REQUEST_CAP (pre-QA r4 on #638)."""
     return REQUEST_CAP + CUT_GRACE
@@ -564,6 +601,17 @@ def _capped() -> float:
 def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
     """A clear's list or clear request that got no answer, an HTTP error or a reply that isn't
     DSM's: which one, and whether the clear happened (pre-QA r1 and r2 on #638)."""
+    if during_relogin(e):
+        why, retryable, hint = _relogin_failure(e)
+        error_response(
+            ErrorCode.TIMEOUT
+            if isinstance(e.__cause__ or e, httpx.TimeoutException)
+            else ErrorCode.UNAVAILABLE,
+            f"Photo task failed: the session had expired when the {request} request was sent, "
+            f"and logging in again failed ({why}). Nothing was removed.",
+            retryable=retryable,
+            suggestion=hint or "Try again shortly; a busy NAS can be slow to answer.",
+        )
     if not isinstance(e, httpx.TransportError):
         # A proxy's 502 or page (#282), or a 414, which nothing acted on.
         if isinstance(e, RequestTooLongError):
@@ -608,7 +656,13 @@ async def _clear(ph: Photos, call: CallDeadline) -> str:
         _clear_failed(e, "list", " Nothing was removed.")
     try:
         await call.cut(
-            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), _capped()
+            ph.call(
+                "BackgroundTask.Info",
+                "clear_completed_task",
+                personal=True,
+                read_timeout=_httpx_cap(ph),
+            ),
+            _capped(),
         )
     except _NO_ANSWER as e:
         _clear_failed(e, "clear", " The finished tasks may or may not have been removed.")
@@ -688,7 +742,13 @@ async def photo_task(
         if action == "stop":
             try:
                 await call.cut(
-                    ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True),
+                    ph.call(
+                        "BackgroundTask.Info",
+                        "abort_task",
+                        {"id": [task_id]},
+                        personal=True,
+                        read_timeout=_httpx_cap(ph),
+                    ),
                     _capped(),
                 )
             except _NO_ANSWER as e:

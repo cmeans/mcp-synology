@@ -13,7 +13,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.errors import AuthenticationError, DsmHttpError
+from mcp_synology.core.errors import AuthenticationError, DsmHttpError, error_from_code
 from mcp_synology.modules.photos import tasks
 from mcp_synology.modules.photos.tasks import (
     copy_or_move,
@@ -1219,14 +1219,14 @@ class TestPhotoTaskDeadline:
             (
                 "stop",
                 "abort_task",
-                "DSM couldn't be reached for the stop request (ConnectTimeout: logging in again "
-                "took over 1 s). Nothing was stopped.",
+                "the session had expired when the stop request was sent, and logging in again "
+                "failed (it took over 0.7 s)",
             ),
             (
                 "clear",
                 "clear_completed_task",
-                "DSM couldn't be reached for the clear request (ConnectTimeout: logging in again "
-                "took over 1 s). Nothing was removed.",
+                "the session had expired when the clear request was sent, and logging in again "
+                "failed (it took over 0.7 s)",
             ),
         ],
     )
@@ -1251,17 +1251,23 @@ class TestPhotoTaskDeadline:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle=handle, action=action)
         assert time.monotonic() - started < 0.95
-        assert message in _error(exc)["message"], _error(exc)["message"]
+        text = _error(exc)["message"]
+        assert message in text, text
+        assert text.endswith("Nothing was stopped." if action == "stop" else "Nothing was removed.")
 
     @respx.mock
     @pytest.mark.parametrize(
-        "failure",
+        ("failure", "why"),
         [
-            httpx.ReadTimeout("login read timed out"),
-            httpx.ReadError("reset"),
-            DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502),
+            (httpx.ReadTimeout("login read timed out"), "ReadTimeout: login read timed out"),
+            (httpx.ReadError("reset"), "ReadError: reset"),
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502), "HTTP 502"),
+            # Pre-QA r9: a DSM error code from the login that isn't refused credentials, as
+            # file_task's QA r2 on #847.
+            (error_from_code(402, "SYNO.API.Auth"), "DSM error 402: "),
+            (error_from_code(407, "SYNO.API.Auth"), "DSM error 407: "),
         ],
-        ids=["read-timeout", "read-error", "proxy-502"],
+        ids=["read-timeout", "read-error", "proxy-502", "dsm-402", "dsm-407"],
     )
     @pytest.mark.parametrize(
         ("action", "refused", "done"),
@@ -1271,7 +1277,7 @@ class TestPhotoTaskDeadline:
         ],
     )
     async def test_a_relogin_that_fails_did_nothing(
-        self, action: str, refused: str, done: str, failure: Exception
+        self, action: str, refused: str, done: str, failure: Exception, why: str
     ) -> None:
         """Pre-QA r6 on #638: at the default timeout httpx's own read timeout usually ends a hung
         login before the clock does; the request DSM refused (119) was still never carried out,
@@ -1290,10 +1296,13 @@ class TestPhotoTaskDeadline:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle=handle, action=action)
         message = _error(exc)["message"]
-        assert f"(ConnectError: logging in again failed ({type(failure).__name__}))" in message, (
-            message
-        )
+        request = "stop" if action == "stop" else "clear"
+        assert (
+            f"the session had expired when the {request} request was sent, and logging in again "
+            f"failed ({why}"
+        ) in message, message
         assert message.endswith(done), message
+        assert _error(exc)["retryable"] is getattr(failure, "retryable", True)
 
     @respx.mock
     async def test_a_login_dsm_refuses_stays_its_own_error(self) -> None:
@@ -1556,7 +1565,7 @@ class TestPhotoTaskDeadline:
         [
             (
                 "clear_completed_task",
-                "the clear request (ReadTimeout: no answer within 1 s). The finished tasks may "
+                "the clear request (ReadTimeout: no answer within 0.7 s). The finished tasks may "
                 "or may not have been removed.",
             ),
         ],
@@ -1616,3 +1625,48 @@ def test_the_request_cap_is_the_old_default_timeout() -> None:
     # that couldn't be opened stays ConnectTimeout (pre-QA r4).
     assert tasks.CUT_GRACE > 0
     assert tasks.COUNT_WAIT + tasks.REQUEST_CAP + tasks.CUT_GRACE <= deadline.CALL_DEADLINE
+
+
+class TestHttpxTimeoutUnderTheCap:
+    """Pre-QA r9 on #638: with a configured timeout over REQUEST_CAP, the abort and the clear
+    take httpx's timeouts at REQUEST_CAP, so a connection that opens but never finishes TLS is
+    a ConnectTimeout (nothing sent) before the clock's cut-off, not "may or may not". A shorter
+    configured timeout stays as it is; every other request keeps the configured one."""
+
+    @staticmethod
+    async def _timeouts(configured: int, **kwargs: Any) -> dict[str, dict[str, float]]:
+        fake = FakePhotos().on(INFO, "abort_task", 1, {})
+        fake.on(INFO, "get_status", 1, captured("bg-copy-status_last"))
+        fake.on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {}).on(FOLDER, "get", 2, _DEST)
+        seen: dict[str, dict[str, float]] = {}
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            raw = dict(parse_qsl(request.content.decode())) or dict(request.url.params)
+            seen[raw.get("method", "")] = request.extensions["timeout"]
+            return fake.handle(request)
+
+        respx.route(url__startswith="http").mock(side_effect=respond)
+        client = make_client()
+        client._timeout = configured
+        async with client:
+            await photo_task(client, **kwargs)
+        return seen
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("kwargs", "write", "read"),
+        [
+            ({"handle": "photos:5", "action": "stop"}, "abort_task", "get_status"),
+            ({"action": "clear"}, "clear_completed_task", "list_user_task"),
+        ],
+        ids=["stop", "clear"],
+    )
+    @pytest.mark.parametrize(("configured", "capped"), [(60, 30.0), (30, 30), (5, 5)])
+    async def test_the_write_never_waits_past_the_cap(
+        self, kwargs: dict[str, str], write: str, read: str, configured: int, capped: float
+    ) -> None:
+        seen = await self._timeouts(configured, **kwargs)
+        assert seen[write]["connect"] == capped, seen
+        assert seen[write]["read"] == capped, seen
+        assert seen[read]["read"] == configured, seen

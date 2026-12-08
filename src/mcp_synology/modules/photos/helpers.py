@@ -443,8 +443,10 @@ class Photos:
         *,
         version: int = 1,
         personal: bool = False,
+        read_timeout: float | None = None,
     ) -> dict[str, Any]:
-        """Send one JSON call as a form POST with JSON-encoded values."""
+        """Send one JSON call as a form POST with JSON-encoded values; ``read_timeout`` as
+        ``DsmClient.request`` takes it."""
         api = self.api(suffix, personal=personal)
         if api not in self.client.api_cache:
             from mcp_synology.core.errors import ApiNotFoundError
@@ -455,7 +457,9 @@ class Photos:
                 code=102,
                 suggestion=f"Check that {what} is installed and running (Package Center).",
             )
-        return await self.client.request(api, method, version, encode(params or {}), post_form=True)
+        return await self.client.request(
+            api, method, version, encode(params or {}), post_form=True, read_timeout=read_timeout
+        )
 
     async def walk(
         self,

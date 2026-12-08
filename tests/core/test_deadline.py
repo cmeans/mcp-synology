@@ -59,7 +59,7 @@ async def test_cut_stops_a_request_at_its_cap() -> None:
     """Wall-clock, whatever phase the request is in (pre-QA r1: a read timeout alone let
     connecting take as long again)."""
     call = CallDeadline(10)
-    with pytest.raises(httpx.ReadTimeout, match="no answer within 1 s"):
+    with pytest.raises(httpx.ReadTimeout, match="no answer within 1.2 s"):
         await call.cut(asyncio.sleep(10), 1.2)
 
 

@@ -402,6 +402,11 @@ class DsmClient:
         )
 
     @property
+    def timeout(self) -> float:
+        """The configured per-phase timeout (``connection.timeout``), in seconds."""
+        return self._timeout
+
+    @property
     def api_cache(self) -> dict[str, ApiInfoEntry]:
         """The cached API info map."""
         return self._api_cache

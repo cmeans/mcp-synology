@@ -22,7 +22,7 @@ import anyio
 import httpx
 
 from mcp_synology.core.client import trace_calls
-from mcp_synology.core.errors import DsmHttpError, DsmReplyError
+from mcp_synology.core.errors import AuthenticationError, SynologyError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -30,6 +30,12 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 _RELOGIN_ATTR = "mcp_synology_relogin"
+
+
+def _seconds(limit: float) -> str:
+    """``30.5``, ``14.5``, ``1``: a limit as a reply writes it (pre-QA r9 on #638: ``.0f``
+    rounded 30.5 to 30 and 14.5 to 14)."""
+    return f"{limit:.1f}".removesuffix(".0")
 
 
 def during_relogin(exc: BaseException) -> bool:
@@ -86,8 +92,10 @@ class CallDeadline:
         ``_bounded`` tells them apart). A re-login that fails with no answer, a dropped
         connection, a proxy's error or a page that isn't DSM's raises ``httpx.ConnectError`` the
         same way (pre-QA r6: at the default timeout httpx's own read timeout usually ends a hung
-        login before the clock does); a login DSM refuses (``AuthenticationError``) and any
-        other error stay as they were raised. ``during_relogin`` tells both apart.
+        login before the clock does), and so does a DSM error code from the login (402, 407:
+        pre-QA r9); a login DSM refuses (``AuthenticationError``) and any other error stay as
+        they were raised. ``during_relogin`` tells both apart; the login's own error is the
+        raised error's ``__cause__``.
         """
         left = self.left()
         limit = max(MIN_READ, left if cap is None else min(cap, left))
@@ -95,17 +103,20 @@ class CallDeadline:
             try:
                 with anyio.move_on_after(limit):
                     return await awaitable
-            except (httpx.TransportError, DsmHttpError, DsmReplyError) as e:
-                if trace.relogin:
+            except (httpx.TransportError, SynologyError) as e:
+                # A login DSM refuses stays its own error; any other failure of the re-login
+                # (no answer, a dropped connection, a proxy's error or page, a DSM error code
+                # such as 402 or 407: pre-QA r9, as file_task's #847) is a request not sent.
+                if trace.relogin and not isinstance(e, AuthenticationError):
                     raise _relogin_error(
                         httpx.ConnectError(f"logging in again failed ({type(e).__name__})")
                     ) from e
                 raise
             if trace.relogin:
                 raise _relogin_error(
-                    httpx.ConnectTimeout(f"logging in again took over {limit:.0f} s")
+                    httpx.ConnectTimeout(f"logging in again took over {_seconds(limit)} s")
                 )
-        raise httpx.ReadTimeout(f"no answer within {limit:.0f} s")
+        raise httpx.ReadTimeout(f"no answer within {_seconds(limit)} s")
 
     async def within(self, awaitable: Awaitable[T]) -> T:
         """``awaitable``'s result, or ``TimeoutError`` once the deadline passes.

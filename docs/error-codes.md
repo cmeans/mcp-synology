@@ -699,9 +699,13 @@ Common causes:
   not have taken effect.", or "Nothing was stopped." when the connection
   couldn't be opened ("DSM couldn't be reached for the stop request"), or when
   DSM refused the stop with an expired session and logging in again took too
-  long or failed ("(ConnectTimeout: logging in again took over N s)", "(ConnectError:
-  logging in again failed (<cause>))"). `photo_task` ends about 45 s after it starts
-  (#638), so a request it cut off says "(ReadTimeout: no answer within N s)".
+  long or failed, worded as `file_task`'s: "the session had expired when the stop
+  request was sent, and logging in again failed (<cause>)", the cause being "it
+  took over N s", the transport error, "HTTP <status>" or "DSM error <code>: …"
+  (402, 407), with the login error's own suggestion first. A clear says the same
+  for its list or clear request, ending "Nothing was removed.". `photo_task` ends
+  about 45 s after it starts (#638), so a request it cut off says "(ReadTimeout:
+  no answer within N s)".
 - `photo_task` `action="clear"` names the request that got no answer: "Photo task
   failed: DSM didn't answer the clear request (…). The finished tasks may or may not
   have been removed." (clearing again does no harm), or "… couldn't be reached for
