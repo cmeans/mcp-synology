@@ -29,8 +29,9 @@ T = TypeVar("T")
 # A call ends by this many seconds from its start, under the 60 s limit with time to spare
 # for the reply and the client's own overhead (#630).
 CALL_DEADLINE = 45.0
-# One request of such a call that isn't the call's main read waits at most this long. DSM 7.1
-# sometimes answers a stop only after ~60 s although the stop takes effect at once (#630).
+# file_task's stop requests wait at most this long (STOP_WAIT). DSM 7.1 sometimes answers a
+# stop only after ~60 s although the stop takes effect at once (#630). photo_task sets its own
+# caps (photos/tasks.py REQUEST_CAP, COUNT_WAIT).
 REQUEST_WAIT = 15.0
 # The shortest time a request is given: one cut off sooner would fail before DSM could answer.
 MIN_READ = 1.0

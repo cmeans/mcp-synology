@@ -541,11 +541,23 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     )
 
 
-# A stop's abort_task, and a clear's first two requests, wait at most the default
-# connection.timeout (30 s), so a NAS that answers within it gets the same reply as before #638;
-# the request after them gets what's left of the call. (A larger configured timeout no longer
-# applies to photo_task: the call ends by CALL_DEADLINE.)
+# A stop's abort_task and a clear's clear request wait at most the default connection.timeout
+# (30 s), so a NAS that answers within it gets the same reply as before #638; the request after
+# them gets what's left of the call. (A larger configured timeout no longer applies to
+# photo_task: the call ends by CALL_DEADLINE.)
 REQUEST_CAP = 30.0
+# The clock's cut-off waits this much past REQUEST_CAP, so at the default timeout httpx's own
+# timeouts fire first and a connection that couldn't be opened is still told apart from a
+# request DSM didn't answer ("Nothing was stopped."; pre-QA r4 on #638).
+CUT_GRACE = 0.5
+# A clear's first list only counts what the clear removes: past this, the clear goes ahead
+# uncounted, so the clear itself still gets REQUEST_CAP within the deadline (pre-QA r4).
+COUNT_WAIT = 14.5
+
+
+def _capped() -> float:
+    """The cut-off for a request capped at REQUEST_CAP (pre-QA r4 on #638)."""
+    return REQUEST_CAP + CUT_GRACE
 
 
 def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
@@ -557,7 +569,8 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
             note = " Nothing was removed."
         error_response(
             ErrorCode.UNAVAILABLE,
-            f"Photo task failed: the {request} request got no usable answer ({e}).{note}",
+            f"Photo task failed: the {request} request got no usable answer "
+            f"({str(e).rstrip('.')}).{note}",
             retryable=True,  # clearing finished tasks again does no harm
             suggestion="Try again shortly; a busy NAS can be slow to answer.",
         )
@@ -577,19 +590,32 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
 
 
 async def _clear(ph: Photos, call: CallDeadline) -> str:
-    """photo_task clear: the list, the clear and the list again, within ``call`` (#638)."""
+    """photo_task clear: the list, the clear and the list again, within ``call`` (#638). The
+    lists only count what was removed: a first list DSM is slow to answer doesn't stop the
+    clear (pre-QA r4), and with too little time left the second isn't sent."""
+    before: dict[str, Any] | None
     try:
         before = await call.cut(
-            ph.call("BackgroundTask.Info", "list_user_task", personal=True), REQUEST_CAP
+            ph.call("BackgroundTask.Info", "list_user_task", personal=True), COUNT_WAIT
         )
+    except httpx.TimeoutException as e:
+        if _never_sent(e):
+            _clear_failed(e, "list", " Nothing was removed.")
+        before = None  # Slow: clear without a count.
     except _NO_ANSWER as e:
         _clear_failed(e, "list", " Nothing was removed.")
     try:
         await call.cut(
-            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), REQUEST_CAP
+            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), _capped()
         )
     except _NO_ANSWER as e:
         _clear_failed(e, "clear", " The finished tasks may or may not have been removed.")
+    if before is None:
+        return (
+            "Removed the finished tasks from the list.\n"
+            "  DSM was too slow to list them first, so how many isn't known: "
+            "photo_task with no handle lists what's left."
+        )
     after = (
         await read_back(call.cut(ph.call("BackgroundTask.Info", "list_user_task", personal=True)))
         if call.has()
@@ -623,9 +649,9 @@ async def photo_task(
         invalid(op, "action=stop needs a handle.", param="handle")
     task_id = parse_handle(op, handle) if handle is not None else None
     # The whole call ends by CALL_DEADLINE (#638): every request is cut off by the clock
-    # (connecting and a re-login included). A stop's abort and a clear's list and clear wait at
-    # most REQUEST_CAP; a status or list read gets what's left, and the folder and failed-item
-    # lookups that only label the reply get what's left after it.
+    # (connecting and a re-login included). A stop's abort and a clear's clear wait at most
+    # REQUEST_CAP, a clear's first list COUNT_WAIT; a status or list read gets what's left, and
+    # the folder and failed-item lookups that only label the reply get what's left after it.
     call = CallDeadline()
     try:
         ph = Photos(client, "personal", op)
@@ -661,7 +687,7 @@ async def photo_task(
             try:
                 await call.cut(
                     ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True),
-                    REQUEST_CAP,
+                    _capped(),
                 )
             except _NO_ANSWER as e:
                 # A 414 is rejected before anything acts on it, like a refused connection.

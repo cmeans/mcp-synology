@@ -87,8 +87,9 @@ connection:
   # connect at most 5 s, so the reply normally beats an MCP client's limit; `file_task`'s
   # stop waits 15 s, then reads the task's status (the cleanup stop after an error just waits
   # 15 s), and its status check's summary gets what's left of 45 s; `photo_task` cuts each of
-  # its requests off so the call ends about 45 s after it starts, at most 30 s each (a larger
-  # `timeout` doesn't apply to it). It's per chunk, so a reply that trickles can take longer.
+  # its requests off so the call ends about 45 s after it starts: the abort and the clear at
+  # most 30 s, every other request what's left of the call (a larger `timeout` doesn't apply to
+  # it). It's per chunk, so a reply that trickles can take longer.
   # Default: 30
   timeout: 30
 

@@ -869,7 +869,7 @@ class TestPhotoTask:
         request = "list" if failing == "list_user_task" else "clear"
         assert err["message"] == (
             f"Photo task failed: the {request} request got no usable answer "
-            f"(SYNO.Foto.BackgroundTask.Info/{failing}: DSM answered HTTP 502.). {note}"
+            f"(SYNO.Foto.BackgroundTask.Info/{failing}: DSM answered HTTP 502). {note}"
         ), err
         assert (err["code"], err["retryable"]) == ("unavailable", True)
 
@@ -890,11 +890,34 @@ class TestPhotoTask:
         assert err["message"].endswith(". Nothing was removed."), err
 
     @respx.mock
-    async def test_clear_without_answer_is_structured(self) -> None:
+    async def test_a_slow_first_list_doesnt_stop_the_clear(self) -> None:
+        """Pre-QA r4 on #638: the first list only counts; DSM not answering it in time
+        still clears, uncounted, and the second list isn't sent."""
+
         def boom(_p: dict[str, Any]) -> httpx.Response:
             raise httpx.ReadTimeout("slow")
 
-        install(FakePhotos().on(INFO, "list_user_task", 1, boom))
+        fake = FakePhotos().on(INFO, "list_user_task", 1, boom)
+        fake.on(INFO, "clear_completed_task", 1, {})
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await photo_task(client, action="clear")
+        assert out == (
+            "Removed the finished tasks from the list.\n  DSM was too slow to list them first, "
+            "so how many isn't known: photo_task with no handle lists what's left."
+        )
+        assert len(fake.of(INFO, "list_user_task")) == 1
+        assert len(fake.of(INFO, "clear_completed_task")) == 1
+
+    @respx.mock
+    async def test_clear_unreachable_is_structured(self) -> None:
+        def boom(_p: dict[str, Any]) -> httpx.Response:
+            raise httpx.ConnectTimeout("unreachable")
+
+        fake = FakePhotos().on(INFO, "list_user_task", 1, boom)
+        fake.on(INFO, "clear_completed_task", 1, {})
+        install(fake)
         client = make_client()
         async with client:
             with pytest.raises(ToolError) as exc:
@@ -902,9 +925,10 @@ class TestPhotoTask:
         err = _error(exc)
         assert (err["code"], err["retryable"]) == ("timeout", True)
         assert err["message"] == (
-            "Photo task failed: DSM didn't answer the list request (ReadTimeout: slow). "
-            "Nothing was removed."
+            "Photo task failed: DSM couldn't be reached for the list request "
+            "(ConnectTimeout: unreachable). Nothing was removed."
         )
+        assert not fake.of(INFO, "clear_completed_task")
 
     @respx.mock
     async def test_stop_request_fails_may_have_taken_effect(self) -> None:
@@ -1117,6 +1141,8 @@ class TestPhotoTaskDeadline:
         monkeypatch.setattr(deadline, "CALL_DEADLINE", 1.0)
         monkeypatch.setattr(deadline, "MIN_READ", 0.05)
         monkeypatch.setattr(tasks, "REQUEST_CAP", 30 / 45)
+        monkeypatch.setattr(tasks, "CUT_GRACE", 0.5 / 45)
+        monkeypatch.setattr(tasks, "COUNT_WAIT", 14.5 / 45)
 
     @staticmethod
     def _install(fake: FakePhotos, delays: dict[str, float]) -> list[str]:
@@ -1166,6 +1192,25 @@ class TestPhotoTaskDeadline:
         assert "didn't answer the stop request" in out, out
         assert "The stop may or may not have taken effect." in out, out
         assert not fake.of(INFO, "get_status")
+
+    @respx.mock
+    async def test_an_abort_whose_connection_times_out_stopped_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pre-QA r4 on #638: httpx's connect timeout (the 30 s default) fires just before the
+        clock's cut-off, so a connection that couldn't be opened still says nothing was
+        stopped, not "may or may not have taken effect"."""
+        monkeypatch.setattr(tasks, "CUT_GRACE", 0.1)
+
+        def connect_timeout(_p: dict[str, Any]) -> httpx.Response:
+            raise httpx.ConnectTimeout("connect")
+
+        fake = FakePhotos().on(INFO, "abort_task", 1, connect_timeout)
+        # httpx gives up connecting at its own timeout: here, the cap.
+        self._install(fake, {"abort_task": tasks.REQUEST_CAP})
+        _, out = await self._run(handle="photos:5", action="stop")
+        assert "couldn't be reached for the stop request (ConnectTimeout" in out, out
+        assert "Nothing was stopped." in out, out
 
     @respx.mock
     async def test_a_stop_with_a_stalled_folder_lookup_shows_its_id(self) -> None:
@@ -1336,10 +1381,6 @@ class TestPhotoTaskDeadline:
         ("stalled", "note"),
         [
             (
-                "list_user_task",
-                "the list request (ReadTimeout: no answer within 1 s). Nothing was removed.",
-            ),
-            (
                 "clear_completed_task",
                 "the clear request (ReadTimeout: no answer within 1 s). The finished tasks may "
                 "or may not have been removed.",
@@ -1355,7 +1396,39 @@ class TestPhotoTaskDeadline:
         elapsed, out = await self._run(action="clear")
         assert elapsed < 1.3, elapsed
         assert f"Photo task failed: DSM didn't answer {note}" in out, out
-        assert ("clear_completed_task" in sent) is (stalled == "clear_completed_task")
+        assert sent == ["list_user_task", "clear_completed_task"], sent
+
+    @respx.mock
+    async def test_a_stalled_first_list_is_cut_at_count_wait_and_the_clear_goes_ahead(
+        self,
+    ) -> None:
+        """Pre-QA r4: a list at 20 s and a clear at 28 s passed 45 s and failed the clear;
+        the first list is cut at COUNT_WAIT (14.5 s), leaving the clear its 30 s."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        sent = self._install(fake, {"list_user_task": 30, "clear_completed_task": 28 / 45})
+        elapsed, out = await self._run(action="clear")
+        assert 0.3 < elapsed < 1.2, elapsed  # 14.5/45 + 28/45, about the deadline
+        assert out.startswith("Removed the finished tasks from the list.\n  DSM was too slow"), out
+        assert sent == ["list_user_task", "clear_completed_task"], sent
+
+    @respx.mock
+    async def test_a_stalled_clear_is_cut_at_its_cap(self) -> None:
+        """The clear request waits at most REQUEST_CAP (30 s), not the call's 45 s."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        self._install(fake, {"clear_completed_task": 30})
+        elapsed, out = await self._run(action="clear")
+        assert 0.6 < elapsed < 0.95, elapsed  # (30 + 0.5) / 45, under the deadline
+        assert "didn't answer the clear request" in out, out
+
+    @respx.mock
+    async def test_a_stalled_first_list_is_cut_at_count_wait(self) -> None:
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        self._install(fake, {"list_user_task": 30})
+        elapsed, _ = await self._run(action="clear")
+        assert 0.3 < elapsed < 0.6, elapsed  # 14.5 / 45, then a quick clear
 
 
 def test_the_request_cap_is_the_old_default_timeout() -> None:
@@ -1365,3 +1438,7 @@ def test_the_request_cap_is_the_old_default_timeout() -> None:
     from mcp_synology.core import deadline
 
     assert tasks.REQUEST_CAP == 30.0 < deadline.CALL_DEADLINE
+    # httpx's own timeout (30 s by default) fires before the clock's cut-off, so a connection
+    # that couldn't be opened stays ConnectTimeout (pre-QA r4).
+    assert tasks.CUT_GRACE > 0
+    assert tasks.COUNT_WAIT + tasks.REQUEST_CAP + tasks.CUT_GRACE <= deadline.CALL_DEADLINE

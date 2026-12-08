@@ -20,7 +20,7 @@ import anyio
 import httpx
 
 from mcp_synology.core.client import trace_calls
-from mcp_synology.core.deadline import CALL_DEADLINE, REQUEST_WAIT, CallDeadline
+from mcp_synology.core.deadline import CALL_DEADLINE, MIN_READ, REQUEST_WAIT, CallDeadline
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.errors import (
     AuthenticationError,
@@ -496,7 +496,7 @@ _LOST_TASK_WAIT = 0.5
 _LOST_TASK_BOUND = 10.0
 # The least a status read waits for its answer when the wait is nearly over (a DSM busy with a
 # huge delete can be slow to answer even a status; a read past the wait is a stall, #496).
-_MIN_READ = 1.0
+_MIN_READ = MIN_READ
 
 
 async def poll_task(
@@ -1547,7 +1547,7 @@ async def _file_task_reply(
 
     def wait_left() -> float:
         """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears."""
-        return max(1.0, min(STOP_WAIT, time_left()))
+        return max(MIN_READ, min(STOP_WAIT, time_left()))
 
     async def final_in_time(status: dict[str, Any]) -> str:
         """``_final_text`` within what's left of the call's deadline (QA round 1 on #632; a
