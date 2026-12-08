@@ -225,12 +225,17 @@ async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) ->
         if during_relogin(e):
             # Pre-QA r10: the login's own failure, not "didn't answer". Pre-QA r13: the
             # pointer to call again only when that can help; else the login's own advice.
+            # Pre-QA r14: the pointer stays, after "once that's fixed" when calling again
+            # can't help yet, with the login's own advice on a line of its own.
             failure = _relogin_failure(e)
-            then = _lists_them(task_id) if failure.busy else failure.advice()
-            return [
+            then = "" if failure.busy else "once that's fixed, "
+            lines = [
                 "  (couldn't read the failed items: the session had expired and logging in "
-                f"again failed ({failure.why}); {then.rstrip('.')})"
+                f"again failed ({failure.why}); {then}{_lists_them(task_id)})"
             ]
+            if failure.hint and not failure.busy:
+                lines.append(f"  {failure.hint}")
+            return lines
         return [
             "  (couldn't read the failed items: DSM didn't answer, "
             f"{type(e).__name__}; {_lists_them(task_id)})"
@@ -587,7 +592,9 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     follow_up = "Call photo_task with this handle to see whether the task is still running."
     suggestion = follow_up
     if during_relogin(exc):
-        why, retryable, hint, _ = _relogin_failure(exc)
+        why, retryable, hint, busy = _relogin_failure(exc)
+        if not busy:  # calling again meets the same login (pre-QA r14, as file_task's)
+            follow_up = f"Once that's fixed, call{follow_up.removeprefix('Call')}"
         error_response(
             ErrorCode.TIMEOUT
             if isinstance(exc.__cause__ or exc, httpx.TimeoutException)

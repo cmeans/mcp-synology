@@ -1460,6 +1460,32 @@ class TestPhotoTaskDeadline:
         assert failure.suggestion is not None
         assert error["suggestion"].startswith(failure.suggestion), error
         assert error["retryable"] is getattr(failure, "retryable", None), error
+        if handle is not None:  # pre-QA r14: calling again meets the same login
+            assert error["suggestion"].endswith(
+                "Once that's fixed, call photo_task with this handle to see whether the task "
+                "is still running."
+            ), error
+
+    @respx.mock
+    async def test_a_414_from_the_relogin_waits_for_the_fix(self) -> None:
+        """Pre-QA r14 on #638: a proxy's 414 won't change on its own, so the stop's pointer
+        waits for the fix, after the proxy URL-limit advice."""
+        fake = FakePhotos().error(INFO, "abort_task", 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise RequestTooLongError("SYNO.API.Auth/login: DSM rejected it with HTTP 414.")
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle="photos:5", action="stop")
+        error = _error(exc)
+        assert error["suggestion"] == (
+            f"{tasks._SHORT_REQUEST_414} Once that's fixed, call photo_task with this handle "
+            "to see whether the task is still running."
+        ), error
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -1468,7 +1494,12 @@ class TestPhotoTaskDeadline:
             # Pre-QA r13: a 414 has no DSM code ("DSM error None"), and its own advice (make
             # the request smaller) doesn't fit a login.
             (
-                RequestTooLongError("SYNO.API.Auth/login: DSM rejected it with HTTP 414.", 414),
+                # Built as the client raises it: no DSM code, and its own advice.
+                RequestTooLongError(
+                    "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 "
+                    "(Request-URI Too Large).",
+                    suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
+                ),
                 "(HTTP 414)",
                 False,
             ),
@@ -1507,7 +1538,10 @@ class TestPhotoTaskDeadline:
             f"logging in again failed {why}. Nothing was removed."
         ), error
         assert error["retryable"] is retryable, error
-        assert "smaller" not in error["suggestion"], error
+        if isinstance(failure, RequestTooLongError):
+            assert error["suggestion"] == tasks._SHORT_REQUEST_414, error
+        else:
+            assert error["suggestion"] == failure.suggestion or failure.suggestion is None, error
 
     @respx.mock
     async def test_a_failed_items_read_whose_relogin_fails_says_so(self) -> None:
@@ -1527,10 +1561,10 @@ class TestPhotoTaskDeadline:
             "(couldn't read the failed items: the session had expired and logging in again "
             "failed (DSM error 407: "
         ) in out, out
-        # Pre-QA r13: calling again meets the same blocked login, so the line gives the
-        # login's own advice (Auto Block), not the pointer to call again.
-        assert "photo_task with photos:5 lists them" not in out, out
-        assert "Auto Block" in out and not out.rstrip().endswith(".)"), out
+        # Pre-QA r13 and r14: calling again meets the same blocked login, so the pointer
+        # waits for the fix, and the login's own advice (Auto Block) follows on its own line.
+        assert "; once that's fixed, photo_task with photos:5 lists them)\n" in out, out
+        assert out.splitlines()[-1].startswith("  DSM's Auto Block has blocked it"), out
 
     @respx.mock
     async def test_a_login_dsm_refuses_stays_its_own_error(self) -> None:
