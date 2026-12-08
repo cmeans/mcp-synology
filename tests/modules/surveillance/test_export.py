@@ -1140,6 +1140,9 @@ class TestSetting:
         assert "At most 120 seconds per call" in desc and "300" not in desc
 
 
+HTML = {"Content-Type": "text/html"}
+
+
 def _relogin_call(login: Callable[[], Any]) -> Callable[..., Any]:
     async def call(client: DsmClient, **kwargs: Any) -> str:
         client.set_re_auth_callback(login)
@@ -1278,8 +1281,11 @@ class TestQaRound1:
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
         assert error["code"] == "permission_denied"
+        assert "privilege profile doesn't allow it" in error["message"]
 
-    @pytest.mark.parametrize("reply", [502, b""])
+    @pytest.mark.parametrize(
+        "reply", [502, b"", httpx.Response(200, text="<html>x</html>", headers=HTML)]
+    )
     async def test_a_fetch_failure_says_nothing_about_clearing(
         self, tmp_path: Path, reply: Any
     ) -> None:
@@ -1295,6 +1301,11 @@ class TestQaRound1:
         )
         assert "Nothing was saved of camera 4" in error["message"]
         assert "clears" not in error["message"]
+        if reply == b"":
+            assert "Surveillance Station sent an empty file" in error["message"]
+            assert "reported as" not in error["message"]
+        if isinstance(reply, httpx.Response):  # the client's advice for a page, kept
+            assert "mcp-synology check" in error["suggestion"]
 
     async def test_disk_full_keeps_the_clients_sizes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -20,7 +20,12 @@ import httpx
 
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
-from mcp_synology.core.errors import DsmReplyError, ErrorCode, SynologyError
+from mcp_synology.core.errors import (
+    DsmReplyError,
+    DsmShortBodyError,
+    ErrorCode,
+    SynologyError,
+)
 from mcp_synology.core.formatting import (
     DOWNLOADED_CONTENTS_ARE_DATA,
     error_response,
@@ -722,6 +727,15 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
         except (SynologyError, httpx.TransportError) as e:
             if trace.relogin:
                 _relogin_failed(job, "while fetching the file", e, finished=True)
+            if isinstance(e, DsmShortBodyError) and e.written == 0:
+                # expected_size=1 is this tool's own "not empty", not a size DSM reported.
+                _after_export(
+                    job,
+                    "Surveillance Station sent an empty file",
+                    e.error_code,
+                    suggestion="Try again: a new call exports the stretch again.",
+                    finished=True,
+                )
             if isinstance(e, DsmReplyError):
                 # The client's own text and advice: an empty body, one short of its
                 # Content-Length, a page that isn't DSM's (never the page itself).

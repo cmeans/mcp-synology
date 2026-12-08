@@ -30,6 +30,7 @@ from mcp_synology.core.errors import (
     NO_FILE_NOTE,
     DsmHttpError,
     DsmReplyError,
+    DsmShortBodyError,
     DsmTimeoutError,
     DsmUnavailableError,
     RememberedRefusalError,
@@ -1483,9 +1484,11 @@ class DsmClient:
                 suggestion=_NOT_A_REPLY,
             )
         if expected is not None and written < expected:
-            raise DsmReplyError(
+            raise DsmShortBodyError(
                 f"{api}/{method}: the answer was {written:,} bytes for a file DSM reported as "
                 f"{expected:,} bytes; nothing was saved.",
+                written=written,
+                expected=expected,
                 suggestion=(
                     "The file may have changed on the NAS while it downloaded, or something in "
                     "front of the NAS answered instead of DSM. Try again; if it keeps "
