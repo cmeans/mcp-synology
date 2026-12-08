@@ -50,10 +50,12 @@ DIRECTIONS = {"left": "ptzPan", "right": "ptzPan", "up": "ptzTilt", "down": "ptz
 MAX_STEPS = 10
 
 # Time limits (spec, Time limits): checks and moves start within 40 s of the call's start,
-# and each move is cut off at 15 s (tasks.STOP_WAIT's value), so the call ends inside
-# claude.ai's 60 s.
+# and each move is cut off at 15 s (tasks.STOP_WAIT's value). A 105's wording read gets only
+# what's left of the 55 s, and none once it's gone, so the call ends inside claude.ai's 60 s
+# (QA r1 on #843).
 DEADLINE = 40.0
 REQUEST_CUTOFF = 15.0
+CALL_LIMIT = DEADLINE + REQUEST_CUTOFF
 
 _STAYS = (
     "It stays pointed there, recording that view, until it's moved again; its position can't "
@@ -157,7 +159,9 @@ async def _checks(
         "home": ("ptzHome",),
         "preset": ("ptzPresetNumber",),
     }[action]
-    if any(move_code(cap.get(k)) is None for k in needed):
+    if any(move_code(cap.get(k)) is None for k in needed) or (
+        action == "preset" and preset_count(cap) is None
+    ):
         _refuse(
             f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
             code=ErrorCode.UNAVAILABLE,
@@ -199,7 +203,10 @@ async def _checks(
             value=preset_id,
             valid=[str(p.get("id")) for p in rows],
         )
-    if not isinstance(preset.get("position"), int) or not isinstance(preset.get("type"), int):
+    if not all(
+        isinstance(preset.get(k), int) and not isinstance(preset.get(k), bool)
+        for k in ("position", "type")
+    ):
         _refuse(
             f"preset {preset_id} of camera {label} has no position and type to send.",
             code=ErrorCode.UNAVAILABLE,
@@ -288,15 +295,24 @@ def _made_text(made: int, direction: str | None, sent: bool) -> str:
 
 
 async def _refuse_105(
-    client: DsmClient, target: _Target, what: str, made: int, direction: str | None
+    client: DsmClient,
+    target: _Target,
+    what: str,
+    made: int,
+    direction: str | None,
+    ends: float,
 ) -> NoReturn:
-    """A 105 on a move, reported as every tool reports one (``refuse_permission``, its
-    ``Info GetInfo`` cut off at ``REQUEST_CUTOFF``), with what was done before it added."""
+    """A 105 on a move, reported as every tool reports one (``refuse_permission``), with what
+    was done before it added. Its ``Info GetInfo`` gets at most ``REQUEST_CUTOFF`` and only
+    what's left before ``ends`` (the call's 55 s), none once that's gone (QA r1 on #843). Once
+    a step was made, the advice is to check where the camera points (spec)."""
     logger.warning("%s failed for camera %s: %s got DSM error 105", OP, target.label, what)
     where = _made_text(made, direction, sent=False).strip()
+    left = min(REQUEST_CUTOFF, ends - _clock())
     try:
-        with anyio.move_on_after(REQUEST_CUTOFF):
-            await refuse_permission(client, OP)
+        if left > 0:
+            with anyio.move_on_after(left):
+                await refuse_permission(client, OP)
         error_response(
             ErrorCode.PERMISSION_DENIED,
             f"{OP} failed: {what} got DSM error 105 (permission denied).",
@@ -307,7 +323,7 @@ async def _refuse_105(
             ),
         )
     except ToolError as error:
-        raise _ended_with(error, where) from None
+        raise _ended_with(error, where, _moved_advice(target) if made else None) from None
 
 
 async def _failed(
@@ -317,12 +333,13 @@ async def _failed(
     made: int,
     direction: str | None,
     e: Exception,
+    ends: float,
 ) -> NoReturn:
     """A move that failed. ``what`` names it (``step 3 of 5``, ``the move``); ``made`` steps
     were made before it. Retryable only when nothing ran or may have, and the cause allows it
     (spec, as File Station's ``failure_error``)."""
     if isinstance(e, SynologyError) and e.code == 105:
-        await _refuse_105(client, target, what, made, direction)
+        await _refuse_105(client, target, what, made, direction, ends)
     cause, code, sent, flag = _cause(what, e)
     logger.warning("%s failed for camera %s: %s", OP, target.label, cause)
     where = _made_text(made, direction, sent)
@@ -333,15 +350,10 @@ async def _failed(
         f"{OP} failed: {cause}.{may}{where}",
         retryable=not moved and flag,
         suggestion=(
-            "Check where the camera points with get_camera_image (give it a few seconds) "
-            f"before moving it again.{target.home_hint()}"
+            _moved_advice(target)
             if moved
-            else (
-                "An administrator can allow it in the account's Surveillance Station privilege "
-                "profile (lens control): User > Edit > Privilege profile."
-                if code == ErrorCode.PERMISSION_DENIED
-                else None
-            )
+            # A DSM code's own advice (160: DSM's application privilege; QA r1 on #843).
+            else (e.suggestion if isinstance(e, SynologyError) else None)
         ),
     )
 
@@ -412,7 +424,7 @@ async def move_camera(
         try:
             await _send(client, method, params)
         except Exception as e:  # every failure is classified in _failed
-            await _failed(client, target, "the move", 0, None, e)
+            await _failed(client, target, "the move", 0, None, e, deadline + REQUEST_CUTOFF)
         # IDs only, never names: CodeQL flagged _done_text in a log as clear-text logging
         # (its source is likely value_text's _without_secrets; pre-QA r2 on #843).
         logger.debug(
@@ -450,7 +462,7 @@ async def move_camera(
             await _send(client, "Move", {"cameraId": camera_id, "direction": direction})
         except Exception as e:  # every failure is classified in _failed
             what = f"step {k} of {count}" if count > 1 else "the step"
-            await _failed(client, target, what, made, direction, e)
+            await _failed(client, target, what, made, direction, e, deadline + REQUEST_CUTOFF)
         made += 1
     logger.debug("%s: moved camera %s %d step(s) %s", OP, camera_id, made, direction)
     return (
@@ -465,8 +477,9 @@ def _preset_name(preset: dict[str, Any]) -> str:
     return mask_reply(value_text(preset.get("name")))
 
 
-def _ended_with(error: ToolError, more: str) -> ToolError:
-    """``error`` with ``more`` added as its message's last sentence."""
+def _ended_with(error: ToolError, more: str, suggestion: str | None = None) -> ToolError:
+    """``error`` with ``more`` added as its message's last sentence, and ``suggestion`` in
+    place of its own when given."""
     try:
         body = json.loads(str(error))
         message = str(body["error"]["message"])
@@ -474,7 +487,17 @@ def _ended_with(error: ToolError, more: str) -> ToolError:
         return error
     if more and not message.endswith(more):
         body["error"]["message"] = f"{sentence(message)} {more}"
+    if suggestion is not None:
+        body["error"]["suggestion"] = suggestion
     return rewrapped_error(body)
+
+
+def _moved_advice(target: _Target) -> str:
+    """An error once a move was sent or made (spec): check where it points first."""
+    return (
+        "Check where the camera points with get_camera_image (give it a few seconds) "
+        f"before moving it again.{target.home_hint()}"
+    )
 
 
 def _nothing_moved(error: ToolError) -> ToolError:

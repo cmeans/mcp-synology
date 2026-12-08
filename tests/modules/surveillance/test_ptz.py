@@ -28,6 +28,10 @@ STAYS = (
     "read. Give it a few seconds before get_camera_image."
 )
 HOME_HINT = "To send it to its Home position: move_camera camera_id=3 action=home."
+MOVED_ADVICE = (
+    "Check where the camera points with get_camera_image (give it a few seconds) before "
+    f"moving it again. {HOME_HINT}"
+)
 
 
 def moves(reply: Any = None) -> Callable[[Replay], None]:
@@ -348,6 +352,8 @@ class TestFailures:
         assert error["message"].endswith(
             "1 step up was made before it, so the camera is left there."
         )
+        # The spec's advice once a move was made, not the profile's (QA r1 on #843).
+        assert error["suggestion"] == MOVED_ADVICE
 
     async def test_a_105_whose_wording_read_doesnt_answer(
         self, monkeypatch: pytest.MonkeyPatch
@@ -358,9 +364,11 @@ class TestFailures:
             await anyio.sleep(60)
 
         monkeypatch.setattr(ptz, "refuse_permission", slow)
+        began = anyio.current_time()
         error, _ = await run_error(
             move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
         )
+        assert anyio.current_time() - began < 2  # cut off, not the 60 s read (QA r1 on #843)
         assert error["message"] == (
             "Move camera failed: the step got DSM error 105 (permission denied). Nothing was moved."
         )
@@ -459,9 +467,32 @@ class TestSessions:
 
 
 class TestTimeLimits:
-    def test_the_limits_keep_the_call_inside_60_s(self) -> None:
-        """No move starts after 40 s, and each is cut off at 15 s: 55 s at most (spec)."""
-        assert (ptz.DEADLINE, ptz.REQUEST_CUTOFF) == (40.0, 15.0)
+    def test_the_limits(self) -> None:
+        """No move starts after 40 s, each is cut off at 15 s, and a 105's wording read gets
+        only what's left of 55 s (spec)."""
+        assert (ptz.DEADLINE, ptz.REQUEST_CUTOFF, ptz.CALL_LIMIT) == (40.0, 15.0, 55.0)
+
+    async def test_a_105_past_the_calls_55_s_reads_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """QA r1 on #843: a move started near 40 s and cut off at 55 s would have had another
+        15 s for refuse_permission's Info GetInfo, ending near 70 s."""
+        ticks = iter([0.0, 0.0])  # the deadline, then the step's start
+        monkeypatch.setattr(ptz, "_clock", lambda: next(ticks, 55.0))
+        read: list[object] = []
+
+        async def refuse(*args: Any) -> None:
+            read.append(args)
+
+        monkeypatch.setattr(ptz, "refuse_permission", refuse)
+        error, _ = await run_error(
+            move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
+        )
+        assert read == []
+        assert error["code"] == "permission_denied"
+        assert error["message"] == (
+            "Move camera failed: the step got DSM error 105 (permission denied). Nothing was moved."
+        )
 
     async def test_a_step_is_cut_off(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -662,3 +693,57 @@ class TestSuccessLog:
         lines = [r.getMessage() for r in caplog.records if r.name == ptz.__name__]
         assert logged in lines
         assert not [ln for ln in lines if "Camera 1" in ln or "Preset 01" in ln]
+
+
+class TestQaRound1:
+    """QA r1 on #843."""
+
+    async def test_a_160_gets_its_own_advice(self) -> None:
+        """160 is DSM's application privilege, never the profile's lens control."""
+        error, _ = await run_error(
+            move_camera, setup=moves(err(160)), camera_id=3, action="step", direction="up"
+        )
+        assert error["code"] == "permission_denied" and error["retryable"] is False
+        assert "Application Privileges" in error["suggestion"]
+        assert "lens" not in json_text(error)
+        assert error["message"].endswith("Nothing was moved.")
+
+    @pytest.mark.parametrize("field", ["position", "type"])
+    async def test_a_boolean_isnt_a_preset_position(self, field: str) -> None:
+        row = {"id": 4, "name": "Preset 01", "position": -1, "type": 1, field: True}
+
+        def setup(replay: Replay) -> None:
+            replay.answer({"api": PTZ, "method": "ListPreset"}, ok({"presets": [row], "total": 1}))
+
+        error, replay = await run_error(
+            move_camera, setup=setup, camera_id=3, action="preset", preset_id=4
+        )
+        assert error["code"] == "unavailable"
+        assert "has no position and type to send" in error["message"]
+        assert not replay.calls("PTZ", "GoPreset")
+
+    @pytest.mark.parametrize("number", ["1", True, 1.0])
+    async def test_an_odd_preset_number_is_unreadable(self, number: object) -> None:
+        error, replay = await run_error(
+            move_camera,
+            setup=capability(ptzPresetNumber=number),
+            camera_id=3,
+            action="preset",
+            preset_id=4,
+        )
+        assert error["code"] == "unavailable"
+        assert "PTZ capability couldn't be read" in error["message"]
+        assert not [q for q in replay.seen if q.get("api") == PTZ]
+
+    @pytest.mark.parametrize("steps", [True, False])
+    async def test_a_boolean_count_called_directly(self, steps: bool) -> None:
+        """The MCP layer refuses it first (WholeCount); the handler does too."""
+        error, replay = await run_error(
+            move_camera, camera_id=3, action="step", direction="left", steps=steps
+        )
+        assert error["code"] == "invalid_parameter"
+        assert not [q for q in replay.seen if q.get("api") == PTZ]
+
+
+def json_text(error: dict[str, Any]) -> str:
+    return " ".join(str(v) for v in error.values())
