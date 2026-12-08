@@ -671,14 +671,26 @@ Common causes:
   couldn't be reached for <path> (…); it wasn't started", retryable when nothing before
   it was done; with other paths, it's listed under `Not started` (#665).
 - `file_task` didn't get an answer to its status or stop request for a
-  handle. For the status read, the message says nothing was stopped, or after a
-  stop DSM refused, that it wasn't accepted; for the
-  stop, that it may or may not have taken effect, or, when the connection couldn't be
-  opened ("DSM couldn't be reached for the stop request"), that nothing was stopped. A
-  stop whose effect isn't known is noted on the task's record (#657). A stop DSM got but didn't
+  handle. A stop whose status read gets no answer sends the stop anyway (unless
+  the task's final result is remembered, or under 2 s of the stop's 45 s are left, which
+  keeps the read's error); when DSM accepts that stop, or is slow to
+  answer it, the reply isn't an error and says whether it stopped isn't known (#643). After a
+  stop DSM refused, a status read with no answer says it wasn't accepted; for the
+  stop, that it may or may not have taken effect, or, when the request never reached DSM
+  (a connection that couldn't be opened, a proxy that refused it, no connection free in the
+  pool: "DSM couldn't be reached for the stop request"), that nothing was stopped. A
+  stop whose effect isn't known is noted on the task's record (#657), except for a handle
+  the server has no record of when no status read showed its task, and a stop after a status
+  read got a 500, 502, 503 or 504 that then got an HTTP error, a page or no answer itself (the
+  same proxy, most likely, #643). A stop whose request met an expired session and whose
+  re-login failed says "logging in again failed" (with the cause: no answer, no connection,
+  a proxy's error or page, or a DSM error code such as 402 or 407) and that nothing was
+  stopped, with nothing noted; a login DSM refused for its credentials (400, 401, 403, 404,
+  406, 408, 409, 410) gives its own `auth_failed` error. Nothing is sent after either (#847). A stop DSM got but didn't
   answer within 15 s isn't an error (#630): DSM 7.1 sometimes answers a `stop`
   only after about 60 s, although the stop takes effect at once, so the task's
-  status decides the reply: stopped when the task is gone, "a stop was sent,
+  status decides the reply: stopped when the task is gone (on three reads; one with no
+  time left to read again isn't a verdict, #643), "a stop was sent,
   but DSM hasn't confirmed it yet" while it still shows as running.
 - `photo_task` didn't get an answer to its status or stop request: "Photo task
   failed for `photos:<id>`: DSM didn't answer the status request (ReadTimeout)."
@@ -779,10 +791,17 @@ saved.", retryable); a small body of a type DSM doesn't send files as is checked
 error envelope, and an envelope there is that DSM error. In each case the local
 file that was there is kept as it was (#642).
 `file_task` reports either case as "Check task failed for `<handle>`: …", or for
-a stop "Stop task failed for `<handle>`: … Nothing was stopped." (the status
-read failed; "… The stop wasn't accepted." after a stop DSM refused) or "… The stop may or may not have taken effect." (the stop
+a stop "Stop task failed for `<handle>`: … Nothing was stopped." (a stop's status read got an
+HTTP error other than 500, 502, 503 or 504, or a page that isn't DSM's; those four send the stop anyway, and the reply says whether
+it stopped isn't known, #643), "… The stop wasn't accepted." (the status read after a stop DSM
+refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
-status decides the reply, #630), with `retryable` set as above: a 4xx isn't retryable.
+status decides the reply, #630, unless the status read before it got a 500, 502, 503 or 504),
+with `retryable` set as above: a 4xx isn't retryable. A stop's status or stop request whose
+session had expired and whose re-login then failed ends "… logging in again failed (<cause>).
+Nothing was stopped.", with the login error's own advice and `retryable`; it's `timeout` when
+the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused give
+[`auth_failed`](#auth_failed) (#847).
 `photo_task` reports either case as "Photo task failed for `photos:<id>`: …",
 ending "The stop was requested; its status couldn't be read." after a stop that
 went through, or "The stop may or may not have taken effect." when the stop

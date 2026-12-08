@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import AsyncMock
@@ -1398,6 +1399,9 @@ class TestFileTask:
             (httpx.Response(403, text="<html>Forbidden</html>"), "DSM answered HTTP 403", False),
             # A 414 comes from a proxy too: a status URL is short (#325).
             (httpx.Response(414, text="<html>Too long</html>"), "HTTP 414", False),
+            # A captive portal (511) or a permanent 5xx sends no stop (pre-QA r4 on #643).
+            (httpx.Response(511, text="<html>portal</html>"), "DSM answered HTTP 511", True),
+            (httpx.Response(501, text="<html>no</html>"), "DSM answered HTTP 501", True),
         ],
     )  # fmt: skip
     @respx.mock
@@ -1409,14 +1413,22 @@ class TestFileTask:
         shown: str,
         retryable: bool,
     ) -> None:
-        """#282: a proxy page or 502 on the status read was a raw JSONDecodeError crash (or,
-        for a 502 on stop, didn't say nothing was stopped)."""
+        """#282: a proxy page or 502 on the status read was a raw JSONDecodeError crash. A
+        stop's read getting a 5xx sends the stop anyway (#643: see
+        ``test_a_stop_after_an_unreadable_status_is_sent``); a 4xx, 414 or page sends nothing."""
         from mcp_synology.modules.filestation.tasks import file_task
 
         calls: list[tuple[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
             side_effect=_router({"status": reply, "stop": _ok({})}, calls)
         )
+        if action == "stop" and reply.status_code in (500, 502, 503, 504):
+            # A 5xx sends the stop anyway (#643); a 4xx, 414 or page below sends nothing.
+            await file_task(
+                mock_client, records=TaskRecords(), handle="delete:FileStation_D1", action="stop"
+            )
+            assert ("SYNO.FileStation.Delete", "stop") in calls
+            return
         with pytest.raises(ToolError) as exc:
             await file_task(
                 mock_client,
@@ -1747,6 +1759,59 @@ class TestFileTask:
             return _ok({})
 
         return side_effect
+
+    @respx.mock
+    async def test_a_slow_stop_then_one_599_with_no_time_left_isnt_stopped(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#643 (F-45): one 599 with no time to read again isn't a verdict (#521), so the reply
+        doesn't say "Stopped", and a later status call says a stop was sent (#657)."""
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        # No time for a second read after the first 599.
+        monkeypatch.setattr(tasks, "_LOST_TASK_WAIT", tasks.STOP_DEADLINE)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._slow_stop(_err(599)))
+        records = TaskRecords()
+        text = await file_task(
+            mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+        )
+        assert "Stopped" not in text, text
+        assert "whether it stopped isn't known" in text
+        assert "no time to check again" in text
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is not None
+
+    @respx.mock
+    async def test_one_599_with_no_time_left_after_a_stop_with_no_read_before_it(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pre-QA r2: the cut-short reply is for a task a read showed running. A stop sent with
+        no read before it (DSM kept answering 599) gets the "DSM has no task" reply instead."""
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        monkeypatch.setattr(tasks, "_LOST_TASK_WAIT", 0)
+        statuses = {"n": 0}
+
+        def side_effect(request: httpx.Request) -> httpx.Response:
+            method = _method(request)
+            if method == "stop":
+                raise httpx.ReadTimeout("slow")
+            if method == "status":
+                statuses["n"] += 1
+                if statuses["n"] > tasks._LOST_TASK_READS:
+                    # The reads after the stop: no time left for a second one.
+                    monkeypatch.setattr(tasks, "_LOST_TASK_WAIT", tasks.STOP_DEADLINE)
+                return _err(599)
+            return _ok({})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+        text = await file_task(
+            mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+        )
+        assert text.startswith("DSM has no task with this handle"), text
+        assert "no time to check again" not in text
 
     @respx.mock
     async def test_a_slow_stop_whose_task_is_gone_stopped(self, mock_client: DsmClient) -> None:
@@ -2906,24 +2971,635 @@ class TestFileTask:
         assert "whether it stopped isn't known" in text, text
         assert "Stopped" not in text
 
+    @pytest.mark.parametrize(
+        "login_fails",
+        [
+            httpx.ReadTimeout("login"),
+            httpx.ConnectError("refused"),
+            DsmHttpError("Bad Gateway", 502),
+            DsmReplyError("<html>login</html>"),
+        ],
+        ids=["login-timeout", "login-unreachable", "login-502", "login-page"],
+    )
+    @pytest.mark.parametrize("on", ["status", "stop"])
     @respx.mock
-    async def test_file_task_stop_unanswered_status(self, mock_client: DsmClient) -> None:
+    async def test_a_failed_relogin_sends_or_notes_no_stop(
+        self, mock_client: DsmClient, on: str, login_fails: Exception
+    ) -> None:
+        """QA r1 on #847: a session error on the stop's status read, then a re-login that timed
+        out, sent the stop anyway; it met the same expired session and logged in again (two
+        logins, past 60 s), and that login's timeout read as a slow stop, noted with a hold. DSM
+        refused the request before acting on it: nothing was stopped, and nothing is noted. The
+        same for a stop DSM refused with a session error (that branch read a login timeout as a
+        slow stop before #847 too)."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        logins: list[int] = []
+
+        async def login() -> None:
+            logins.append(1)
+            raise login_fails
+
+        mock_client.set_re_auth_callback(login)
+        calls: list[tuple[str, str]] = []
+        replies = {"status": _err(119), "stop": _ok({})}
+        if on == "stop":
+            replies = {"status": _ok(RUNNING), "stop": _err(119)}
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router(replies, calls))
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert [m for _, m in calls] == ["status"] if on == "status" else ["status", "stop"]
+        assert len(logins) == 1
+        assert err["message"].startswith(
+            f"Stop task failed: the session had expired when the {on} request for "
+            "`copy:FileStation_C1` was sent, and logging in again failed ("
+        ), err
+        assert err["message"].endswith("). Nothing was stopped."), err
+        why = {
+            "ReadTimeout": "(ReadTimeout: login)",
+            "ConnectError": "(ConnectError: refused)",
+            "DsmHttpError": "(HTTP 502)",
+            "DsmReplyError": "(an answer that isn't DSM's)",
+        }[type(login_fails).__name__]
+        assert why in err["message"], err
+        assert "<html>" not in err["message"]
+        page = isinstance(login_fails, DsmReplyError)
+        assert ("Try the stop again once that's fixed." in err["suggestion"]) is page
+        assert ("DSM may be busy" in err["suggestion"]) is not page
+        assert err["code"] == (
+            "timeout" if isinstance(login_fails, httpx.TimeoutException) else "unavailable"
+        )
+        assert err["retryable"] is True
+        assert "slow" not in err["message"]
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is None  # no hold on another stop
+
+    @pytest.mark.parametrize("code", [402, 407, 599])
+    @pytest.mark.parametrize("on", ["status", "stop"])
+    @respx.mock
+    async def test_a_login_error_code_is_a_failed_relogin(
+        self, mock_client: DsmClient, on: str, code: int
+    ) -> None:
+        """QA r2 on #847: a login DSM answered with 402 or 407 isn't an AuthenticationError, so
+        it read as the stop's own error ("Stop task failed (DSM error 402): Permission denied",
+        as though the account couldn't stop tasks), and a login's 599 as the task's. Each is a
+        failed re-login: nothing sent after it, nothing noted, the error's own retryable flag,
+        and no "DSM may be busy"."""
+        from mcp_synology.core.errors import error_from_code
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        refused = error_from_code(code, "SYNO.API.Auth")
+        assert type(refused).__name__ != "AuthenticationError"
+
+        async def login() -> None:
+            raise refused
+
+        mock_client.set_re_auth_callback(login)
+        calls: list[tuple[str, str]] = []
+        replies = {"status": _err(119), "stop": _ok({})}
+        if on == "stop":
+            replies = {"status": _ok(RUNNING), "stop": _err(119)}
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router(replies, calls))
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert [m for _, m in calls] == (["status"] if on == "status" else ["status", "stop"])
+        assert err["message"] == (
+            f"Stop task failed: the session had expired when the {on} request for "
+            f"`copy:FileStation_C1` was sent, and logging in again failed (DSM error {code}: "
+            f"{refused}). Nothing was stopped."
+        ), err
+        assert err["retryable"] is refused.retryable
+        assert "busy" not in err["suggestion"]
+        # The login error's own advice comes first (pre-QA r6 on #847).
+        if code != 599:  # 599 carries no advice of its own
+            assert refused.suggestion and err["suggestion"].startswith(refused.suggestion), err
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize(("status", "busy"), [(403, False), (429, False), (503, True)])
+    @respx.mock
+    async def test_a_proxys_answer_to_the_login_keeps_its_own_flag(
+        self, mock_client: DsmClient, status: int, busy: bool
+    ) -> None:
+        """QA r2 on #847: a failed re-login was always retryable and "DSM may be busy", though a
+        proxy's 403 or 429 to the login is neither. The error's own flag, and "busy" only for a
+        5xx (a timeout and a refused connection are pinned with the other re-login tests)."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        refused = DsmHttpError("refused", status)
+
+        async def login() -> None:
+            raise refused
+
+        mock_client.set_re_auth_callback(login)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": _err(119), "stop": _ok({})})
+        )
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert f"logging in again failed (HTTP {status})" in err["message"], err
+        assert err["retryable"] is refused.retryable
+        assert ("DSM may be busy" in err["suggestion"]) is busy
+
+    @pytest.mark.parametrize(
+        "unreached",
+        [
+            httpx.ProxyError("503 Service Unavailable"),
+            httpx.PoolTimeout("p"),
+            httpx.ConnectError("c"),
+            httpx.ConnectTimeout("t"),
+            httpx.UnsupportedProtocol("u"),
+            httpx.LocalProtocolError("l"),
+        ],
+        ids=["proxy-refused", "pool-timeout", "connect", "connect-timeout", "scheme", "local"],
+    )
+    @respx.mock
+    async def test_a_proxy_that_refuses_the_connection_stops_nothing(
+        self, mock_client: DsmClient, unreached: Exception
+    ) -> None:
+        """QA r2 on #847: a configured proxy that refused the connection (ProxyError), or no
+        connection free in the pool, reached no DSM, but File Station's never_sent didn't count
+        it: the read sent the stop, the stop met the same refusal and was noted with the
+        5-minute hold, "The stop may or may not have taken effect.". Neither request reached
+        DSM: the stop says nothing was stopped and notes nothing."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": unreached, "stop": unreached}, calls)
+        )
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("delete", "FileStation_D1"), ["/s/a"]))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+            )
+        message = json.loads(str(exc.value))["error"]["message"]
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert "DSM couldn't be reached for the stop request" in message, message
+        assert message.endswith("Nothing was stopped."), message
+        record = records.get(Handle("delete", "FileStation_D1"))
+        assert record is not None and record.stop is None
+
+    @respx.mock
+    async def test_a_status_calls_failed_relogin_is_a_check_error(
+        self, mock_client: DsmClient
+    ) -> None:
+        """QA r2 on #847 (a surviving mutant): a status call (not a stop) whose re-login fails
+        keeps its own error, "Check task failed: ...", never the stop's."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        async def login() -> None:
+            raise httpx.ReadTimeout("login")
+
+        mock_client.set_re_auth_callback(login)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router({"status": _err(119)}))
+        with pytest.raises(ToolError) as exc:
+            await file_task(mock_client, records=TaskRecords(), handle="copy:FileStation_C1")
+        message = json.loads(str(exc.value))["error"]["message"]
+        assert message.startswith("Check task failed: DSM didn't answer the status request"), (
+            message
+        )
+        assert "Stop" not in message
+
+    @pytest.mark.parametrize("on", ["status", "stop"])
+    @respx.mock
+    async def test_a_refused_relogin_on_the_stop_isnt_a_refused_stop(
+        self, mock_client: DsmClient, on: str
+    ) -> None:
+        """Pre-QA r5 on #847: a stop that got a session error, then a login DSM refused with 401
+        (a disabled account), read as DSM refusing the stop: "DSM didn't accept the stop (error
+        401) … Try the stop again", after another status read. It's the login's own error
+        (auth_failed), with nothing more sent. On the stop's status read too (QA r2 on #847):
+        no stop is sent after it."""
+        from mcp_synology.core.errors import AuthenticationError
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        async def login() -> None:
+            raise AuthenticationError("Disabled account", code=401)
+
+        mock_client.set_re_auth_callback(login)
+        calls: list[tuple[str, str]] = []
+        replies = {"status": _ok(RUNNING), "stop": _err(119)}
+        if on == "status":
+            replies = {"status": _err(119), "stop": _ok({})}
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router(replies, calls))
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert [m for _, m in calls] == (["status"] if on == "status" else ["status", "stop"])
+        assert err["code"] == "auth_failed", err
+        assert "didn't accept the stop" not in err["message"]
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize(
+        "lost",
+        [httpx.WriteTimeout("w"), httpx.ReadError("e"), httpx.RemoteProtocolError("r")],
+        ids=["write-timeout", "read-error", "dropped"],
+    )
+    @respx.mock
+    async def test_no_note_for_a_lost_stop_after_a_5xx_read(
+        self, mock_client: DsmClient, lost: Exception
+    ) -> None:
+        """Pre-QA r5 on #847: after a busy proxy's 5xx on the read, a read timeout on the stop
+        wasn't noted, but a write or pool timeout or a dropped connection was, with the 5-minute
+        hold. None is: the same proxy, most likely. (A pool timeout never reached DSM, QA r2.)"""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        busy = httpx.Response(503, text="<html>busy</html>")
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": busy, "stop": lost})
+        )
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("delete", "FileStation_D1"), ["/s/a"]))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+            )
+        message = json.loads(str(exc.value))["error"]["message"]
+        assert message.endswith("The stop may or may not have taken effect."), message
+        record = records.get(Handle("delete", "FileStation_D1"))
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize("read", ["timeout", "503", "not-an-object"])
+    @respx.mock
+    async def test_no_stop_after_an_unread_status_with_no_time_left(
+        self, mock_client: DsmClient, clock: list[float], read: str
+    ) -> None:
+        """QA r1 on #847: wait_left()'s 1 s floor let a stop go after STOP_DEADLINE. A status read
+        that leaves less than _STOP_FLOOR of it sends nothing: the old error, "Nothing was
+        stopped."."""
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+
+        def side_effect(request: httpx.Request) -> httpx.Response:
+            calls.append(("", _method(request)))
+            if _method(request) == "status":
+                clock[0] += tasks.STOP_DEADLINE - 1.0  # a read (and a re-login) ate the time
+                if read == "503":
+                    return httpx.Response(503, text="<html>busy</html>")
+                if read == "not-an-object":
+                    return httpx.Response(200, json={"success": True, "data": []})
+                raise httpx.ReadTimeout("t")
+            return _ok({})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+            )
+        assert [m for _, m in calls] == ["status"]
+        message = json.loads(str(exc.value))["error"]["message"]
+        assert message.endswith("Nothing was stopped."), message
+
+    @respx.mock
+    async def test_file_task_stop_unanswered_status(
+        self, mock_client: DsmClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """#643 (F-07): a status read with no answer sent no stop, though a busy NAS is when a
+        user most wants to cancel. The stop goes anyway, and the reply says its effect isn't
+        known."""
         from mcp_synology.modules.filestation.tasks import file_task
 
         calls: list[tuple[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
             side_effect=_router({"status": httpx.ReadTimeout("t"), "stop": _ok({})}, calls)
         )
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with caplog.at_level(logging.WARNING):
+            text = await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert text.startswith(
+            "A stop was sent for the copy of /s/a, but the status check before it got no answer "
+            "(ReadTimeout: t), so whether it stopped (or had already ended) isn't known. "
+            "Don't send another stop before "
+        ), text
+        assert "Stopped" not in text
+        # A later status call says a stop was sent (#657).
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is not None
+        assert "sending the stop anyway" in caplog.text
+
+    @pytest.mark.parametrize("status", [500, 502, 503, 504])  # tasks._BUSY_STATUSES
+    @respx.mock
+    async def test_a_stop_after_an_unreadable_status_is_sent(
+        self, mock_client: DsmClient, status: int
+    ) -> None:
+        """#643 (F-07): a 5xx on the status read (a proxy giving up on a busy DSM) sent no stop.
+        It goes now, and the reply never says the task is gone (pre-QA on #590). The 5xx
+        boundary: 500 sends (pre-QA r2)."""
+        reply = httpx.Response(status, text="<html>Bad Gateway</html>")
+        shown = f"HTTP {status}"
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": reply, "stop": _ok({})}, calls)
+        )
+        text = await file_task(
+            mock_client, records=TaskRecords(), handle="delete:FileStation_D1", action="stop"
+        )
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert (
+            f"the status check before it got {shown}, so whether it stopped (or had already "
+            "ended) isn't known. Call file_task with this handle to see whether it's still "
+            "running before sending another stop."
+        ) in text, text
+        assert "whether it stopped (or had already ended) isn't known" in text
+        assert "DSM has no task" not in text and "Stopped" not in text
+        assert not any(w in text for w in ("login", "Bad Gateway", "Gateway Timeout", "Delete/"))
+        assert "Don't send another stop" not in text  # no record holds it off (pre-QA r1)
+
+    @respx.mock
+    async def test_a_stop_after_an_unanswered_status_whose_stop_is_lost_too(
+        self, mock_client: DsmClient
+    ) -> None:
+        """The stop's own failure is reported as before, here after the status read's."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router(
+                {"status": httpx.ConnectError("refused"), "stop": httpx.ConnectError("refused")}
+            )
+        )
         with pytest.raises(ToolError) as exc_info:
             await file_task(
                 mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
             )
-        error = json.loads(str(exc_info.value))["error"]
-        assert error["code"] == "timeout"
-        assert "didn't answer the status request" in error["message"]
-        assert "(ReadTimeout: t)" in error["message"]
-        assert error["message"].endswith("Nothing was stopped.")
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert "couldn't be reached for the stop request" in message
+        assert message.endswith("Nothing was stopped.")
+
+    @respx.mock
+    async def test_a_stop_after_a_status_read_that_couldnt_connect(
+        self, mock_client: DsmClient
+    ) -> None:
+        """A status read whose connection couldn't be opened: the reply says so, and the
+        earlier items of the call are listed (pre-QA r1 on this PR: both mutants survived)."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": httpx.ConnectError("refused"), "stop": _ok({})}, calls)
+        )
+        records = TaskRecords()
+        handle = Handle("delete", "FileStation_D1")
+        records.add(TaskRecord(handle, ["/s/b"], done_earlier=["/s/a"]))
+        text = await file_task(
+            mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+        )
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert text.startswith(
+            "A stop was sent for the delete of /s/b, but the status check before it couldn't "
+            "reach DSM (ConnectError: refused), so whether it stopped (or had already ended) "
+            "isn't known. Don't send another stop before "
+        ), text
+        assert text.endswith("\nAlready deleted before this task: /s/a."), text
+
+    @respx.mock
+    async def test_a_stop_for_an_unknown_handle_after_an_unread_status_adds_no_record(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Pre-QA r1: a handle with no record gets none (pre-QA r6 on #660), so the reply
+        mustn't promise a hold on another stop that a later status call won't keep."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": httpx.ReadTimeout("t"), "stop": _ok({})})
+        )
+        records = TaskRecords()
+        text = await file_task(
+            mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+        )
+        assert records.get(Handle("copy", "FileStation_C1")) is None
+        assert "Don't send another stop" not in text
+        assert text.endswith(
+            "Call file_task with this handle to see whether it's still running before sending "
+            "another stop."
+        ), text
+
+    @pytest.mark.parametrize("read", [500, 502, 503, 504])
+    @pytest.mark.parametrize(
+        "stop",
+        [
+            httpx.Response(500, text="<html>x</html>"),
+            httpx.Response(502, text="<html>x</html>"),
+            httpx.Response(503, text="<html>x</html>"),
+            httpx.Response(504, text="<html>x</html>"),
+            httpx.Response(200, text="<html>login</html>", headers={"content-type": "text/html"}),
+            httpx.ReadTimeout("t"),
+        ],
+        ids=["500", "502", "503", "504", "page", "timeout"],
+    )
+    @respx.mock
+    async def test_a_proxys_5xx_on_both_status_and_stop_isnt_noted(
+        self, mock_client: DsmClient, read: int, stop: httpx.Response | Exception
+    ) -> None:
+        """Pre-QA r3, r4: a proxy answering a 5xx (or a page) to the read and the stop most
+        likely kept the stop from DSM, so it isn't read as a slow stop (502, 504) or noted, and
+        a later status call doesn't hold off another one. QA r1 on #847: a stop the proxy held
+        past STOP_WAIT (a timeout) too."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        page = httpx.Response(read, text="<html>maintenance</html>")
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": page, "stop": stop}, calls)
+        )
+        records = TaskRecords()
+        handle = Handle("delete", "FileStation_D1")
+        records.add(TaskRecord(handle, ["/s/a"]))
+        with pytest.raises(ToolError) as exc_info:
+            await file_task(
+                mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+            )
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert message.endswith("The stop may or may not have taken effect."), message
+        record = records.get(handle)
+        assert record is not None and record.stop is None
+
+    @respx.mock
+    async def test_the_hold_line_names_the_note_just_written(self, mock_client: DsmClient) -> None:
+        """QA r1 on #847: the reply's hold line came from the record read at the call's start. If
+        it expired meanwhile, the note went on a new record, and the reply quoted the old
+        record's earlier stop time. It quotes the note this stop wrote."""
+        from mcp_synology.modules.filestation.tasks import (
+            STOP_CONFIRM_LIMIT,
+            StopNote,
+            file_task,
+            format_timestamp,
+        )
+
+        records = TaskRecords()
+        handle = Handle("delete", "FileStation_D1")
+        records.add(TaskRecord(handle, ["/s/a"]))
+        old = records.get(handle)
+        assert old is not None
+        old.stop = StopNote(sent=1000.0, sent_clock=0.0, progress=None, mark=None)
+
+        def stop(request: httpx.Request) -> httpx.Response:
+            records._items.clear()  # the record expires while the stop is on its way
+            return _ok({})
+
+        def side_effect(request: httpx.Request) -> httpx.Response:
+            if _method(request) == "status":
+                raise httpx.ReadTimeout("t")
+            return stop(request)
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+        text = await file_task(
+            mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+        )
+        noted = records.get(handle)
+        assert noted is not None and noted.stop is not None and noted.stop.sent > 1000.0
+        limit = STOP_CONFIRM_LIMIT
+        assert f"before {format_timestamp(noted.stop.sent + limit)}" in text, text
+        assert format_timestamp(1000.0 + limit) not in text
+
+    @respx.mock
+    async def test_a_login_page_on_a_stops_status_read_sends_nothing(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Pre-QA r2: a proxy's page would answer the stop too, so nothing would reach DSM: the
+        old "Nothing was stopped." stays true, and no note holds off another stop."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        login = httpx.Response(
+            200, text="<html>login</html>", headers={"content-type": "text/html"}
+        )
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": login, "stop": login}, calls)
+        )
+        records = TaskRecords()
+        handle = Handle("copy", "FileStation_C1")
+        records.add(TaskRecord(handle, ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc_info:
+            await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        message = json.loads(str(exc_info.value))["error"]["message"]
         assert [m for _, m in calls] == ["status"]
+        assert message.endswith("Nothing was stopped."), message
+        record = records.get(handle)
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize(
+        "stop",
+        [
+            httpx.ReadTimeout("slow"),
+            httpx.Response(500, text="err"),
+            httpx.RemoteProtocolError("x"),
+        ],
+        ids=["slow", "http500", "dropped"],
+    )
+    @respx.mock
+    async def test_an_unknown_handles_unconfirmed_stop_adds_no_record(
+        self, mock_client: DsmClient, stop: Any
+    ) -> None:
+        """Pre-QA r2: with no record and no read showing the task, no stop outcome adds a
+        record (a made-up handle mustn't, pre-QA r6 on #660), and no reply promises a hold."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": httpx.ReadTimeout("t"), "stop": stop})
+        )
+        records = TaskRecords()
+        try:
+            text = await file_task(
+                mock_client, records=records, handle="copy:FileStation_ZZ", action="stop"
+            )
+        except ToolError as exc:
+            text = json.loads(str(exc))["error"]["message"]
+        assert records.get(Handle("copy", "FileStation_ZZ")) is None
+        assert "Don't send another stop" not in text, text
+
+    @respx.mock
+    async def test_a_slow_stop_after_an_unanswered_status(self, mock_client: DsmClient) -> None:
+        """The stop sent after an unanswered read is slow too: the status decides, as #630."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router(
+                {"status": httpx.ReadTimeout("t"), "stop": httpx.ReadTimeout("slow")}, calls
+            )
+        )
+        text = await file_task(
+            mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+        )
+        assert [m for _, m in calls] == ["status", "stop", "status"]
+        assert "whether it stopped isn't known" in text, text
+        assert "Stopped" not in text
+
+    @respx.mock
+    async def test_a_refused_stop_after_an_unanswered_status(self, mock_client: DsmClient) -> None:
+        """DSM refuses the stop sent after an unanswered read: its next read says so."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": httpx.ReadTimeout("t"), "stop": _err(599)}, calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await file_task(
+                mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+            )
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert [m for _, m in calls] == ["status", "stop", "status"]
+        assert message.endswith("The stop wasn't accepted."), message
+
+    @respx.mock
+    async def test_a_remembered_result_needs_no_stop_after_an_unread_status(
+        self, mock_client: DsmClient
+    ) -> None:
+        """A task whose final result this server holds ended: nothing to stop."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router(
+                {
+                    "status": httpx.ReadTimeout("t"),
+                    "stop": _ok({}),
+                    "list": _ok({"files": [], "total": 0, "offset": 0}),
+                },
+                calls,
+            )
+        )
+        records = TaskRecords()
+        handle = Handle("delete", "FileStation_D1")
+        records.add(TaskRecord(handle, ["/s/a"]))
+        records.set_final(handle, {"finished": True, "processed_num": 1, "total": 1})
+        text = await file_task(
+            mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+        )
+        assert ("SYNO.FileStation.Delete", "stop") not in calls
+        assert "already finished" in text
 
     @respx.mock
     async def test_file_task_status_unanswered(self, mock_client: DsmClient) -> None:
@@ -3346,12 +4022,31 @@ async def test_a_later_run_of_599s_gets_its_own_bound(
 
 
 @respx.mock
+async def test_a_status_call_with_unreadable_data_is_an_error(mock_client: DsmClient) -> None:
+    """A status call (not a stop) whose data isn't an object stays an error (#643 changed only
+    the stop's read)."""
+    from mcp_synology.modules.filestation.tasks import file_task
+
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": ["x"]})
+    )
+    with pytest.raises(ToolError) as exc_info:
+        await file_task(mock_client, records=TaskRecords(), handle="delete:FileStation_X")
+    message = json.loads(str(exc_info.value))["error"]["message"]
+    assert message == (
+        "Check task failed for `delete:FileStation_X`: SYNO.FileStation.Delete status: the "
+        "reply's data isn't an object."
+    )
+
+
+@respx.mock
 @pytest.mark.parametrize("data", ["text", ["x"]], ids=["text", "list"])
-async def test_a_status_with_unreadable_data_sends_no_stop(
+async def test_a_status_with_unreadable_data_isnt_no_such_task(
     mock_client: DsmClient, data: Any
 ) -> None:
-    """Pre-QA on #590: an unreadable status mustn't read as "no such task", which sends a stop.
-    (`data: null` fails earlier, in the client: #513.)"""
+    """Pre-QA on #590: an unreadable status mustn't read as "no such task". Since #643 the stop
+    is sent anyway, and the reply says whether it stopped isn't known, never that DSM has no
+    such task. (`data: null` fails earlier, in the client: #513.)"""
     from mcp_synology.modules.filestation.tasks import file_task
 
     methods: list[str] = []
@@ -3361,11 +4056,12 @@ async def test_a_status_with_unreadable_data_sends_no_stop(
         return httpx.Response(200, json={"success": True, "data": data})
 
     respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
-    with pytest.raises(ToolError, match="Nothing was stopped"):
-        await file_task(
-            mock_client, records=TaskRecords(), handle="delete:FileStation_X", action="stop"
-        )
-    assert methods == ["status"]
+    text = await file_task(
+        mock_client, records=TaskRecords(), handle="delete:FileStation_X", action="stop"
+    )
+    assert methods == ["status", "stop"]
+    assert "the status check before it got data from DSM that couldn't be read" in text
+    assert "DSM has no task" not in text
 
 
 @respx.mock

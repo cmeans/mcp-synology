@@ -143,9 +143,11 @@ the task starts, so compare it with the source before relying on it.
 stop takes effect at once, and an MCP client may stop waiting first, so `file_task` waits 15 s,
 then reads the task's status: still running, unreadable, or finished
 (with its full result when there's time, or what the status says and a note when there isn't).
+Or the status check before the stop got no answer, a 500, 502, 503 or 504, or data that
+couldn't be read: the stop was sent anyway, and DSM's answer to it can't say whether it worked.
 
 **What to do:** wait a minute, then call `file_task` with the handle: it says whether the task is
-gone, still running, or finished, with its full result. Don't send the stop again before then: until DSM confirms it, the status reply says when the stop was sent, the progress then, and the time after which another stop can be sent, and the list of running tasks marks it. If the progress moves after that, or the task is still running 5 minutes later, the reply says the stop doesn't look like it took effect and offers it again. The note lives in the running server, so a restart (restarting the client restarts it) forgets it.
+gone, still running, or finished, with its full result. Don't send the stop again before then: until DSM confirms it, the status reply says when the stop was sent, the progress then, and the time after which another stop can be sent, and the list of running tasks marks it. For a handle the server has no record of (a task from before a server restart, say), nothing is noted when no status read showed its task: the reply then says to check the task's status before sending another stop. If the progress moves after that, or the task is still running 5 minutes later, the reply says the stop doesn't look like it took effect and offers it again. The note lives in the running server, so a restart (restarting the client restarts it) forgets it.
 
 ### `file_task` says "A stop was sent, but DSM can't confirm it" or "DSM didn't accept the stop"
 

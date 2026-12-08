@@ -19,8 +19,10 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, get_args
 import anyio
 import httpx
 
+from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.errors import (
+    AuthenticationError,
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
@@ -1325,6 +1327,49 @@ def _generic_final(handle: Handle, status: dict[str, Any]) -> str:
 
 _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
+# A status or stop request that never reached DSM (QA r2 on #847): a connection that couldn't
+# be opened, a proxy that refused it (ProxyError), no connection free in the pool, or one httpx
+# refused to send. The set Storage and Surveillance Station use (_NOT_SENT); File Station's
+# never_sent is narrower, which #442 tracks for its other callers.
+_STOP_NOT_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+
+
+def _not_reached(exc: Exception) -> bool:
+    return isinstance(exc, _STOP_NOT_SENT)
+
+
+# The statuses a proxy gives when DSM behind it is busy or down (#643): a status read answered
+# with one sends the stop anyway. Any other HTTP error (a 4xx, a 414, a 511 captive portal,
+# a 501 or 505) or a page that isn't DSM's would answer the stop the same way.
+_BUSY_STATUSES = (500, 502, 503, 504)
+# A stop after an unread status is sent only with this much of STOP_DEADLINE left: wait_left()'s
+# 1 s floor would otherwise send it past the deadline (QA r1 on #847).
+_STOP_FLOOR = 2.0
+
+# After a stop whose effect isn't known, for a handle with no record to note it on: nothing
+# holds off another stop, so the reply doesn't promise a hold (pre-QA r1 on #643).
+_CHECK_BEFORE_ANOTHER = (
+    "Call file_task with this handle to see whether it's still running before sending another stop."
+)
+
+
+class _StatusUnreadError(Exception):
+    """A status read before a stop got no answer, or one that couldn't be read (#643): the stop
+    is sent anyway. ``failed`` says how the read failed, to end "the status check before it";
+    ``http_5xx``: the read got a 5xx."""
+
+    def __init__(self, failed: str, *, http_5xx: bool = False) -> None:
+        super().__init__(failed)
+        self.failed = failed
+        self.http_5xx = http_5xx
+
 
 def _unanswered(
     handle: Handle, exc: httpx.TransportError, *, operation: str, request: str, note: str
@@ -1332,8 +1377,8 @@ def _unanswered(
     """Raise the structured error for a status or stop request DSM didn't answer (#237)."""
     timed_out = isinstance(exc, httpx.TimeoutException)
     what = "didn't answer" if timed_out else "lost the connection during"
-    if never_sent(exc):
-        # The connection was never opened, so the request never reached DSM (as Photos says).
+    if _not_reached(exc):
+        # The request never reached DSM (as Photos says).
         what = "couldn't be reached for"
     error_response(
         ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
@@ -1375,6 +1420,55 @@ def _unreadable(
     )
 
 
+def _relogin_failed(
+    handle: Handle, exc: httpx.TransportError | SynologyError, *, request: str
+) -> NoReturn:
+    """Raise the error for a stop whose ``request`` (status or stop) met an expired session and
+    whose re-login then failed (QA r1 on #847): DSM refused the request before acting on it, so
+    nothing was stopped, and a stop sent now would meet the same expired session and log in
+    again, past an MCP client's 60 s."""
+    busy = True  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
+    retryable = True
+    if isinstance(exc, httpx.TransportError):
+        why = describe_transport_error(exc)
+    elif isinstance(exc, DsmHttpError):
+        why = f"HTTP {exc.status}"
+        busy, retryable = exc.status >= 500, exc.retryable
+    elif isinstance(exc, DsmReplyError):
+        why = "an answer that isn't DSM's"
+        busy, retryable = False, exc.retryable
+    else:
+        # A DSM error code from the login other than refused credentials (those raise
+        # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own
+        # text for the code, never a value from the request.
+        why = f"DSM error {exc.code}: {exc}"
+        busy, retryable = False, exc.retryable
+    then = (
+        "Try the stop again shortly: DSM may be busy."
+        if busy
+        else "Try the stop again once that's fixed."
+    )
+    error_response(
+        ErrorCode.TIMEOUT if isinstance(exc, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
+        f"Stop task failed: the session had expired when the {request} request for `{handle}` "
+        f"was sent, and logging in again failed ({why}). Nothing was stopped.",
+        retryable=retryable,
+        param="handle",
+        value=str(handle),
+        # The login error's own advice first, as _unreadable does (pre-QA r6 on #847): a 402's
+        # application privilege, a 407's Auto Block.
+        suggestion=" ".join(
+            part
+            for part in (
+                getattr(exc, "suggestion", None),
+                then,
+                "Call file_task with this handle to see whether the task is still running.",
+            )
+            if part
+        ),
+    )
+
+
 async def file_task(
     client: DsmClient,
     *,
@@ -1388,9 +1482,11 @@ async def file_task(
     progress or final result (``status``), or stop it (``stop``). The handle is
     validated before any DSM call; its prefix picks the API. ``stop`` without a handle
     is ``invalid_parameter`` (it never lists or stops anything). ``stop`` reads the status
-    first and stops only a task that is still running, or one DSM keeps answering 599 for,
-    which can't be confirmed: CopyMove ``stop`` answers success for any taskid, so its answer
-    alone can't say whether anything was stopped.
+    first and stops only a task that is still running, one DSM keeps answering 599 for, or one
+    whose status read gets no answer, a 500/502/503/504 or unreadable data (#643), the last
+    two unconfirmed (never after a failed re-login, QA r1 on #847):
+    CopyMove ``stop`` answers success for any taskid, so its answer alone can't say whether
+    anything was stopped.
     """
     if action == "stop" and (handle is None or not handle.strip()):
         error_response(
@@ -1471,27 +1567,62 @@ async def _file_task_reply(
             f"them.){earlier_skip()}"
         )
 
-    async def status_or_none(stop_note: str = " Nothing was stopped.") -> dict[str, Any] | None:
+    async def status_or_none(
+        stop_note: str = "", *, unread_sends: bool = False
+    ) -> dict[str, Any] | None:
         """The task's status, or None when DSM keeps saying it doesn't have it (599). One 599 isn't
         a verdict (#521): a stop dropped on it would leave a running delete going. Once a final
         result is remembered it is: DSM forgets a task after one read, and the result can't change.
-        """
+        ``unread_sends``: a stop's status read raises ``_StatusUnreadError`` when it gets no answer,
+        a 500/502/503/504 or data from DSM that can't be read, so the stop is sent anyway (#643),
+        unless it failed inside a re-login or left under ``_STOP_FLOOR`` (QA r1 on #847): a busy NAS
+        that doesn't answer is when a user most wants to cancel, and a task ID is unique. A 4xx,
+        a 414 or a page that isn't DSM's stays an error: the proxy would answer the stop the same
+        way."""
         reads = 1 if record is not None and record.final_status is not None else _LOST_TASK_READS
         started = time.monotonic()
         for read in range(reads):
             try:
-                data: dict[str, Any] = await client.request(
-                    parsed.api,
-                    "status",
-                    version=version,
-                    params={"taskid": taskid},
-                    read_timeout=wait_left() if deadline is not None else None,
-                )
+                with trace_calls() as trace:
+                    try:
+                        data: dict[str, Any] = await client.request(
+                            parsed.api,
+                            "status",
+                            version=version,
+                            params={"taskid": taskid},
+                            read_timeout=wait_left() if deadline is not None else None,
+                        )
+                    except (httpx.TransportError, SynologyError) as e:
+                        # Credentials DSM refused give their own error (AuthenticationError).
+                        if (
+                            unread_sends
+                            and trace.relogin
+                            and not isinstance(e, AuthenticationError)
+                        ):
+                            # The session expired and logging in again failed: a stop would
+                            # meet the same session and log in again (QA r1 on #847).
+                            _relogin_failed(parsed, e, request="status")
+                        raise
                 if not isinstance(data, dict):
+                    if unread_sends and time_left() >= _STOP_FLOOR:
+                        # DSM itself answered, so a stop reaches it (#643).
+                        raise _StatusUnreadError("got data from DSM that couldn't be read")
                     # Not "no such task", which sends a stop: it's a reply that can't be read.
                     raise DsmReplyError(f"{parsed.api} status: the reply's data isn't an object.")
             except (DsmHttpError, DsmReplyError, RequestTooLongError) as e:
                 stopping = action == "stop"
+                # Only a busy proxy's status sends the stop anyway (#643): a 4xx, 414, 511 or
+                # page (a login or captive portal) would answer the stop the same way, so
+                # nothing would reach DSM, and "Nothing was stopped." stays true (pre-QA r1, r2,
+                # r4 on #643).
+                if (
+                    unread_sends
+                    and isinstance(e, DsmHttpError)
+                    and e.status in _BUSY_STATUSES
+                    and time_left() >= _STOP_FLOOR
+                ):
+                    # A fixed phrase, never the error's text.
+                    raise _StatusUnreadError(f"got HTTP {e.status}", http_5xx=True) from e
                 _unreadable(
                     parsed,
                     e,
@@ -1511,6 +1642,9 @@ async def _file_task_reply(
                 continue
             except httpx.TransportError as e:
                 stopping = action == "stop"
+                if unread_sends and time_left() >= _STOP_FLOOR:
+                    how = "couldn't reach DSM" if _not_reached(e) else "got no answer"
+                    raise _StatusUnreadError(f"{how} ({describe_transport_error(e)})") from e
                 _unanswered(
                     parsed,
                     e,
@@ -1567,10 +1701,16 @@ async def _file_task_reply(
 
     def note_unconfirmed(
         sent: tuple[float, float], status: dict[str, Any] | None, *, after: bool = False
-    ) -> None:
+    ) -> bool:
         """#657: a later status call says a stop was sent (``sent``: Unix time and the store's
         clock just before it went), with the progress a status read gave. ``after``: that read
-        came after the stop, so its counts are the baseline; otherwise the next read's are."""
+        came after the stop, so its counts are the baseline; otherwise the next read's are.
+
+        False, noting nothing, for a handle with no record and no status read showing its task:
+        a made-up handle mustn't add records (pre-QA r6 on #660; pre-QA r2 on #643)."""
+        if record is None and status is None:
+            logger.debug("No record of %s, so its unconfirmed stop isn't noted", parsed)
+            return False
         records.note_stop(
             parsed,
             StopNote(
@@ -1581,6 +1721,7 @@ async def _file_task_reply(
                 settled=after,
             ),
         )
+        return True
 
     def no_resend_before(sent: float) -> str:
         """What a reply about an unconfirmed stop says to do next (QA round 1 on #660): no
@@ -1605,34 +1746,69 @@ async def _file_task_reply(
         """The line before a finished task's result in a stop's reply."""
         return partway_line() or f"{_NOT_STOPPED}\n"
 
-    async def send_stop(*, before: dict[str, Any] | None) -> int | str | None:
+    async def send_stop(
+        *, before: dict[str, Any] | None, after_5xx: bool = False
+    ) -> int | str | None:
         """Send the stop. DSM's code when it says it has no such task (401, 599), the reply
         when DSM didn't answer within ``STOP_WAIT`` (the status decides it, #630), or None.
-        ``before``: the running task's status read just before, when there was one."""
+        ``before``: the running task's status read just before, when there was one.
+        ``after_5xx``: the status read before it got a busy proxy's 5xx, so an HTTP error, a
+        page, a timeout or a lost connection on the stop too (502 and 504 included) most likely
+        came from the same proxy: it isn't read as a slow stop or noted (pre-QA r3, r4 on #643;
+        QA r1 and pre-QA r5 on #847), so no later reply holds off another stop."""
         sent = (time.time(), records.now())  # the note's time is when the stop went (#657)
         try:
-            await client.request(
-                parsed.api,
-                "stop",
-                version=version,
-                params={"taskid": taskid},
-                read_timeout=wait_left(),
-            )
-        except httpx.ReadTimeout:
+            with trace_calls() as trace:
+                try:
+                    await client.request(
+                        parsed.api,
+                        "stop",
+                        version=version,
+                        params={"taskid": taskid},
+                        read_timeout=wait_left(),
+                    )
+                except (httpx.TransportError, SynologyError) as e:
+                    # Credentials DSM refused give their own error (AuthenticationError), and a
+                    # login's 599 isn't the task's (QA r2 on #847).
+                    if trace.relogin and not isinstance(e, AuthenticationError):
+                        # DSM refused the stop with a session error and logging in again
+                        # failed: the stop wasn't carried out, and a login timeout isn't a slow
+                        # stop (QA r1 on #847). Nothing to note.
+                        _relogin_failed(parsed, e, request="stop")
+                    raise
+        except httpx.ReadTimeout as e:
+            if after_5xx:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
+                # A proxy that answered the read with a 5xx holding the stop past STOP_WAIT: the
+                # same proxy, not a slow DSM, so not noted (QA r1 on #847).
+                _unanswered(
+                    parsed,
+                    e,
+                    operation="Stop task",
+                    request="stop",
+                    note=" The stop may or may not have taken effect.",
+                )
             return await unanswered_stop(before, sent)
         except DsmHttpError as e:
-            if e.status in (502, 504):
+            if e.status in (502, 504) and not after_5xx:
                 # A proxy giving up on the stop before DSM answered: the same slow stop (#630).
+                # After a status read the proxy answered with a 5xx, it's the same proxy, not
+                # a slow DSM (pre-QA r4 on #643).
                 return await unanswered_stop(before, sent)
-            note_unconfirmed(sent, before)
+            if not after_5xx:
+                note_unconfirmed(sent, before)
+            else:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unreadable(
                 parsed, e, operation="Stop task", note=" The stop may or may not have taken effect."
             )
         except (DsmReplyError, RequestTooLongError) as e:
             # A 414 is rejected before anything acts on it: nothing was stopped.
             reached = not isinstance(e, RequestTooLongError)
-            if reached:
+            if reached and not after_5xx:
                 note_unconfirmed(sent, before)
+            elif reached:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unreadable(
                 parsed,
                 e,
@@ -1642,15 +1818,21 @@ async def _file_task_reply(
                 else " Nothing was stopped.",
             )
         except SynologyError as e:
-            if e.code in (401, 599):
+            # A login DSM refused after the stop's session error (an AuthenticationError,
+            # code 401 too) isn't DSM refusing the stop (pre-QA r5 on #847), as in
+            # listing.py and transfer.py: it's the login's own error, and nothing was stopped.
+            # Any other error from a re-login was handled above.
+            if e.code in (401, 599) and not isinstance(e, AuthenticationError):
                 return e.code
             synology_error_response("Stop task", e)
         except httpx.TransportError as e:
             # A connection that couldn't be opened never carried the stop (as in Photos'
             # photo_task): nothing to note, and nothing was stopped.
-            lost = never_sent(e)
-            if not lost:
+            lost = _not_reached(e)
+            if not lost and not after_5xx:
                 note_unconfirmed(sent, before)
+            elif not lost:
+                logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
             _unanswered(
                 parsed,
                 e,
@@ -1680,6 +1862,7 @@ async def _file_task_reply(
         stays under an MCP client's 60 s limit."""
         now: dict[str, Any] | None = None
         unknown = ""  # why the status couldn't be read, when it couldn't
+        cut_short = False  # DSM said no such task, with no time left to read again (#643)
         started = time.monotonic()
         for read in range(_LOST_TASK_READS):
             if time_left() < 1:
@@ -1706,18 +1889,25 @@ async def _file_task_reply(
                     logger.debug("Status after an unanswered stop of %s: %s", parsed, e)
                     unknown = f"a status check got DSM error {e.code}"
                     break
-                # The deadline ending counts like the reread bound: no time for another read.
-                if (
-                    read + 1 >= _LOST_TASK_READS
-                    or time.monotonic() - started >= _LOST_TASK_BOUND
-                    or time_left() < _LOST_TASK_WAIT + 1
-                ):
+                if read + 1 >= _LOST_TASK_READS or time.monotonic() - started >= _LOST_TASK_BOUND:
+                    break
+                if time_left() < _LOST_TASK_WAIT + 1:
+                    # No time to read again, so this 599 isn't a verdict (#521, #643).
+                    cut_short = True
                     break
                 await asyncio.sleep(_LOST_TASK_WAIT)
             except httpx.TransportError as e:
                 logger.debug("Status after an unanswered stop of %s: %s", parsed, e)
                 unknown = "DSM didn't answer a status check either"
                 break
+        if now is None and cut_short and before is not None:
+            note_unconfirmed(sent, before)
+            return (
+                f"A stop was sent for the {parsed.kind} of {what}, but DSM was slow to answer it; "
+                "a status check then got DSM's answer that it has no such task, which can pass, "
+                "and there was no time to check again, so whether it stopped isn't known. "
+                f"{no_resend_before(sent[0])}{earlier_skip()}"
+            )
         if now is None and not unknown:
             # DSM keeps saying it has no such task.
             if before is None:
@@ -1731,10 +1921,11 @@ async def _file_task_reply(
                 f"the stop, but the task is gone. {_LIST_HINT}{earlier_skip()}"
             )
         if now is None:
-            note_unconfirmed(sent, before)
+            noted = note_unconfirmed(sent, before)
             return (
                 f"A stop was sent for the {parsed.kind} of {what}, but DSM was slow to answer it "
-                f"and {unknown}, so whether it stopped isn't known. {no_resend_before(sent[0])}"
+                f"and {unknown}, so whether it stopped isn't known. "
+                f"{no_resend_before(sent[0]) if noted else _CHECK_BEFORE_ANOTHER}"
                 f"{earlier_skip()}"
             )
         if now.get("finished"):
@@ -1773,7 +1964,37 @@ async def _file_task_reply(
             f"DSM's File Station.{earlier_skip()}"
         )
 
-    status = await status_or_none()
+    async def stop_unread(failed: str, *, http_5xx: bool) -> str:
+        """#643: a status read before the stop failed (``failed``); a stop is sent anyway, and
+        the reply says whether it stopped isn't known."""
+        if record is not None and record.final_status is not None:
+            final = await final_in_time(record.final_status)
+            return ended_first() + final
+        logger.warning("Status read before stopping %s %s; sending the stop anyway", parsed, failed)
+        refused = await send_stop(before=None, after_5xx=http_5xx)
+        if isinstance(refused, str):
+            return refused
+        if refused is not None:
+            return await after_refusal(refused)
+        unknown = (
+            f"A stop was sent for the {parsed.kind} of {what}, but the status check before it "
+            f"{failed}, so whether it stopped (or had already ended) isn't known."
+        )
+        # The record as it is now: the one read at the start may have expired meanwhile, and
+        # the note put on a new one (QA r1 on #847).
+        noted = records.get(parsed)
+        if noted is None or noted.stop is None:
+            # No record to note the stop on (a made-up handle mustn't add one, pre-QA r6 on #660),
+            # so a later status call can't hold off another stop: this reply doesn't either.
+            return f"{unknown} {_CHECK_BEFORE_ANOTHER}{earlier_skip()}"
+        # The note's time, so this reply and later status calls name the same moment.
+        return f"{unknown} {no_resend_before(noted.stop.sent)}{earlier_skip()}"
+
+    try:
+        # A stop whose read a proxy refuses (4xx) sends nothing: the stop would be refused too.
+        status = await status_or_none(" Nothing was stopped.", unread_sends=action == "stop")
+    except _StatusUnreadError as unread:
+        return await stop_unread(unread.failed, http_5xx=unread.http_5xx)
 
     if action == "stop":
         # Read the status first: CopyMove stop answers success for any taskid, finished,
