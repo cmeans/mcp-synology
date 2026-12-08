@@ -704,8 +704,8 @@ Common causes:
   took over N s", the transport error, "HTTP <status>", "an answer that isn't
   DSM's" or "DSM error <code>: …" (402, 407), with the login error's own
   suggestion first. A clear says the same for its clear request, and for its list
-  request when logging in again failed outright (a refused or dropped connection,
-  a proxy's error or page, a DSM error code), ending "Nothing was removed."; one
+  request when logging in again failed outright (a connection that couldn't be
+  opened or was dropped, a proxy's error or page, a DSM error code), ending "Nothing was removed."; one
   that only timed out lets the clear go ahead uncounted. The task list and the
   status read say it for their own request. `photo_task` ends about 45 s after it
   starts (#638), so a request it cut off says "(ReadTimeout: no answer within N

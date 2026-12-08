@@ -1656,7 +1656,7 @@ class TestPhotoTaskDeadline:
             "dsm-407",
         ],
     )
-    async def test_a_first_list_whose_relogin_times_out_on_its_own_still_clears(
+    async def test_a_first_list_whose_relogin_fails_clears_only_on_a_timeout(
         self, login_error: Exception, clears: bool
     ) -> None:
         """QA r1 on #853: with a connection.timeout under COUNT_WAIT the login's own timeout
