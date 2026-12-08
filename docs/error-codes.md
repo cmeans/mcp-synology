@@ -781,7 +781,7 @@ error envelope, and an envelope there is that DSM error. In each case the local
 file that was there is kept as it was (#642).
 `file_task` reports either case as "Check task failed for `<handle>`: …", or for
 a stop "Stop task failed for `<handle>`: … Nothing was stopped." (a stop's status read got a
-4xx or a 414; a 5xx or a non-DSM reply there sends the stop anyway, and the reply says whether
+4xx, a 414 or a page that isn't DSM's; a 5xx there sends the stop anyway, and the reply says whether
 it stopped isn't known, #643), "… The stop wasn't accepted." (the status read after a stop DSM
 refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
