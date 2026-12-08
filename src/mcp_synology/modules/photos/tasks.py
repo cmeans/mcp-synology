@@ -646,14 +646,22 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
         _relogin_error("Photo task", e, request, " Nothing was removed.")
     if not isinstance(e, httpx.TransportError):
         # A proxy's 502 or page (#282), or a 414, which nothing acted on.
+        # The error's own flag and advice, as _request_failed keeps them (pre-QA r11: a
+        # proxy's 403 read as retryable, a busy NAS); a 414's own advice (make the request
+        # smaller) doesn't fit this short, fixed request.
+        suggestion = getattr(e, "suggestion", None)
         if isinstance(e, RequestTooLongError):
             note = " Nothing was removed."
+            suggestion = (
+                "Something in front of the NAS (a reverse proxy) refused this short request: "
+                "check its URL length limit."
+            )
         error_response(
             ErrorCode.UNAVAILABLE,
             f"Photo task failed: the {request} request got no usable answer "
             f"({str(e).rstrip('.')}).{note}",
-            retryable=True,  # clearing finished tasks again does no harm
-            suggestion="Try again shortly; a busy NAS can be slow to answer.",
+            retryable=getattr(e, "retryable", True),
+            suggestion=suggestion or "Try again shortly; a busy NAS can be slow to answer.",
         )
     timed_out = isinstance(e, httpx.TimeoutException)
     if _never_sent(e):

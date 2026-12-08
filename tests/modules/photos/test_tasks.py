@@ -22,7 +22,14 @@ from mcp_synology.modules.photos.tasks import (
     parse_handle,
     photo_task,
 )
-from tests.modules.photos.dsm import CAPTURE_191, FakePhotos, captured, install, make_client
+from tests.modules.photos.dsm import (
+    CAPTURE_191,
+    FakePhotos,
+    _err,
+    captured,
+    install,
+    make_client,
+)
 
 ITEM = "SYNO.Foto.Browse.Item"
 FOLDER = "SYNO.Foto.Browse.Folder"
@@ -888,6 +895,59 @@ class TestPhotoTask:
             "Photo task failed: the clear request got no usable answer ("
         ), err
         assert err["message"].endswith(". Nothing was removed."), err
+        # Pre-QA r11: retrying can't change a proxy's refusal, and a 414's own advice (make
+        # the request smaller) doesn't fit this short request.
+        assert err["retryable"] is False, err
+        assert "busy" not in err["suggestion"] and "smaller" not in err["suggestion"], err
+
+    @respx.mock
+    @pytest.mark.parametrize("failing", ["list_user_task", "clear_completed_task"])
+    async def test_a_proxys_403_on_a_clear_request_isnt_retryable(self, failing: str) -> None:
+        """Pre-QA r11 on #638: the clear dropped the error's own flag and advice, so a proxy's
+        403 read as retryable, a busy NAS; the stop keeps them (_request_failed)."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        fake.on(INFO, failing, 1, lambda _p: httpx.Response(403, text="forbidden"))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        err = _error(exc)
+        assert err["retryable"] is False, err
+        assert "mcp-synology check" in err["suggestion"], err  # the proxy error's own advice
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("failure", "why"),
+        [
+            (error_from_code(407, "SYNO.API.Auth"), "DSM error 407: "),
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502), "SYNO.API.Auth"),
+            (httpx.ReadTimeout("login read timed out"), "no answer from DSM (ReadTimeout)"),
+        ],
+        ids=["dsm-407", "proxy-502", "read-timeout"],
+    )
+    async def test_a_read_back_whose_relogin_fails_names_the_login(
+        self, failure: Exception, why: str
+    ) -> None:
+        """Pre-QA r11 on #638: the clear's read-back list read a failed re-login as "couldn't
+        reach DSM (ConnectError)", a 407's Auto Block lost."""
+        fake = FakePhotos().on(INFO, "clear_completed_task", 1, {})
+        fake.on(INFO, "list_user_task", 1, {"list": []}, lambda _p: _err(119))
+        install(fake)
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            out = await photo_task(client, action="clear")
+        assert out.startswith("Removed the finished tasks from the list."), out
+        assert (
+            "Reading the list back failed (the session had expired and logging in again "
+            f"failed ({why}"
+        ) in out, out
 
     @respx.mock
     async def test_a_slow_first_list_doesnt_stop_the_clear(self) -> None:

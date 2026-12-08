@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeVar
 
 import httpx
 
+from mcp_synology.core.deadline import during_relogin
 from mcp_synology.core.display import (
     edge_quote,
     ends_a_sentence,
@@ -52,7 +53,16 @@ _T = TypeVar("_T")
 def why_failed(e: SynologyError | httpx.TransportError) -> str:
     """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
     is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
-    only (its text can hold the request's URL)."""
+    only (its text can hold the request's URL). A request whose expired session's re-login
+    failed (``core.deadline.during_relogin``) names the login's own failure (pre-QA r11 on #638:
+    a 407 read as "couldn't reach DSM")."""
+    if during_relogin(e):
+        cause = e.__cause__
+        if isinstance(cause, SynologyError | httpx.TransportError):
+            inner = why_failed(cause)
+        else:
+            inner = str(e).removeprefix("logging in again ").replace("took", "it took")
+        return f"the session had expired and logging in again failed ({inner})"
     if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
         # Nothing was sent: as in_batches words it.
         return f"couldn't reach DSM ({type(e).__name__})"
