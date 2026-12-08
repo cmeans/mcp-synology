@@ -334,8 +334,14 @@ _EMPTY_BODY = "the answer was 0 bytes"
 def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
     """``<camera name>-<UTC time>.jpg``, or ``camera-<id>-…`` when the camera's name can't
     be a local file name on every supported platform (spec, get_camera_image)."""
+    return local_name(camera_name, camera_id, f"-{stamp}.jpg")
+
+
+def local_name(camera_name: object, camera_id: int, tail: str) -> str:
+    """``<camera name><tail>``, or ``camera-<id><tail>`` when the camera's name can't be a
+    local file name on every supported platform: ``get_camera_image``'s rule, which
+    ``download_recording`` shares (spec)."""
     name = str(camera_name or "")
-    tail = f"-{stamp}.jpg"
     bad = (
         not name
         or name in (".", "..")
@@ -365,24 +371,9 @@ def _encodable(name: str) -> bool:
     return True
 
 
-async def get_camera_image(
-    client: DsmClient,
-    camera_id: int,
-    dest_folder: str | None = None,
-    quality: str = "balanced",
-    overwrite: bool = False,
-    allowed_roots: list[Path] | None = None,
-) -> str:
-    op = "Get camera image"
-    if quality not in QUALITIES:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{op} failed: quality must be high, balanced or low.",
-            retryable=False,
-            param="quality",
-            value=quality,
-            valid=list(QUALITIES),
-        )
+def local_folder(op: str, dest_folder: str | None, allowed_roots: list[Path] | None) -> Path:
+    """The local folder a tool saves into: ``dest_folder``, or the one allowed folder; inside
+    the allowed folders, and existing (``get_camera_image``, ``download_recording``)."""
     if dest_folder is None:
         if not allowed_roots or len(allowed_roots) != 1:
             error_response(
@@ -413,23 +404,60 @@ async def get_camera_image(
             value=dest_folder,
             suggestion="Pass an existing local folder.",
         )
-    (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
-    dest = local_dir / image_name(cam.get("newName"), camera_id, utc_stamp(time.time()))
+    return local_dir
+
+
+def refuse_existing(
+    op: str, dest: Path, what: str, overwrite: bool, *, retry: str, retryable: bool
+) -> None:
+    """A folder at ``dest`` is always refused; a file unless ``overwrite`` (``retry`` says
+    how past it; ``retryable`` only for a name holding the call's time, which moves on)."""
     if dest.is_dir() and not dest.is_symlink():
         error_response(
             ErrorCode.ALREADY_EXISTS,
-            f"{op} failed: a folder has the image's name: {shown_local(dest)}",
+            f"{op} failed: a folder has {what}'s name: {shown_local(dest)}",
             retryable=False,
             param="dest_folder",
         )
     if os.path.lexists(dest) and not overwrite:
         error_response(
             ErrorCode.ALREADY_EXISTS,
-            f"{op} failed: a file with the image's name is already there: {shown_local(dest)}",
-            retryable=True,
+            f"{op} failed: a file with {what}'s name is already there: {shown_local(dest)}",
+            retryable=retryable,
             param="overwrite",
-            suggestion="Retry in a second (the name holds the time), or pass overwrite=true.",
+            suggestion=retry,
         )
+
+
+async def get_camera_image(
+    client: DsmClient,
+    camera_id: int,
+    dest_folder: str | None = None,
+    quality: str = "balanced",
+    overwrite: bool = False,
+    allowed_roots: list[Path] | None = None,
+) -> str:
+    op = "Get camera image"
+    if quality not in QUALITIES:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{op} failed: quality must be high, balanced or low.",
+            retryable=False,
+            param="quality",
+            value=quality,
+            valid=list(QUALITIES),
+        )
+    local_dir = local_folder(op, dest_folder, allowed_roots)
+    (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
+    dest = local_dir / image_name(cam.get("newName"), camera_id, utc_stamp(time.time()))
+    refuse_existing(
+        op,
+        dest,
+        "the image",
+        overwrite,
+        retry="Retry in a second (the name holds the time), or pass overwrite=true.",
+        retryable=True,
+    )
     replaced = os.path.lexists(dest)
     try:
         written = await client.download_binary(
@@ -449,7 +477,10 @@ async def get_camera_image(
             f"{op} failed: a file with the image's name appeared while saving, written by "
             f"something else: {shown_local(dest)}",
             retryable=True,
-            suggestion="Call again with overwrite=true to replace it, or choose another folder.",
+            # Not overwrite=true: it would replace another program's file (QA r1 on #842).
+            suggestion=(
+                "Ask the user what that file is before replacing it, or choose another folder."
+            ),
         )
     except DsmReplyError as e:
         if _EMPTY_BODY not in str(e):

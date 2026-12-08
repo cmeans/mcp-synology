@@ -15,7 +15,8 @@ import os
 import secrets
 import shutil
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextvars import ContextVar
 from http.cookiejar import CookieJar
 from typing import TYPE_CHECKING, Any, BinaryIO, Self
 
@@ -29,6 +30,7 @@ from mcp_synology.core.errors import (
     NO_FILE_NOTE,
     DsmHttpError,
     DsmReplyError,
+    DsmShortBodyError,
     DsmTimeoutError,
     DsmUnavailableError,
     RememberedRefusalError,
@@ -236,6 +238,36 @@ def dsm_call_of(exc: BaseException) -> str | None:
     """The ``API/method`` a network error happened on, if ``DsmClient`` recorded it (#237)."""
     call = getattr(exc, _DSM_CALL_ATTR, None)
     return call if isinstance(call, str) else None
+
+
+class CallTrace:
+    """What ``request()`` or ``download_binary()`` was doing when its caller stopped waiting
+    (``trace_calls``).
+
+    ``relogin`` is true while a re-login after a session error is under way: the request DSM
+    refused isn't sent again until it ends. A caller that cuts a request off reads it to tell a
+    request that was never carried out (cut off during the re-login) from one DSM may have
+    carried out (cut off after it was sent): Surveillance Station's ``download_recording``
+    (spec, "Shared rules for both tools' time limits"). It stays true when the re-login is
+    cut off or raises, so a caller can tell a failed login from the request's own failure;
+    it's reset only once the re-login returns, before the request is sent again."""
+
+    def __init__(self) -> None:
+        self.relogin = False
+
+
+_CALL_TRACE: ContextVar[CallTrace | None] = ContextVar("mcp_synology_call_trace", default=None)
+
+
+@contextlib.contextmanager
+def trace_calls() -> Iterator[CallTrace]:
+    """Trace the requests this task makes inside the block (``CallTrace``)."""
+    trace = CallTrace()
+    token = _CALL_TRACE.set(trace)
+    try:
+        yield trace
+    finally:
+        _CALL_TRACE.reset(token)
 
 
 _DSM_TRANSFER_ATTR = "mcp_synology_transfer"
@@ -796,7 +828,13 @@ class DsmClient:
         # Transparent re-auth on session errors (one retry)
         if code in _SESSION_ERROR_CODES and not _is_retry and self._reauth_allowed(api):
             logger.info("Session error %d on %s/%s, attempting re-auth.", code, api, method)
+            trace = _CALL_TRACE.get()
+            if trace is not None:
+                trace.relogin = True
             await self._re_authenticate(code, api, sent_sid)
+            if trace is not None:
+                # Left true when the re-login is cut off or raises (CallTrace).
+                trace.relogin = False
             return await self.request(
                 api,
                 method,
@@ -1280,7 +1318,13 @@ class DsmClient:
             logger.debug("DSM response: %s/%s — error code %s", api, method, code)
             if code in _SESSION_ERROR_CODES and not _is_retry and self._re_auth_callback:
                 logger.info("Session error %d on %s/%s, attempting re-auth.", code, api, method)
+                trace = _CALL_TRACE.get()
+                if trace is not None:
+                    trace.relogin = True
                 await self._re_authenticate(code, api, sent_sid)
+                if trace is not None:
+                    # Left true when the re-login is cut off or raises (CallTrace).
+                    trace.relogin = False
                 return await self.download_binary(
                     api,
                     method,
@@ -1440,9 +1484,11 @@ class DsmClient:
                 suggestion=_NOT_A_REPLY,
             )
         if expected is not None and written < expected:
-            raise DsmReplyError(
+            raise DsmShortBodyError(
                 f"{api}/{method}: the answer was {written:,} bytes for a file DSM reported as "
                 f"{expected:,} bytes; nothing was saved.",
+                written=written,
+                expected=expected,
                 suggestion=(
                     "The file may have changed on the NAS while it downloaded, or something in "
                     "front of the NAS answered instead of DSM. Try again; if it keeps "

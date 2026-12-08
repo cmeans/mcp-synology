@@ -876,13 +876,13 @@ class TestRound12:
 
     def test_every_tool_handler_masks_its_reply(self) -> None:
         import mcp_synology.modules.surveillance as module
-        from mcp_synology.modules.surveillance import cameras, info, logs, recordings
+        from mcp_synology.modules.surveillance import cameras, export, info, logs, recordings
         from mcp_synology.modules.surveillance.helpers import UNMASKED
 
         # register() imports each handler from these modules when it runs, so these are the
         # objects it registers; it must not unwrap them.
         handlers: dict[str, object] = {}
-        for source in (cameras, info, logs, recordings):
+        for source in (cameras, export, info, logs, recordings):
             handlers.update(vars(source))
         for tool in module.MODULE_INFO.tools:
             handler = handlers[tool.name]
@@ -1174,6 +1174,8 @@ class TestRound18:
             error, _ = await run_error(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
         assert error["code"] == "already_exists"
         assert "appeared while saving" in error["message"]
+        # Never overwrite=true: it would replace another program's file (QA r1 on #842).
+        assert "overwrite=true" not in error["suggestion"]
 
 
 class TestRound19:
@@ -1184,7 +1186,8 @@ class TestRound19:
 
         for tool in module.MODULE_INFO.tools:
             anno = tool.annotations or module.default_annotations(tool.permission_tier)
-            if tool.name == "get_camera_image":
+            if tool.name in ("get_camera_image", "download_recording"):
+                # Each writes a file on this machine.
                 assert anno.read_only_hint is False and anno.destructive_hint is True
             else:
                 assert anno.read_only_hint is True, tool.name

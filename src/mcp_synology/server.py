@@ -1517,10 +1517,10 @@ def _local_paths_notice(
         # As replies write a local path (#697), one a line when there are two or more (#693).
         return path_list(heading, [shown_local(r) for r in roots])
 
-    def only_use(tools: tuple[str, ...], allowed: set[str]) -> str:
+    def only_use(tools: tuple[str, ...], allowed: set[str], verb: str = "use") -> str:
         # Name only the registered tools: no upload tool at permission: read (#318).
         names = [t for t in tools if t in allowed]
-        return " and ".join(names) + (" only use" if len(names) > 1 else " only uses")
+        return " and ".join(names) + (f" only {verb}" if len(names) > 1 else f" only {verb}s")
 
     lines: list[str] = []
     for mod_name, _module, _mod_config, allowed in plan:
@@ -1569,16 +1569,17 @@ def _local_paths_notice(
                     roots,
                 )
             )
-        elif mod_name == "surveillance" and "get_camera_image" in allowed:
+        elif mod_name == "surveillance" and {"get_camera_image", "download_recording"} & set(
+            allowed
+        ):
             sv = given if isinstance(given, SurveillanceSettings) else SurveillanceSettings()
             roots = allowed_local_roots(
                 sv.allowed_local_paths,
                 shared_paths=config.allowed_local_paths,
                 module="surveillance",
             )
-            lines.append(
-                folders("get_camera_image only saves inside these folders (or below them)", roots)
-            )
+            savers = only_use(("get_camera_image", "download_recording"), allowed, "save")
+            lines.append(folders(f"{savers} inside these folders (or below them)", roots))
     if not lines:
         return ""
     return (
@@ -1635,8 +1636,9 @@ _SURVEILLANCE_NOTICE = """
 
 SURVEILLANCE STATION:
 Cameras are named by their id (list_cameras). Recordings and logs can be long: filter by camera
-and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Images
-from cameras are written to this machine's allowed local folders, never shown in the reply."""
+and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Camera
+images and recorded video are written to this machine's allowed local folders, never shown in
+the reply."""
 
 
 def _surveillance_notice(plan: _ModulePlan) -> str:

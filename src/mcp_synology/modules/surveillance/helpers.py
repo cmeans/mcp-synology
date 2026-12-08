@@ -62,6 +62,10 @@ VERSIONS: dict[tuple[str, str], int] = {
     ("Recording", "List"): 5,
     ("Log", "List"): 3,
     ("PTZ", "ListPreset"): 6,
+    # download_recording (#812): the versions the 2026-12-06 and 12-07 captures answered.
+    ("Recording", "RangeExport"): 6,
+    ("Recording", "GetRangeExportProgress"): 6,
+    ("Recording", "OnRangeExportDone"): 6,
 }
 
 NO_PROFILE = (
@@ -301,13 +305,15 @@ def _mask_line(line: str) -> str:
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
-UNMASKED = frozenset({"get_camera_image"})
+UNMASKED = frozenset({"get_camera_image", "download_recording"})
 
 
 def masked(handler: _Handler) -> _Handler:
     """A tool handler's reply goes through ``mask_reply``: every handler but
-    ``get_camera_image``, whose reply holds only a local path (``UNMASKED``; its file name
-    never holds a credential item, see ``image_name``). Guard: ``TestRound12``."""
+    ``get_camera_image`` and ``download_recording``, whose replies hold a local path that
+    masking would rewrite (``UNMASKED``; their file names never hold a credential item, see
+    ``local_name``, and the camera's name goes through ``camera_label``). Guard:
+    ``TestRound12``."""
 
     @functools.wraps(handler)
     async def wrapper(*args: Any, **kwargs: Any) -> str:

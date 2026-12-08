@@ -250,6 +250,17 @@ class DsmReplyError(SynologyError):
         self.retryable = retryable
 
 
+class DsmShortBodyError(DsmReplyError):
+    """A downloaded body shorter than the size the caller expected (``download_binary``'s
+    ``expected_size``): ``written`` bytes of ``expected``. A caller that passes a size of its
+    own (Surveillance Station's 1, for "not empty") words it itself (QA r1 on #842)."""
+
+    def __init__(self, message: str, *, written: int, expected: int, suggestion: str | None):
+        super().__init__(message, suggestion=suggestion)
+        self.written = written
+        self.expected = expected
+
+
 class DsmTimeoutError(SynologyError):
     """The HTTP request to DSM timed out.
 
