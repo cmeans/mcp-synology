@@ -701,9 +701,11 @@ Common causes:
   DSM refused the stop with an expired session and logging in again took too
   long or failed, worded as `file_task`'s: "the session had expired when the stop
   request was sent, and logging in again failed (<cause>)", the cause being "it
-  took over N s", the transport error, "HTTP <status>" or "DSM error <code>: …"
-  (402, 407), with the login error's own suggestion first. A clear says the same
-  for its list or clear request, ending "Nothing was removed.". `photo_task` ends
+  took over N s", the transport error, "HTTP <status>", "an answer that isn't
+  DSM's" or "DSM error <code>: …" (402, 407), with the login error's own
+  suggestion first. A clear says the same for its list or clear request, ending
+  "Nothing was removed.", and the task list and the status read say it for their
+  own request. `photo_task` ends
   about 45 s after it starts (#638), so a request it cut off says "(ReadTimeout:
   no answer within N s)".
 - `photo_task` `action="clear"` names the request that got no answer: "Photo task

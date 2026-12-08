@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import time
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 import anyio
 import httpx
@@ -221,6 +221,12 @@ async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) ->
     except SynologyError as e:
         return [f"  (couldn't read the failed items: {e})"]
     except httpx.TransportError as e:
+        if during_relogin(e):
+            # Pre-QA r10: the login's own failure, not "didn't answer".
+            return [
+                "  (couldn't read the failed items: the session had expired and logging in "
+                f"again failed ({_relogin_failure(e).why}); {_lists_them(task_id)})"
+            ]
         return [
             "  (couldn't read the failed items: DSM didn't answer, "
             f"{type(e).__name__}; {_lists_them(task_id)})"
@@ -509,20 +515,54 @@ def _never_sent(exc: Exception) -> bool:
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
 
 
-def _relogin_failure(exc: Exception) -> tuple[str, bool, str | None]:
-    """Why logging in again failed, whether retrying can help and the login error's own advice,
-    for a request DSM refused with an expired session (``during_relogin``), worded as
-    file_task's (#847; pre-QA r9 on #638)."""
+class _Relogin(NamedTuple):
+    """Why logging in again failed, as file_task's ``_relogin_failed`` words it (#847)."""
+
+    why: str
+    retryable: bool
+    hint: str | None  # the login error's own advice (402's privilege, 407's Auto Block)
+    busy: bool  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
+
+    def advice(self) -> str:
+        """The suggestion when no task handle follows it (the list, the clear)."""
+        if self.hint:
+            return self.hint
+        if self.busy:
+            return "Try again shortly; a busy NAS can be slow to answer."
+        return "Try again once that's fixed."
+
+
+def _relogin_failure(exc: Exception) -> _Relogin:
+    """Why logging in again failed, for a request DSM refused with an expired session
+    (``during_relogin``; pre-QA r9 and r10 on #638)."""
     cause = exc.__cause__
     if isinstance(cause, httpx.TransportError):
-        return describe_transport_error(cause), True, None
+        return _Relogin(describe_transport_error(cause), True, None, True)
     if isinstance(cause, DsmHttpError):
-        return f"HTTP {cause.status}", cause.retryable, None
+        return _Relogin(f"HTTP {cause.status}", cause.retryable, None, cause.status >= 500)
     if isinstance(cause, DsmReplyError):
-        return "an answer that isn't DSM's", cause.retryable, None
+        return _Relogin("an answer that isn't DSM's", cause.retryable, None, False)
     if isinstance(cause, SynologyError):
-        return f"DSM error {cause.code}: {cause}", cause.retryable, cause.suggestion
-    return str(exc).removeprefix("logging in again ").replace("took", "it took"), True, None
+        return _Relogin(
+            f"DSM error {cause.code}: {cause}", cause.retryable, cause.suggestion, False
+        )
+    why = str(exc).removeprefix("logging in again ").replace("took", "it took")
+    return _Relogin(why, True, None, True)
+
+
+def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoReturn:
+    """The error for a request with no task to name whose re-login failed; ``then`` says
+    what didn't happen."""
+    failure = _relogin_failure(exc)
+    error_response(
+        ErrorCode.TIMEOUT
+        if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
+        else ErrorCode.UNAVAILABLE,
+        f"{op} failed: the session had expired when the {request} request was sent, and logging "
+        f"in again failed ({failure.why}).{then}",
+        retryable=failure.retryable,
+        suggestion=failure.advice(),
+    )
 
 
 def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note: str) -> NoReturn:
@@ -533,7 +573,7 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     follow_up = "Call photo_task with this handle to see whether the task is still running."
     suggestion = follow_up
     if during_relogin(exc):
-        why, retryable, hint = _relogin_failure(exc)
+        why, retryable, hint, _ = _relogin_failure(exc)
         error_response(
             ErrorCode.TIMEOUT
             if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
@@ -586,7 +626,8 @@ COUNT_WAIT = 14.5
 
 
 def _httpx_cap(ph: Photos) -> float | None:
-    """httpx's own timeouts for the abort and the clear, never past REQUEST_CAP (pre-QA r9 on
+    """httpx's read and connect timeouts for the abort and the clear (``DsmClient.request``
+    caps those two; write and pool keep the configured one), never past REQUEST_CAP (pre-QA r9 on
     #638): with a configured timeout over 30 s, a connection that opens but never finishes TLS
     would otherwise reach the clock's cut-off first and read as "may or may not", though
     nothing was sent. A shorter configured timeout stays as it is."""
@@ -602,16 +643,7 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
     """A clear's list or clear request that got no answer, an HTTP error or a reply that isn't
     DSM's: which one, and whether the clear happened (pre-QA r1 and r2 on #638)."""
     if during_relogin(e):
-        why, retryable, hint = _relogin_failure(e)
-        error_response(
-            ErrorCode.TIMEOUT
-            if isinstance(e.__cause__ or e, httpx.TimeoutException)
-            else ErrorCode.UNAVAILABLE,
-            f"Photo task failed: the session had expired when the {request} request was sent, "
-            f"and logging in again failed ({why}). Nothing was removed.",
-            retryable=retryable,
-            suggestion=hint or "Try again shortly; a busy NAS can be slow to answer.",
-        )
+        _relogin_error("Photo task", e, request, " Nothing was removed.")
     if not isinstance(e, httpx.TransportError):
         # A proxy's 502 or page (#282), or a 414, which nothing acted on.
         if isinstance(e, RequestTooLongError):
@@ -798,6 +830,9 @@ async def photo_task(
             return "\n".join([line + ".", *await _errors(ph, task_id, call)])
         return line + ("" if line.endswith(".") else ".")
     except httpx.TransportError as e:  # listing or clearing: no task to name
+        if during_relogin(e):
+            # Pre-QA r10: a 407 from the login read as "couldn't be reached", retryable.
+            _relogin_error(op, e, "list")
         timed_out = isinstance(e, httpx.TimeoutException)
         error_response(
             ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,

@@ -1270,14 +1270,25 @@ class TestPhotoTaskDeadline:
         ids=["read-timeout", "read-error", "proxy-502", "dsm-402", "dsm-407"],
     )
     @pytest.mark.parametrize(
-        ("action", "refused", "done"),
+        ("handle", "action", "refused", "done"),
         [
-            ("stop", "abort_task", "Nothing was stopped."),
-            ("clear", "clear_completed_task", "Nothing was removed."),
+            ("photos:5", "stop", "abort_task", "). Nothing was stopped."),
+            (None, "clear", "clear_completed_task", "). Nothing was removed."),
+            # Pre-QA r10: the list and the status read say the same, not "couldn't be reached"
+            # (a 407 came back retryable, its Auto Block advice lost).
+            (None, "status", "list_user_task", ")."),
+            ("photos:5", "status", "get_status", ")."),
         ],
+        ids=["stop", "clear", "list", "status"],
     )
     async def test_a_relogin_that_fails_did_nothing(
-        self, action: str, refused: str, done: str, failure: Exception, why: str
+        self,
+        handle: str | None,
+        action: str,
+        refused: str,
+        done: str,
+        failure: Exception,
+        why: str,
     ) -> None:
         """Pre-QA r6 on #638: at the default timeout httpx's own read timeout usually ends a hung
         login before the clock does; the request DSM refused (119) was still never carried out,
@@ -1291,18 +1302,75 @@ class TestPhotoTaskDeadline:
             raise failure
 
         client.set_re_auth_callback(failing_login)
-        handle = "photos:5" if action == "stop" else None
         async with client:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle=handle, action=action)
-        message = _error(exc)["message"]
-        request = "stop" if action == "stop" else "clear"
+        error = _error(exc)
+        message = error["message"]
+        request = {"abort_task": "stop", "clear_completed_task": "clear"}.get(refused)
+        request = request or ("list" if handle is None else "status")
         assert (
             f"the session had expired when the {request} request was sent, and logging in again "
             f"failed ({why}"
         ) in message, message
         assert message.endswith(done), message
-        assert _error(exc)["retryable"] is getattr(failure, "retryable", True)
+        assert error["retryable"] is getattr(failure, "retryable", True)
+        timed_out = isinstance(failure, httpx.TimeoutException)
+        assert error["code"] == ("timeout" if timed_out else "unavailable"), error
+        hint = getattr(failure, "suggestion", None)
+        if hint:  # the login error's own advice (a 402's privilege, a 407's Auto Block)
+            assert error["suggestion"].startswith(hint), error
+        elif handle is None:
+            assert "busy NAS" in error["suggestion"], error  # no answer or a 502: busy
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("failure", "busy"),
+        [
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 403.", 403), False),
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 503.", 503), True),
+        ],
+        ids=["proxy-403", "proxy-503"],
+    )
+    async def test_a_clear_whose_relogin_a_proxy_refused_isnt_busy(
+        self, failure: Exception, busy: bool
+    ) -> None:
+        """Pre-QA r10: as file_task's, only no answer or a 5xx says DSM may be busy."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.error(INFO, "clear_completed_task", 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        suggestion = _error(exc)["suggestion"]
+        assert ("busy NAS" in suggestion) is busy, suggestion
+        assert busy or suggestion == "Try again once that's fixed.", suggestion
+
+    @respx.mock
+    async def test_a_failed_items_read_whose_relogin_fails_says_so(self) -> None:
+        """Pre-QA r10: a 407 from the login read as "DSM didn't answer, ConnectError"."""
+        fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
+        fake.on(FOLDER, "get", 2, _DEST).error(INFO, "get_error_detail", 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise error_from_code(407, "SYNO.API.Auth")
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            out = await photo_task(client, handle="photos:5")
+        assert (
+            "(couldn't read the failed items: the session had expired and logging in again "
+            "failed (DSM error 407: "
+        ) in out, out
+        assert "photo_task with photos:5 lists them)" in out, out
 
     @respx.mock
     async def test_a_login_dsm_refuses_stays_its_own_error(self) -> None:
