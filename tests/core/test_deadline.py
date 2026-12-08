@@ -88,3 +88,32 @@ async def test_cut_returns_an_answer_in_time() -> None:
         return 3
 
     assert await CallDeadline(5).cut(quick(), 1) == 3
+
+
+async def test_cut_during_a_relogin_is_a_request_never_sent() -> None:
+    """Pre-QA r5 on #638: cut off while logging in again after DSM refused the request, it
+    wasn't carried out: ConnectTimeout, which callers read as nothing done."""
+    from mcp_synology.core.client import _CALL_TRACE
+
+    async def relogging() -> None:
+        trace = _CALL_TRACE.get()
+        assert trace is not None
+        trace.relogin = True
+        await asyncio.sleep(10)
+
+    with pytest.raises(httpx.ConnectTimeout, match="logging in again took over 1 s"):
+        await CallDeadline(10).cut(relogging(), 0.05)
+
+
+async def test_cut_after_a_relogin_ended_is_no_answer() -> None:
+    from mcp_synology.core.client import _CALL_TRACE
+
+    async def resent() -> None:
+        trace = _CALL_TRACE.get()
+        assert trace is not None
+        trace.relogin = True
+        trace.relogin = False  # the login returned; the request is sent again
+        await asyncio.sleep(10)
+
+    with pytest.raises(httpx.ReadTimeout):
+        await CallDeadline(10).cut(resent(), 0.05)

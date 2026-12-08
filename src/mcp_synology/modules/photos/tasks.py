@@ -219,7 +219,7 @@ async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) ->
     try:
         data = await (request if call is None else call.cut(request))
     except SynologyError as e:
-        return [f"  (couldn't read the failed items: {e}; {_lists_them(task_id)})"]
+        return [f"  (couldn't read the failed items: {e})"]
     except httpx.TransportError as e:
         return [
             "  (couldn't read the failed items: DSM didn't answer, "

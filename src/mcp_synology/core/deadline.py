@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, TypeVar
 import anyio
 import httpx
 
+from mcp_synology.core.client import trace_calls
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
@@ -61,12 +63,18 @@ class CallDeadline:
         resend on a fresh connection and a re-login inside the request count too (pre-QA r1 on
         #638: a read timeout alone let connect take as long again). Cut off, it raises
         ``httpx.ReadTimeout``, so the caller's "no answer" handling applies: for a write, it may
-        or may not have taken effect.
+        or may not have taken effect. Cut off while logging in again after DSM refused the
+        request with an expired session (``trace_calls``), the request wasn't carried out and
+        hasn't been sent again, so it raises ``httpx.ConnectTimeout``: the caller's "couldn't be
+        reached" handling applies, nothing done (pre-QA r5 on #638, as Surveillance Station's
+        ``_bounded`` tells them apart).
         """
         left = self.left()
         limit = max(MIN_READ, left if cap is None else min(cap, left))
-        with anyio.move_on_after(limit):
+        with trace_calls() as trace, anyio.move_on_after(limit):
             return await awaitable
+        if trace.relogin:
+            raise httpx.ConnectTimeout(f"logging in again took over {limit:.0f} s")
         raise httpx.ReadTimeout(f"no answer within {limit:.0f} s")
 
     async def within(self, awaitable: Awaitable[T]) -> T:

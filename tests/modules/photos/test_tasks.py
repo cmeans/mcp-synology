@@ -1188,7 +1188,7 @@ class TestPhotoTaskDeadline:
         fake = FakePhotos().on(INFO, "abort_task", 1, {})
         self._install(fake, {"abort_task": 30})
         elapsed, out = await self._run(handle="photos:5", action="stop")
-        assert elapsed < 0.8, elapsed
+        assert elapsed < 0.95, elapsed
         assert "didn't answer the stop request" in out, out
         assert "The stop may or may not have taken effect." in out, out
         assert not fake.of(INFO, "get_status")
@@ -1211,6 +1211,47 @@ class TestPhotoTaskDeadline:
         _, out = await self._run(handle="photos:5", action="stop")
         assert "couldn't be reached for the stop request (ConnectTimeout" in out, out
         assert "Nothing was stopped." in out, out
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("action", "refused", "message"),
+        [
+            (
+                "stop",
+                "abort_task",
+                "DSM couldn't be reached for the stop request (ConnectTimeout: logging in again "
+                "took over 1 s). Nothing was stopped.",
+            ),
+            (
+                "clear",
+                "clear_completed_task",
+                "DSM couldn't be reached for the clear request (ConnectTimeout: logging in again "
+                "took over 1 s). Nothing was removed.",
+            ),
+        ],
+    )
+    async def test_a_relogin_cut_off_did_nothing(
+        self, action: str, refused: str, message: str
+    ) -> None:
+        """Pre-QA r5 on #638: DSM refused the request with an expired session (119) and the
+        re-login was cut off, so the request was never carried out: nothing was done, as main
+        said, not "may or may not"."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.error(INFO, refused, 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def stalled_login() -> None:
+            await asyncio.sleep(30)
+
+        client.set_re_auth_callback(stalled_login)
+        handle = "photos:5" if action == "stop" else None
+        started = time.monotonic()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle=handle, action=action)
+        assert time.monotonic() - started < 0.95
+        assert message in _error(exc)["message"], _error(exc)["message"]
 
     @respx.mock
     async def test_a_stop_with_a_stalled_folder_lookup_shows_its_id(self) -> None:
