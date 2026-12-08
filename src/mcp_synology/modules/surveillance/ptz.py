@@ -413,7 +413,14 @@ async def move_camera(
             await _send(client, method, params)
         except Exception as e:  # every failure is classified in _failed
             await _failed(client, target, "the move", 0, None, e)
-        logger.debug("%s: sent %s", OP, _done_text(target, action, None, 0, preset))
+        # IDs only: the reply's text holds names (CodeQL reads mask_reply's output as secret).
+        logger.debug(
+            "%s: sent camera %s %s%s",
+            OP,
+            camera_id,
+            action,
+            f" {preset_id}" if preset_id is not None else "",
+        )
         return f"Sent {_done_text(target, action, None, 0, preset)}. {_STAYS}" + (
             "" if action == "home" else target.home_hint()
         )
@@ -444,7 +451,7 @@ async def move_camera(
             what = f"step {k} of {count}" if count > 1 else "the step"
             await _failed(client, target, what, made, direction, e)
         made += 1
-    logger.debug("%s: moved %s", OP, _done_text(target, "step", direction, made, None))
+    logger.debug("%s: moved camera %s %d step(s) %s", OP, camera_id, made, direction)
     return (
         f"Moved {_done_text(target, 'step', direction, made, None)}. {_STAYS}{target.home_hint()}"
     )
