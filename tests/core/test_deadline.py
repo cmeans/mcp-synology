@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 import pytest
 
 from mcp_synology.core import deadline
-from mcp_synology.core.deadline import MIN_READ, REQUEST_WAIT, CallDeadline
+from mcp_synology.core.deadline import CallDeadline
 
 
 @pytest.fixture
@@ -22,18 +23,6 @@ def test_left_counts_down_and_goes_negative(clock: list[float]) -> None:
     assert call.left() == 45
     clock[0] += 50
     assert call.left() == -5
-
-
-def test_read_timeout_is_the_cap_or_whats_left_never_under_min_read(clock: list[float]) -> None:
-    call = CallDeadline(45)
-    assert call.read_timeout() == REQUEST_WAIT
-    assert call.read_timeout(30) == 30
-    clock[0] += 40
-    assert call.read_timeout() == 5
-    clock[0] += 4.5
-    assert call.read_timeout() == MIN_READ
-    clock[0] += 100
-    assert call.read_timeout() == MIN_READ
 
 
 def test_has_means_enough_for_another_request(clock: list[float]) -> None:
@@ -59,3 +48,43 @@ async def test_within_runs_one_that_needs_no_wait_even_when_time_is_up() -> None
         return "whole"
 
     assert await call.within(quick()) == "whole"
+
+
+def test_the_default_is_read_when_the_deadline_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(deadline, "CALL_DEADLINE", 7.0)
+    assert 6.5 < CallDeadline().left() <= 7.0
+
+
+async def test_cut_stops_a_request_at_its_cap() -> None:
+    """Wall-clock, whatever phase the request is in (pre-QA r1: a read timeout alone let
+    connecting take as long again)."""
+    call = CallDeadline(10)
+    with pytest.raises(httpx.ReadTimeout, match="no answer within 1 s"):
+        await call.cut(asyncio.sleep(10), 1.2)
+
+
+async def test_cut_stops_a_request_at_whats_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(deadline, "MIN_READ", 0.05)
+    call = CallDeadline(0.2)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    with pytest.raises(httpx.ReadTimeout):
+        await call.cut(asyncio.sleep(10), 30)
+    assert loop.time() - started < 0.5
+
+
+async def test_cut_gives_at_least_min_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(deadline, "MIN_READ", 0.3)
+    call = CallDeadline(-5)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    with pytest.raises(httpx.ReadTimeout):
+        await call.cut(asyncio.sleep(10))
+    assert 0.25 < loop.time() - started < 0.8
+
+
+async def test_cut_returns_an_answer_in_time() -> None:
+    async def quick() -> int:
+        return 3
+
+    assert await CallDeadline(5).cut(quick(), 1) == 3

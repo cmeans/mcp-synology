@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import anyio
 import httpx
 
-from mcp_synology.core.deadline import CallDeadline
+from mcp_synology.core.deadline import REQUEST_WAIT, CallDeadline
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
@@ -85,16 +85,8 @@ def parse_handle(operation: str, text: str) -> int:
     return int(match.group(1))
 
 
-async def _status(
-    ph: Photos, task_id: int, *, read_timeout: float | None = None
-) -> dict[str, Any] | None:
-    data = await ph.call(
-        "BackgroundTask.Info",
-        "get_status",
-        {"id": [task_id]},
-        personal=True,
-        read_timeout=read_timeout,
-    )
+async def _status(ph: Photos, task_id: int) -> dict[str, Any] | None:
+    data = await ph.call("BackgroundTask.Info", "get_status", {"id": [task_id]}, personal=True)
     listed = data.get("list", [])
     return dict(listed[0]) if listed else None
 
@@ -215,20 +207,16 @@ def _finished_line(operation: str, what: str, where: str, status: dict[str, Any]
 
 async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) -> list[str]:
     """The failed items, or a line saying why they weren't read. Within ``call`` (photo_task,
-    #638): too little time left reads nothing, and a read waits at most what's left."""
+    #638): too little time left reads nothing, and the read is cut off at ``REQUEST_WAIT`` or
+    what's left."""
     if call is not None and not call.has():
         return [
             "  (the failed items weren't read: DSM was too slow; "
             f"photo_task with {handle_of(task_id)} lists them)"
         ]
+    request = ph.call("BackgroundTask.Info", "get_error_detail", {"id": task_id}, personal=True)
     try:
-        data = await ph.call(
-            "BackgroundTask.Info",
-            "get_error_detail",
-            {"id": task_id},
-            personal=True,
-            read_timeout=None if call is None else call.read_timeout(),
-        )
+        data = await (request if call is None else call.cut(request, REQUEST_WAIT))
     except SynologyError as e:
         return [f"  (couldn't read the failed items: {e})"]
     except httpx.TransportError as e:
@@ -468,13 +456,19 @@ _NO_ANSWER = (httpx.TransportError, DsmHttpError, DsmReplyError, RequestTooLongE
 
 
 async def _target(
-    client: DsmClient, op: str, status: dict[str, Any], call: CallDeadline, *, lookup: bool = True
+    spaces: dict[Space, Photos],
+    status: dict[str, Any],
+    call: CallDeadline,
+    *,
+    lookup: bool = True,
 ) -> tuple[str, bool]:
     """`` to <folder path>`` for a task's target, and whether DSM answered the lookup.
 
     If the lookup gets no answer (or ``lookup`` is off, after an earlier one didn't, or too
     little of ``call`` is left, #638), the folder's ID stands in: the task's status is already
-    in hand. The lookup waits at most what's left of ``call``.
+    in hand. The lookup is cut off at ``REQUEST_WAIT`` or what's left of ``call``. ``spaces``
+    holds one ``Photos`` per space for the whole call, so a folder is looked up once (pre-QA r1
+    on #638: the list looked up a shared target once per task).
     """
     folder = status.get("target_folder") or {}
     if "id" not in folder:
@@ -483,9 +477,7 @@ async def _target(
     suffix = " (Shared Space)" if space == "shared" else ""
     if lookup and call.has():
         try:
-            path = await Photos(client, space, op).folder_path(
-                int(folder["id"]), read_timeout=call.read_timeout()
-            )
+            path = await call.cut(spaces[space].folder_path(int(folder["id"])), REQUEST_WAIT)
         except _NO_ANSWER:
             pass
         else:
@@ -545,6 +537,59 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     )
 
 
+# A stop's abort_task waits as long as it did before #638 (the client's default), so a NAS that
+# answers within it gets "Stop requested" as before; the status read after it gets what's left.
+ABORT_WAIT = 30.0
+
+
+def _clear_failed(e: httpx.TransportError, request: str, note: str) -> NoReturn:
+    """A clear's list or clear request that got no answer: which one, and whether the clear
+    happened (pre-QA r1 on #638)."""
+    timed_out = isinstance(e, httpx.TimeoutException)
+    if _never_sent(e):
+        what, note = f"couldn't be reached for the {request} request", " Nothing was removed."
+    elif timed_out:
+        what = f"didn't answer the {request} request"
+    else:
+        what = f"lost the connection during the {request} request"
+    error_response(
+        ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
+        f"Photo task failed: DSM {what} ({describe_transport_error(e)}).{note}",
+        retryable=True,  # clearing finished tasks again does no harm
+        suggestion="Try again shortly; a busy NAS can be slow to answer.",
+    )
+
+
+async def _clear(ph: Photos, call: CallDeadline) -> str:
+    """photo_task clear: the list, the clear and the list again, within ``call`` (#638)."""
+    try:
+        before = await call.cut(
+            ph.call("BackgroundTask.Info", "list_user_task", personal=True), REQUEST_WAIT
+        )
+    except httpx.TransportError as e:
+        _clear_failed(e, "list", " Nothing was removed.")
+    try:
+        await call.cut(
+            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), ABORT_WAIT
+        )
+    except httpx.TransportError as e:
+        _clear_failed(e, "clear", " The finished tasks may or may not have been removed.")
+    after = (
+        await read_back(call.cut(ph.call("BackgroundTask.Info", "list_user_task", personal=True)))
+        if call.has()
+        else ReadBackFailed("DSM was too slow, so it wasn't read")
+    )
+    if isinstance(after, ReadBackFailed):
+        # Cleared, though how many can't be counted (#788).
+        return (
+            "Removed the finished tasks from the list.\n"
+            f"  Reading the list back failed ({after.why}), so how many isn't known: "
+            "photo_task with no handle lists what's left."
+        )
+    cleared = len(before.get("list", [])) - len(after.get("list", []))
+    return f"Removed {max(cleared, 0)} finished task(s) from the list."
+
+
 async def photo_task(
     client: DsmClient, *, handle: str | None = None, action: str = "status"
 ) -> str:
@@ -561,50 +606,24 @@ async def photo_task(
     if action == "stop" and handle is None:
         invalid(op, "action=stop needs a handle.", param="handle")
     task_id = parse_handle(op, handle) if handle is not None else None
-    # The whole call ends by CALL_DEADLINE (#638): a stop's and a clear's requests wait at most
-    # REQUEST_WAIT each, a status or list read keeps the client's timeout, and the folder and
-    # failed-item lookups that only label the reply get what's left.
+    # The whole call ends by CALL_DEADLINE (#638): every request is cut off by the clock
+    # (connecting and a re-login included). A stop's abort waits at most ABORT_WAIT, a clear's
+    # requests REQUEST_WAIT or ABORT_WAIT; a status or list read gets what's left, and the
+    # folder and failed-item lookups that only label the reply get what's left after it.
     call = CallDeadline()
     try:
         ph = Photos(client, "personal", op)
+        spaces: dict[Space, Photos] = {"personal": ph, "shared": Photos(client, "shared", op)}
         if action == "clear":
-            before = await ph.call(
-                "BackgroundTask.Info",
-                "list_user_task",
-                personal=True,
-                read_timeout=call.read_timeout(),
-            )
-            await ph.call(
-                "BackgroundTask.Info",
-                "clear_completed_task",
-                personal=True,
-                read_timeout=call.read_timeout(),
-            )
-            after = await read_back(
-                ph.call(
-                    "BackgroundTask.Info",
-                    "list_user_task",
-                    personal=True,
-                    read_timeout=call.read_timeout(),
-                )
-            )
-            if isinstance(after, ReadBackFailed):
-                # Cleared, though how many can't be counted (#788).
-                return (
-                    "Removed the finished tasks from the list.\n"
-                    f"  Reading the list back failed ({after.why}), so how many isn't known: "
-                    "photo_task with no handle lists what's left."
-                )
-            cleared = len(before.get("list", [])) - len(after.get("list", []))
-            return f"Removed {max(cleared, 0)} finished task(s) from the list."
+            return await _clear(ph, call)
         if task_id is None:
-            tasks = (await ph.call("BackgroundTask.Info", "list_user_task", personal=True)).get(
-                "list", []
-            )
+            tasks = (
+                await call.cut(ph.call("BackgroundTask.Info", "list_user_task", personal=True))
+            ).get("list", [])
             rows = []
             lookup = True  # after one folder lookup gets no answer, don't wait on the rest
             for t in tasks:
-                target, lookup = await _target(client, op, t, call, lookup=lookup)
+                target, lookup = await _target(spaces, t, call, lookup=lookup)
                 rows.append(
                     [
                         handle_of(int(t["id"])),
@@ -624,12 +643,9 @@ async def photo_task(
             )
         if action == "stop":
             try:
-                await ph.call(
-                    "BackgroundTask.Info",
-                    "abort_task",
-                    {"id": [task_id]},
-                    personal=True,
-                    read_timeout=call.read_timeout(),
+                await call.cut(
+                    ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True),
+                    ABORT_WAIT,
                 )
             except _NO_ANSWER as e:
                 # A 414 is rejected before anything acts on it, like a refused connection.
@@ -644,9 +660,7 @@ async def photo_task(
                     not_found(op, f"no task {handle_of(task_id)}.", param="handle", value=handle)
                 raise
         try:
-            status = await _status(
-                ph, task_id, read_timeout=call.read_timeout() if action == "stop" else None
-            )
+            status = await call.cut(_status(ph, task_id))
         except _NO_ANSWER as e:
             note = (
                 " The stop was requested; its status couldn't be read." if action == "stop" else ""
@@ -669,7 +683,7 @@ async def photo_task(
             )
         line = (
             f"{handle_of(task_id)} {status.get('operation', 'task')}"
-            f"{(await _target(client, op, status, call))[0]}: {status.get('status')}, "
+            f"{(await _target(spaces, status, call))[0]}: {status.get('status')}, "
             f"{_counts(status)}"
         )
         if status.get("status") != "done":

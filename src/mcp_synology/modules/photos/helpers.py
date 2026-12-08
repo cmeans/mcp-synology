@@ -443,10 +443,8 @@ class Photos:
         *,
         version: int = 1,
         personal: bool = False,
-        read_timeout: float | None = None,
     ) -> dict[str, Any]:
-        """Send one JSON call as a form POST with JSON-encoded values. ``read_timeout``
-        replaces the client's for this request (``DsmClient.request``)."""
+        """Send one JSON call as a form POST with JSON-encoded values."""
         api = self.api(suffix, personal=personal)
         if api not in self.client.api_cache:
             from mcp_synology.core.errors import ApiNotFoundError
@@ -457,9 +455,7 @@ class Photos:
                 code=102,
                 suggestion=f"Check that {what} is installed and running (Package Center).",
             )
-        return await self.client.request(
-            api, method, version, encode(params or {}), post_form=True, read_timeout=read_timeout
-        )
+        return await self.client.request(api, method, version, encode(params or {}), post_form=True)
 
     async def walk(
         self,
@@ -563,13 +559,11 @@ class Photos:
         self._folder_paths[int(folder["id"])] = str(folder.get("name", ""))
         return folder
 
-    async def folder_path(self, folder_id: int, *, read_timeout: float | None = None) -> str:
+    async def folder_path(self, folder_id: int) -> str:
         """A folder's path, looked up once per call."""
         if folder_id not in self._folder_paths:
             try:
-                data = await self.call(
-                    "Browse.Folder", "get", {"id": folder_id}, version=2, read_timeout=read_timeout
-                )
+                data = await self.call("Browse.Folder", "get", {"id": folder_id}, version=2)
             except SynologyError as e:
                 # Only a label: the row still shows, as "folder N". 642 (no such
                 # folder) is kept for the call; anything else may pass, so it's retried.
