@@ -1327,7 +1327,7 @@ _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
 
 class _StatusUnreadError(Exception):
-    """A stop's first status read got no answer, or one that couldn't be read (#643): the stop
+    """A status read before a stop got no answer, or one that couldn't be read (#643): the stop
     is sent anyway. ``failed`` says how the read failed, to end "the status check before it"."""
 
     def __init__(self, failed: str) -> None:
@@ -1398,7 +1398,7 @@ async def file_task(
     validated before any DSM call; its prefix picks the API. ``stop`` without a handle
     is ``invalid_parameter`` (it never lists or stops anything). ``stop`` reads the status
     first and stops only a task that is still running, one DSM keeps answering 599 for, or one
-    whose status read gets no answer or an unreadable one (#643), the last two unconfirmed:
+    whose status read gets no answer, a 5xx or a non-DSM reply (#643), the last two unconfirmed:
     CopyMove ``stop`` answers success for any taskid, so its answer alone can't say whether
     anything was stopped.
     """
@@ -1482,14 +1482,15 @@ async def _file_task_reply(
         )
 
     async def status_or_none(
-        stop_note: str = " Nothing was stopped.", *, unread_sends: bool = False
+        stop_note: str = "", *, unread_sends: bool = False
     ) -> dict[str, Any] | None:
         """The task's status, or None when DSM keeps saying it doesn't have it (599). One 599 isn't
         a verdict (#521): a stop dropped on it would leave a running delete going. Once a final
         result is remembered it is: DSM forgets a task after one read, and the result can't change.
-        ``unread_sends``: a stop's first read raises ``_StatusUnreadError`` when it gets no answer
-        or one that can't be read, so the stop is sent anyway (#643): a busy NAS that doesn't
-        answer is when a user most wants to cancel, and a task ID is unique."""
+        ``unread_sends``: a stop's status read raises ``_StatusUnreadError`` when it gets no answer,
+        a 5xx or an answer that isn't a DSM reply, so the stop is sent anyway (#643): a busy NAS
+        that doesn't answer is when a user most wants to cancel, and a task ID is unique. A 4xx
+        (a proxy's 403, a 414) stays an error: the proxy would refuse the stop the same way."""
         reads = 1 if record is not None and record.final_status is not None else _LOST_TASK_READS
         started = time.monotonic()
         for read in range(reads):
@@ -1506,9 +1507,18 @@ async def _file_task_reply(
                     raise DsmReplyError(f"{parsed.api} status: the reply's data isn't an object.")
             except (DsmHttpError, DsmReplyError, RequestTooLongError) as e:
                 stopping = action == "stop"
-                if stopping and unread_sends:
+                refused = isinstance(e, RequestTooLongError) or (
+                    isinstance(e, DsmHttpError) and e.status < 500
+                )
+                if stopping and unread_sends and not refused:
+                    # A fixed phrase, never the error's text (as a hand-off's reply says it).
+                    shown_as = (
+                        f"HTTP {e.status}"
+                        if isinstance(e, DsmHttpError)
+                        else "it wasn't a DSM reply"
+                    )
                     raise _StatusUnreadError(
-                        f"got an answer that couldn't be read ({str(e).rstrip('.')})"
+                        f"got an answer that couldn't be read ({shown_as})"
                     ) from e
                 _unreadable(
                     parsed,
@@ -1803,7 +1813,7 @@ async def _file_task_reply(
         )
 
     async def stop_unread(failed: str) -> str:
-        """#643: the stop's first status read failed (``failed``); a stop is sent anyway, and
+        """#643: a status read before the stop failed (``failed``); a stop is sent anyway, and
         the reply says whether it stopped isn't known."""
         if record is not None and record.final_status is not None:
             final = await final_in_time(record.final_status)
@@ -1815,14 +1825,22 @@ async def _file_task_reply(
             return refused
         if refused is not None:
             return await after_refusal(refused)
-        return (
+        unknown = (
             f"A stop was sent for the {parsed.kind} of {what}, but the status check before it "
-            f"{failed}, so whether it stopped (or had already ended) isn't known. "
-            f"{no_resend_before(sent_at)}{earlier_skip()}"
+            f"{failed}, so whether it stopped (or had already ended) isn't known."
         )
+        if record is None:
+            # No record to note the stop on (a made-up handle mustn't add one, pre-QA r6 on #660),
+            # so a later status call can't hold off another stop: this reply doesn't either.
+            return (
+                f"{unknown} Call file_task with this handle to see whether it's still running "
+                "before sending another stop."
+            )
+        return f"{unknown} {no_resend_before(sent_at)}{earlier_skip()}"
 
     try:
-        status = await status_or_none(unread_sends=True)
+        # A stop whose read a proxy refuses (4xx) sends nothing: the stop would be refused too.
+        status = await status_or_none(" Nothing was stopped.", unread_sends=True)
     except _StatusUnreadError as unread:
         return await stop_unread(unread.failed)
 

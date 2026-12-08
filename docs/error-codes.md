@@ -671,7 +671,7 @@ Common causes:
   couldn't be reached for <path> (…); it wasn't started", retryable when nothing before
   it was done; with other paths, it's listed under `Not started` (#665).
 - `file_task` didn't get an answer to its status or stop request for a
-  handle. A stop whose first status read gets no answer sends the stop anyway and
+  handle. A stop whose status read gets no answer sends the stop anyway and
   isn't an error: the reply says whether it stopped isn't known (#643). After a
   stop DSM refused, a status read with no answer says it wasn't accepted; for the
   stop, that it may or may not have taken effect, or, when the connection couldn't be
@@ -780,9 +780,10 @@ saved.", retryable); a small body of a type DSM doesn't send files as is checked
 error envelope, and an envelope there is that DSM error. In each case the local
 file that was there is kept as it was (#642).
 `file_task` reports either case as "Check task failed for `<handle>`: …", or for
-a stop "Stop task failed for `<handle>`: … The stop wasn't accepted." (the status read after a
-stop DSM refused failed; a stop's first status read failing this way sends the stop anyway,
-and the reply says whether it stopped isn't known, #643) or "… The stop may or may not have taken effect." (the stop
+a stop "Stop task failed for `<handle>`: … Nothing was stopped." (a stop's status read got a
+4xx or a 414; a 5xx or a non-DSM reply there sends the stop anyway, and the reply says whether
+it stopped isn't known, #643), "… The stop wasn't accepted." (the status read after a stop DSM
+refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
 status decides the reply, #630), with `retryable` set as above: a 4xx isn't retryable.
 `photo_task` reports either case as "Photo task failed for `photos:<id>`: …",
