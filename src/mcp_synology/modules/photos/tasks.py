@@ -547,8 +547,9 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
 # applies to photo_task: the call ends by CALL_DEADLINE.)
 REQUEST_CAP = 30.0
 # The clock's cut-off waits this much past REQUEST_CAP, so at the default timeout httpx's own
-# timeouts fire first and a connection that couldn't be opened is still told apart from a
-# request DSM didn't answer ("Nothing was stopped."; pre-QA r4 on #638).
+# timeouts usually fire first (a slow TCP connect and TLS handshake each get the timeout), and
+# a connection that couldn't be opened is still told apart from a request DSM didn't answer
+# ("Nothing was stopped."; pre-QA r4 on #638).
 CUT_GRACE = 0.5
 # A clear's first list only counts what the clear removes: past this, the clear goes ahead
 # uncounted, so the clear itself still gets REQUEST_CAP within the deadline (pre-QA r4).

@@ -1399,6 +1399,16 @@ class TestPhotoTaskDeadline:
         ), out
 
     @respx.mock
+    async def test_a_failed_item_read_after_a_slow_status_gets_only_whats_left(self) -> None:
+        """Pre-QA r7: the failed items get what's left of the call, not a fresh deadline."""
+        fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
+        fake.on(FOLDER, "get", 2, _DEST).on(INFO, "get_error_detail", 1, {"list": []})
+        self._install(fake, {"get_status": 0.5, "get_error_detail": 30})
+        elapsed, out = await self._run(handle="photos:5")
+        assert elapsed < 1.35, elapsed
+        assert "couldn't read the failed items" in out or "weren't read" in out, out
+
+    @respx.mock
     async def test_the_list_keeps_to_the_deadline(self) -> None:
         """A stalled folder lookup is cut off, and the rows after it show the folder's ID."""
         listed = captured("bg-list-user-task")
