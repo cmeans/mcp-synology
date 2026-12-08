@@ -51,6 +51,7 @@ from mcp_synology.modules.photos.helpers import (
     one_ref,
     read_back,
     refs,
+    relogin_cause,
     shown_folder,
     space_label,
 )
@@ -536,17 +537,17 @@ def _relogin_failure(exc: Exception) -> _Relogin:
     """Why logging in again failed, for a request DSM refused with an expired session
     (``during_relogin``; pre-QA r9 and r10 on #638)."""
     cause = exc.__cause__
+    why = relogin_cause(exc)
     if isinstance(cause, httpx.TransportError):
-        return _Relogin(describe_transport_error(cause), True, None, True)
+        return _Relogin(why, True, None, True)
+    # A proxy's error or page keeps its own advice (`mcp-synology check`, what's in front of
+    # the NAS), as file_task's does (pre-QA r12 on #638).
     if isinstance(cause, DsmHttpError):
-        return _Relogin(f"HTTP {cause.status}", cause.retryable, None, cause.status >= 500)
+        return _Relogin(why, cause.retryable, cause.suggestion, cause.status >= 500)
     if isinstance(cause, DsmReplyError):
-        return _Relogin("an answer that isn't DSM's", cause.retryable, None, False)
+        return _Relogin(why, cause.retryable, cause.suggestion, False)
     if isinstance(cause, SynologyError):
-        return _Relogin(
-            f"DSM error {cause.code}: {cause}", cause.retryable, cause.suggestion, False
-        )
-    why = str(exc).removeprefix("logging in again ").replace("took", "it took")
+        return _Relogin(why, cause.retryable, cause.suggestion, False)
     return _Relogin(why, True, None, True)
 
 

@@ -50,6 +50,25 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 
+def relogin_cause(e: BaseException) -> str:
+    """Why logging in again failed, for an error ``core.deadline.during_relogin`` marks, as
+    file_task's ``_relogin_failed`` words it (#847): ``it took over 30.5 s``, the transport
+    error, ``HTTP 502``, ``an answer that isn't DSM's`` or ``DSM error 407: …`` (pre-QA r12 on
+    #638: one wording for every Photos reply)."""
+    from mcp_synology.modules.filestation.helpers import describe_transport_error
+
+    cause = e.__cause__
+    if isinstance(cause, httpx.TransportError):
+        return describe_transport_error(cause)
+    if isinstance(cause, DsmHttpError):
+        return f"HTTP {cause.status}"
+    if isinstance(cause, DsmReplyError):
+        return "an answer that isn't DSM's"
+    if isinstance(cause, SynologyError):
+        return f"DSM error {cause.code}: {str(cause).rstrip('.')}"
+    return str(e).removeprefix("logging in again ").replace("took", "it took")
+
+
 def why_failed(e: SynologyError | httpx.TransportError) -> str:
     """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
     is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
@@ -57,12 +76,7 @@ def why_failed(e: SynologyError | httpx.TransportError) -> str:
     failed (``core.deadline.during_relogin``) names the login's own failure (pre-QA r11 on #638:
     a 407 read as "couldn't reach DSM")."""
     if during_relogin(e):
-        cause = e.__cause__
-        if isinstance(cause, SynologyError | httpx.TransportError):
-            inner = why_failed(cause)
-        else:
-            inner = str(e).removeprefix("logging in again ").replace("took", "it took")
-        return f"the session had expired and logging in again failed ({inner})"
+        return f"the session had expired and logging in again failed ({relogin_cause(e)})"
     if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
         # Nothing was sent: as in_batches words it.
         return f"couldn't reach DSM ({type(e).__name__})"

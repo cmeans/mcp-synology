@@ -13,7 +13,13 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.errors import AuthenticationError, DsmHttpError, error_from_code
+from mcp_synology.core.errors import (
+    AuthenticationError,
+    DsmHttpError,
+    DsmReplyError,
+    SynologyError,
+    error_from_code,
+)
 from mcp_synology.modules.photos import tasks
 from mcp_synology.modules.photos.tasks import (
     copy_or_move,
@@ -922,8 +928,9 @@ class TestPhotoTask:
         ("failure", "why"),
         [
             (error_from_code(407, "SYNO.API.Auth"), "DSM error 407: "),
-            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502), "SYNO.API.Auth"),
-            (httpx.ReadTimeout("login read timed out"), "no answer from DSM (ReadTimeout)"),
+            # The same wording as the errors and the failed-items line (pre-QA r12).
+            (DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 502.", 502), "HTTP 502)"),
+            (httpx.ReadTimeout("login read timed out"), "ReadTimeout: login read timed out)"),
         ],
         ids=["dsm-407", "proxy-502", "read-timeout"],
     )
@@ -1411,6 +1418,47 @@ class TestPhotoTaskDeadline:
         suggestion = _error(exc)["suggestion"]
         assert ("busy NAS" in suggestion) is busy, suggestion
         assert busy or suggestion == "Try again once that's fixed.", suggestion
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            DsmHttpError("SYNO.API.Auth/login: DSM answered HTTP 403.", 403, "Check the proxy."),
+            DsmReplyError("SYNO.API.Auth/login: not DSM's reply.", suggestion="A portal page."),
+        ],
+        ids=["proxy-403", "page"],
+    )
+    @pytest.mark.parametrize(
+        ("handle", "action", "refused"),
+        [
+            ("photos:5", "stop", "abort_task"),
+            (None, "clear", "clear_completed_task"),
+            (None, "status", "list_user_task"),
+            ("photos:5", "status", "get_status"),
+        ],
+        ids=["stop", "clear", "list", "status"],
+    )
+    async def test_a_relogin_a_proxy_refused_keeps_its_advice(
+        self, handle: str | None, action: str, refused: str, failure: SynologyError
+    ) -> None:
+        """Pre-QA r12 on #638: a proxy's error or page from the login kept no advice ("Try
+        again once that's fixed."); file_task keeps the login error's own."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.error(INFO, refused, 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle=handle, action=action)
+        error = _error(exc)
+        assert failure.suggestion is not None
+        assert error["suggestion"].startswith(failure.suggestion), error
+        assert error["retryable"] is getattr(failure, "retryable", None), error
 
     @respx.mock
     async def test_a_failed_items_read_whose_relogin_fails_says_so(self) -> None:
