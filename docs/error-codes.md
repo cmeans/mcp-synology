@@ -675,15 +675,17 @@ Common causes:
   the task's final result is remembered); when DSM accepts that stop, or is slow to
   answer it, the reply isn't an error and says whether it stopped isn't known (#643). After a
   stop DSM refused, a status read with no answer says it wasn't accepted; for the
-  stop, that it may or may not have taken effect, or, when the connection couldn't be
-  opened ("DSM couldn't be reached for the stop request"), that nothing was stopped. A
+  stop, that it may or may not have taken effect, or, when the request never reached DSM
+  (a connection that couldn't be opened, a proxy that refused it, no connection free in the
+  pool: "DSM couldn't be reached for the stop request"), that nothing was stopped. A
   stop whose effect isn't known is noted on the task's record (#657), except for a handle
   the server has no record of when no status read showed its task, and a stop after a status
   read got a 500, 502, 503 or 504 that then got an HTTP error, a page or no answer itself (the
   same proxy, most likely, #643). A stop whose request met an expired session and whose
-  re-login got no answer, couldn't connect, or got a proxy's error or page says "logging in
-  again failed" and that nothing was stopped, with nothing noted; a login DSM refused gives
-  its own `auth_failed` error, and nothing is sent after it either (#847). A stop DSM got but didn't
+  re-login failed says "logging in again failed" (with the cause: no answer, no connection,
+  a proxy's error or page, or a DSM error code such as 402 or 407) and that nothing was
+  stopped, with nothing noted; a login DSM refused for its credentials (400, 401, 403, 404,
+  406, 408, 409, 410) gives its own `auth_failed` error. Nothing is sent after either (#847). A stop DSM got but didn't
   answer within 15 s isn't an error (#630): DSM 7.1 sometimes answers a `stop`
   only after about 60 s, although the stop takes effect at once, so the task's
   status decides the reply: stopped when the task is gone (on three reads; one with no

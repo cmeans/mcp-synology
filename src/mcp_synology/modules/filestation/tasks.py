@@ -1327,6 +1327,24 @@ def _generic_final(handle: Handle, status: dict[str, Any]) -> str:
 
 _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
+# A status or stop request that never reached DSM (QA r2 on #847): a connection that couldn't
+# be opened, a proxy that refused it (ProxyError), no connection free in the pool, or one httpx
+# refused to send. The set Storage and Surveillance Station use (_NOT_SENT); File Station's
+# never_sent is narrower, which #442 tracks for its other callers.
+_STOP_NOT_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+
+
+def _not_reached(exc: Exception) -> bool:
+    return isinstance(exc, _STOP_NOT_SENT)
+
+
 # The statuses a proxy gives when DSM behind it is busy or down (#643): a status read answered
 # with one sends the stop anyway. Any other HTTP error (a 4xx, a 414, a 511 captive portal,
 # a 501 or 505) or a page that isn't DSM's would answer the stop the same way.
@@ -1359,8 +1377,8 @@ def _unanswered(
     """Raise the structured error for a status or stop request DSM didn't answer (#237)."""
     timed_out = isinstance(exc, httpx.TimeoutException)
     what = "didn't answer" if timed_out else "lost the connection during"
-    if never_sent(exc):
-        # The connection was never opened, so the request never reached DSM (as Photos says).
+    if _not_reached(exc):
+        # The request never reached DSM (as Photos says).
         what = "couldn't be reached for"
     error_response(
         ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
@@ -1403,28 +1421,42 @@ def _unreadable(
 
 
 def _relogin_failed(
-    handle: Handle, exc: httpx.TransportError | DsmHttpError | DsmReplyError, *, request: str
+    handle: Handle, exc: httpx.TransportError | SynologyError, *, request: str
 ) -> NoReturn:
     """Raise the error for a stop whose ``request`` (status or stop) met an expired session and
     whose re-login then failed (QA r1 on #847): DSM refused the request before acting on it, so
     nothing was stopped, and a stop sent now would meet the same expired session and log in
     again, past an MCP client's 60 s."""
+    busy = True  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
+    retryable = True
     if isinstance(exc, httpx.TransportError):
         why = describe_transport_error(exc)
     elif isinstance(exc, DsmHttpError):
         why = f"HTTP {exc.status}"
-    else:
+        busy, retryable = exc.status >= 500, exc.retryable
+    elif isinstance(exc, DsmReplyError):
         why = "an answer that isn't DSM's"
+        busy, retryable = False, exc.retryable
+    else:
+        # A DSM error code from the login other than refused credentials (those raise
+        # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own
+        # text for the code, never a value from the request.
+        why = f"DSM error {exc.code}: {exc}"
+        busy, retryable = False, exc.retryable
+    then = (
+        "Try the stop again shortly: DSM may be busy."
+        if busy
+        else "Try the stop again once that's fixed."
+    )
     error_response(
         ErrorCode.TIMEOUT if isinstance(exc, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
         f"Stop task failed: the session had expired when the {request} request for `{handle}` "
         f"was sent, and logging in again failed ({why}). Nothing was stopped.",
-        retryable=True,
+        retryable=retryable,
         param="handle",
         value=str(handle),
         suggestion=(
-            "Try the stop again shortly: DSM may be busy. Call file_task with this handle to see "
-            "whether the task is still running."
+            f"{then} Call file_task with this handle to see whether the task is still running."
         ),
     )
 
@@ -1552,8 +1584,13 @@ async def _file_task_reply(
                             params={"taskid": taskid},
                             read_timeout=wait_left() if deadline is not None else None,
                         )
-                    except (httpx.TransportError, DsmHttpError, DsmReplyError) as e:
-                        if unread_sends and trace.relogin:
+                    except (httpx.TransportError, SynologyError) as e:
+                        # Credentials DSM refused give their own error (AuthenticationError).
+                        if (
+                            unread_sends
+                            and trace.relogin
+                            and not isinstance(e, AuthenticationError)
+                        ):
                             # The session expired and logging in again failed: a stop would
                             # meet the same session and log in again (QA r1 on #847).
                             _relogin_failed(parsed, e, request="status")
@@ -1598,7 +1635,7 @@ async def _file_task_reply(
             except httpx.TransportError as e:
                 stopping = action == "stop"
                 if unread_sends and time_left() >= _STOP_FLOOR:
-                    how = "couldn't reach DSM" if never_sent(e) else "got no answer"
+                    how = "couldn't reach DSM" if _not_reached(e) else "got no answer"
                     raise _StatusUnreadError(f"{how} ({describe_transport_error(e)})") from e
                 _unanswered(
                     parsed,
@@ -1722,8 +1759,10 @@ async def _file_task_reply(
                         params={"taskid": taskid},
                         read_timeout=wait_left(),
                     )
-                except (httpx.TransportError, DsmHttpError, DsmReplyError) as e:
-                    if trace.relogin:
+                except (httpx.TransportError, SynologyError) as e:
+                    # Credentials DSM refused give their own error (AuthenticationError), and a
+                    # login's 599 isn't the task's (QA r2 on #847).
+                    if trace.relogin and not isinstance(e, AuthenticationError):
                         # DSM refused the stop with a session error and logging in again
                         # failed: the stop wasn't carried out, and a login timeout isn't a slow
                         # stop (QA r1 on #847). Nothing to note.
@@ -1769,13 +1808,14 @@ async def _file_task_reply(
             # A login DSM refused after the stop's session error (an AuthenticationError,
             # code 401 too) isn't DSM refusing the stop (pre-QA r5 on #847), as in
             # listing.py and transfer.py: it's the login's own error, and nothing was stopped.
+            # Any other error from a re-login was handled above.
             if e.code in (401, 599) and not isinstance(e, AuthenticationError):
                 return e.code
             synology_error_response("Stop task", e)
         except httpx.TransportError as e:
             # A connection that couldn't be opened never carried the stop (as in Photos'
             # photo_task): nothing to note, and nothing was stopped.
-            lost = never_sent(e)
+            lost = _not_reached(e)
             if not lost and not after_5xx:
                 note_unconfirmed(sent, before)
             _unanswered(
