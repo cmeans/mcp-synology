@@ -22,6 +22,7 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.errors import (
+    AuthenticationError,
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
@@ -1326,8 +1327,6 @@ def _generic_final(handle: Handle, status: dict[str, Any]) -> str:
 
 _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
-# After a stop whose effect isn't known, for a handle with no record to note it on: nothing
-# holds off another stop, so the reply doesn't promise a hold (pre-QA r1 on #643).
 # The statuses a proxy gives when DSM behind it is busy or down (#643): a status read answered
 # with one sends the stop anyway. Any other HTTP error (a 4xx, a 414, a 511 captive portal,
 # a 501 or 505) or a page that isn't DSM's would answer the stop the same way.
@@ -1336,6 +1335,8 @@ _BUSY_STATUSES = (500, 502, 503, 504)
 # 1 s floor would otherwise send it past the deadline (QA r1 on #847).
 _STOP_FLOOR = 2.0
 
+# After a stop whose effect isn't known, for a handle with no record to note it on: nothing
+# holds off another stop, so the reply doesn't promise a hold (pre-QA r1 on #643).
 _CHECK_BEFORE_ANOTHER = (
     "Call file_task with this handle to see whether it's still running before sending another stop."
 )
@@ -1707,9 +1708,9 @@ async def _file_task_reply(
         when DSM didn't answer within ``STOP_WAIT`` (the status decides it, #630), or None.
         ``before``: the running task's status read just before, when there was one.
         ``after_5xx``: the status read before it got a busy proxy's 5xx, so an HTTP error, a
-        page or a timeout on the stop too (502 and 504 included) most likely came from the same
-        proxy: it isn't read as a slow stop or noted (pre-QA r3, r4 on #643; QA r1 on #847), so no
-        later reply holds off another stop."""
+        page, a timeout or a lost connection on the stop too (502 and 504 included) most likely
+        came from the same proxy: it isn't read as a slow stop or noted (pre-QA r3, r4 on #643;
+        QA r1 and pre-QA r5 on #847), so no later reply holds off another stop."""
         sent = (time.time(), records.now())  # the note's time is when the stop went (#657)
         try:
             with trace_calls() as trace:
@@ -1765,14 +1766,17 @@ async def _file_task_reply(
                 else " Nothing was stopped.",
             )
         except SynologyError as e:
-            if e.code in (401, 599):
+            # A login DSM refused after the stop's session error (an AuthenticationError,
+            # code 401 too) isn't DSM refusing the stop (pre-QA r5 on #847), as in
+            # listing.py and transfer.py: it's the login's own error, and nothing was stopped.
+            if e.code in (401, 599) and not isinstance(e, AuthenticationError):
                 return e.code
             synology_error_response("Stop task", e)
         except httpx.TransportError as e:
             # A connection that couldn't be opened never carried the stop (as in Photos'
             # photo_task): nothing to note, and nothing was stopped.
             lost = never_sent(e)
-            if not lost:
+            if not lost and not after_5xx:
                 note_unconfirmed(sent, before)
             _unanswered(
                 parsed,

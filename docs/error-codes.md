@@ -681,8 +681,9 @@ Common causes:
   the server has no record of when no status read showed its task, and a stop after a status
   read got a 500, 502, 503 or 504 that then got an HTTP error, a page or no answer itself (the
   same proxy, most likely, #643). A stop whose request met an expired session and whose
-  re-login failed says "logging in again failed" and that nothing was stopped, with nothing
-  noted (#847). A stop DSM got but didn't
+  re-login got no answer, couldn't connect, or got a proxy's error or page says "logging in
+  again failed" and that nothing was stopped, with nothing noted; a login DSM refused gives
+  its own `auth_failed` error, and nothing is sent after it either (#847). A stop DSM got but didn't
   answer within 15 s isn't an error (#630): DSM 7.1 sometimes answers a `stop`
   only after about 60 s, although the stop takes effect at once, so the task's
   status decides the reply: stopped when the task is gone (on three reads; one with no

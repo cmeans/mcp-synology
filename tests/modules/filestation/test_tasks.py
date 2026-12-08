@@ -3029,7 +3029,7 @@ class TestFileTask:
         assert why in err["message"], err
         assert "<html>" not in err["message"]
         assert err["code"] == (
-            "timeout" if on and isinstance(login_fails, httpx.TimeoutException) else "unavailable"
+            "timeout" if isinstance(login_fails, httpx.TimeoutException) else "unavailable"
         )
         assert err["retryable"] is True
         assert "slow" not in err["message"]
@@ -3037,8 +3037,70 @@ class TestFileTask:
         assert record is not None and record.stop is None  # no hold on another stop
 
     @respx.mock
+    async def test_a_refused_relogin_on_the_stop_isnt_a_refused_stop(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Pre-QA r5 on #847: a stop that got a session error, then a login DSM refused with 401
+        (a disabled account), read as DSM refusing the stop: "DSM didn't accept the stop (error
+        401) … Try the stop again", after another status read. It's the login's own error
+        (auth_failed), with nothing more sent."""
+        from mcp_synology.core.errors import AuthenticationError
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        async def login() -> None:
+            raise AuthenticationError("Disabled account", code=401)
+
+        mock_client.set_re_auth_callback(login)
+        calls: list[tuple[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": _ok(RUNNING), "stop": _err(119)}, calls)
+        )
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert [m for _, m in calls] == ["status", "stop"]
+        assert err["code"] == "auth_failed", err
+        assert "didn't accept the stop" not in err["message"]
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize(
+        "lost",
+        [httpx.WriteTimeout("w"), httpx.PoolTimeout("p"), httpx.RemoteProtocolError("r")],
+        ids=["write-timeout", "pool-timeout", "dropped"],
+    )
+    @respx.mock
+    async def test_no_note_for_a_lost_stop_after_a_5xx_read(
+        self, mock_client: DsmClient, lost: Exception
+    ) -> None:
+        """Pre-QA r5 on #847: after a busy proxy's 5xx on the read, a read timeout on the stop
+        wasn't noted, but a write or pool timeout or a dropped connection was, with the 5-minute
+        hold. None is: the same proxy, most likely."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        busy = httpx.Response(503, text="<html>busy</html>")
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_router({"status": busy, "stop": lost})
+        )
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("delete", "FileStation_D1"), ["/s/a"]))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=records, handle="delete:FileStation_D1", action="stop"
+            )
+        message = json.loads(str(exc.value))["error"]["message"]
+        assert message.endswith("The stop may or may not have taken effect."), message
+        record = records.get(Handle("delete", "FileStation_D1"))
+        assert record is not None and record.stop is None
+
+    @pytest.mark.parametrize("read", ["timeout", "503", "not-an-object"])
+    @respx.mock
     async def test_no_stop_after_an_unread_status_with_no_time_left(
-        self, mock_client: DsmClient, clock: list[float]
+        self, mock_client: DsmClient, clock: list[float], read: str
     ) -> None:
         """QA r1 on #847: wait_left()'s 1 s floor let a stop go after STOP_DEADLINE. A status read
         that leaves less than _STOP_FLOOR of it sends nothing: the old error, "Nothing was
@@ -3052,6 +3114,10 @@ class TestFileTask:
             calls.append(("", _method(request)))
             if _method(request) == "status":
                 clock[0] += tasks.STOP_DEADLINE - 1.0  # a read (and a re-login) ate the time
+                if read == "503":
+                    return httpx.Response(503, text="<html>busy</html>")
+                if read == "not-an-object":
+                    return httpx.Response(200, json={"success": True, "data": []})
                 raise httpx.ReadTimeout("t")
             return _ok({})
 
