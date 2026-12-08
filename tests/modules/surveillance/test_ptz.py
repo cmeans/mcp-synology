@@ -638,3 +638,27 @@ class TestPreQaRound1:
         )
         assert "hunter2" not in text and "sekrit" not in text
         assert STAYS in flat(text) and HOME_HINT in flat(text)
+
+
+class TestSuccessLog:
+    """A move that worked is logged at DEBUG by IDs only, never by name (CodeQL on #843)."""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "logged"),
+        [
+            ({"action": "home"}, "Move camera: sent camera 3 home"),
+            ({"action": "preset", "preset_id": 4}, "Move camera: sent camera 3 preset 4"),
+            (
+                {"action": "step", "direction": "left", "steps": 2},
+                "Move camera: moved camera 3 2 step(s) left",
+            ),
+        ],
+    )
+    async def test_ids_only(
+        self, caplog: pytest.LogCaptureFixture, kwargs: dict[str, Any], logged: str
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger=ptz.__name__):
+            await run(move_camera, setup=moves(), camera_id=3, **kwargs)
+        lines = [r.getMessage() for r in caplog.records if r.name == ptz.__name__]
+        assert logged in lines
+        assert not [ln for ln in lines if "Camera 1" in ln or "Preset 01" in ln]

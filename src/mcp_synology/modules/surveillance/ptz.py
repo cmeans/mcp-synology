@@ -413,7 +413,8 @@ async def move_camera(
             await _send(client, method, params)
         except Exception as e:  # every failure is classified in _failed
             await _failed(client, target, "the move", 0, None, e)
-        # IDs only: the reply's text holds names (CodeQL reads mask_reply's output as secret).
+        # IDs only, never names: CodeQL flagged _done_text in a log as clear-text logging
+        # (its source is likely value_text's _without_secrets; pre-QA r2 on #843).
         logger.debug(
             "%s: sent camera %s %s%s",
             OP,
