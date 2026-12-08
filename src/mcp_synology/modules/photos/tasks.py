@@ -705,20 +705,17 @@ async def _clear(ph: Photos, call: CallDeadline) -> str:
         before = await call.cut(
             ph.call("BackgroundTask.Info", "list_user_task", personal=True), COUNT_WAIT
         )
-    except httpx.TimeoutException as e:
-        # Slow, a re-login that was slow included (pre-QA r6): clear without a count.
-        if _never_sent(e) and not (isinstance(e, httpx.ConnectTimeout) and during_relogin(e)):
-            _clear_failed(e, "list", " Nothing was removed.")
+    except httpx.TimeoutException:
+        # Slow, a re-login that was slow included (pre-QA r6): clear without a count. Any
+        # timeout, a connect's too: the clock can't tell a hung connect from a slow answer,
+        # so treating httpx's own timeouts alike keeps the reply the same whatever
+        # connection.timeout is (QA r1 and pre-QA r19 on #853). The clear says for itself
+        # whether DSM could be reached.
         before = None
     except _NO_ANSWER as e:
-        # A re-login whose own timeout fired before the clock (a connection.timeout under
-        # COUNT_WAIT) is just as slow: clear without a count (QA r1 on #853).
-        cause = e.__cause__
-        if not (
-            during_relogin(e)
-            and isinstance(cause, httpx.TimeoutException)
-            and not _never_sent(cause)
-        ):
+        # A re-login that timed out on its own clock (a connection.timeout under
+        # COUNT_WAIT) is just as slow; one that failed outright stops the clear.
+        if not (during_relogin(e) and isinstance(e.__cause__, httpx.TimeoutException)):
             _clear_failed(e, "list", " Nothing was removed.")
         before = None
     try:

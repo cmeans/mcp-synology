@@ -703,16 +703,18 @@ Common causes:
   request was sent, and logging in again failed (<cause>)", the cause being "it
   took over N s", the transport error, "HTTP <status>", "an answer that isn't
   DSM's" or "DSM error <code>: …" (402, 407), with the login error's own
-  suggestion first. A clear says the same for its list or clear request, ending
-  "Nothing was removed.", and the task list and the status read say it for their
+  suggestion first. A clear says the same for its clear request, and for its list
+  request when logging in again failed outright (no connection, a proxy's error or
+  page, a DSM error code), ending "Nothing was removed." (one that only timed out
+  lets the clear go ahead uncounted), and the task list and the status read say it for their
   own request. `photo_task` ends
   about 45 s after it starts (#638), so a request it cut off says "(ReadTimeout:
   no answer within N s)".
 - `photo_task` `action="clear"` names the request that got no answer: "Photo task
   failed: DSM didn't answer the clear request (…). The finished tasks may or may not
   have been removed." (clearing again does no harm), or "… couldn't be reached for
-  the list request (…). Nothing was removed." A first list DSM is slow to answer
-  doesn't stop the clear: the reply then says how many were removed isn't known.
+  the list request (…). Nothing was removed." A first list that times out (no
+  answer, or a connection that hangs) doesn't stop the clear: the reply then says how many were removed isn't known.
 
 Fix:
 

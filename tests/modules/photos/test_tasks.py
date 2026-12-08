@@ -980,8 +980,10 @@ class TestPhotoTask:
 
     @respx.mock
     async def test_clear_unreachable_is_structured(self) -> None:
+        """A refused connection on the list stops the clear before it's sent."""
+
         def boom(_p: dict[str, Any]) -> httpx.Response:
-            raise httpx.ConnectTimeout("unreachable")
+            raise httpx.ConnectError("refused")
 
         fake = FakePhotos().on(INFO, "list_user_task", 1, boom)
         fake.on(INFO, "clear_completed_task", 1, {})
@@ -991,12 +993,36 @@ class TestPhotoTask:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, action="clear")
         err = _error(exc)
-        assert (err["code"], err["retryable"]) == ("timeout", True)
+        assert (err["code"], err["retryable"]) == ("unavailable", True)
         assert err["message"] == (
             "Photo task failed: DSM couldn't be reached for the list request "
-            "(ConnectTimeout: unreachable). Nothing was removed."
+            "(ConnectError: refused). Nothing was removed."
         )
         assert not fake.of(INFO, "clear_completed_task")
+
+    @respx.mock
+    async def test_clear_whose_connects_hang_names_the_clear(self) -> None:
+        """Pre-QA r19 on #853: a list whose connect timed out is slow, not refused (the
+        clock can't tell them apart), so the clear is sent; when its connect times out too,
+        the error names the clear request and nothing was removed."""
+
+        def hang(_p: dict[str, Any]) -> httpx.Response:
+            raise httpx.ConnectTimeout("unreachable")
+
+        fake = FakePhotos().on(INFO, "list_user_task", 1, hang)
+        fake.on(INFO, "clear_completed_task", 1, hang)
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        err = _error(exc)
+        assert (err["code"], err["retryable"]) == ("timeout", True)
+        assert err["message"] == (
+            "Photo task failed: DSM couldn't be reached for the clear request "
+            "(ConnectTimeout: unreachable). Nothing was removed."
+        ), err["message"]
+        assert len(fake.of(INFO, "clear_completed_task")) == 1
 
     @respx.mock
     async def test_stop_request_fails_may_have_taken_effect(self) -> None:
@@ -1610,17 +1636,19 @@ class TestPhotoTaskDeadline:
         [
             (httpx.ReadTimeout("login read timed out"), True),
             (httpx.WriteTimeout("login write timed out"), True),
-            (httpx.ConnectTimeout("login connect timed out"), False),
+            (httpx.ConnectTimeout("login connect timed out"), True),
+            (httpx.PoolTimeout("login pool timed out"), True),
             (httpx.ConnectError("refused"), False),
         ],
-        ids=["read-timeout", "write-timeout", "connect-timeout", "connect-error"],
+        ids=["read-timeout", "write-timeout", "connect-timeout", "pool-timeout", "connect-error"],
     )
     async def test_a_first_list_whose_relogin_times_out_on_its_own_still_clears(
         self, login_error: Exception, clears: bool
     ) -> None:
         """QA r1 on #853: with a connection.timeout under COUNT_WAIT the login's own timeout
-        fires before the clock does; a login that was slow still clears uncounted, as one the
-        clock cuts off does, and only one that couldn't connect fails the clear."""
+        fires before the clock does; a login that timed out still clears uncounted, as one the
+        clock cuts off does (a hung connect too, pre-QA r19), and only one that failed outright
+        fails the clear."""
         fake = FakePhotos().error(INFO, "list_user_task", 1, 119)
         fake.on(INFO, "clear_completed_task", 1, {})
         sent = self._install(fake, {})
