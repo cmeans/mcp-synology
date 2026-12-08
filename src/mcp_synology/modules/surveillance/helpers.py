@@ -62,6 +62,10 @@ VERSIONS: dict[tuple[str, str], int] = {
     ("Recording", "List"): 5,
     ("Log", "List"): 3,
     ("PTZ", "ListPreset"): 6,
+    # download_recording (#812): the versions the 2026-12-06 and 12-07 captures answered.
+    ("Recording", "RangeExport"): 6,
+    ("Recording", "GetRangeExportProgress"): 6,
+    ("Recording", "OnRangeExportDone"): 6,
 }
 
 NO_PROFILE = (
@@ -301,7 +305,7 @@ def _mask_line(line: str) -> str:
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
-UNMASKED = frozenset({"get_camera_image"})
+UNMASKED = frozenset({"get_camera_image", "download_recording"})
 
 
 def masked(handler: _Handler) -> _Handler:

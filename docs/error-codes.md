@@ -174,7 +174,7 @@ Fix:
    then grant the account access); 803 by a Shared Space manager, who grants folder
    permissions in Synology Photos.
 
-**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`, `get_camera_image`'s `dest_folder`).**
+**Local paths (`upload_file`, `download_file`, `create_download`'s `torrent_file_path`, `get_camera_image`'s and `download_recording`'s `dest_folder`).**
 The same code, with no DSM error number, means mcp-synology refused a local path outside
 the allowed folders before contacting the NAS. The message lists them. Use a path inside
 one of them, or list the folder in `allowed_local_paths`: at the top level of the config
@@ -631,7 +631,11 @@ Common causes:
   transferred. (Photos' `upload_photos` and `download_photos` report a
   stalled item on its own row and stop the call.) Surveillance Station's
   `get_camera_image` is answered the same way, each wait bounded at 30 s, which
-  isn't a setting; nothing is saved.
+  isn't a setting; nothing is saved. `download_recording` reports its own: once
+  Surveillance Station may have started preparing the export, any failure (no answer,
+  an HTTP error, a DSM error, the export still not ready 45 s into the call) is
+  `timeout`, `unavailable` or the DSM error's code, never retryable, and says nothing
+  was saved; before that, a check that ran out of time is a retryable `timeout`.
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check
@@ -732,7 +736,7 @@ names the API and method and the Content-Type (for example
 text/html).`), never the page itself. It's `retryable=true`, except for a
 `create_download`, which may still have been applied. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
-Downloads (`download_file`, `download_photos`, `get_camera_image`) check too: DSM never sends a
+Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
 nothing is written; neither is JSON that isn't DSM's error envelope (#292). Nor is
 any status but 200 (a proxy's redirect, a 204: "the answer wasn't a DSM reply (HTTP

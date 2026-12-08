@@ -1,7 +1,7 @@
 """Surveillance Station module: MODULE_INFO, register().
 
-Phase 1 is 8 READ tools over Surveillance Station's legacy API: cameras, recordings, live
-images, saved snapshots, the log and Home Mode (docs/specs/surveillance-module-spec.md).
+9 READ tools over Surveillance Station's legacy API: cameras, recordings and their video,
+live images, saved snapshots, the log and Home Mode (docs/specs/surveillance-module-spec.md).
 list_camera_alerts is held until an alert is captured.
 """
 
@@ -29,6 +29,7 @@ from mcp_synology.modules import (
     WholeId,
     default_annotations,
 )
+from mcp_synology.modules.surveillance.export import DEFAULT_MAX_SECONDS, MAX_SECONDS_LIMIT
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -41,6 +42,10 @@ class SurveillanceSettings(ModuleSettings):
     # allowed_local_paths, as PhotosSettings' field (#257). Unset with no top-level list:
     # Downloads.
     allowed_local_paths: list[str] | None = Field(default=None, min_length=1)
+
+    # The longest stretch download_recording saves in one call, in seconds (spec, D3): a
+    # slower link to the NAS wants a lower one.
+    max_recording_seconds: int = Field(default=DEFAULT_MAX_SECONDS, ge=1, le=MAX_SECONDS_LIMIT)
 
     @field_validator("allowed_local_paths")
     @classmethod
@@ -57,7 +62,7 @@ MODULE_INFO = ModuleInfo(
     required_apis=[
         ApiRequirement(api_name="SYNO.SurveillanceStation.Info", min_version=8),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera", min_version=9),
-        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=5),
+        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=6),
         ApiRequirement(
             api_name="SYNO.SurveillanceStation.Camera.Status", min_version=1, optional=True
         ),
@@ -152,6 +157,19 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=PermissionTier.READ,
         ),
+        ToolInfo(
+            name="download_recording",
+            description=(
+                "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes "
+                "resolutions or codecs) in a folder on this machine: a recording by its ID from "
+                "list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At "
+                f"most {DEFAULT_MAX_SECONDS} seconds per call: for a longer recording, give "
+                "start and end inside it. Only writes inside the allowed local folders, and "
+                "never replaces an existing file unless overwrite=true."
+            ),
+            permission_tier=PermissionTier.READ,
+            annotations=_ANNO_LOCAL_WRITE,
+        ),
     ],
     settings_schema=SurveillanceSettings,
 )
@@ -177,6 +195,7 @@ def register(ctx: "RegisterContext") -> None:
         get_camera_image,
         list_cameras,
     )
+    from mcp_synology.modules.surveillance.export import download_recording
     from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
     from mcp_synology.modules.surveillance.logs import list_surveillance_logs
     from mcp_synology.modules.surveillance.recordings import (
@@ -197,7 +216,14 @@ def register(ctx: "RegisterContext") -> None:
     }
 
     def _desc(name: str) -> str:
-        return next(t.description for t in MODULE_INFO.tools if t.name == name)
+        text = next(t.description for t in MODULE_INFO.tools if t.name == name)
+        if name == "download_recording":
+            # The configured limit, in place of the default's text (spec).
+            text = text.replace(
+                f"most {DEFAULT_MAX_SECONDS} seconds",
+                f"most {settings.max_recording_seconds} seconds",
+            )
+        return text
 
     def _tool(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         return server.tool(name=name, description=_desc(name), annotations=annotations[name])
@@ -323,6 +349,68 @@ def register(ctx: "RegisterContext") -> None:
             client = await manager.get_client()
             return await list_surveillance_logs(
                 client, level, camera_ids, keyword, start, end, limit, offset
+            )
+
+    if "download_recording" in ctx.allowed_tools:
+
+        @_tool("download_recording")
+        async def tool_download_recording(
+            recording_id: Annotated[
+                CameraId | None,
+                Field(
+                    description=(
+                        "A recording's ID, as list_recordings shows it. Give this or "
+                        "camera_id, not both."
+                    )
+                ),
+            ] = None,
+            camera_id: Annotated[
+                CameraId | None,
+                Field(description=("A camera's ID, as list_cameras shows it, with start and end.")),
+            ] = None,
+            start: Annotated[
+                str | None,
+                Field(
+                    description=(
+                        "Beginning of the stretch (ISO 8601; no zone means UTC). Required "
+                        "with camera_id; with recording_id, default the recording's start."
+                    )
+                ),
+            ] = None,
+            end: Annotated[
+                str | None,
+                Field(
+                    description=(
+                        "End of the stretch (ISO 8601; no zone means UTC; a date alone means "
+                        "that day's last second). Required with camera_id; with "
+                        "recording_id, default the recording's end."
+                    )
+                ),
+            ] = None,
+            dest_folder: Annotated[
+                str | None,
+                Field(
+                    description=(
+                        f"An existing local folder: {roots_for_description(local_roots)}, or "
+                        "one below it; default the allowed folder, when there's only one."
+                    )
+                ),
+            ] = None,
+            overwrite: Annotated[
+                bool, Field(description="Replace a local file with the same name.")
+            ] = False,
+        ) -> str:
+            client = await manager.get_client()
+            return await download_recording(
+                client,
+                recording_id=recording_id,
+                camera_id=camera_id,
+                start=start,
+                end=end,
+                dest_folder=dest_folder,
+                overwrite=overwrite,
+                allowed_roots=local_roots,
+                max_seconds=settings.max_recording_seconds,
             )
 
 

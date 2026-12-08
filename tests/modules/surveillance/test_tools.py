@@ -37,6 +37,7 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         ("cameras", "get_camera"),
         ("cameras", "get_camera_image"),
         ("cameras", "list_cameras"),
+        ("export", "download_recording"),
         ("info", "get_surveillance_info"),
         ("info", "get_home_mode"),
         ("logs", "list_surveillance_logs"),
@@ -108,6 +109,30 @@ class TestArgumentsReachTheHandler:
             True,
         )
 
+    async def test_download_recording(self, calls: dict[str, Any]) -> None:
+        folder = str(calls["_roots"])
+        args = {
+            "recording_id": "7",
+            "start": "S",
+            "end": "E",
+            "dest_folder": folder,
+            "overwrite": True,
+        }
+        await _call(calls, "download_recording", args)
+        assert calls["download_recording"] == (
+            (),
+            {
+                "recording_id": 7,
+                "camera_id": None,
+                "start": "S",
+                "end": "E",
+                "dest_folder": folder,
+                "overwrite": True,
+                "allowed_roots": [calls["_roots"]],
+                "max_seconds": 300,  # the setting's default
+            },
+        )
+
 
 class TestToolsWithoutArguments:
     """Each is bound to its own handler (pre-QA r4: binding all three to one passed)."""
@@ -125,6 +150,8 @@ class TestBooleanIsNoCameraId:
         [
             ("get_camera", {"camera_id": True}),
             ("get_camera_image", {"camera_id": True}),
+            ("download_recording", {"camera_id": True}),
+            ("download_recording", {"recording_id": False}),
             ("list_camera_snapshots", {"camera_id": False}),
             ("list_recordings", {"camera_ids": [True, 4]}),
             ("list_surveillance_logs", {"camera_ids": [True]}),

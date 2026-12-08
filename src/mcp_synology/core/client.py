@@ -15,7 +15,8 @@ import os
 import secrets
 import shutil
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextvars import ContextVar
 from http.cookiejar import CookieJar
 from typing import TYPE_CHECKING, Any, BinaryIO, Self
 
@@ -236,6 +237,33 @@ def dsm_call_of(exc: BaseException) -> str | None:
     """The ``API/method`` a network error happened on, if ``DsmClient`` recorded it (#237)."""
     call = getattr(exc, _DSM_CALL_ATTR, None)
     return call if isinstance(call, str) else None
+
+
+class CallTrace:
+    """What ``request()`` was doing when its caller stopped waiting (``trace_calls``).
+
+    ``relogin`` is true while a re-login after a session error is under way: the request DSM
+    refused isn't sent again until it ends. A caller that cuts a request off reads it to tell a
+    request that was never carried out (cut off during the re-login) from one DSM may have
+    carried out (cut off after it was sent): Surveillance Station's ``download_recording``
+    (spec, "Shared rules for both tools' time limits")."""
+
+    def __init__(self) -> None:
+        self.relogin = False
+
+
+_CALL_TRACE: ContextVar[CallTrace | None] = ContextVar("mcp_synology_call_trace", default=None)
+
+
+@contextlib.contextmanager
+def trace_calls() -> Iterator[CallTrace]:
+    """Trace the requests this task makes inside the block (``CallTrace``)."""
+    trace = CallTrace()
+    token = _CALL_TRACE.set(trace)
+    try:
+        yield trace
+    finally:
+        _CALL_TRACE.reset(token)
 
 
 _DSM_TRANSFER_ATTR = "mcp_synology_transfer"
@@ -796,7 +824,13 @@ class DsmClient:
         # Transparent re-auth on session errors (one retry)
         if code in _SESSION_ERROR_CODES and not _is_retry and self._reauth_allowed(api):
             logger.info("Session error %d on %s/%s, attempting re-auth.", code, api, method)
+            trace = _CALL_TRACE.get()
+            if trace is not None:
+                trace.relogin = True
             await self._re_authenticate(code, api, sent_sid)
+            if trace is not None:
+                # Left true when the caller cut the re-login off (CallTrace).
+                trace.relogin = False
             return await self.request(
                 api,
                 method,

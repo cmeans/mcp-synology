@@ -1728,7 +1728,8 @@ class TestWithheldToolsNotice:
         on = self._instructions(modules={"surveillance": {"enabled": True}})
         assert "\n\nSURVEILLANCE STATION:\n" in on
         assert "log times are the NAS's own clock" in on
-        assert "get_camera_image only saves inside these folders" in on
+        # Both tools write files on this machine (#812).
+        assert "get_camera_image and download_recording only save inside these folders" in on
         off = self._instructions(modules={"filestation": {"enabled": True}})
         assert "SURVEILLANCE STATION:" not in off
         assert "get_camera_image" not in off.split("PERMISSIONS:")[0]
@@ -2242,7 +2243,7 @@ class TestServedSchemas:
 
     async def test_client_sees_no_titles_or_null_unions(self) -> None:
         tools, _ = await _served(create_server(make_test_config(modules=ALL_MODULES)))
-        assert len(tools) == 67
+        assert len(tools) == 68
         for tool in tools:
             for node in _walk(tool.input_schema):
                 if isinstance(node, dict):
@@ -2776,7 +2777,9 @@ class TestInstructionComments:
 # +8 by #810: get_surveillance_info's description says "privilege profile".
 # +37 by #800: photo_share_link's description says a stop on an album that isn't shared
 # changes nothing.
-PAYLOAD_BUDGET_CHARS = 69_428
+# +1,440 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
+# it beside get_camera_image, and SURVEILLANCE STATION's "Camera images and recorded video".
+PAYLOAD_BUDGET_CHARS = 70_868
 
 
 class TestPayloadBudget:

@@ -1569,15 +1569,21 @@ def _local_paths_notice(
                     roots,
                 )
             )
-        elif mod_name == "surveillance" and "get_camera_image" in allowed:
+        elif mod_name == "surveillance" and {"get_camera_image", "download_recording"} & set(
+            allowed
+        ):
             sv = given if isinstance(given, SurveillanceSettings) else SurveillanceSettings()
             roots = allowed_local_roots(
                 sv.allowed_local_paths,
                 shared_paths=config.allowed_local_paths,
                 module="surveillance",
             )
+            savers = [t for t in ("get_camera_image", "download_recording") if t in allowed]
+            verb = "only save" if len(savers) > 1 else "only saves"
             lines.append(
-                folders("get_camera_image only saves inside these folders (or below them)", roots)
+                folders(
+                    f"{' and '.join(savers)} {verb} inside these folders (or below them)", roots
+                )
             )
     if not lines:
         return ""
@@ -1635,8 +1641,9 @@ _SURVEILLANCE_NOTICE = """
 
 SURVEILLANCE STATION:
 Cameras are named by their id (list_cameras). Recordings and logs can be long: filter by camera
-and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Images
-from cameras are written to this machine's allowed local folders, never shown in the reply."""
+and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Camera
+images and recorded video are written to this machine's allowed local folders, never shown in
+the reply."""
 
 
 def _surveillance_notice(plan: _ModulePlan) -> str:

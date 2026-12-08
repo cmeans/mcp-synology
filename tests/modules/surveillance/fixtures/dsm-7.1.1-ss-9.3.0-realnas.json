@@ -2736,6 +2736,150 @@
   },
   "step": "5"
  },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19126}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19126,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19169}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19169,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19184}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19184,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19237}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19237,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19293}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19293,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 19563}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19563,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 22080}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22080,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 22535}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22535,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec7"
+ },
  "admin:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
   "reply": {
    "data": {
@@ -3670,6 +3814,327 @@
    "offset": 0,
    "version": 6
   }
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19126, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 8388608,
+   "file": "rx8-cam3-60s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19126,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19169, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 25165824,
+   "file": "rx8-cam3-300s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19169,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19184, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 67108864,
+   "file": "rx8-cam3-900s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19184,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19237, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 159383552,
+   "file": "rx8-cam4-60s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19237,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19293, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 796917760,
+   "file": "rx8-cam4-300s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19293,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 19563, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 1979711488,
+   "file": "rx8-cam4-900s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 19563,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 22080, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 16777216,
+   "file": "rangeexport-ok-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22080,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 22535, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 41943040,
+   "file": "rangeexport-20s-admin.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22535,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 3, \"fileName\": \"mcpcap\", \"fromTime\": 1796682066, \"toTime\": 1796682126}": {
+  "reply": {
+   "data": {
+    "dlid": 19126
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 3,
+   "fileName": "mcpcap",
+   "fromTime": 1796682066,
+   "method": "RangeExport",
+   "toTime": 1796682126,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 3, \"fileName\": \"mcpcap\", \"fromTime\": 1796682066, \"toTime\": 1796682366}": {
+  "reply": {
+   "data": {
+    "dlid": 19169
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 3,
+   "fileName": "mcpcap",
+   "fromTime": 1796682066,
+   "method": "RangeExport",
+   "toTime": 1796682366,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 3, \"fileName\": \"mcpcap\", \"fromTime\": 1796682066, \"toTime\": 1796682966}": {
+  "reply": {
+   "data": {
+    "dlid": 19184
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 3,
+   "fileName": "mcpcap",
+   "fromTime": 1796682066,
+   "method": "RangeExport",
+   "toTime": 1796682966,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796614929, \"toTime\": 1796614934}": {
+  "reply": {
+   "data": {
+    "dlid": 22080
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796614929,
+   "method": "RangeExport",
+   "toTime": 1796614934,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796614929, \"toTime\": 1796614949}": {
+  "reply": {
+   "data": {
+    "dlid": 22535
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796614929,
+   "method": "RangeExport",
+   "toTime": 1796614949,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796614934, \"toTime\": 1796614929}": {
+  "reply": {
+   "error": {
+    "code": 401,
+    "type": "SurveillanceError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796614934,
+   "method": "RangeExport",
+   "toTime": 1796614929,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796681532, \"toTime\": 1796681592}": {
+  "reply": {
+   "data": {
+    "dlid": 19237
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796681532,
+   "method": "RangeExport",
+   "toTime": 1796681592,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796681532, \"toTime\": 1796681832}": {
+  "reply": {
+   "data": {
+    "dlid": 19293
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796681532,
+   "method": "RangeExport",
+   "toTime": 1796681832,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796681532, \"toTime\": 1796682432}": {
+  "reply": {
+   "data": {
+    "dlid": 19563
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796681532,
+   "method": "RangeExport",
+   "toTime": 1796682432,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 978307200, \"toTime\": 978307205}": {
+  "reply": {
+   "error": {
+    "code": 550,
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 978307200,
+   "method": "RangeExport",
+   "toTime": 978307205,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "admin:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 99, \"fileName\": \"mcpcap\", \"fromTime\": 1796185000, \"toTime\": 1796185005}": {
+  "reply": {
+   "error": {
+    "code": 550,
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 99,
+   "fileName": "mcpcap",
+   "fromTime": 1796185000,
+   "method": "RangeExport",
+   "toTime": 1796185005,
+   "version": 6
+  },
+  "step": "rec7"
  },
  "admin:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 3, \"start\": 0}": {
   "reply": {
@@ -6322,6 +6787,60 @@
   },
   "step": "2"
  },
+ "spectator:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 20456}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 20456,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 20466}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 20466,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.GetRangeExportProgress.v6:{\"dlid\": 22300}": {
+  "reply": {
+   "data": {
+    "fileExt": "mp4",
+    "img_height": 720,
+    "img_width": 1280,
+    "progress": 100
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22300,
+   "method": "GetRangeExportProgress",
+   "version": 6
+  },
+  "step": "rec7"
+ },
  "spectator:SYNO.SurveillanceStation.Recording.List.v5:{\"cameraIds\": \"4\", \"fromTime\": 1796185000, \"limit\": 50, \"offset\": 0, \"toTime\": 1796185200}": {
   "reply": {
    "data": {
@@ -7099,6 +7618,162 @@
    "version": 6
   },
   "step": "2"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 20456, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 8388608,
+   "file": "rx8-cam3-60s-user.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 20456,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 20466, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 159383552,
+   "file": "rx8-cam4-60s-user.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 20466,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.OnRangeExportDone.v6:{\"dlid\": 22300, \"fileName\": \"mcpcap\"}": {
+  "reply": {
+   "binary_bytes": 16777216,
+   "file": "rangeexport-ok-user.bin",
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "dlid": 22300,
+   "fileName": "mcpcap",
+   "method": "OnRangeExportDone",
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 3, \"fileName\": \"mcpcap\", \"fromTime\": 1796682066, \"toTime\": 1796682126}": {
+  "reply": {
+   "data": {
+    "dlid": 20456
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 3,
+   "fileName": "mcpcap",
+   "fromTime": 1796682066,
+   "method": "RangeExport",
+   "toTime": 1796682126,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796614929, \"toTime\": 1796614934}": {
+  "reply": {
+   "data": {
+    "dlid": 22300
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796614929,
+   "method": "RangeExport",
+   "toTime": 1796614934,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796614934, \"toTime\": 1796614929}": {
+  "reply": {
+   "error": {
+    "code": 401,
+    "type": "SurveillanceError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796614934,
+   "method": "RangeExport",
+   "toTime": 1796614929,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 1796681532, \"toTime\": 1796681592}": {
+  "reply": {
+   "data": {
+    "dlid": 20466
+   },
+   "success": true
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 1796681532,
+   "method": "RangeExport",
+   "toTime": 1796681592,
+   "version": 6
+  },
+  "step": "rec8"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 4, \"fileName\": \"mcpcap\", \"fromTime\": 978307200, \"toTime\": 978307205}": {
+  "reply": {
+   "error": {
+    "code": 550,
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 4,
+   "fileName": "mcpcap",
+   "fromTime": 978307200,
+   "method": "RangeExport",
+   "toTime": 978307205,
+   "version": 6
+  },
+  "step": "rec7"
+ },
+ "spectator:SYNO.SurveillanceStation.Recording.RangeExport.v6:{\"camId\": 99, \"fileName\": \"mcpcap\", \"fromTime\": 1796185000, \"toTime\": 1796185005}": {
+  "reply": {
+   "error": {
+    "code": 550,
+    "type": "SynologyError"
+   },
+   "success": false
+  },
+  "request": {
+   "api": "SYNO.SurveillanceStation.Recording",
+   "camId": 99,
+   "fileName": "mcpcap",
+   "fromTime": 1796185000,
+   "method": "RangeExport",
+   "toTime": 1796185005,
+   "version": 6
+  },
+  "step": "rec7"
  },
  "spectator:SYNO.SurveillanceStation.SnapShot.List.v1:{\"imgSize\": 0, \"limit\": 3, \"start\": 0}": {
   "reply": {
