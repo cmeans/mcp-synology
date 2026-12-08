@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
-from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA
+from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import export
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
 from tests.modules.surveillance.dsm import (
@@ -101,8 +101,9 @@ class TestSaves:
         assert saved.name == "Camera 2-20261201T220000Z-20261201T220100Z.mp4"
         assert saved.read_bytes() == mp4()  # the padding is dropped
         assert flat(text).startswith(
-            "Saved 1m 0s of camera 4 (Camera 2), 2026-12-01 22:00:00 UTC to 2026-12-01 "
-            f"22:01:00 UTC, as {saved} ("
+            "Saved camera 4 (Camera 2) from 2026-12-01 22:00:00 UTC to 2026-12-01 22:01:00 "
+            "UTC (1m 0s asked for; the file holds what was recorded in that stretch), as "
+            f"{saved} ("
         )
         assert text.endswith(DOWNLOADED_CONTENTS_ARE_DATA)
         (start,) = replay.calls("Recording", "RangeExport")
@@ -164,7 +165,7 @@ class TestSaves:
             str(ROW_START),
             str(ROW_STOP),
         )
-        assert "Saved 1m 47s of camera 4 (Camera 2)" in flat(text)
+        assert "(1m 47s asked for;" in flat(text)
         (page,) = replay.calls("Recording", "List")
         assert (page["offset"], page["limit"], page["version"]) == ("0", "500", "5")
 
@@ -628,6 +629,41 @@ class TestTimeLimits:
         assert error["code"] == "timeout" and error["retryable"] is True
         assert "the export wasn't started" in error["message"]
 
+    async def test_a_resend_cut_off_after_a_relogin_may_have_started_one(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pre-QA r1: a fast re-login, then the resent RangeExport hangs past the cut-off.
+        DSM may have it, so it isn't retryable (CallTrace.relogin is reset after the
+        re-login)."""
+        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+        sent: list[int] = []
+        real = Replay.handler
+
+        async def handler(self: Replay, request: httpx.Request) -> httpx.Response:
+            if request.url.params.get("method") == "RangeExport":
+                sent.append(1)
+                if len(sent) > 1:
+                    await anyio.sleep(5)
+            return real(self, request)
+
+        monkeypatch.setattr(Replay, "handler", handler)
+
+        async def fast_login() -> None:
+            return None
+
+        async def call(client: DsmClient, **kwargs: Any) -> str:
+            client.set_re_auth_callback(fast_login)
+            return await download_recording(client, **kwargs)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "RangeExport"}, err(119))
+
+        error, _ = await run_error(call, setup=setup, allowed_roots=[tmp_path], **by_camera())
+        assert len(sent) == 2
+        assert error["code"] == "timeout" and error["retryable"] is False
+        assert "it may have started an export" in error["message"]
+
     async def test_a_progress_read_cut_off(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -684,9 +720,110 @@ class TestMp4End:
         data = head + (1).to_bytes(4, "big") + b"mdat" + b"\x00\x00"
         assert self._end(tmp_path, data) == len(head)
 
+    def test_a_size_0_box_runs_to_the_end(self, tmp_path: Path) -> None:
+        """pre-QA r1: an mdat of size 0 after moov holds the video; nothing is trimmed."""
+        data = box(b"ftyp", b"isom") + box(b"moov", b"") + b"\x00" * 4 + b"mdat" + b"\x01" * 500
+        assert self._end(tmp_path, data) == len(data)
+
+    def test_a_size_0_moov_runs_to_the_end(self, tmp_path: Path) -> None:
+        data = box(b"ftyp", b"isom") + b"\x00" * 4 + b"moov" + b"\x01" * 50
+        assert self._end(tmp_path, data) == len(data)
+
     def test_a_size_below_its_header(self, tmp_path: Path) -> None:
         head = box(b"ftyp", b"isom") + box(b"moov", b"")
         assert self._end(tmp_path, head + (4).to_bytes(4, "big") + b"free") == len(head)
+
+
+class TestPreQaRound1:
+    async def test_a_failed_trim_keeps_the_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail(*_: object) -> None:
+            raise PermissionError(13, "denied")
+
+        monkeypatch.setattr(export.os, "truncate", fail)
+        text, _ = await run(
+            download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
+        )
+        (saved,) = tmp_path.iterdir()
+        assert saved.read_bytes() == padded(mp4())
+        assert "trimming its padding failed on this machine (PermissionError)" in text
+        assert f"({format_size(4096)})" in text
+
+    @pytest.mark.parametrize("rid", [0, -5])
+    async def test_an_id_that_cant_exist(self, tmp_path: Path, rid: int) -> None:
+        error, replay = await run_error(
+            download_recording, recording_id=rid, allowed_roots=[tmp_path]
+        )
+        assert error["code"] == "not_found" and f"no recording {rid}" in error["message"]
+        assert replay.calls("Recording", "List") == []
+
+    @pytest.mark.parametrize("param", ["start", "end"])
+    async def test_epoch_0_is_refused(self, tmp_path: Path, param: str) -> None:
+        times = {"start": START, "end": END, param: "1970-01-01T00:00:00"}
+        error, replay = await run_error(
+            download_recording, camera_id=4, allowed_roots=[tmp_path], **times
+        )
+        assert error["param"] == param
+        assert "must be after 1970-01-01 00:00:00 UTC" in error["message"]
+        assert replay.seen == []
+
+    async def test_a_lower_id_on_a_full_page_stops_there(self, tmp_path: Path) -> None:
+        rows = [row(10_000 - 2 * i) for i in range(1200)]  # even IDs, newest first
+        error, replay = await run_error(
+            download_recording,
+            setup=recordings(*rows),
+            recording_id=9_801,  # absent, between two rows of the full first page
+            allowed_roots=[tmp_path],
+        )
+        assert error["code"] == "not_found"
+        assert len(replay.calls("Recording", "List")) == 1
+
+    async def test_the_total_ends_the_list(self, tmp_path: Path) -> None:
+        """A full page with DSM's total reached: no second page is read."""
+        rows = [row(10_000 + i) for i in range(500)]  # ascending: no lower ID stops it
+        error, replay = await run_error(
+            download_recording,
+            setup=recordings(*rows, total=500),
+            recording_id=5,
+            allowed_roots=[tmp_path],
+        )
+        assert error["code"] == "not_found"
+        assert len(replay.calls("Recording", "List")) == 1
+
+    async def test_an_id_sent_as_text(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            recordings({**row(20, stop=ROW_START + 60), "id": "20"})(replay)
+            export_ok()(replay)
+
+        _, replay = await run(
+            download_recording, setup=setup, recording_id=20, allowed_roots=[tmp_path]
+        )
+        assert len(replay.calls("Recording", "RangeExport")) == 1
+
+    async def test_a_start_alone_gets_the_limit_after_it(self, tmp_path: Path) -> None:
+        error, _ = await run_error(
+            download_recording,
+            setup=recordings(row(20)),
+            recording_id=20,
+            start=export.utc(ROW_START + 1000),
+            allowed_roots=[tmp_path],
+        )
+        a, b = export.utc(ROW_START + 1000), export.utc(ROW_START + 1300)
+        assert f"start={a}, end={b}" in error["suggestion"]
+
+    async def test_a_zip_name_already_there(self, tmp_path: Path) -> None:
+        """The .zip name is checked again once the export says zip."""
+        (tmp_path / "Camera 2-20261201T220000Z-20261201T220100Z.zip").write_bytes(b"old")
+        error, replay = await run_error(
+            download_recording,
+            setup=export_ok(b"PK", ext="zip"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert error["code"] == "already_exists" and error["retryable"] is False
+        assert "overwrite=true" in error["suggestion"]
+        assert replay.calls("Recording", "OnRangeExportDone") == []
 
 
 class TestCallTrace:

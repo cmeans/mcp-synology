@@ -143,6 +143,8 @@ def _check_stretch(start: int, end: int, limit: int, fits: tuple[int, int]) -> N
 
 async def _find_recording(client: DsmClient, recording_id: int) -> dict[str, Any]:
     """The recording's row, paging Recording List newest first (spec, step 1)."""
+    if recording_id <= 0:  # IDs start at 1: no page would hold it
+        _no_recording(recording_id)
     for page in range(LOOKUP_PAGES):
         offset = page * LOOKUP_PAGE
         data = as_dict(
@@ -207,10 +209,8 @@ def _recording_stretch(
             )
     s = r_start if start is None else start
     e = r_end if end is None else end
-    if start is None and end is not None:
-        fits = (max(r_start, e - limit), e)
-    else:
-        fits = (s, min(r_end, s + limit))
+    # Used only when e - s > limit, so either stretch lies inside the recording.
+    fits = (e - limit, e) if start is None and end is not None else (s, s + limit)
     _check_stretch(s, e, limit, fits)
     return s, e
 
@@ -219,10 +219,10 @@ def mp4_end(path: Path) -> int | None:
     """Where the MP4 at ``path`` ends, from its top-level boxes (spec, step 5); None when it
     doesn't start with ``ftyp`` or has no ``moov`` before the walk stops.
 
-    The walk stops at a header whose size is 0, below its header's length or past the file's
-    end, or whose type isn't four printable ASCII characters: the export's zero padding
-    stops it at once, where ISO/IEC 14496-12 would read a size of 0 as a box running to the
-    end of the file."""
+    The walk stops at a header whose type isn't four printable ASCII characters, or whose
+    size is below its header's length or past the file's end: the export's zero padding
+    (type and size all zeros) stops it at once. A size of 0 with a printable type is a box
+    running to the end of the file (ISO/IEC 14496-12), so nothing after it is padding."""
     size = path.stat().st_size
     pos = 0
     first = True
@@ -239,16 +239,17 @@ def mp4_end(path: Path) -> int | None:
                     break
                 length = int.from_bytes(head[8:16], "big")
                 header = 16
-            if (
-                length == 0
-                or length < header
-                or pos + length > size
-                or not all(0x20 <= b <= 0x7E for b in kind)
-            ):
+            if not all(0x20 <= b <= 0x7E for b in kind):
                 break
             if first and kind != b"ftyp":
                 return None
             first = False
+            if length == 0:  # runs to the end of the file
+                moov = moov or kind == b"moov"
+                pos = size
+                break
+            if length < header or pos + length > size:
+                break
             moov = moov or kind == b"moov"
             pos += length
     return pos if moov else None
@@ -277,6 +278,9 @@ async def download_recording(
         )
     t_start = parse_utc(OP, start, param="start")
     t_end = parse_utc(OP, end, param="end", end=True)
+    for name, value in (("start", t_start), ("end", t_end)):
+        if value is not None and value <= 0:
+            _refuse(f"{name} must be after 1970-01-01 00:00:00 UTC.", param=name)
     if camera_id is not None:
         check_camera_id(OP, "camera_id", camera_id)
         missing = [n for n, v in (("start", t_start), ("end", t_end)) if v is None]
@@ -334,23 +338,32 @@ async def download_recording(
             "it's saved as it came."
         )
     else:
-        end_at = mp4_end(dest)
-        if end_at is None:
+        try:
+            end_at = mp4_end(dest)
+            if end_at is not None and end_at < written:
+                os.truncate(dest, end_at)
+                written = end_at
+        except OSError as e:
+            logger.warning("Couldn't trim the saved export %s: %s", dest, e)
             note = (
-                "\nSaved as Surveillance Station sent it: it didn't read as an MP4 this tool "
-                "can trim (no ftyp box first, or no moov box), so it may end in padding."
+                "\nSaved as Surveillance Station sent it: trimming its padding failed on this "
+                f"machine ({type(e).__name__}), so it may end in padding."
             )
-        elif end_at < written:
-            os.truncate(dest, end_at)
-            written = end_at
+        else:
+            if end_at is None:
+                note = (
+                    "\nSaved as Surveillance Station sent it: it didn't read as an MP4 this "
+                    "tool can trim (no ftyp box first, or no moov box), so it may end in "
+                    "padding."
+                )
     if replaced:
         note += "\nIt replaced the file that was there."
     logger.debug("Saved recording export %s to %s", dlid, dest)
     return "\n".join(
         [
-            f"Saved {duration(t_end - t_start)} of camera {camera_label(cam)}, {utc(t_start)} "
-            f"to {utc(t_end)}, as\n{shown_local_beside(dest, ' (')} ({format_size(written)})."
-            + note,
+            f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
+            f"({duration(t_end - t_start)} asked for; the file holds what was recorded in "
+            f"that stretch), as\n{shown_local_beside(dest, ' (')} ({format_size(written)})." + note,
             DOWNLOADED_CONTENTS_ARE_DATA,
         ]
     )

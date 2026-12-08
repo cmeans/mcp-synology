@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 class SurveillanceSettings(ModuleSettings):
     """Surveillance Station module settings."""
 
-    # Local folders get_camera_image may write to, added to the top-level
+    # Local folders get_camera_image and download_recording may write to, added to the top-level
     # allowed_local_paths, as PhotosSettings' field (#257). Unset with no top-level list:
     # Downloads.
     allowed_local_paths: list[str] | None = Field(default=None, min_length=1)
@@ -164,8 +164,8 @@ MODULE_INFO = ModuleInfo(
                 "resolutions or codecs) in a folder on this machine: a recording by its ID from "
                 "list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At "
                 f"most {DEFAULT_MAX_SECONDS} seconds per call: for a longer recording, give "
-                "start and end inside it. Only writes inside the allowed local folders, and "
-                "never replaces an existing file unless overwrite=true."
+                "start and end inside it, one call at a time. Only writes inside the allowed "
+                "local folders, and never replaces an existing file unless overwrite=true."
             ),
             permission_tier=PermissionTier.READ,
             annotations=_ANNO_LOCAL_WRITE,

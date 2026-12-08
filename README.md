@@ -527,7 +527,7 @@ Use `https: true` unless the NAS is on a network you trust: with plain HTTP, the
 
 ### Local paths
 
-`upload_file`, `download_file`, `upload_photos`, `download_photos`, `get_camera_image` and `create_download`'s torrent files only use local folders listed in `allowed_local_paths`, by default your Downloads folder:
+`upload_file`, `download_file`, `upload_photos`, `download_photos`, `get_camera_image`, `download_recording` and `create_download`'s torrent files only use local folders listed in `allowed_local_paths`, by default your Downloads folder:
 
 ```yaml
 allowed_local_paths:   # top level: for every module

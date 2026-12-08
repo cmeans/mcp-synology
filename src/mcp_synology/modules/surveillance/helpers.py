@@ -310,8 +310,10 @@ UNMASKED = frozenset({"get_camera_image", "download_recording"})
 
 def masked(handler: _Handler) -> _Handler:
     """A tool handler's reply goes through ``mask_reply``: every handler but
-    ``get_camera_image``, whose reply holds only a local path (``UNMASKED``; its file name
-    never holds a credential item, see ``image_name``). Guard: ``TestRound12``."""
+    ``get_camera_image`` and ``download_recording``, whose replies hold a local path that
+    masking would rewrite (``UNMASKED``; their file names never hold a credential item, see
+    ``local_name``, and the camera's name goes through ``camera_label``). Guard:
+    ``TestRound12``."""
 
     @functools.wraps(handler)
     async def wrapper(*args: Any, **kwargs: Any) -> str:

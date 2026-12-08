@@ -2777,9 +2777,9 @@ class TestInstructionComments:
 # +8 by #810: get_surveillance_info's description says "privilege profile".
 # +37 by #800: photo_share_link's description says a stop on an album that isn't shared
 # changes nothing.
-# +1,440 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
+# +1,460 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
 # it beside get_camera_image, and SURVEILLANCE STATION's "Camera images and recorded video".
-PAYLOAD_BUDGET_CHARS = 70_868
+PAYLOAD_BUDGET_CHARS = 70_888
 
 
 class TestPayloadBudget:
