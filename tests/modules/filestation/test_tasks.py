@@ -1399,6 +1399,9 @@ class TestFileTask:
             (httpx.Response(403, text="<html>Forbidden</html>"), "DSM answered HTTP 403", False),
             # A 414 comes from a proxy too: a status URL is short (#325).
             (httpx.Response(414, text="<html>Too long</html>"), "HTTP 414", False),
+            # A captive portal (511) or a permanent 5xx sends no stop (pre-QA r4 on #643).
+            (httpx.Response(511, text="<html>portal</html>"), "DSM answered HTTP 511", True),
+            (httpx.Response(501, text="<html>no</html>"), "DSM answered HTTP 501", True),
         ],
     )  # fmt: skip
     @respx.mock
@@ -1419,7 +1422,7 @@ class TestFileTask:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
             side_effect=_router({"status": reply, "stop": _ok({})}, calls)
         )
-        if action == "stop" and reply.status_code >= 500:
+        if action == "stop" and reply.status_code in (500, 502, 503, 504):
             # A 5xx sends the stop anyway (#643); a 4xx, 414 or page below sends nothing.
             await file_task(
                 mock_client, records=TaskRecords(), handle="delete:FileStation_D1", action="stop"
@@ -2999,7 +3002,7 @@ class TestFileTask:
         assert record is not None and record.stop is not None
         assert "sending the stop anyway" in caplog.text
 
-    @pytest.mark.parametrize("status", [500, 502, 503, 504])
+    @pytest.mark.parametrize("status", [500, 502, 503, 504])  # tasks._BUSY_STATUSES
     @respx.mock
     async def test_a_stop_after_an_unreadable_status_is_sent(
         self, mock_client: DsmClient, status: int
@@ -3097,18 +3100,31 @@ class TestFileTask:
             "another stop."
         ), text
 
+    @pytest.mark.parametrize("read", [500, 502, 503, 504])
+    @pytest.mark.parametrize(
+        "stop",
+        [
+            httpx.Response(500, text="<html>x</html>"),
+            httpx.Response(502, text="<html>x</html>"),
+            httpx.Response(503, text="<html>x</html>"),
+            httpx.Response(504, text="<html>x</html>"),
+            httpx.Response(200, text="<html>login</html>", headers={"content-type": "text/html"}),
+        ],
+        ids=["500", "502", "503", "504", "page"],
+    )
     @respx.mock
     async def test_a_proxys_5xx_on_both_status_and_stop_isnt_noted(
-        self, mock_client: DsmClient
+        self, mock_client: DsmClient, read: int, stop: httpx.Response
     ) -> None:
-        """Pre-QA r3: a proxy answering 503 to everything most likely kept the stop from DSM
-        too, so the stop isn't noted and a later status call doesn't hold off another one."""
+        """Pre-QA r3, r4: a proxy answering a 5xx (or a page) to the read and the stop most
+        likely kept the stop from DSM, so it isn't read as a slow stop (502, 504) or noted, and
+        a later status call doesn't hold off another one."""
         from mcp_synology.modules.filestation.tasks import file_task
 
-        page = httpx.Response(503, text="<html>maintenance</html>")
+        page = httpx.Response(read, text="<html>maintenance</html>")
         calls: list[tuple[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
-            side_effect=_router({"status": page, "stop": page}, calls)
+            side_effect=_router({"status": page, "stop": stop}, calls)
         )
         records = TaskRecords()
         handle = Handle("delete", "FileStation_D1")

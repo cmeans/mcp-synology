@@ -1327,6 +1327,11 @@ _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
 # After a stop whose effect isn't known, for a handle with no record to note it on: nothing
 # holds off another stop, so the reply doesn't promise a hold (pre-QA r1 on #643).
+# The statuses a proxy gives when DSM behind it is busy or down (#643): a status read answered
+# with one sends the stop anyway. Any other HTTP error (a 4xx, a 414, a 511 captive portal,
+# a 501 or 505) or a page that isn't DSM's would answer the stop the same way.
+_BUSY_STATUSES = (500, 502, 503, 504)
+
 _CHECK_BEFORE_ANOTHER = (
     "Call file_task with this handle to see whether it's still running before sending another stop."
 )
@@ -1512,17 +1517,18 @@ async def _file_task_reply(
                     read_timeout=wait_left() if deadline is not None else None,
                 )
                 if not isinstance(data, dict):
-                    if action == "stop" and unread_sends:
+                    if unread_sends:
                         # DSM itself answered, so a stop reaches it (#643).
                         raise _StatusUnreadError("got data from DSM that couldn't be read")
                     # Not "no such task", which sends a stop: it's a reply that can't be read.
                     raise DsmReplyError(f"{parsed.api} status: the reply's data isn't an object.")
             except (DsmHttpError, DsmReplyError, RequestTooLongError) as e:
                 stopping = action == "stop"
-                # Only a 5xx sends the stop anyway (#643): a proxy's 4xx, 414 or page (a login
-                # or captive portal) would answer the stop the same way, so nothing would reach
-                # DSM, and "Nothing was stopped." stays true (pre-QA r1, r2 on #643).
-                if stopping and unread_sends and isinstance(e, DsmHttpError) and e.status >= 500:
+                # Only a busy proxy's status sends the stop anyway (#643): a 4xx, 414, 511 or
+                # page (a login or captive portal) would answer the stop the same way, so
+                # nothing would reach DSM, and "Nothing was stopped." stays true (pre-QA r1, r2,
+                # r4 on #643).
+                if unread_sends and isinstance(e, DsmHttpError) and e.status in _BUSY_STATUSES:
                     # A fixed phrase, never the error's text.
                     raise _StatusUnreadError(f"got HTTP {e.status}", http_5xx=True) from e
                 _unreadable(
@@ -1544,7 +1550,7 @@ async def _file_task_reply(
                 continue
             except httpx.TransportError as e:
                 stopping = action == "stop"
-                if stopping and unread_sends:
+                if unread_sends:
                     how = "couldn't reach DSM" if never_sent(e) else "got no answer"
                     raise _StatusUnreadError(f"{how} ({describe_transport_error(e)})") from e
                 _unanswered(
@@ -1654,9 +1660,10 @@ async def _file_task_reply(
         """Send the stop. DSM's code when it says it has no such task (401, 599), the reply
         when DSM didn't answer within ``STOP_WAIT`` (the status decides it, #630), or None.
         ``before``: the running task's status read just before, when there was one.
-        ``after_5xx``: the status read before it got a 5xx, so an HTTP error on the stop too
-        most likely came from the same proxy, never reaching DSM: it isn't noted (pre-QA r3
-        on #643), so no later reply holds off another stop."""
+        ``after_5xx``: the status read before it got a busy proxy's 5xx, so an HTTP error or a
+        page on the stop too (502 and 504 included) most likely came from the same proxy, never
+        reaching DSM: it isn't read as a slow stop or noted (pre-QA r3, r4 on #643), so no later
+        reply holds off another stop."""
         sent = (time.time(), records.now())  # the note's time is when the stop went (#657)
         try:
             await client.request(
@@ -1669,8 +1676,10 @@ async def _file_task_reply(
         except httpx.ReadTimeout:
             return await unanswered_stop(before, sent)
         except DsmHttpError as e:
-            if e.status in (502, 504):
+            if e.status in (502, 504) and not after_5xx:
                 # A proxy giving up on the stop before DSM answered: the same slow stop (#630).
+                # After a status read the proxy answered with a 5xx, it's the same proxy, not
+                # a slow DSM (pre-QA r4 on #643).
                 return await unanswered_stop(before, sent)
             if not after_5xx:
                 note_unconfirmed(sent, before)
@@ -1680,7 +1689,7 @@ async def _file_task_reply(
         except (DsmReplyError, RequestTooLongError) as e:
             # A 414 is rejected before anything acts on it: nothing was stopped.
             reached = not isinstance(e, RequestTooLongError)
-            if reached:
+            if reached and not after_5xx:
                 note_unconfirmed(sent, before)
             _unreadable(
                 parsed,
@@ -1856,7 +1865,7 @@ async def _file_task_reply(
 
     try:
         # A stop whose read a proxy refuses (4xx) sends nothing: the stop would be refused too.
-        status = await status_or_none(" Nothing was stopped.", unread_sends=True)
+        status = await status_or_none(" Nothing was stopped.", unread_sends=action == "stop")
     except _StatusUnreadError as unread:
         return await stop_unread(unread.failed, http_5xx=unread.http_5xx)
 
