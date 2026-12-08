@@ -90,6 +90,8 @@ LOOKUP_PAGES = 4
 EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
+# For a DSM error after the start: the NAS did answer (pre-QA r5).
+_AGAIN = "Try again: a new call starts a new export."
 
 # The export's padding may hold a few non-zero bytes in its last 512 (spec, step 5).
 PADDING_TAIL = 512
@@ -103,6 +105,7 @@ class _Job:
     start: int
     end: int
     dlid: int | None = None
+    looked_up: bool = False  # found by recording_id: the lookup used some of the 45 s
 
     def __str__(self) -> str:
         where = f"camera {self.label} from {utc(self.start)} to {utc(self.end)}"
@@ -441,7 +444,7 @@ async def download_recording(
             suggestion="Try again; if it keeps happening, the NAS may be busy.",
         )
     assert t_start is not None and t_end is not None
-    job = _Job(camera_label(cam), t_start, t_end)
+    job = _Job(camera_label(cam), t_start, t_end, looked_up=recording_id is not None)
     stem = f"-{utc_stamp(t_start)}-{utc_stamp(t_end)}"
     dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4")
     _refuse_existing(dest, overwrite)
@@ -634,7 +637,13 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 f"this call had waited {PROGRESS_DEADLINE:.0f} s, the checks before the export "
                 f"included, and Surveillance Station was still preparing it ({last}% done)",
                 ErrorCode.TIMEOUT,
-                suggestion=f"Ask for a shorter stretch, e.g. {_range_text(job.start, half)}.",
+                suggestion=f"Ask for a shorter stretch, e.g. {_range_text(job.start, half)}."
+                + (
+                    " Or pass camera_id with start and end as list_recordings shows them, "
+                    "which skips the recording's lookup."
+                    if job.looked_up
+                    else ""
+                ),
             )
         data = await _progress(client, job)
         progress = data.get("progress")
@@ -685,9 +694,10 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
             ErrorCode.TIMEOUT,
         )
     except SynologyError as e:
-        if e.code == 105:  # as RangeExport's (QA r1 on #842)
+        if e.code == 105:  # as RangeExport's (QA r1 on #842), logged as any later failure
+            logger.warning("%s failed for %s: a progress read got DSM error 105", OP, job)
             await refuse_permission(client, OP)
-        _after_export(job, f"a progress read got {failure(e)}", e.error_code)
+        _after_export(job, f"a progress read got {failure(e)}", e.error_code, suggestion=_AGAIN)
     except httpx.TransportError as e:
         _after_export(
             job,
@@ -747,8 +757,15 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     finished=True,
                 )
             if isinstance(e, SynologyError):
+                if e.code == 105:  # as a progress read's (pre-QA r5)
+                    logger.warning("%s failed for %s: fetching the file got DSM error 105", OP, job)
+                    await refuse_permission(client, OP)
                 _after_export(
-                    job, f"fetching the file got {failure(e)}", e.error_code, finished=True
+                    job,
+                    f"fetching the file got {failure(e)}",
+                    e.error_code,
+                    suggestion=_AGAIN if e.code is not None else None,
+                    finished=True,
                 )
             _after_export(
                 job,

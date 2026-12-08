@@ -1270,18 +1270,22 @@ class TestQaRound1:
         assert "logging in again took longer than 0 s" in error["message"]
         assert "didn't answer a progress read" not in error["message"]
 
-    async def test_a_105_on_a_progress_read(self, tmp_path: Path) -> None:
-        """Finding 5: refused as RangeExport's 105 is."""
+    @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
+    async def test_a_105_after_the_start(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, method: str
+    ) -> None:
+        """Finding 5 (and pre-QA r5's fetch): refused as RangeExport's 105 is, and logged."""
 
         def setup(replay: Replay) -> None:
             export_ok()(replay)
-            replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(105))
+            replay.answer({"api": REC, "method": method}, err(105))
 
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
         assert error["code"] == "permission_denied"
         assert "privilege profile doesn't allow it" in error["message"]
+        assert any("export 7 on the NAS" in r.getMessage() for r in caplog.records)
 
     @pytest.mark.parametrize(
         "reply", [502, b"", httpx.Response(200, text="<html>x</html>", headers=HTML)]
@@ -1385,7 +1389,7 @@ class TestQaRound1:
     async def test_a_fifo_in_its_place_isnt_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Finding 9: a FIFO swapped in is refused, never opened for a blocking read."""
+        """Finding 9: a FIFO swapped in is refused (not a regular file) before it's read."""
 
         async def fetch(_: DsmClient, *args: Any, **__: Any) -> int:
             os.mkfifo(args[4])
@@ -1396,3 +1400,51 @@ class TestQaRound1:
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
         assert "the saved file changed before it was trimmed" in text
+
+    @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
+    async def test_a_dsm_error_after_the_start_suggests_trying_again(
+        self, tmp_path: Path, method: str
+    ) -> None:
+        """pre-QA r5: the NAS answered, so the advice isn't to wait for it."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": method}, err(117))
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["suggestion"] == "Try again: a new call starts a new export."
+
+    @pytest.mark.timeout(10)
+    async def test_the_deadline_after_a_lookup_suggests_camera_id(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pre-QA r5: with recording_id, the lookup used some of the 45 s."""
+        monkeypatch.setattr(export, "PROGRESS_DEADLINE", 0.2)
+        monkeypatch.setattr(export, "POLL_INTERVAL", 0.05)
+        error, _ = await run_error(
+            download_recording,
+            setup=lookup_then(export_ok(progress=[57])),
+            allowed_roots=[tmp_path],
+            recording_id=ROW_ID,
+        )
+        assert "which skips the recording's lookup" in error["suggestion"]
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(progress=[57]),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "lookup" not in error["suggestion"]
+
+
+def lookup_then(rest: Callable[[Replay], None]) -> Callable[[Replay], None]:
+    """Recording ROW_ID's captured lookup page, then ``rest``."""
+
+    def setup(replay: Replay) -> None:
+        listing = captured("admin", f'{REC}.List.v5:{{"limit": 5, "offset": 0}}')
+        replay.answer({"api": REC, "method": "List", "offset": "0"}, listing)
+        rest(replay)
+
+    return setup

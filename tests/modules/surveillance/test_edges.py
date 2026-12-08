@@ -1174,6 +1174,8 @@ class TestRound18:
             error, _ = await run_error(get_camera_image, camera_id=4, allowed_roots=[tmp_path])
         assert error["code"] == "already_exists"
         assert "appeared while saving" in error["message"]
+        # Never overwrite=true: it would replace another program's file (QA r1 on #842).
+        assert "overwrite=true" not in error["suggestion"]
 
 
 class TestRound19:

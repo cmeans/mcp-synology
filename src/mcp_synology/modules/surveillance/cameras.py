@@ -477,7 +477,10 @@ async def get_camera_image(
             f"{op} failed: a file with the image's name appeared while saving, written by "
             f"something else: {shown_local(dest)}",
             retryable=True,
-            suggestion="Call again with overwrite=true to replace it, or choose another folder.",
+            # Not overwrite=true: it would replace another program's file (QA r1 on #842).
+            suggestion=(
+                "Ask the user what that file is before replacing it, or choose another folder."
+            ),
         )
     except DsmReplyError as e:
         if _EMPTY_BODY not in str(e):
