@@ -1107,8 +1107,8 @@ class TestPhotoTaskDeadline:
     (abort, status, the folder's name), a finished task's status (status, folder, failed
     items), the list (one folder lookup a task) or a clear could pass an MCP client's 60 s
     limit. Each request is now cut off by the clock (connecting and a re-login included, pre-QA
-    r1), so the call ends by its deadline. Scaled down: a 1 s deadline, 0.3 s for a lookup and
-    0.5 s for the abort or clear."""
+    r1), so the call ends by its deadline. Scaled down by 45 (pre-QA r3: keep production's
+    ratio): a 1 s deadline and a 30/45 s cap for the abort and the clear's list and clear."""
 
     @pytest.fixture(autouse=True)
     def _small(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1116,7 +1116,7 @@ class TestPhotoTaskDeadline:
 
         monkeypatch.setattr(deadline, "CALL_DEADLINE", 1.0)
         monkeypatch.setattr(deadline, "MIN_READ", 0.05)
-        monkeypatch.setattr(tasks, "REQUEST_CAP", 0.5)
+        monkeypatch.setattr(tasks, "REQUEST_CAP", 30 / 45)
 
     @staticmethod
     def _install(fake: FakePhotos, delays: dict[str, float]) -> list[str]:
@@ -1269,10 +1269,10 @@ class TestPhotoTaskDeadline:
         assert out.startswith("photos:5 copy to /team (Shared Space): done"), out
 
     @respx.mock
-    async def test_a_nas_answering_within_the_cap_gets_the_whole_reply(self) -> None:
-        """Pre-QA r2: each request answered in about half the cap (22 s at full scale) used to
-        give the whole reply, well under 60 s; it still does: the label lookups get what's
-        left, not a shorter cap of their own."""
+    async def test_a_nas_answering_within_14_s_gets_the_whole_reply(self) -> None:
+        """Pre-QA r2 and r3: three requests answered in 12.6 s each (0.28 here) still give the
+        whole reply: the label lookups get what's left, not a shorter cap of their own. Past
+        about 14 s each, three requests pass 45 s and the last label is left out."""
         fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
         fake.on(FOLDER, "get", 2, _DEST)
         fake.on(INFO, "get_error_detail", 1, {"list": [{"id": 7, "reason": "exists"}]})
@@ -1283,7 +1283,7 @@ class TestPhotoTaskDeadline:
         assert out.endswith("  item 7: exists"), out
 
     @respx.mock
-    async def test_a_clear_answered_within_the_cap_counts_what_it_removed(self) -> None:
+    async def test_a_clear_answered_within_14_s_a_request_counts_what_it_removed(self) -> None:
         listed = captured("bg-list-user-task")
         fake = FakePhotos().on(INFO, "list_user_task", 1, listed, {"list": []})
         fake.on(INFO, "clear_completed_task", 1, {})
@@ -1337,11 +1337,11 @@ class TestPhotoTaskDeadline:
         [
             (
                 "list_user_task",
-                "the list request (ReadTimeout: no answer within 0 s). Nothing was removed.",
+                "the list request (ReadTimeout: no answer within 1 s). Nothing was removed.",
             ),
             (
                 "clear_completed_task",
-                "the clear request (ReadTimeout: no answer within 0 s). The finished tasks may "
+                "the clear request (ReadTimeout: no answer within 1 s). The finished tasks may "
                 "or may not have been removed.",
             ),
         ],
@@ -1356,3 +1356,12 @@ class TestPhotoTaskDeadline:
         assert elapsed < 1.3, elapsed
         assert f"Photo task failed: DSM didn't answer {note}" in out, out
         assert ("clear_completed_task" in sent) is (stalled == "clear_completed_task")
+
+
+def test_the_request_cap_is_the_old_default_timeout() -> None:
+    """Pre-QA r3: a NAS that answered the abort or a clear request within the default
+    connection.timeout (30 s) before #638 still gets that answer; the cap stays under the
+    call's deadline."""
+    from mcp_synology.core import deadline
+
+    assert tasks.REQUEST_CAP == 30.0 < deadline.CALL_DEADLINE
