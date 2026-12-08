@@ -1326,6 +1326,15 @@ def _generic_final(handle: Handle, status: dict[str, Any]) -> str:
 _NOT_STOPPED = "That task had already finished, so nothing was stopped."
 
 
+class _StatusUnreadError(Exception):
+    """A stop's first status read got no answer, or one that couldn't be read (#643): the stop
+    is sent anyway. ``failed`` says how the read failed, to end "the status check before it"."""
+
+    def __init__(self, failed: str) -> None:
+        super().__init__(failed)
+        self.failed = failed
+
+
 def _unanswered(
     handle: Handle, exc: httpx.TransportError, *, operation: str, request: str, note: str
 ) -> NoReturn:
@@ -1388,9 +1397,10 @@ async def file_task(
     progress or final result (``status``), or stop it (``stop``). The handle is
     validated before any DSM call; its prefix picks the API. ``stop`` without a handle
     is ``invalid_parameter`` (it never lists or stops anything). ``stop`` reads the status
-    first and stops only a task that is still running, or one DSM keeps answering 599 for,
-    which can't be confirmed: CopyMove ``stop`` answers success for any taskid, so its answer
-    alone can't say whether anything was stopped.
+    first and stops only a task that is still running, one DSM keeps answering 599 for, or one
+    whose status read gets no answer or an unreadable one (#643), the last two unconfirmed:
+    CopyMove ``stop`` answers success for any taskid, so its answer alone can't say whether
+    anything was stopped.
     """
     if action == "stop" and (handle is None or not handle.strip()):
         error_response(
@@ -1471,11 +1481,15 @@ async def _file_task_reply(
             f"them.){earlier_skip()}"
         )
 
-    async def status_or_none(stop_note: str = " Nothing was stopped.") -> dict[str, Any] | None:
+    async def status_or_none(
+        stop_note: str = " Nothing was stopped.", *, unread_sends: bool = False
+    ) -> dict[str, Any] | None:
         """The task's status, or None when DSM keeps saying it doesn't have it (599). One 599 isn't
         a verdict (#521): a stop dropped on it would leave a running delete going. Once a final
         result is remembered it is: DSM forgets a task after one read, and the result can't change.
-        """
+        ``unread_sends``: a stop's first read raises ``_StatusUnreadError`` when it gets no answer
+        or one that can't be read, so the stop is sent anyway (#643): a busy NAS that doesn't
+        answer is when a user most wants to cancel, and a task ID is unique."""
         reads = 1 if record is not None and record.final_status is not None else _LOST_TASK_READS
         started = time.monotonic()
         for read in range(reads):
@@ -1492,6 +1506,10 @@ async def _file_task_reply(
                     raise DsmReplyError(f"{parsed.api} status: the reply's data isn't an object.")
             except (DsmHttpError, DsmReplyError, RequestTooLongError) as e:
                 stopping = action == "stop"
+                if stopping and unread_sends:
+                    raise _StatusUnreadError(
+                        f"got an answer that couldn't be read ({str(e).rstrip('.')})"
+                    ) from e
                 _unreadable(
                     parsed,
                     e,
@@ -1511,6 +1529,9 @@ async def _file_task_reply(
                 continue
             except httpx.TransportError as e:
                 stopping = action == "stop"
+                if stopping and unread_sends:
+                    how = "couldn't reach DSM" if never_sent(e) else "got no answer"
+                    raise _StatusUnreadError(f"{how} ({describe_transport_error(e)})") from e
                 _unanswered(
                     parsed,
                     e,
@@ -1680,6 +1701,7 @@ async def _file_task_reply(
         stays under an MCP client's 60 s limit."""
         now: dict[str, Any] | None = None
         unknown = ""  # why the status couldn't be read, when it couldn't
+        cut_short = False  # DSM said no such task, with no time left to read again (#643)
         started = time.monotonic()
         for read in range(_LOST_TASK_READS):
             if time_left() < 1:
@@ -1706,18 +1728,25 @@ async def _file_task_reply(
                     logger.debug("Status after an unanswered stop of %s: %s", parsed, e)
                     unknown = f"a status check got DSM error {e.code}"
                     break
-                # The deadline ending counts like the reread bound: no time for another read.
-                if (
-                    read + 1 >= _LOST_TASK_READS
-                    or time.monotonic() - started >= _LOST_TASK_BOUND
-                    or time_left() < _LOST_TASK_WAIT + 1
-                ):
+                if read + 1 >= _LOST_TASK_READS or time.monotonic() - started >= _LOST_TASK_BOUND:
+                    break
+                if time_left() < _LOST_TASK_WAIT + 1:
+                    # No time to read again, so this 599 isn't a verdict (#521, #643).
+                    cut_short = True
                     break
                 await asyncio.sleep(_LOST_TASK_WAIT)
             except httpx.TransportError as e:
                 logger.debug("Status after an unanswered stop of %s: %s", parsed, e)
                 unknown = "DSM didn't answer a status check either"
                 break
+        if now is None and cut_short and before is not None:
+            note_unconfirmed(sent, before)
+            return (
+                f"A stop was sent for the {parsed.kind} of {what}, but DSM was slow to answer it; "
+                "a status check then got DSM's answer that it has no such task, which can pass, "
+                "and there was no time to check again, so whether it stopped isn't known. "
+                f"{no_resend_before(sent[0])}{earlier_skip()}"
+            )
         if now is None and not unknown:
             # DSM keeps saying it has no such task.
             if before is None:
@@ -1773,7 +1802,29 @@ async def _file_task_reply(
             f"DSM's File Station.{earlier_skip()}"
         )
 
-    status = await status_or_none()
+    async def stop_unread(failed: str) -> str:
+        """#643: the stop's first status read failed (``failed``); a stop is sent anyway, and
+        the reply says whether it stopped isn't known."""
+        if record is not None and record.final_status is not None:
+            final = await final_in_time(record.final_status)
+            return ended_first() + final
+        logger.warning("Status read before stopping %s %s; sending the stop anyway", parsed, failed)
+        sent_at = time.time()
+        refused = await send_stop(before=None)
+        if isinstance(refused, str):
+            return refused
+        if refused is not None:
+            return await after_refusal(refused)
+        return (
+            f"A stop was sent for the {parsed.kind} of {what}, but the status check before it "
+            f"{failed}, so whether it stopped (or had already ended) isn't known. "
+            f"{no_resend_before(sent_at)}{earlier_skip()}"
+        )
+
+    try:
+        status = await status_or_none(unread_sends=True)
+    except _StatusUnreadError as unread:
+        return await stop_unread(unread.failed)
 
     if action == "stop":
         # Read the status first: CopyMove stop answers success for any taskid, finished,
