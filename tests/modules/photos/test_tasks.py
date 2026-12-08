@@ -1606,6 +1606,47 @@ class TestPhotoTaskDeadline:
 
     @respx.mock
     @pytest.mark.parametrize(
+        ("login_error", "clears"),
+        [
+            (httpx.ReadTimeout("login read timed out"), True),
+            (httpx.WriteTimeout("login write timed out"), True),
+            (httpx.ConnectTimeout("login connect timed out"), False),
+            (httpx.ConnectError("refused"), False),
+        ],
+        ids=["read-timeout", "write-timeout", "connect-timeout", "connect-error"],
+    )
+    async def test_a_first_list_whose_relogin_times_out_on_its_own_still_clears(
+        self, login_error: Exception, clears: bool
+    ) -> None:
+        """QA r1 on #853: with a connection.timeout under COUNT_WAIT the login's own timeout
+        fires before the clock does; a login that was slow still clears uncounted, as one the
+        clock cuts off does, and only one that couldn't connect fails the clear."""
+        fake = FakePhotos().error(INFO, "list_user_task", 1, 119)
+        fake.on(INFO, "clear_completed_task", 1, {})
+        sent = self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise login_error
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            if clears:
+                out = await photo_task(client, action="clear")
+                assert out.startswith(
+                    "Removed the finished tasks from the list.\n  DSM was too slow"
+                ), out
+                assert "clear_completed_task" in sent, sent
+                return
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        message = _error(exc)["message"]
+        assert "logging in again failed" in message, message
+        assert message.endswith("Nothing was removed."), message
+        assert "clear_completed_task" not in sent, sent
+
+    @respx.mock
+    @pytest.mark.parametrize(
         ("action", "write", "note"),
         [
             ("stop", "abort_task", "The stop may or may not have taken effect."),

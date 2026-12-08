@@ -711,7 +711,16 @@ async def _clear(ph: Photos, call: CallDeadline) -> str:
             _clear_failed(e, "list", " Nothing was removed.")
         before = None
     except _NO_ANSWER as e:
-        _clear_failed(e, "list", " Nothing was removed.")
+        # A re-login whose own timeout fired before the clock (a connection.timeout under
+        # COUNT_WAIT) is just as slow: clear without a count (QA r1 on #853).
+        cause = e.__cause__
+        if not (
+            during_relogin(e)
+            and isinstance(cause, httpx.TimeoutException)
+            and not _never_sent(cause)
+        ):
+            _clear_failed(e, "list", " Nothing was removed.")
+        before = None
     try:
         await call.cut(
             ph.call(
