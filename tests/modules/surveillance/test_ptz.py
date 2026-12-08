@@ -470,9 +470,12 @@ class TestTimeLimits:
             return await real(client, short, method, params)
 
         monkeypatch.setattr(helpers, "raw_call", slow)
+        began = anyio.current_time()
         error, replay = await run_error(move_camera, camera_id=3, action="home")
+        # Cut off at the deadline, not after the slow check answered (mutation check).
+        assert anyio.current_time() - began < 2
         assert error["code"] == "timeout" and error["retryable"] is True
-        assert error["message"].endswith("Nothing was moved.")
+        assert "checking camera 3 took over 0 s. Nothing was moved." in error["message"]
         assert replay.calls("PTZ", "Home") == []
 
 
