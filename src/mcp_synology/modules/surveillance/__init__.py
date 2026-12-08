@@ -356,7 +356,7 @@ def register(ctx: "RegisterContext") -> None:
         @_tool("download_recording")
         async def tool_download_recording(
             recording_id: Annotated[
-                CameraId | None,
+                WholeId | None,
                 Field(
                     description=(
                         "A recording's ID, as list_recordings shows it. Give this or "

@@ -34,6 +34,7 @@ from mcp_synology.modules.surveillance.helpers import (
     as_dict,
     call,
     camera_label,
+    cameras_or_refuse,
     check_camera_id,
     dicts,
     duration,
@@ -142,13 +143,21 @@ def _after_export(cause: str, code: ErrorCode, *, suggestion: str | None = None)
     )
 
 
+def _lost_code(e: BaseException) -> ErrorCode:
+    """The code for a request that got no usable answer: ``timeout`` for a time-out."""
+    return ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE
+
+
 def _range_text(start: int, end: int) -> str:
     return f"start={utc(start)}, end={utc(end)}"
 
 
-def _check_stretch(start: int, end: int, limit: int, fits: tuple[int, int]) -> None:
+def _check_stretch(
+    start: int, end: int, limit: int, fits: tuple[int, int], *, param: str = "end"
+) -> None:
     """The range checks (spec, step 2): ``end`` after ``start``, and no longer than the
-    limit, with ``fits`` the range the refusal suggests."""
+    limit, with ``fits`` the range the refusal suggests; ``param`` is the argument a
+    too-long refusal names (one the caller gave: live run, 2026-12-08)."""
     if end <= start:
         # DSM answers 401 for a reversed range (verified).
         _refuse("end must be after start.", param="end")
@@ -156,7 +165,7 @@ def _check_stretch(start: int, end: int, limit: int, fits: tuple[int, int]) -> N
         _refuse(
             f"the stretch is {duration(end - start)}, longer than the {duration(limit)} "
             f"({limit} s) one call may save.",
-            param="end",
+            param=param,
             suggestion=f"Ask for {_range_text(*fits)}, or another stretch of at most {limit} s.",
         )
 
@@ -229,9 +238,14 @@ def _recording_stretch(
             )
     s = r_start if start is None else start
     e = r_end if end is None else end
+    if e <= s and end is None:  # end filled in from the recording
+        _refuse(f"start must be before the recording's end ({utc(r_end)}).", param="start")
+    if e <= s and start is None:
+        _refuse(f"end must be after the recording's start ({utc(r_start)}).", param="end")
     # Used only when e - s > limit, so either stretch lies inside the recording.
     fits = (e - limit, e) if start is None and end is not None else (s, s + limit)
-    _check_stretch(s, e, limit, fits)
+    given = "end" if end is not None else "start" if start is not None else "recording_id"
+    _check_stretch(s, e, limit, fits, param=given)
     return s, e
 
 
@@ -313,8 +327,8 @@ async def download_recording(
             )
         assert t_start is not None and t_end is not None
         _check_stretch(t_start, t_end, max_seconds, (t_start, t_start + max_seconds))
-    else:
-        check_camera_id(OP, "recording_id", recording_id)
+    elif isinstance(recording_id, bool) or not isinstance(recording_id, int):
+        _refuse("recording_id must be a recording ID (a whole number) from list_recordings.")
     local_dir = local_folder(OP, dest_folder, allowed_roots)
     for short in ("Camera", "Recording"):
         require_installed(client, OP, api_name(short))
@@ -324,12 +338,11 @@ async def download_recording(
         if recording_id is not None:
             row = await _find_recording(client, recording_id)
             t_start, t_end = _recording_stretch(row, t_start, t_end, max_seconds)
-            cam_id = check_camera_id(OP, "recording_id", _camera_of(row))
+            cam_id = _camera_of(row)
+            cam = await _recording_camera(client, recording_id, cam_id)
         else:
             cam_id = camera_id  # type: ignore[assignment]
-        (cam,) = await resolve_cameras(
-            client, OP, "camera_id" if camera_id is not None else "recording_id", [cam_id]
-        )
+            (cam,) = await resolve_cameras(client, OP, "camera_id", [cam_id])
     if prep.cancelled_caught or anyio.current_time() - began >= PREPARE_DEADLINE:
         error_response(
             ErrorCode.TIMEOUT,
@@ -347,7 +360,13 @@ async def download_recording(
     ext = await _wait_for_export(client, dlid, began, t_start, t_end)
     if ext == "zip":
         dest = dest.with_name(local_name(cam.get("newName"), cam_id, f"{stem}.zip"))
-        _refuse_existing(dest, overwrite)
+        if not overwrite and os.path.lexists(dest):
+            _after_export(
+                f"Surveillance Station sent a .zip (the stretch mixes resolutions or codecs), "
+                f"and a file with its name is already there: {shown_local(dest)}",
+                ErrorCode.ALREADY_EXISTS,
+                suggestion="Pass overwrite=true to replace it, or choose another folder.",
+            )
     replaced = os.path.lexists(dest)
     written = await _fetch(client, dlid, dest, overwrite)
 
@@ -362,7 +381,11 @@ async def download_recording(
             # Off the event loop: a body of many tiny boxes takes a while (pre-QA r2).
             end_at = await anyio.to_thread.run_sync(mp4_end, dest)
             if end_at is not None and end_at < written:
-                os.truncate(dest, end_at)
+                fd = os.open(dest, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+                try:
+                    os.ftruncate(fd, end_at)
+                finally:
+                    os.close(fd)
                 written = end_at
         except OSError as e:
             logger.warning("Couldn't trim the saved export %s: %s", dest, e)
@@ -387,6 +410,23 @@ async def download_recording(
             f"that stretch), as\n{shown_local_beside(dest, ' (')} ({format_size(written)})." + note,
             DOWNLOADED_CONTENTS_ARE_DATA,
         ]
+    )
+
+
+async def _recording_camera(client: DsmClient, recording_id: int, cam_id: int) -> dict[str, Any]:
+    """The recording's camera from Camera List; one it no longer lists is named as the
+    recording's (pre-QA r3: a camera error under recording_id read as an ID to retry)."""
+    for cam in await cameras_or_refuse(client, OP):
+        if str(cam.get("id")) == str(cam_id):
+            return cam
+    error_response(
+        ErrorCode.NOT_FOUND,
+        f"{OP} failed: recording {recording_id} belongs to camera {cam_id}, which Surveillance "
+        "Station no longer lists.",
+        retryable=False,
+        param="recording_id",
+        value=recording_id,
+        suggestion="Use a recording of a camera list_cameras shows.",
     )
 
 
@@ -432,9 +472,8 @@ async def _start_export(
         if not isinstance(cause, (SynologyError, httpx.TransportError)):
             raise cause from None  # anything else stays as it was raised
         why = failure(cause) if isinstance(cause, SynologyError) else type(cause).__name__
-        timed_out = isinstance(cause, httpx.TimeoutException)
         error_response(
-            ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
+            _lost_code(cause),
             f"{OP} failed: the session had expired, and logging in again failed ({why}); "
             "the export wasn't started.",
             retryable=True,
@@ -477,7 +516,7 @@ async def _start_export(
             raise  # never sent: the server reports it (retryable)
         _after_export(
             f"no answer to the request to start the export ({type(e).__name__}); {may_have}",
-            ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
+            _lost_code(e),
         )
     dlid = as_dict(data).get("dlid")
     if type(dlid) is not int:
@@ -510,7 +549,7 @@ async def _wait_for_export(
                 "Surveillance Station's progress answer has no progress this tool can read",
                 ErrorCode.UNAVAILABLE,
             )
-        if progress == -1:
+        if progress < 0:
             _after_export(
                 "Surveillance Station reports the export failed on the NAS",
                 ErrorCode.UNAVAILABLE,
@@ -535,7 +574,7 @@ async def _progress(client: DsmClient, dlid: int) -> dict[str, Any]:
     except httpx.TransportError as e:
         _after_export(
             f"a progress read got no answer ({type(e).__name__})",
-            ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
+            _lost_code(e),
         )
 
 
@@ -568,7 +607,7 @@ async def _fetch(client: DsmClient, dlid: int, dest: Path, overwrite: bool) -> i
     except httpx.TransportError as e:
         _after_export(
             f"fetching the file got no answer ({type(e).__name__})",
-            ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
+            _lost_code(e),
         )
     except OSError as e:
         full = e.errno == errno.ENOSPC

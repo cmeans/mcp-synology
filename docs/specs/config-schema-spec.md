@@ -304,7 +304,7 @@ Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`,
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
 | `allowed_local_paths` | `list[str]` | No | the user's Downloads folder (unless the top-level `allowed_local_paths` is set) | Local folders `get_camera_image` and `download_recording` may write to, added to the top-level list when that's set (#257, #238, #812). Same entry rules and checks as File Station's. |
-| `max_recording_seconds` | `int` | No | `300` | The longest stretch of recorded video `download_recording` saves in one call, in seconds (1–900, #812). Its description names the configured value. A longer stretch is refused before anything is sent, with one that fits suggested. |
+| `max_recording_seconds` | `int` | No | `300` | The longest stretch of recorded video `download_recording` saves in one call, in seconds (1–900, #812). Its description names the configured value. A longer stretch is refused before the export is started, with one that fits suggested. |
 
 ### `logging` Object
 

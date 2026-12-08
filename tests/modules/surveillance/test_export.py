@@ -743,7 +743,7 @@ class TestPreQaRound1:
         def fail(*_: object) -> None:
             raise PermissionError(13, "denied")
 
-        monkeypatch.setattr(export.os, "truncate", fail)
+        monkeypatch.setattr(export.os, "ftruncate", fail)
         text, _ = await run(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
@@ -950,6 +950,116 @@ class TestPreQaRound2:
         )
         assert error["code"] == "not_found"
         assert len(replay.calls("Recording", "List")) == 1
+
+
+class TestPreQaRound3:
+    async def test_a_check_that_never_answers_is_cut_off(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The 30 s deadline cuts off a check still unanswered (not only one past it)."""
+        monkeypatch.setattr(export, "PREPARE_DEADLINE", 0.3)
+        real = export.call
+
+        async def slow(client: DsmClient, op: str, short: str, method: str, *a: Any) -> Any:
+            if (short, method) == ("Recording", "List"):
+                await anyio.sleep(5)
+            return await real(client, op, short, method, *a)
+
+        monkeypatch.setattr(export, "call", slow)
+        error, replay = await run_error(
+            download_recording,
+            setup=recordings(row(20)),
+            recording_id=20,
+            allowed_roots=[tmp_path],
+        )
+        assert error["code"] == "timeout" and error["retryable"] is True
+        assert "nothing was started" in error["message"]
+        assert replay.calls("Recording", "RangeExport") == []
+
+    async def test_a_recordings_camera_no_longer_listed(self, tmp_path: Path) -> None:
+        error, replay = await run_error(
+            download_recording,
+            setup=recordings({**row(20, stop=ROW_START + 60), "cameraId": 99}),
+            recording_id=20,
+            allowed_roots=[tmp_path],
+        )
+        assert error["code"] == "not_found"
+        assert error["message"] == (
+            "Download recording failed: recording 20 belongs to camera 99, which "
+            "Surveillance Station no longer lists."
+        )
+        assert (error["param"], error["value"]) == ("recording_id", 20)
+        assert "valid" not in error
+        assert replay.calls("Recording", "RangeExport") == []
+
+    async def test_a_recording_id_that_isnt_a_number(self, tmp_path: Path) -> None:
+        error, replay = await run_error(
+            download_recording, recording_id="5", allowed_roots=[tmp_path]
+        )
+        assert "recording_id must be a recording ID (a whole number)" in error["message"]
+        assert replay.seen == []
+
+    @pytest.mark.parametrize(
+        ("given", "param", "words"),
+        [
+            ({"start": "stop"}, "start", "start must be before the recording's end"),
+            ({"end": "start"}, "end", "end must be after the recording's start"),
+        ],
+    )
+    async def test_a_time_at_the_recordings_other_end(
+        self, tmp_path: Path, given: dict[str, str], param: str, words: str
+    ) -> None:
+        at = {"start": ROW_START, "stop": ROW_START + 60}
+        error, _ = await run_error(
+            download_recording,
+            setup=recordings(row(20, stop=ROW_START + 60)),
+            recording_id=20,
+            allowed_roots=[tmp_path],
+            **{k: export.utc(at[v]) for k, v in given.items()},
+        )
+        assert error["param"] == param and words in error["message"]
+
+    @pytest.mark.parametrize(
+        ("given", "param"),
+        [({}, "recording_id"), ({"start": 0}, "start"), ({"end": 1800}, "end")],
+    )
+    async def test_too_long_names_what_was_given(
+        self, tmp_path: Path, given: dict[str, int], param: str
+    ) -> None:
+        """Live run, 2026-12-08: a recording ID alone was refused under end."""
+        error, _ = await run_error(
+            download_recording,
+            setup=recordings(row(20)),
+            recording_id=20,
+            allowed_roots=[tmp_path],
+            **{k: export.utc(ROW_START + v) for k, v in given.items()},
+        )
+        assert error["param"] == param and "longer than" in error["message"]
+
+    async def test_any_negative_progress_failed(self, tmp_path: Path) -> None:
+        error, replay = await run_error(
+            download_recording,
+            setup=export_ok(progress=[-2]),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "the export failed on the NAS" in error["message"]
+        assert len(replay.calls("Recording", "GetRangeExportProgress")) == 1
+
+    async def test_the_trim_never_follows_a_link(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The file is truncated through a descriptor opened without following links."""
+        flags: list[int] = []
+        real_open = os.open
+
+        def spy(path: Any, flag: int, *a: Any) -> int:
+            flags.append(flag)
+            return real_open(path, flag, *a)
+
+        monkeypatch.setattr(export.os, "open", spy)
+        await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
+        assert flags and all(f & os.O_NOFOLLOW for f in flags)
 
 
 class TestCallTrace:

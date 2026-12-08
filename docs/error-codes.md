@@ -632,10 +632,13 @@ Common causes:
   stalled item on its own row and stop the call.) Surveillance Station's
   `get_camera_image` is answered the same way, each wait bounded at 30 s, which
   isn't a setting; nothing is saved. `download_recording` reports its own: once
-  Surveillance Station may have started preparing the export, any failure (no answer,
-  an HTTP error, a DSM error, the export still not ready 45 s into the call) is
-  `timeout`, `unavailable` or the DSM error's code, never retryable, and says nothing
-  was saved; before that, a check that ran out of time is a retryable `timeout`.
+  Surveillance Station may have started preparing the export, any failure is never
+  retryable. No answer, an HTTP error, a DSM error or the export still not ready 45 s
+  into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
+  answer whose name is already taken (`already_exists`); each says nothing was saved.
+  Saving the file can also fail on this machine (`already_exists`, `disk_full`,
+  `filesystem_error`). Before the export, a check that ran out of time is a retryable
+  `timeout`.
 - A path's start in a `delete_files`, `copy_files`, `move_files` or
   `restore_from_recycle_bin` call got no answer: the message says what was done, that
   this one may have started, what DSM skipped and what wasn't started, so check

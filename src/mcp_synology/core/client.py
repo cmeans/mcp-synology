@@ -246,7 +246,9 @@ class CallTrace:
     refused isn't sent again until it ends. A caller that cuts a request off reads it to tell a
     request that was never carried out (cut off during the re-login) from one DSM may have
     carried out (cut off after it was sent): Surveillance Station's ``download_recording``
-    (spec, "Shared rules for both tools' time limits")."""
+    (spec, "Shared rules for both tools' time limits"). It stays true when the re-login is
+    cut off or raises, so a caller can tell a failed login from the request's own failure;
+    it's reset only once the re-login returns, before the request is sent again."""
 
     def __init__(self) -> None:
         self.relogin = False
@@ -829,7 +831,7 @@ class DsmClient:
                 trace.relogin = True
             await self._re_authenticate(code, api, sent_sid)
             if trace is not None:
-                # Left true when the caller cut the re-login off (CallTrace).
+                # Left true when the re-login is cut off or raises (CallTrace).
                 trace.relogin = False
             return await self.request(
                 api,
