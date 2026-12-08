@@ -731,6 +731,8 @@ Still running at `task_timeout`: `Still copying on the NAS (2 of 9 processed). H
 
 **Design notes:** an unknown ID: `get_status` returns an empty list, `abort_task` 117; both are `not_found`. Tasks are per user and cover both spaces.
 
+**Time limits (#638):** the call ends within 45 s of its start (`core/deadline.py` `CallDeadline`, `CALL_DEADLINE`), under claude.ai's 60 s: each request used to wait the client's default 30 s, so a stop (abort, status, the folder's name) or a finished task's status (status, folder, failed items) could take 90 s, and the list 30 s more for each task. A stop's `abort_task` and status read and a clear's three requests wait at most 15 s each (`REQUEST_WAIT`; connect too); a status or list read keeps the client's timeout. The lookups that only label the reply wait at most what's left (15 s at most) and aren't sent with under 1 s left: the target folder then shows as `folder <id>` (as when its lookup gets no answer, after which the list looks up no more), and a finished task's failed items as `(the failed items weren't read: DSM was too slow; photo_task with photos:<id> lists them)`. A re-login inside a request takes its own time, so the bound is on the requests' reads, as in `file_task`'s stop.
+
 ---
 
 ### 12. `tag_photos`

@@ -145,6 +145,8 @@ then reads the task's status: still running, unreadable, or finished
 (with its full result when there's time, or what the status says and a note when there isn't).
 Or the status check before the stop got no answer, a 500, 502, 503 or 504, or data that
 couldn't be read: the stop was sent anyway, and DSM's answer to it can't say whether it worked.
+A status check of a finished task says "DSM was too slow to check the details" for the same
+reason: its status read and the checks of the result's details share 45 s.
 
 **What to do:** wait a minute, then call `file_task` with the handle: it says whether the task is
 gone, still running, or finished, with its full result. Don't send the stop again before then: until DSM confirms it, the status reply says when the stop was sent, the progress then, and the time after which another stop can be sent, and the list of running tasks marks it. For a handle the server has no record of (a task from before a server restart, say), nothing is noted when no status read showed its task: the reply then says to check the task's status before sending another stop. If the progress moves after that, or the task is still running 5 minutes later, the reply says the stop doesn't look like it took effect and offers it again. The note lives in the running server, so a restart (restarting the client restarts it) forgets it.
@@ -305,6 +307,16 @@ cleared, another DSM user started it, or the handle is mistyped.
 
 **What to do:** check the result directly: `list_photos` on the destination folder, or the
 source for a move or delete.
+
+### `photo_task` shows `folder <id>` or says "the failed items weren't read"
+
+**Why:** the NAS was slow to answer. `photo_task` finishes within 45 s so an MCP client gets its
+reply before it stops waiting (#638). The folder's name and a finished task's failed items only
+label the reply, so they're read only while time is left. A folder whose name lookup got no
+answer shows as `folder <id>` too.
+
+**What to do:** call `photo_task` with the handle again once the NAS is less busy: it reads them
+again.
 
 ### A new upload shows `— (indexing)` or `0×0`, and search can't find it
 
