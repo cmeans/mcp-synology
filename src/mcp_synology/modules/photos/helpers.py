@@ -35,6 +35,7 @@ from mcp_synology.core.errors import (
     DsmTimeoutError,
     DsmUnavailableError,
     ErrorCode,
+    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import error_response
@@ -62,6 +63,8 @@ def relogin_cause(e: BaseException) -> str:
         return describe_transport_error(cause)
     if isinstance(cause, DsmHttpError):
         return f"HTTP {cause.status}"
+    if isinstance(cause, RequestTooLongError):  # no DSM code (pre-QA r13: "DSM error None")
+        return "HTTP 414"
     if isinstance(cause, DsmReplyError):
         return "an answer that isn't DSM's"
     if isinstance(cause, SynologyError):

@@ -17,6 +17,7 @@ from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
     DsmReplyError,
+    RequestTooLongError,
     SynologyError,
     error_from_code,
 )
@@ -1461,6 +1462,54 @@ class TestPhotoTaskDeadline:
         assert error["retryable"] is getattr(failure, "retryable", None), error
 
     @respx.mock
+    @pytest.mark.parametrize(
+        ("failure", "why", "retryable"),
+        [
+            # Pre-QA r13: a 414 has no DSM code ("DSM error None"), and its own advice (make
+            # the request smaller) doesn't fit a login.
+            (
+                RequestTooLongError("SYNO.API.Auth/login: DSM rejected it with HTTP 414.", 414),
+                "(HTTP 414)",
+                False,
+            ),
+            (
+                DsmReplyError("SYNO.API.Auth/login: not DSM's reply."),
+                "(an answer that isn't DSM's)",
+                True,
+            ),
+            # One period: DSM's text loses its own before the closing parenthesis.
+            (
+                error_from_code(407, "SYNO.API.Auth"),
+                "(DSM error 407: This computer's IP address is blocked)",
+                False,
+            ),
+        ],
+        ids=["proxy-414", "page", "dsm-407"],
+    )
+    async def test_a_failed_relogin_is_worded_exactly(
+        self, failure: SynologyError, why: str, retryable: bool
+    ) -> None:
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.error(INFO, "clear_completed_task", 1, 119)
+        self._install(fake, {})
+        client = make_client()
+
+        async def failing_login() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_login)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        error = _error(exc)
+        assert error["message"] == (
+            "Photo task failed: the session had expired when the clear request was sent, and "
+            f"logging in again failed {why}. Nothing was removed."
+        ), error
+        assert error["retryable"] is retryable, error
+        assert "smaller" not in error["suggestion"], error
+
+    @respx.mock
     async def test_a_failed_items_read_whose_relogin_fails_says_so(self) -> None:
         """Pre-QA r10: a 407 from the login read as "DSM didn't answer, ConnectError"."""
         fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
@@ -1478,7 +1527,10 @@ class TestPhotoTaskDeadline:
             "(couldn't read the failed items: the session had expired and logging in again "
             "failed (DSM error 407: "
         ) in out, out
-        assert "photo_task with photos:5 lists them)" in out, out
+        # Pre-QA r13: calling again meets the same blocked login, so the line gives the
+        # login's own advice (Auto Block), not the pointer to call again.
+        assert "photo_task with photos:5 lists them" not in out, out
+        assert "Auto Block" in out and not out.rstrip().endswith(".)"), out
 
     @respx.mock
     async def test_a_login_dsm_refuses_stays_its_own_error(self) -> None:

@@ -223,10 +223,13 @@ async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) ->
         return [f"  (couldn't read the failed items: {e})"]
     except httpx.TransportError as e:
         if during_relogin(e):
-            # Pre-QA r10: the login's own failure, not "didn't answer".
+            # Pre-QA r10: the login's own failure, not "didn't answer". Pre-QA r13: the
+            # pointer to call again only when that can help; else the login's own advice.
+            failure = _relogin_failure(e)
+            then = _lists_them(task_id) if failure.busy else failure.advice()
             return [
                 "  (couldn't read the failed items: the session had expired and logging in "
-                f"again failed ({_relogin_failure(e).why}); {_lists_them(task_id)})"
+                f"again failed ({failure.why}); {then.rstrip('.')})"
             ]
         return [
             "  (couldn't read the failed items: DSM didn't answer, "
@@ -516,6 +519,13 @@ def _never_sent(exc: Exception) -> bool:
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
 
 
+# A 414 for a short, fixed request (the clear, a login): a proxy's limit, not the request's.
+_SHORT_REQUEST_414 = (
+    "Something in front of the NAS (a reverse proxy) refused this short request: "
+    "check its URL length limit."
+)
+
+
 class _Relogin(NamedTuple):
     """Why logging in again failed, as file_task's ``_relogin_failed`` words it (#847)."""
 
@@ -546,6 +556,9 @@ def _relogin_failure(exc: Exception) -> _Relogin:
         return _Relogin(why, cause.retryable, cause.suggestion, cause.status >= 500)
     if isinstance(cause, DsmReplyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
+    if isinstance(cause, RequestTooLongError):
+        # Its own advice (make the request smaller) doesn't fit a login (pre-QA r13).
+        return _Relogin(why, False, _SHORT_REQUEST_414, False)
     if isinstance(cause, SynologyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
     return _Relogin(why, True, None, True)
@@ -653,10 +666,7 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
         suggestion = getattr(e, "suggestion", None)
         if isinstance(e, RequestTooLongError):
             note = " Nothing was removed."
-            suggestion = (
-                "Something in front of the NAS (a reverse proxy) refused this short request: "
-                "check its URL length limit."
-            )
+            suggestion = _SHORT_REQUEST_414
         error_response(
             ErrorCode.UNAVAILABLE,
             f"Photo task failed: the {request} request got no usable answer "
