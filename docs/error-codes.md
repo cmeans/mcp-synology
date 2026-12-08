@@ -274,6 +274,10 @@ Common causes:
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
   Surveillance Station's 414 (some events don't exist) or 418 (the object doesn't exist).
+  `download_recording` also gives it for a recording ID `list_recordings` doesn't show
+  (it may have been deleted), a recording whose camera Surveillance Station no longer
+  lists, and a stretch of a known camera with nothing recorded (Surveillance Station's
+  550: `list_recordings` shows what's recorded).
 
 Fix:
 
@@ -441,7 +445,10 @@ Common causes:
 - Surveillance Station tools: a time it can't read (ISO 8601 for recordings and
   snapshots, before 1970 or after 9999 refused; the NAS's clock, no zone, for logs),
   start after end, a camera ID that isn't a whole number, or Surveillance Station's
-  401 (it rejected a parameter).
+  401 (it rejected a parameter). `download_recording` also refuses a stretch longer
+  than `max_recording_seconds` (the suggestion gives one that fits), a start or end
+  outside the recording given by ID, and an ID older than the newest 2,000 recordings,
+  which is as far back as it looks (pass `camera_id` with `start` and `end` instead).
 
 Fix:
 
@@ -635,7 +642,11 @@ Common causes:
   Surveillance Station may have started preparing the export, any failure is never
   retryable. No answer, an HTTP error, a DSM error or the export still not ready 45 s
   into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
-  answer whose name is already taken (`already_exists`); each says nothing was saved.
+  answer whose name is already taken (`already_exists`); each says nothing was saved,
+  naming the camera, the stretch and the export's ID on the NAS. Surveillance Station
+  reporting the export failed (a progress below 0) is `unavailable`: try again, and if
+  it fails again the recording may be damaged. A session that expired after the start,
+  with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable
   `timeout`.
@@ -730,14 +741,17 @@ status in the message, along with the DSM API and method (for example
 never included, since it carries the password or session ID. A 5xx on any
 other call is `retryable=true`, and a 4xx is `retryable=false`. As with
 `timeout`, a `create_download` that fails this way may still have been applied,
-so it is marked `retryable=false`; check `list_downloads` before retrying.
+so it is marked `retryable=false`; check `list_downloads` before retrying. So is
+any failure of `download_recording` once Surveillance Station may have started
+preparing the export (under [`timeout`](#timeout)).
 
 The not-a-DSM-reply case (#282): the answer wasn't a JSON object, typically a
 reverse proxy's or captive portal's login page in front of the NAS. The message
 names the API and method and the Content-Type (for example
 `SYNO.FileStation.List/list_share: the answer wasn't a DSM reply (Content-Type
 text/html).`), never the page itself. It's `retryable=true`, except for a
-`create_download`, which may still have been applied. Check what's in front of
+`create_download`, which may still have been applied, and a `download_recording`
+once the export may have started. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and

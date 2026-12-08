@@ -534,7 +534,8 @@ class TestMoreErrors:
         error, _ = await run_error(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "already_exists" and "overwrite=true" in error["suggestion"]
+        assert error["code"] == "already_exists" and "Ask the user" in error["suggestion"]
+        assert "overwrite=true" not in error["suggestion"]
 
     async def test_a_row_with_the_camera_as_digits(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
@@ -578,6 +579,7 @@ class TestTimeLimits:
         )
         assert error["code"] == "timeout" and error["retryable"] is False
         assert "(57% done)" in error["message"]
+        assert "the checks before the export included" in error["message"]
         assert "start=2026-12-01 22:00:00 UTC, end=2026-12-01 22:00:30 UTC" in (error["suggestion"])
 
     async def test_checks_past_the_deadline_start_nothing(
@@ -689,7 +691,10 @@ class TestMp4End:
     def _end(self, tmp_path: Path, data: bytes) -> int | None:
         path = tmp_path / "x.mp4"
         path.write_bytes(data)
-        return mp4_end(path)
+        with path.open("rb") as f:
+            return mp4_end(f, len(data))
+
+    HEAD = box(b"ftyp", b"isom") + box(b"moov", b"")
 
     def test_stops_at_the_padding(self, tmp_path: Path) -> None:
         assert self._end(tmp_path, padded(mp4())) == len(mp4())
@@ -708,32 +713,61 @@ class TestMp4End:
         data = box(b"ftyp", b"isom") + large + box(b"moov", b"")
         assert self._end(tmp_path, data + b"\x00" * 64) == len(data)
 
-    def test_a_box_past_the_end_stops_the_walk(self, tmp_path: Path) -> None:
-        head = box(b"ftyp", b"isom") + box(b"moov", b"")
-        data = head + (1000).to_bytes(4, "big") + b"mdat" + b"\x01" * 10
-        assert self._end(tmp_path, data) == len(head)
+    def test_a_box_past_the_end_isnt_trimmed(self, tmp_path: Path) -> None:
+        """QA r1 on #842: moov first (faststart), then an mdat claiming more than the body
+        holds: cutting there would drop the video, so nothing is trimmed."""
+        data = self.HEAD + (1000).to_bytes(4, "big") + b"mdat" + b"\x01" * 10
+        assert self._end(tmp_path, data) is None
+        # Padded far enough, the box fits: the cut comes after all it claims.
+        assert self._end(tmp_path, padded(data)) == len(self.HEAD) + 1000
 
-    def test_a_type_that_isnt_printable_stops_the_walk(self, tmp_path: Path) -> None:
-        head = box(b"ftyp", b"isom") + box(b"moov", b"")
-        assert self._end(tmp_path, head + box(b"\x07\x07\x07\x07", b"x")) == len(head)
+    def test_a_type_that_isnt_printable_or_zero_isnt_trimmed(self, tmp_path: Path) -> None:
+        assert self._end(tmp_path, self.HEAD + box(b"\x07\x07\x07\x07", b"x")) is None
+
+    def test_data_after_eight_zero_bytes_isnt_trimmed(self, tmp_path: Path) -> None:
+        """QA r1 on #842: zeros where the next header would be, then data before the body's
+        last 512 bytes: not the padding."""
+        data = self.HEAD + b"\x00" * 8 + b"\x01" * 1000
+        assert self._end(tmp_path, data) is None
+
+    def test_bytes_in_the_last_512_are_the_paddings(self, tmp_path: Path) -> None:
+        """Spec, step 5: the padding's last 512 bytes may hold non-zero values."""
+        data = self.HEAD + b"\x00" * 2000
+        data = data[:-500] + b"\x05" * 400 + b"\x00" * 100
+        assert self._end(tmp_path, data) == len(self.HEAD)
+
+    def test_a_short_zero_tail(self, tmp_path: Path) -> None:
+        assert self._end(tmp_path, self.HEAD + b"\x00" * 5) == len(self.HEAD)
+
+    def test_a_short_tail_that_isnt_zero(self, tmp_path: Path) -> None:
+        assert self._end(tmp_path, self.HEAD + b"\x00\x01\x00") is None
 
     def test_a_largesize_cut_short(self, tmp_path: Path) -> None:
-        head = box(b"ftyp", b"isom") + box(b"moov", b"")
-        data = head + (1).to_bytes(4, "big") + b"mdat" + b"\x00\x00"
-        assert self._end(tmp_path, data) == len(head)
+        data = self.HEAD + (1).to_bytes(4, "big") + b"mdat" + b"\x00\x00"
+        assert self._end(tmp_path, data) is None
 
     def test_a_size_0_box_runs_to_the_end(self, tmp_path: Path) -> None:
         """pre-QA r1: an mdat of size 0 after moov holds the video; nothing is trimmed."""
-        data = box(b"ftyp", b"isom") + box(b"moov", b"") + b"\x00" * 4 + b"mdat" + b"\x01" * 500
+        data = self.HEAD + b"\x00" * 4 + b"mdat" + b"\x01" * 500
         assert self._end(tmp_path, data) == len(data)
 
     def test_a_size_0_moov_runs_to_the_end(self, tmp_path: Path) -> None:
         data = box(b"ftyp", b"isom") + b"\x00" * 4 + b"moov" + b"\x01" * 50
         assert self._end(tmp_path, data) == len(data)
 
+    def test_a_size_0_box_before_moov(self, tmp_path: Path) -> None:
+        data = box(b"ftyp", b"isom") + b"\x00" * 4 + b"mdat" + b"\x01" * 50
+        assert self._end(tmp_path, data) is None
+
     def test_a_size_below_its_header(self, tmp_path: Path) -> None:
-        head = box(b"ftyp", b"isom") + box(b"moov", b"")
-        assert self._end(tmp_path, head + (4).to_bytes(4, "big") + b"free") == len(head)
+        assert self._end(tmp_path, self.HEAD + (4).to_bytes(4, "big") + b"free") is None
+
+    def test_a_long_zero_run_is_read_in_pieces(self, tmp_path: Path) -> None:
+        data = self.HEAD + b"\x00" * (3 << 20)
+        assert self._end(tmp_path, data) == len(self.HEAD)
+        late = bytearray(data)
+        late[len(self.HEAD) + (2 << 20) + 5] = 1
+        assert self._end(tmp_path, bytes(late)) is None
 
 
 class TestPreQaRound1:
@@ -1104,3 +1138,250 @@ class TestSetting:
         )
         desc = server._tool_manager._tools["download_recording"].description
         assert "At most 120 seconds per call" in desc and "300" not in desc
+
+
+def _relogin_call(login: Callable[[], Any]) -> Callable[..., Any]:
+    async def call(client: DsmClient, **kwargs: Any) -> str:
+        client.set_re_auth_callback(login)
+        return await download_recording(client, **kwargs)
+
+    return call
+
+
+def _expired(method: str) -> Callable[[Replay], None]:
+    """The export as ``export_ok`` runs it, with ``method`` answering 119 (expired)."""
+
+    def setup(replay: Replay) -> None:
+        export_ok()(replay)
+        replay.answer({"api": REC, "method": method}, err(119))
+
+    return setup
+
+
+class TestQaRound1:
+    """QA r1 on #842."""
+
+    async def test_a_cut_into_the_video_is_never_made(self, tmp_path: Path) -> None:
+        """Finding 1: moov first, then an mdat claiming more than the body holds."""
+        body = box(b"ftyp", b"isom") + box(b"moov", b"") + (999).to_bytes(4, "big") + b"mdat"
+        body += b"\x01" * 50
+        text, _ = await run(
+            download_recording, setup=export_ok(body), allowed_roots=[tmp_path], **by_camera()
+        )
+        (saved,) = tmp_path.iterdir()
+        assert saved.read_bytes() == body
+        assert "can trim safely" in text and "a box running past the end" in text
+        assert f"({format_size(len(body))})" in text
+
+    async def test_a_failure_names_the_export_and_is_logged(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Finding 3; finding 5's suggestion for a failure the NAS reported."""
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(progress=[-1]),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        named = (
+            "Nothing was saved of camera 4 (Camera 2) from 2026-12-01 22:00:00 UTC to "
+            "2026-12-01 22:01:00 UTC (export 7 on the NAS)."
+        )
+        assert named in error["message"]
+        assert "may be damaged" in error["suggestion"]
+        assert "once the NAS answers" not in error["suggestion"]
+        (record,) = [r for r in caplog.records if r.name == export.logger.name]
+        assert record.levelname == "WARNING" and "(export 7 on the NAS)" in record.getMessage()
+
+    @pytest.mark.parametrize(
+        ("login_error", "code", "why"),
+        [
+            (httpx.ReadTimeout("slow"), "timeout", "ReadTimeout"),
+            (DsmHttpError("bad gateway", status=502), "unavailable", "HTTP 502"),
+            (AuthenticationError("bad password", code=400), None, "DSM error 400"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("method", "during"),
+        [
+            ("GetRangeExportProgress", "during a progress read"),
+            ("OnRangeExportDone", "while fetching the file"),
+        ],
+    )
+    async def test_a_failed_relogin_after_the_start(
+        self,
+        tmp_path: Path,
+        login_error: Exception,
+        code: str | None,
+        why: str,
+        method: str,
+        during: str,
+    ) -> None:
+        """Finding 4: reported as the login's failure, never retryable."""
+
+        async def failing_login() -> None:
+            raise login_error
+
+        error, replay = await run_error(
+            _relogin_call(failing_login),
+            setup=_expired(method),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert (
+            f"the session expired {during}, and logging in again failed ({why})" in error["message"]
+        )
+        assert error["retryable"] is False
+        if code is not None:
+            assert error["code"] == code
+        assert len(replay.calls("Recording", method)) == 1
+        assert list(tmp_path.iterdir()) == []
+
+    async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
+        async def broken_login() -> None:
+            raise RuntimeError("bug")
+
+        with pytest.raises(RuntimeError, match="bug"):
+            await run(
+                _relogin_call(broken_login),
+                setup=_expired("GetRangeExportProgress"),
+                allowed_roots=[tmp_path],
+                **by_camera(),
+            )
+
+    async def test_a_progress_read_cut_off_during_a_relogin(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+
+        async def slow_login() -> None:
+            await anyio.sleep(5)
+
+        error, _ = await run_error(
+            _relogin_call(slow_login),
+            setup=_expired("GetRangeExportProgress"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert error["code"] == "timeout" and error["retryable"] is False
+        assert "logging in again took longer than 0 s" in error["message"]
+        assert "didn't answer a progress read" not in error["message"]
+
+    async def test_a_105_on_a_progress_read(self, tmp_path: Path) -> None:
+        """Finding 5: refused as RangeExport's 105 is."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(105))
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["code"] == "permission_denied"
+
+    @pytest.mark.parametrize("reply", [502, b""])
+    async def test_a_fetch_failure_says_nothing_about_clearing(
+        self, tmp_path: Path, reply: Any
+    ) -> None:
+        """Finding 5: the export finished, so its clearing isn't claimed; the client's advice
+        for a reply that isn't DSM's is kept."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "OnRangeExportDone"}, reply)
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert "Nothing was saved of camera 4" in error["message"]
+        assert "clears" not in error["message"]
+
+    async def test_disk_full_keeps_the_clients_sizes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Finding 8."""
+        msg = "Insufficient local disk space: file is 9.0 MiB but only 1.0 MiB free."
+
+        async def full(*_: object, **__: object) -> int:
+            raise OSError(errno.ENOSPC, msg)
+
+        monkeypatch.setattr(DsmClient, "download_binary", full)
+        error, _ = await run_error(
+            download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["code"] == "disk_full" and msg in error["message"]
+
+    @pytest.mark.parametrize("ext", ["ZIP", ".zip", ".ZIP"])
+    async def test_file_ext_spelled_another_way(self, tmp_path: Path, ext: str) -> None:
+        """Finding 16."""
+        await run(
+            download_recording,
+            setup=export_ok(b"PK\x03\x04zip", ext=ext),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        (saved,) = tmp_path.iterdir()
+        assert saved.suffix == ".zip"
+
+    @pytest.mark.parametrize("how", ["linked", "resized"])
+    async def test_a_changed_file_isnt_trimmed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+    ) -> None:
+        """Finding 9: the trim works on the file the fetch wrote, or not at all."""
+        body = padded(mp4())
+        other = tmp_path / "elsewhere"
+        other.mkdir()
+
+        async def fetch(_: DsmClient, *args: Any, **__: Any) -> int:
+            dest = args[4]
+            dest.write_bytes(body)
+            if how == "linked":
+                os.link(dest, other / "link.mp4")
+                return len(body)
+            return len(body) + 1
+
+        monkeypatch.setattr(DsmClient, "download_binary", fetch)
+        text, _ = await run(
+            download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
+        )
+        assert "the saved file changed before it was trimmed" in text
+        saved = next(p for p in tmp_path.iterdir() if p.is_file())
+        assert saved.read_bytes() == body
+
+    async def test_a_fetch_failing_after_a_good_relogin_is_the_fetchs(self, tmp_path: Path) -> None:
+        """The re-login worked (CallTrace reset), so the resent fetch's 502 is its own."""
+        answers: list[Any] = [err(119), 502]
+
+        def fetch(_: dict[str, str]) -> Any:
+            return answers.pop(0)
+
+        async def fast_login() -> None:
+            return None
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "OnRangeExportDone"}, fetch)
+
+        error, replay = await run_error(
+            _relogin_call(fast_login), setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert "fetching the file got HTTP 502" in error["message"]
+        assert "logging in again" not in error["message"]
+        assert len(replay.calls("Recording", "OnRangeExportDone")) == 2
+
+    @pytest.mark.timeout(10)
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
+    async def test_a_fifo_in_its_place_isnt_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Finding 9: a FIFO swapped in is refused, never opened for a blocking read."""
+
+        async def fetch(_: DsmClient, *args: Any, **__: Any) -> int:
+            os.mkfifo(args[4])
+            return 0
+
+        monkeypatch.setattr(DsmClient, "download_binary", fetch)
+        text, _ = await run(
+            download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
+        )
+        assert "the saved file changed before it was trimmed" in text

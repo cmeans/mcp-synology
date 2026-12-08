@@ -10,7 +10,9 @@ from __future__ import annotations
 import errno
 import logging
 import os
-from typing import TYPE_CHECKING, Any, NoReturn
+import stat
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn
 
 import anyio
 import anyio.to_thread
@@ -84,6 +86,23 @@ EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
 
+# The export's padding may hold a few non-zero bytes in its last 512 (spec, step 5).
+PADDING_TAIL = 512
+
+
+@dataclass
+class _Job:
+    """The export a failure names, in its reply and its log line (QA r1 on #842)."""
+
+    label: str
+    start: int
+    end: int
+    dlid: int | None = None
+
+    def __str__(self) -> str:
+        where = f"camera {self.label} from {utc(self.start)} to {utc(self.end)}"
+        return where + ("" if self.dlid is None else f" (export {self.dlid} on the NAS)")
+
 
 class _CutOffError(Exception):
     """A request cut off by its time limit; ``sent`` unless the cut came during a
@@ -99,23 +118,15 @@ class _LoginFailedError(Exception):
     request itself, and it wasn't sent again (pre-QA r2). The login's error is the cause."""
 
 
-async def _bounded(
-    client: DsmClient,
-    short: str,
-    method: str,
-    params: dict[str, Any],
-    *,
-    login_failures: bool = False,
-) -> Any:
-    """One request cut off at ``REQUEST_CUTOFF``, its re-login included (``_CutOffError``).
-    With ``login_failures``, an error raised while logging in again is a
-    ``_LoginFailedError``."""
+async def _bounded(client: DsmClient, short: str, method: str, params: dict[str, Any]) -> Any:
+    """One request cut off at ``REQUEST_CUTOFF``, its re-login included (``_CutOffError``);
+    an error raised while logging in again is a ``_LoginFailedError``."""
     with trace_calls() as trace:
         try:
             with anyio.move_on_after(REQUEST_CUTOFF) as scope:
                 return await raw_call(client, short, method, params)
         except Exception as e:
-            if login_failures and trace.relogin:
+            if trace.relogin:
                 raise _LoginFailedError from e
             raise
         if scope.cancelled_caught:
@@ -133,13 +144,42 @@ def _refuse(message: str, *, param: str | None = None, suggestion: str | None = 
     )
 
 
-def _after_export(cause: str, code: ErrorCode, *, suggestion: str | None = None) -> NoReturn:
-    """A failure once an export may have started: never retryable (spec, step 3)."""
+def _after_export(
+    job: _Job,
+    cause: str,
+    code: ErrorCode,
+    *,
+    suggestion: str | None = None,
+    finished: bool = False,
+) -> NoReturn:
+    """A failure once an export may have started: never retryable (spec, step 3), logged at
+    WARNING. ``finished``: the export reached 100, and whether Surveillance Station clears a
+    finished export isn't captured, so the reply doesn't say it does."""
+    logger.warning("%s failed for %s: %s", OP, job, cause)
+    clears = "" if finished else f" {_CLEARS}"
     error_response(
         code,
-        f"{OP} failed: {cause}. Nothing was saved. {_CLEARS}",
+        f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
         retryable=False,
         suggestion=suggestion or "Try again once the NAS answers: a new call starts a new export.",
+    )
+
+
+def _why(e: BaseException) -> str:
+    return failure(e) if isinstance(e, SynologyError) else type(e).__name__
+
+
+def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: bool) -> NoReturn:
+    """The session expired ``during`` a request after the start, and logging in again
+    failed: reported as the login's failure, not the request's (QA r1 on #842)."""
+    if not isinstance(cause, (SynologyError, httpx.TransportError)):
+        raise cause from None  # anything else stays as it was raised
+    _after_export(
+        job,
+        f"the session expired {during}, and logging in again failed ({_why(cause)})",
+        cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
+        suggestion="Try again: a new call logs in and starts a new export.",
+        finished=finished,
     )
 
 
@@ -249,44 +289,88 @@ def _recording_stretch(
     return s, e
 
 
-def mp4_end(path: Path) -> int | None:
-    """Where the MP4 at ``path`` ends, from its top-level boxes (spec, step 5); None when it
-    doesn't start with ``ftyp`` or has no ``moov`` before the walk stops.
+def _printable(kind: bytes) -> bool:
+    return all(0x20 <= b <= 0x7E for b in kind)
 
-    The walk stops at a header whose type isn't four printable ASCII characters, or whose
-    size is below its header's length or past the file's end: the export's zero padding
-    (type and size all zeros) stops it at once. A size of 0 with a printable type is a box
-    running to the end of the file (ISO/IEC 14496-12), so nothing after it is padding."""
-    size = path.stat().st_size
+
+def _is_padding(f: BinaryIO, pos: int, size: int) -> bool:
+    """The export's padding from ``pos``: its first 8 bytes zero (where a box's header would
+    be), and every byte zero up to the body's last ``PADDING_TAIL`` (spec, step 5)."""
+    f.seek(pos)
+    head = f.read(8)
+    if head.count(0) != len(head):
+        return False
+    left = max(0, size - PADDING_TAIL - pos)
+    f.seek(pos)
+    while left > 0:
+        chunk = f.read(min(1 << 20, left))
+        if not chunk or chunk.count(0) != len(chunk):
+            return False
+        left -= len(chunk)
+    return True
+
+
+def mp4_end(f: BinaryIO, size: int) -> int | None:
+    """Where the MP4 in ``f`` (``size`` bytes) ends, from its top-level boxes (spec, step 5):
+    the start of the export's padding, or ``size`` when there's none. None when it can't be
+    trimmed safely: no ``ftyp`` first, no ``moov``, a box with a printable type that runs past
+    the end or is shorter than its header, or something after the last box that isn't the
+    padding (QA r1 on #842: a cut there would drop video). A size of 0 with a printable type
+    is a box running to the end of the file (ISO/IEC 14496-12)."""
     pos = 0
     first = True
     moov = False
-    with path.open("rb") as f:
-        while pos + 8 <= size:
-            f.seek(pos)
-            head = f.read(16)
-            length = int.from_bytes(head[:4], "big")
-            kind = head[4:8]
-            header = 8
-            if length == 1:  # a 64-bit largesize follows the type
-                if len(head) < 16:
-                    break
-                length = int.from_bytes(head[8:16], "big")
-                header = 16
-            if not all(0x20 <= b <= 0x7E for b in kind):
-                break
-            if first and kind != b"ftyp":
+    while pos + 8 <= size:
+        f.seek(pos)
+        head = f.read(16)
+        kind = head[4:8]
+        if not _printable(kind):
+            break  # the padding's header is all zeros; anything else isn't padding (below)
+        if first and kind != b"ftyp":
+            return None
+        first = False
+        length = int.from_bytes(head[:4], "big")
+        header = 8
+        if length == 1:  # a 64-bit largesize follows the type
+            if len(head) < 16:
                 return None
-            first = False
-            if length == 0:  # runs to the end of the file
-                moov = moov or kind == b"moov"
-                pos = size
-                break
-            if length < header or pos + length > size:
-                break
-            moov = moov or kind == b"moov"
-            pos += length
-    return pos if moov else None
+            length = int.from_bytes(head[8:16], "big")
+            header = 16
+        moov = moov or kind == b"moov"
+        if length == 0:  # runs to the end of the file
+            return size if moov else None
+        if length < header or pos + length > size:
+            return None
+        pos += length
+    if not moov:
+        return None
+    if pos >= size:
+        return size
+    return pos if _is_padding(f, pos, size) else None
+
+
+class _ChangedError(OSError):
+    """The saved file isn't the one the fetch wrote (a link, another type or size)."""
+
+
+def _trim(dest: Path, written: int) -> int | None:
+    """Walk and truncate the saved file through one descriptor, opened without following a
+    link or blocking, and only when it's still the regular file the fetch wrote (QA r1 on
+    #842: reopening by path could truncate a file swapped in). Returns the new length, or
+    None when ``mp4_end`` says it can't be trimmed (nothing is changed)."""
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(dest, flags | getattr(os, "O_BINARY", 0))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size != written:
+            raise _ChangedError(errno.ESTALE, "the saved file changed before it was trimmed")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            end_at = mp4_end(f, written)
+        if end_at is not None and end_at < written:
+            os.ftruncate(fd, end_at)
+        return end_at
+    finally:
+        os.close(fd)
 
 
 async def download_recording(
@@ -352,23 +436,26 @@ async def download_recording(
             suggestion="Try again; if it keeps happening, the NAS may be busy.",
         )
     assert t_start is not None and t_end is not None
+    job = _Job(camera_label(cam), t_start, t_end)
     stem = f"-{utc_stamp(t_start)}-{utc_stamp(t_end)}"
     dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4")
     _refuse_existing(dest, overwrite)
 
-    dlid = await _start_export(client, cam, cam_id, t_start, t_end)
-    ext = await _wait_for_export(client, dlid, began, t_start, t_end)
+    job.dlid = await _start_export(client, job, cam_id)
+    ext = await _wait_for_export(client, job, began)
     if ext == "zip":
         dest = dest.with_name(local_name(cam.get("newName"), cam_id, f"{stem}.zip"))
         if not overwrite and os.path.lexists(dest):
             _after_export(
+                job,
                 f"Surveillance Station sent a .zip (the stretch mixes resolutions or codecs), "
                 f"and a file with its name is already there: {shown_local(dest)}",
                 ErrorCode.ALREADY_EXISTS,
                 suggestion="Pass overwrite=true to replace it, or choose another folder.",
+                finished=True,
             )
     replaced = os.path.lexists(dest)
-    written = await _fetch(client, dlid, dest, overwrite)
+    written = await _fetch(client, job, dest, overwrite)
 
     note = ""
     if ext == "zip":
@@ -379,30 +466,28 @@ async def download_recording(
     else:
         try:
             # Off the event loop: a body of many tiny boxes takes a while (pre-QA r2).
-            end_at = await anyio.to_thread.run_sync(mp4_end, dest)
-            if end_at is not None and end_at < written:
-                fd = os.open(dest, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
-                try:
-                    os.ftruncate(fd, end_at)
-                finally:
-                    os.close(fd)
-                written = end_at
+            end_at = await anyio.to_thread.run_sync(_trim, dest, written)
         except OSError as e:
             logger.warning("Couldn't trim the saved export %s: %s", dest, e)
+            why = e.strerror if isinstance(e, _ChangedError) else type(e).__name__
             note = (
                 "\nSaved as Surveillance Station sent it: trimming its padding failed on this "
-                f"machine ({type(e).__name__}), so it may end in padding."
+                f"machine ({why}), so it may end in padding."
             )
         else:
             if end_at is None:
                 note = (
                     "\nSaved as Surveillance Station sent it: it didn't read as an MP4 this "
-                    "tool can trim (no ftyp box first, or no moov box), so it may end in "
-                    "padding."
+                    "tool can trim safely (no ftyp box first, no moov box, a box running past "
+                    "the end, or something other than padding after the last box), so it may "
+                    "end in padding."
                 )
+            else:
+                written = end_at
     if replaced:
         note += "\nIt replaced the file that was there."
-    logger.debug("Saved recording export %s to %s", dlid, dest)
+    # DEBUG, as get_camera_image's: INFO is for lifecycle events (CLAUDE.md, Logging).
+    logger.debug("Saved %s to %s", job, dest)
     return "\n".join(
         [
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
@@ -456,14 +541,13 @@ def _refuse_existing(dest: Path, overwrite: bool) -> None:
     )
 
 
-async def _start_export(
-    client: DsmClient, cam: dict[str, Any], cam_id: int, t_start: int, t_end: int
-) -> int:
+async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
     """``RangeExport``, and its ``dlid`` (spec, step 3)."""
+    t_start, t_end = job.start, job.end
     params = {"camId": cam_id, "fromTime": t_start, "toTime": t_end, "fileName": EXPORT_NAME}
     may_have = "it may have started an export"
     try:
-        data = await _bounded(client, "Recording", "RangeExport", params, login_failures=True)
+        data = await _bounded(client, "Recording", "RangeExport", params)
     except _LoginFailedError as e:
         cause = e.__cause__
         assert cause is not None  # always raised from the login's error
@@ -489,6 +573,7 @@ async def _start_export(
                 suggestion="Try again.",
             )
         _after_export(
+            job,
             f"Surveillance Station didn't answer the request to start the export within "
             f"{REQUEST_CUTOFF:.0f} s; {may_have}",
             ErrorCode.TIMEOUT,
@@ -498,7 +583,7 @@ async def _start_export(
             # On a known camera (checked first), 550 is an empty range (verified).
             error_response(
                 ErrorCode.NOT_FOUND,
-                f"{OP} failed: camera {camera_label(cam)} has no recording from {utc(t_start)} "
+                f"{OP} failed: camera {job.label} has no recording from {utc(t_start)} "
                 f"to {utc(t_end)}.",
                 retryable=False,
                 suggestion=f"list_recordings (camera_ids=[{cam_id}]) shows what's recorded.",
@@ -508,6 +593,7 @@ async def _start_export(
         if e.code is not None:
             synology_error_response(OP, e)
         _after_export(
+            job,
             f"{failure(e)} answered the request to start the export; {may_have}",
             ErrorCode.UNAVAILABLE,
         )
@@ -515,12 +601,14 @@ async def _start_export(
         if isinstance(e, NOT_SENT):
             raise  # never sent: the server reports it (retryable)
         _after_export(
+            job,
             f"no answer to the request to start the export ({type(e).__name__}); {may_have}",
             _lost_code(e),
         )
     dlid = as_dict(data).get("dlid")
     if type(dlid) is not int:
         _after_export(
+            job,
             f"Surveillance Station's answer to the request to start the export has no export "
             f"ID this tool can read; {may_have}",
             ErrorCode.UNAVAILABLE,
@@ -528,98 +616,151 @@ async def _start_export(
     return dlid
 
 
-async def _wait_for_export(
-    client: DsmClient, dlid: int, began: float, t_start: int, t_end: int
-) -> str:
+async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
     """Progress reads until 100; the file's extension (spec, steps 3 and 6)."""
     last = 0
     while True:
         if anyio.current_time() - began > PROGRESS_DEADLINE:
-            half = t_start + max(1, (t_end - t_start) // 2)
+            half = job.start + max(1, (job.end - job.start) // 2)
+            # The 45 s count from the call's start, the checks before the export included
+            # (QA r1 on #842).
             _after_export(
-                f"Surveillance Station was still preparing the export after "
-                f"{PROGRESS_DEADLINE:.0f} s ({last}% done), so this call stopped waiting",
+                job,
+                f"this call had waited {PROGRESS_DEADLINE:.0f} s, the checks before the export "
+                f"included, and Surveillance Station was still preparing it ({last}% done)",
                 ErrorCode.TIMEOUT,
-                suggestion=f"Ask for a shorter stretch, e.g. {_range_text(t_start, half)}.",
+                suggestion=f"Ask for a shorter stretch, e.g. {_range_text(job.start, half)}.",
             )
-        data = await _progress(client, dlid)
+        data = await _progress(client, job)
         progress = data.get("progress")
         if type(progress) is not int:
             _after_export(
+                job,
                 "Surveillance Station's progress answer has no progress this tool can read",
                 ErrorCode.UNAVAILABLE,
             )
         if progress < 0:
             _after_export(
+                job,
                 "Surveillance Station reports the export failed on the NAS",
                 ErrorCode.UNAVAILABLE,
+                suggestion=(
+                    "Try again: a new call starts a new export. If it fails again, the "
+                    "recording may be damaged; list_recordings and Surveillance Station show it."
+                ),
             )
         if progress >= 100:
-            return "zip" if data.get("fileExt") == "zip" else "mp4"
+            # Not captured (open item 11): `.zip` or `ZIP` would mean the same.
+            ext = data.get("fileExt")
+            return "zip" if isinstance(ext, str) and ext.lower().lstrip(".") == "zip" else "mp4"
         last = progress
         await anyio.sleep(POLL_INTERVAL)
 
 
-async def _progress(client: DsmClient, dlid: int) -> dict[str, Any]:
-    params = {"dlid": dlid}
+async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
+    params = {"dlid": job.dlid}
+    during = "during a progress read"
     try:
         return as_dict(await _bounded(client, "Recording", "GetRangeExportProgress", params))
-    except _CutOffError:
+    except _LoginFailedError as e:
+        assert e.__cause__ is not None  # always raised from the login's error
+        _relogin_failed(job, during, e.__cause__, finished=False)
+    except _CutOffError as e:
+        if not e.sent:
+            _after_export(
+                job,
+                f"the session expired {during}, and logging in again took longer than "
+                f"{REQUEST_CUTOFF:.0f} s",
+                ErrorCode.TIMEOUT,
+                suggestion="Try again: a new call logs in and starts a new export.",
+            )
         _after_export(
+            job,
             f"Surveillance Station didn't answer a progress read within {REQUEST_CUTOFF:.0f} s",
             ErrorCode.TIMEOUT,
         )
     except SynologyError as e:
-        _after_export(f"a progress read got {failure(e)}", e.error_code)
+        if e.code == 105:  # as RangeExport's (QA r1 on #842)
+            await refuse_permission(client, OP)
+        _after_export(job, f"a progress read got {failure(e)}", e.error_code)
     except httpx.TransportError as e:
         _after_export(
+            job,
             f"a progress read got no answer ({type(e).__name__})",
             _lost_code(e),
         )
 
 
-async def _fetch(client: DsmClient, dlid: int, dest: Path, overwrite: bool) -> int:
-    """``OnRangeExportDone``: the file, streamed to ``dest`` (spec, step 4)."""
-    try:
-        return await client.download_binary(
-            api_name("Recording"),
-            "OnRangeExportDone",
-            VERSIONS[("Recording", "OnRangeExportDone")],
-            {"dlid": str(dlid), "fileName": EXPORT_NAME},
-            dest,
-            timeout=FETCH_TIMEOUT,
-            overwrite=overwrite,
-            expected_size=1,  # an empty body isn't a recording
-        )
-    except FileExistsError:
-        _after_export(
-            "a file with the recording's name appeared while saving, written by something "
-            f"else: {shown_local(dest)}",
-            ErrorCode.ALREADY_EXISTS,
-            suggestion="Call again with overwrite=true to replace it, or choose another folder.",
-        )
-    except DsmReplyError as e:
-        # The client's own text: an empty body, one short of its Content-Length, a page
-        # that isn't DSM's (never the page itself).
-        _after_export(f"fetching the file failed ({str(e).rstrip('.')})", e.error_code)
-    except SynologyError as e:
-        _after_export(f"fetching the file got {failure(e)}", e.error_code)
-    except httpx.TransportError as e:
-        _after_export(
-            f"fetching the file got no answer ({type(e).__name__})",
-            _lost_code(e),
-        )
-    except OSError as e:
-        full = e.errno == errno.ENOSPC
-        error_response(
-            ErrorCode.DISK_FULL if full else ErrorCode.FILESYSTEM_ERROR,
-            f"{OP} failed: couldn't write {shown_local_beside(dest, ' (')} "
-            f"({'no space left on the local disk' if full else e.strerror or type(e).__name__})."
-            f" Nothing was saved. {_CLEARS}",
-            retryable=False,
-            suggestion=(
-                "Free space on the local disk or choose a different destination."
+async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> int:
+    """``OnRangeExportDone``: the file, streamed to ``dest`` (spec, step 4). The export
+    finished, so no failure says Surveillance Station clears it."""
+    with trace_calls() as trace:
+        try:
+            return await client.download_binary(
+                api_name("Recording"),
+                "OnRangeExportDone",
+                VERSIONS[("Recording", "OnRangeExportDone")],
+                {"dlid": str(job.dlid), "fileName": EXPORT_NAME},
+                dest,
+                timeout=FETCH_TIMEOUT,
+                overwrite=overwrite,
+                expected_size=1,  # an empty body isn't a recording
+            )
+        except FileExistsError:
+            _after_export(
+                job,
+                "a file with the recording's name appeared while saving, written by something "
+                f"else: {shown_local(dest)}",
+                ErrorCode.ALREADY_EXISTS,
+                # Not overwrite=true: it would replace another program's file (QA r1 on #842).
+                suggestion=(
+                    "Ask the user what that file is before replacing it, or choose another "
+                    "folder; a new call exports the stretch again."
+                ),
+                finished=True,
+            )
+        except (SynologyError, httpx.TransportError) as e:
+            if trace.relogin:
+                _relogin_failed(job, "while fetching the file", e, finished=True)
+            if isinstance(e, DsmReplyError):
+                # The client's own text and advice: an empty body, one short of its
+                # Content-Length, a page that isn't DSM's (never the page itself).
+                _after_export(
+                    job,
+                    f"fetching the file failed ({str(e).rstrip('.')})",
+                    e.error_code,
+                    suggestion=e.suggestion,
+                    finished=True,
+                )
+            if isinstance(e, SynologyError):
+                _after_export(
+                    job, f"fetching the file got {failure(e)}", e.error_code, finished=True
+                )
+            _after_export(
+                job,
+                f"fetching the file got no answer ({type(e).__name__})",
+                _lost_code(e),
+                finished=True,
+            )
+        except OSError as e:
+            full = e.errno == errno.ENOSPC
+            # The client's "file is X but only Y free" when it checked first (QA r1 on #842).
+            why = (
+                e.strerror
+                if full and e.strerror and e.strerror.startswith("Insufficient")
+                else "no space left on the local disk"
                 if full
-                else "Check that the folder exists and is writable, or choose another one."
-            ),
-        )
+                else e.strerror or type(e).__name__
+            )
+            logger.warning("%s failed for %s: couldn't write %s: %s", OP, job, dest, why)
+            error_response(
+                ErrorCode.DISK_FULL if full else ErrorCode.FILESYSTEM_ERROR,
+                f"{OP} failed: couldn't write {shown_local_beside(dest, ' (')} ({why}). Nothing "
+                f"was saved of {job}.",
+                retryable=False,
+                suggestion=(
+                    "Free space on the local disk or choose a different destination."
+                    if full
+                    else "Check that the folder exists and is writable, or choose another one."
+                ),
+            )

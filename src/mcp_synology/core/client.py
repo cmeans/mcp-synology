@@ -240,7 +240,8 @@ def dsm_call_of(exc: BaseException) -> str | None:
 
 
 class CallTrace:
-    """What ``request()`` was doing when its caller stopped waiting (``trace_calls``).
+    """What ``request()`` or ``download_binary()`` was doing when its caller stopped waiting
+    (``trace_calls``).
 
     ``relogin`` is true while a re-login after a session error is under way: the request DSM
     refused isn't sent again until it ends. A caller that cuts a request off reads it to tell a
@@ -1316,7 +1317,13 @@ class DsmClient:
             logger.debug("DSM response: %s/%s — error code %s", api, method, code)
             if code in _SESSION_ERROR_CODES and not _is_retry and self._re_auth_callback:
                 logger.info("Session error %d on %s/%s, attempting re-auth.", code, api, method)
+                trace = _CALL_TRACE.get()
+                if trace is not None:
+                    trace.relogin = True
                 await self._re_authenticate(code, api, sent_sid)
+                if trace is not None:
+                    # Left true when the re-login is cut off or raises (CallTrace).
+                    trace.relogin = False
                 return await self.download_binary(
                     api,
                     method,
