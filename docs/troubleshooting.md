@@ -310,9 +310,9 @@ source for a move or delete.
 
 ### `photo_task` shows `folder <id>` or says "the failed items weren't read"
 
-**Why:** the NAS was slow to answer. `photo_task` finishes within 45 s so an MCP client gets its
-reply before it stops waiting (#638). The folder's name and a finished task's failed items only
-label the reply, so they're read only while time is left. A folder whose name lookup got no
+**Why:** the NAS was slow to answer. `photo_task` finishes about 45 s after it starts, so an MCP
+client gets its reply before it stops waiting (#638). The folder's name and a finished task's
+failed items only label the reply, so they're read only while time is left. A folder whose name lookup got no
 answer shows as `folder <id>` too.
 
 **What to do:** call `photo_task` with the handle again once the NAS is less busy: it reads them

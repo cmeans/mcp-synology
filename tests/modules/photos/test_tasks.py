@@ -796,7 +796,10 @@ class TestPhotoTask:
         client = make_client()
         async with client:
             out = await photo_task(client, handle="photos:5")
-        assert out.endswith("  (couldn't read the failed items: DSM didn't answer, ReadTimeout)")
+        assert out.endswith(
+            "  (couldn't read the failed items: DSM didn't answer, ReadTimeout; "
+            "photo_task with photos:5 lists them)"
+        )
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -841,6 +844,50 @@ class TestPhotoTask:
         err = _error(exc)
         assert err["message"] == f"Photo task failed: {message}"
         assert (err["code"], err["retryable"]) == ("unavailable", True)
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("failing", "note"),
+        [
+            ("list_user_task", "Nothing was removed."),
+            ("clear_completed_task", "The finished tasks may or may not have been removed."),
+        ],
+    )
+    async def test_a_proxys_502_on_a_clear_request_says_what_was_removed(
+        self, failing: str, note: str
+    ) -> None:
+        """Pre-QA r2 on #638: a proxy's 502 is how it reports the same stall (#282)."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        fake.on(INFO, failing, 1, lambda _p: httpx.Response(502, text="bad gateway"))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        err = _error(exc)
+        request = "list" if failing == "list_user_task" else "clear"
+        assert err["message"] == (
+            f"Photo task failed: the {request} request got no usable answer "
+            f"(SYNO.Foto.BackgroundTask.Info/{failing}: DSM answered HTTP 502.). {note}"
+        ), err
+        assert (err["code"], err["retryable"]) == ("unavailable", True)
+
+    @respx.mock
+    async def test_a_414_on_the_clear_request_removed_nothing(self) -> None:
+        """A 414 is refused before anything acts on it (#325), so nothing was removed."""
+        fake = FakePhotos().on(INFO, "list_user_task", 1, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, lambda _p: httpx.Response(414, text="x"))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, action="clear")
+        err = _error(exc)
+        assert err["message"].startswith(
+            "Photo task failed: the clear request got no usable answer ("
+        ), err
+        assert err["message"].endswith(". Nothing was removed."), err
 
     @respx.mock
     async def test_clear_without_answer_is_structured(self) -> None:
@@ -1069,8 +1116,7 @@ class TestPhotoTaskDeadline:
 
         monkeypatch.setattr(deadline, "CALL_DEADLINE", 1.0)
         monkeypatch.setattr(deadline, "MIN_READ", 0.05)
-        monkeypatch.setattr(tasks, "REQUEST_WAIT", 0.3)
-        monkeypatch.setattr(tasks, "ABORT_WAIT", 0.5)
+        monkeypatch.setattr(tasks, "REQUEST_CAP", 0.5)
 
     @staticmethod
     def _install(fake: FakePhotos, delays: dict[str, float]) -> list[str]:
@@ -1128,7 +1174,7 @@ class TestPhotoTaskDeadline:
         fake.on(FOLDER, "get", 2, _DEST)
         self._install(fake, {"get": 30})
         elapsed, out = await self._run(handle="photos:5", action="stop")
-        assert elapsed < 0.6, elapsed
+        assert elapsed < 1.3, elapsed
         assert out.startswith("photos:5 copy to folder 14: done"), out
         assert "Stop requested" in out
 
@@ -1180,10 +1226,11 @@ class TestPhotoTaskDeadline:
         fake.on(FOLDER, "get", 2, _DEST).on(INFO, "get_error_detail", 1, {"list": []})
         self._install(fake, {"get_error_detail": 30})
         elapsed, out = await self._run(handle="photos:5")
-        assert elapsed < 0.6, elapsed
-        assert out.endswith("  (couldn't read the failed items: DSM didn't answer, ReadTimeout)"), (
-            out
-        )
+        assert elapsed < 1.3, elapsed
+        assert out.endswith(
+            "  (couldn't read the failed items: DSM didn't answer, ReadTimeout; "
+            "photo_task with photos:5 lists them)"
+        ), out
 
     @respx.mock
     async def test_the_list_keeps_to_the_deadline(self) -> None:
@@ -1194,12 +1241,12 @@ class TestPhotoTaskDeadline:
         fake = FakePhotos().on(INFO, "list_user_task", 1, listed).on(FOLDER, "get", 2, _DEST)
         sent = self._install(fake, {"get": 30})
         elapsed, table = await self._run()
-        assert elapsed < 0.6, elapsed
+        assert elapsed < 1.3, elapsed
         assert sent.count("get") == 1
         assert table.count(f"folder {first['target_folder']['id']}") == 5, table
 
     @respx.mock
-    async def test_the_list_looks_up_a_shared_target_once(self) -> None:
+    async def test_the_list_looks_up_a_common_target_once(self) -> None:
         """Pre-QA r1: five tasks into one folder sent five lookups of it."""
         listed = captured("bg-list-user-task")
         first = listed["list"][0]
@@ -1209,6 +1256,40 @@ class TestPhotoTaskDeadline:
         _, table = await self._run()
         assert len(fake.of(FOLDER, "get")) == 1
         assert table.count("/mcp-spec-capture/dest") == 5, table
+
+    @respx.mock
+    async def test_a_shared_space_target_is_looked_up_in_shared_space(self) -> None:
+        """Pre-QA r2: one Photos per space; a Shared Space target goes to FotoTeam's API."""
+        done = captured("bg-copy-status_last")
+        done["list"][0]["target_folder"] = {"id": 17, "owner_user_id": 0}
+        fake = FakePhotos().on(INFO, "get_status", 1, done)
+        fake.on("SYNO.FotoTeam.Browse.Folder", "get", 2, {"folder": {"id": 17, "name": "/team"}})
+        self._install(fake, {})
+        _, out = await self._run(handle="photos:5")
+        assert out.startswith("photos:5 copy to /team (Shared Space): done"), out
+
+    @respx.mock
+    async def test_a_nas_answering_within_the_cap_gets_the_whole_reply(self) -> None:
+        """Pre-QA r2: each request answered in about half the cap (22 s at full scale) used to
+        give the whole reply, well under 60 s; it still does: the label lookups get what's
+        left, not a shorter cap of their own."""
+        fake = FakePhotos().on(INFO, "get_status", 1, _done_with_error())
+        fake.on(FOLDER, "get", 2, _DEST)
+        fake.on(INFO, "get_error_detail", 1, {"list": [{"id": 7, "reason": "exists"}]})
+        self._install(fake, {"get_status": 0.28, "get": 0.28, "get_error_detail": 0.28})
+        elapsed, out = await self._run(handle="photos:5")
+        assert elapsed < 1.3, elapsed
+        assert " to /mcp-spec-capture/dest: done" in out, out
+        assert out.endswith("  item 7: exists"), out
+
+    @respx.mock
+    async def test_a_clear_answered_within_the_cap_counts_what_it_removed(self) -> None:
+        listed = captured("bg-list-user-task")
+        fake = FakePhotos().on(INFO, "list_user_task", 1, listed, {"list": []})
+        fake.on(INFO, "clear_completed_task", 1, {})
+        self._install(fake, {"list_user_task": 0.28, "clear_completed_task": 0.28})
+        _, out = await self._run(action="clear")
+        assert out == f"Removed {len(listed['list'])} finished task(s) from the list.", out
 
     @respx.mock
     async def test_a_stalled_list_is_cut_off(self) -> None:

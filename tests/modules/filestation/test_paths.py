@@ -1573,6 +1573,7 @@ class TestOnePathPerLine:
             ("photos/tasks.py", "_counts"),  # counts
             ("photos/tasks.py", "_run_delete"),  # what was deleted and the space's bin note
             ("photos/tasks.py", "photo_task"),  # a handle and its operation
+            ("photos/tasks.py", "_errors"),  # a DSM error and a handle
         }
 
         def quoted(value: ast.expr) -> bool:

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import anyio
 import httpx
 
-from mcp_synology.core.deadline import REQUEST_WAIT, CallDeadline
+from mcp_synology.core.deadline import CallDeadline
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
@@ -205,22 +205,26 @@ def _finished_line(operation: str, what: str, where: str, status: dict[str, Any]
     return f"{kind} of {what} to {where} finished: {_counts(status)}."
 
 
+def _lists_them(task_id: int) -> str:
+    """The next step when the failed items weren't read (pre-QA r2 on #638)."""
+    return f"photo_task with {handle_of(task_id)} lists them"
+
+
 async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) -> list[str]:
     """The failed items, or a line saying why they weren't read. Within ``call`` (photo_task,
-    #638): too little time left reads nothing, and the read is cut off at ``REQUEST_WAIT`` or
-    what's left."""
+    #638): too little time left reads nothing, and the read is cut off at what's left."""
     if call is not None and not call.has():
-        return [
-            "  (the failed items weren't read: DSM was too slow; "
-            f"photo_task with {handle_of(task_id)} lists them)"
-        ]
+        return [f"  (the failed items weren't read: DSM was too slow; {_lists_them(task_id)})"]
     request = ph.call("BackgroundTask.Info", "get_error_detail", {"id": task_id}, personal=True)
     try:
-        data = await (request if call is None else call.cut(request, REQUEST_WAIT))
+        data = await (request if call is None else call.cut(request))
     except SynologyError as e:
-        return [f"  (couldn't read the failed items: {e})"]
+        return [f"  (couldn't read the failed items: {e}; {_lists_them(task_id)})"]
     except httpx.TransportError as e:
-        return [f"  (couldn't read the failed items: DSM didn't answer, {type(e).__name__})"]
+        return [
+            "  (couldn't read the failed items: DSM didn't answer, "
+            f"{type(e).__name__}; {_lists_them(task_id)})"
+        ]
     lines = []
     for entry in data.get("list", [])[:20]:
         what = entry.get("item_id") or entry.get("id") or entry.get("name") or "?"
@@ -466,7 +470,7 @@ async def _target(
 
     If the lookup gets no answer (or ``lookup`` is off, after an earlier one didn't, or too
     little of ``call`` is left, #638), the folder's ID stands in: the task's status is already
-    in hand. The lookup is cut off at ``REQUEST_WAIT`` or what's left of ``call``. ``spaces``
+    in hand. The lookup is cut off at what's left of ``call``. ``spaces``
     holds one ``Photos`` per space for the whole call, so a folder is looked up once (pre-QA r1
     on #638: the list looked up a shared target once per task).
     """
@@ -477,7 +481,7 @@ async def _target(
     suffix = " (Shared Space)" if space == "shared" else ""
     if lookup and call.has():
         try:
-            path = await call.cut(spaces[space].folder_path(int(folder["id"])), REQUEST_WAIT)
+            path = await call.cut(spaces[space].folder_path(int(folder["id"])))
         except _NO_ANSWER:
             pass
         else:
@@ -537,14 +541,26 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     )
 
 
-# A stop's abort_task waits as long as it did before #638 (the client's default), so a NAS that
-# answers within it gets "Stop requested" as before; the status read after it gets what's left.
-ABORT_WAIT = 30.0
+# A stop's abort_task, and a clear's first two requests, wait at most the default
+# connection.timeout (30 s), so a NAS that answers within it gets the same reply as before #638;
+# the request after them gets what's left of the call. (A larger configured timeout no longer
+# applies to photo_task: the call ends by CALL_DEADLINE.)
+REQUEST_CAP = 30.0
 
 
-def _clear_failed(e: httpx.TransportError, request: str, note: str) -> NoReturn:
-    """A clear's list or clear request that got no answer: which one, and whether the clear
-    happened (pre-QA r1 on #638)."""
+def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
+    """A clear's list or clear request that got no answer, an HTTP error or a reply that isn't
+    DSM's: which one, and whether the clear happened (pre-QA r1 and r2 on #638)."""
+    if not isinstance(e, httpx.TransportError):
+        # A proxy's 502 or page (#282), or a 414, which nothing acted on.
+        if isinstance(e, RequestTooLongError):
+            note = " Nothing was removed."
+        error_response(
+            ErrorCode.UNAVAILABLE,
+            f"Photo task failed: the {request} request got no usable answer ({e}).{note}",
+            retryable=True,  # clearing finished tasks again does no harm
+            suggestion="Try again shortly; a busy NAS can be slow to answer.",
+        )
     timed_out = isinstance(e, httpx.TimeoutException)
     if _never_sent(e):
         what, note = f"couldn't be reached for the {request} request", " Nothing was removed."
@@ -564,15 +580,15 @@ async def _clear(ph: Photos, call: CallDeadline) -> str:
     """photo_task clear: the list, the clear and the list again, within ``call`` (#638)."""
     try:
         before = await call.cut(
-            ph.call("BackgroundTask.Info", "list_user_task", personal=True), REQUEST_WAIT
+            ph.call("BackgroundTask.Info", "list_user_task", personal=True), REQUEST_CAP
         )
-    except httpx.TransportError as e:
+    except _NO_ANSWER as e:
         _clear_failed(e, "list", " Nothing was removed.")
     try:
         await call.cut(
-            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), ABORT_WAIT
+            ph.call("BackgroundTask.Info", "clear_completed_task", personal=True), REQUEST_CAP
         )
-    except httpx.TransportError as e:
+    except _NO_ANSWER as e:
         _clear_failed(e, "clear", " The finished tasks may or may not have been removed.")
     after = (
         await read_back(call.cut(ph.call("BackgroundTask.Info", "list_user_task", personal=True)))
@@ -607,9 +623,9 @@ async def photo_task(
         invalid(op, "action=stop needs a handle.", param="handle")
     task_id = parse_handle(op, handle) if handle is not None else None
     # The whole call ends by CALL_DEADLINE (#638): every request is cut off by the clock
-    # (connecting and a re-login included). A stop's abort waits at most ABORT_WAIT, a clear's
-    # requests REQUEST_WAIT or ABORT_WAIT; a status or list read gets what's left, and the
-    # folder and failed-item lookups that only label the reply get what's left after it.
+    # (connecting and a re-login included). A stop's abort and a clear's list and clear wait at
+    # most REQUEST_CAP; a status or list read gets what's left, and the folder and failed-item
+    # lookups that only label the reply get what's left after it.
     call = CallDeadline()
     try:
         ph = Photos(client, "personal", op)
@@ -645,7 +661,7 @@ async def photo_task(
             try:
                 await call.cut(
                     ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True),
-                    ABORT_WAIT,
+                    REQUEST_CAP,
                 )
             except _NO_ANSWER as e:
                 # A 414 is rejected before anything acts on it, like a refused connection.
