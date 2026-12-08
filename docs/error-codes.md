@@ -697,7 +697,25 @@ Common causes:
   After a stop that went through, the message ends "The stop was requested; its
   status couldn't be read."; for the stop request itself, "The stop may or may
   not have taken effect.", or "Nothing was stopped." when the connection
-  couldn't be opened ("DSM couldn't be reached for the stop request").
+  couldn't be opened ("DSM couldn't be reached for the stop request"), or when
+  DSM refused the stop with an expired session and logging in again took too
+  long or failed, worded as `file_task`'s: "the session had expired when the stop
+  request was sent, and logging in again failed (<cause>)", the cause being "it
+  took over N s", the transport error, "HTTP <status>", "an answer that isn't
+  DSM's" or "DSM error <code>: …" (402, 407), with the login error's own
+  suggestion first. A clear says the same for its clear request, and for its list
+  request when logging in again failed outright (a connection that couldn't be
+  opened or was dropped, a proxy's error or page, a DSM error code), ending "Nothing was removed."; one
+  that only timed out lets the clear go ahead uncounted. The task list and the
+  status read say it for their own request. `photo_task` ends about 45 s after it
+  starts (#638), so a request it cut off says "(ReadTimeout: no answer within N
+  s)".
+- `photo_task` `action="clear"` names the request that got no answer: "Photo task
+  failed: DSM didn't answer the clear request (…). The finished tasks may or may not
+  have been removed." (clearing again does no harm), or "… couldn't be reached for
+  the list request (…). Nothing was removed." A first list that times out (no
+  answer, or a connection that hangs) doesn't stop the clear: the reply then says
+  how many were removed isn't known.
 
 Fix:
 
@@ -805,8 +823,10 @@ the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused
 `photo_task` reports either case as "Photo task failed for `photos:<id>`: …",
 ending "The stop was requested; its status couldn't be read." after a stop that
 went through, or "The stop may or may not have taken effect." when the stop
-request itself failed. A Photos copy, move or delete that's waiting hands the
-task off instead, saying what the NAS answered.
+request itself failed; `photo_task` `action="clear"` says "Photo task failed: the
+clear request got no usable answer (…)", then whether anything was removed. A
+Photos copy, move or delete that's waiting hands the task off instead, saying what
+the NAS answered.
 
 Synology Photos also reports two setup problems this way: DSM code **602** (the
 account has no personal space because the user home service is off; an administrator

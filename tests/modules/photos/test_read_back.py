@@ -310,11 +310,6 @@ NOT_AFTER_A_WRITE = {
         "ph.call('Browse.ConditionAlbum', 'peek_item_count', {'condition': cond}, version=2, "
         "personal=True)",
     ): (2, "each smart-album branch counts before its own write"),
-    (
-        "tasks.py",
-        "photo_task",
-        "ph.call('BackgroundTask.Info', 'list_user_task', personal=True)",
-    ): (1, "the listing branch, which writes nothing"),
 }
 
 
@@ -346,11 +341,20 @@ def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
             if not isinstance(fn, ast.AsyncFunctionDef):
                 continue
             nodes = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+            # read_back(<read>), or read_back(<deadline>.cut(<read>, …)) (#638).
             wrapped = {
-                id(a)
+                id(inner)
                 for n in nodes
                 if isinstance(n.func, ast.Name) and n.func.id == "read_back"
                 for a in n.args
+                for inner in (
+                    [a, a.args[0]]
+                    if isinstance(a, ast.Call)
+                    and isinstance(a.func, ast.Attribute)
+                    and a.func.attr == "cut"
+                    and a.args
+                    else [a]
+                )
             }
             writes = [n.lineno for n in nodes if (m := _method(n)) is not None and not _reads(m)]
             if not writes:

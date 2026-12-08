@@ -20,6 +20,7 @@ import anyio
 import httpx
 
 from mcp_synology.core.client import trace_calls
+from mcp_synology.core.deadline import CALL_DEADLINE, MIN_READ, REQUEST_WAIT, CallDeadline
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.errors import (
     AuthenticationError,
@@ -67,10 +68,10 @@ def monotonic() -> float:
 # sometimes answers a stop only after ~60 s (a Delete on vdsm; a CopyMove to a USB drive on a
 # real NAS: 60.10 s), although the stop takes effect at once, and claude.ai stops waiting for a
 # tool call after 60 s. Write and pool keep the client's default; connect is capped at this.
-STOP_WAIT = 15.0
+STOP_WAIT = REQUEST_WAIT
 # The whole of file_task's stop (status reads before and after the stop, and the stop itself)
 # ends by this many seconds from its start, under that 60 s limit with time to spare (#630).
-STOP_DEADLINE = 45.0
+STOP_DEADLINE = CALL_DEADLINE
 
 
 @dataclass(frozen=True)
@@ -495,7 +496,7 @@ _LOST_TASK_WAIT = 0.5
 _LOST_TASK_BOUND = 10.0
 # The least a status read waits for its answer when the wait is nearly over (a DSM busy with a
 # huge delete can be slow to answer even a status; a read past the wait is a stall, #496).
-_MIN_READ = 1.0
+_MIN_READ = MIN_READ
 
 
 async def poll_task(
@@ -1536,31 +1537,31 @@ async def _file_task_reply(
     taskid = dsm_str(parsed.taskid)
 
     # A stop ends by STOP_DEADLINE from here, however slow DSM is (#630); a status check
-    # keeps the client's own timeout.
-    deadline = time.monotonic() + STOP_DEADLINE if action == "stop" else None
+    # keeps the client's own timeout for its status read, and its summary gets what's left of
+    # the same deadline (#638).
+    call = CallDeadline(STOP_DEADLINE)
+    deadline = call if action == "stop" else None
 
     def time_left() -> float:
-        return float("inf") if deadline is None else deadline - time.monotonic()
+        return float("inf") if deadline is None else deadline.left()
 
     def wait_left() -> float:
         """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears."""
-        return max(1.0, min(STOP_WAIT, time_left()))
+        return max(MIN_READ, min(STOP_WAIT, time_left()))
 
     async def final_in_time(status: dict[str, Any]) -> str:
-        """``_final_text`` within what's left of a stop's deadline (QA round 1 on #632): its
-        summary can read the destination or the recycle bin, at the client's default timeout.
-        Out of time, the reply is what the status says, and a later file_task gives the rest
-        from the record."""
-        if deadline is None or record is None or len(record.paths) != 1:
+        """``_final_text`` within what's left of the call's deadline (QA round 1 on #632; a
+        status check too, #638): its summary can read the destination or the recycle bin, at
+        the client's default timeout. Out of time, the reply is what the status says, and a
+        later file_task gives the rest from the record."""
+        if record is None or len(record.paths) != 1:
             return await _final_text(client, parsed, status, record)  # no request without one
         # Always tried: a summary that needs no request is whole even with no time left (pre-QA
-        # r3 on #632). Not 0: wait_for(coro, 0) times out before the coroutine runs.
+        # r3 on #632).
         try:
-            return await asyncio.wait_for(
-                _final_text(client, parsed, status, record), max(time_left(), 0.05)
-            )
+            return await call.within(_final_text(client, parsed, status, record))
         except TimeoutError:
-            logger.debug("Final result of %s not read within the stop's deadline", parsed)
+            logger.debug("Final result of %s not read within the call's deadline", parsed)
         return (
             f"{_generic_final(parsed, status)}\n(DSM was too slow to check the details, such as "
             "what's at the destination or in the recycle bin: file_task with this handle shows "
@@ -2030,14 +2031,14 @@ async def _file_task_reply(
     partway = partway_line()
     if status is None:
         if record is not None and record.final_status is not None:
-            return partway + await _final_text(client, parsed, record.final_status, record)
+            return partway + await final_in_time(record.final_status)
         # A stop DSM hasn't confirmed: the reply says one was sent (QA round 1 on #660).
         return gone(stop_sent=record is not None and record.stop is not None) + earlier_skip()
     logger.debug("%s status (%s): %s", parsed.api, parsed, status)
 
     if status.get("finished"):
         records.set_final(parsed, status)
-        return partway + await _final_text(client, parsed, status, record)
+        return partway + await final_in_time(status)
 
     dest = record.dest if record is not None else None
     where = _describe(parsed.kind, paths, dest).partition(" ")[2] if paths else ""

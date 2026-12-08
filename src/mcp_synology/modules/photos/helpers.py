@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeVar
 
 import httpx
 
+from mcp_synology.core.deadline import during_relogin
 from mcp_synology.core.display import (
     edge_quote,
     ends_a_sentence,
@@ -34,6 +35,7 @@ from mcp_synology.core.errors import (
     DsmTimeoutError,
     DsmUnavailableError,
     ErrorCode,
+    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import error_response
@@ -49,10 +51,35 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 
+def relogin_cause(e: BaseException) -> str:
+    """Why logging in again failed, for an error ``core.deadline.during_relogin`` marks, as
+    file_task's ``_relogin_failed`` words it (#847): ``it took over 30.5 s``, the transport
+    error, ``HTTP 502``, ``an answer that isn't DSM's`` or ``DSM error 407: …`` (pre-QA r12 on
+    #638: one wording for every Photos reply)."""
+    from mcp_synology.modules.filestation.helpers import describe_transport_error
+
+    cause = e.__cause__
+    if isinstance(cause, httpx.TransportError):
+        return describe_transport_error(cause)
+    if isinstance(cause, DsmHttpError):
+        return f"HTTP {cause.status}"
+    if isinstance(cause, RequestTooLongError):  # no DSM code (pre-QA r13: "DSM error None")
+        return "HTTP 414"
+    if isinstance(cause, DsmReplyError):
+        return "an answer that isn't DSM's"
+    if isinstance(cause, SynologyError):
+        return f"DSM error {cause.code}: {str(cause).rstrip('.')}"
+    return str(e).removeprefix("logging in again ").replace("took", "it took")
+
+
 def why_failed(e: SynologyError | httpx.TransportError) -> str:
     """Why a request failed, for a sentence: ``DSM error N: <text>`` (the code only when there
     is one: a proxy's HTTP error or an HTML page has none), or for no answer the error's type
-    only (its text can hold the request's URL)."""
+    only (its text can hold the request's URL). A request whose expired session's re-login
+    failed (``core.deadline.during_relogin``) names the login's own failure (pre-QA r11 on #638:
+    a 407 read as "couldn't reach DSM")."""
+    if during_relogin(e):
+        return f"the session had expired and logging in again failed ({relogin_cause(e)})"
     if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
         # Nothing was sent: as in_batches words it.
         return f"couldn't reach DSM ({type(e).__name__})"
@@ -443,8 +470,10 @@ class Photos:
         *,
         version: int = 1,
         personal: bool = False,
+        read_timeout: float | None = None,
     ) -> dict[str, Any]:
-        """Send one JSON call as a form POST with JSON-encoded values."""
+        """Send one JSON call as a form POST with JSON-encoded values; ``read_timeout`` as
+        ``DsmClient.request`` takes it."""
         api = self.api(suffix, personal=personal)
         if api not in self.client.api_cache:
             from mcp_synology.core.errors import ApiNotFoundError
@@ -455,7 +484,9 @@ class Photos:
                 code=102,
                 suggestion=f"Check that {what} is installed and running (Package Center).",
             )
-        return await self.client.request(api, method, version, encode(params or {}), post_form=True)
+        return await self.client.request(
+            api, method, version, encode(params or {}), post_form=True, read_timeout=read_timeout
+        )
 
     async def walk(
         self,
