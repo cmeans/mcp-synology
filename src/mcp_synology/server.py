@@ -1517,10 +1517,10 @@ def _local_paths_notice(
         # As replies write a local path (#697), one a line when there are two or more (#693).
         return path_list(heading, [shown_local(r) for r in roots])
 
-    def only_use(tools: tuple[str, ...], allowed: set[str]) -> str:
+    def only_use(tools: tuple[str, ...], allowed: set[str], verb: str = "use") -> str:
         # Name only the registered tools: no upload tool at permission: read (#318).
         names = [t for t in tools if t in allowed]
-        return " and ".join(names) + (" only use" if len(names) > 1 else " only uses")
+        return " and ".join(names) + (f" only {verb}" if len(names) > 1 else f" only {verb}s")
 
     lines: list[str] = []
     for mod_name, _module, _mod_config, allowed in plan:
@@ -1578,13 +1578,8 @@ def _local_paths_notice(
                 shared_paths=config.allowed_local_paths,
                 module="surveillance",
             )
-            savers = [t for t in ("get_camera_image", "download_recording") if t in allowed]
-            verb = "only save" if len(savers) > 1 else "only saves"
-            lines.append(
-                folders(
-                    f"{' and '.join(savers)} {verb} inside these folders (or below them)", roots
-                )
-            )
+            savers = only_use(("get_camera_image", "download_recording"), allowed, "save")
+            lines.append(folders(f"{savers} inside these folders (or below them)", roots))
     if not lines:
         return ""
     return (

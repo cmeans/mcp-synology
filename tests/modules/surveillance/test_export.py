@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
+from mcp_synology.core.errors import AuthenticationError, DsmHttpError
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import export
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
@@ -563,6 +564,7 @@ class TestMoreErrors:
 
 
 class TestTimeLimits:
+    @pytest.mark.timeout(10)  # without the deadline, the loop never ends (pre-QA r2)
     async def test_the_export_not_ready_in_time(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -824,6 +826,130 @@ class TestPreQaRound1:
         assert error["code"] == "already_exists" and error["retryable"] is False
         assert "overwrite=true" in error["suggestion"]
         assert replay.calls("Recording", "OnRangeExportDone") == []
+
+
+class TestPreQaRound2:
+    @pytest.mark.parametrize(
+        ("login_error", "code", "why"),
+        [
+            (httpx.ReadTimeout("slow"), "timeout", "ReadTimeout"),
+            (httpx.RemoteProtocolError("dropped"), "unavailable", "RemoteProtocolError"),
+            (DsmHttpError("bad gateway", status=502), "unavailable", "HTTP 502"),
+        ],
+    )
+    async def test_a_failed_relogin_started_nothing(
+        self, tmp_path: Path, login_error: Exception, code: str, why: str
+    ) -> None:
+        """RangeExport answered 119 and the re-login failed: the export wasn't started."""
+
+        async def failing_login() -> None:
+            raise login_error
+
+        async def call(client: DsmClient, **kwargs: Any) -> str:
+            client.set_re_auth_callback(failing_login)
+            return await download_recording(client, **kwargs)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "RangeExport"}, err(119))
+
+        error, replay = await run_error(call, setup=setup, allowed_roots=[tmp_path], **by_camera())
+        assert error["code"] == code and error["retryable"] is True
+        assert (
+            f"the session had expired, and logging in again failed ({why}); the export "
+            "wasn't started." in error["message"]
+        )
+        assert len(replay.calls("Recording", "RangeExport")) == 1
+
+    async def test_a_login_dsm_refused_is_its_own_error(self, tmp_path: Path) -> None:
+        async def refused_login() -> None:
+            raise AuthenticationError("bad password", code=400)
+
+        async def call(client: DsmClient, **kwargs: Any) -> str:
+            client.set_re_auth_callback(refused_login)
+            return await download_recording(client, **kwargs)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "RangeExport"}, err(119))
+
+        error, _ = await run_error(call, setup=setup, allowed_roots=[tmp_path], **by_camera())
+        assert "(DSM error 400)" in error["message"]
+        assert "may have started" not in error["message"]
+
+    async def test_any_other_login_failure_is_raised_as_it_was(self, tmp_path: Path) -> None:
+        async def broken_login() -> None:
+            raise RuntimeError("bug")
+
+        async def call(client: DsmClient, **kwargs: Any) -> str:
+            client.set_re_auth_callback(broken_login)
+            return await download_recording(client, **kwargs)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "RangeExport"}, err(119))
+
+        with pytest.raises(RuntimeError, match="bug"):
+            await run(call, setup=setup, allowed_roots=[tmp_path], **by_camera())
+
+    async def test_a_stretch_of_exactly_the_limit(self, tmp_path: Path) -> None:
+        _, replay = await run(
+            download_recording,
+            setup=export_ok(),
+            allowed_roots=[tmp_path],
+            **by_camera(max_seconds=60),
+        )
+        assert len(replay.calls("Recording", "RangeExport")) == 1
+
+    async def test_an_end_at_the_recordings_stop(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            recordings(row(20, stop=ROW_START + 60))(replay)
+            export_ok()(replay)
+
+        _, replay = await run(
+            download_recording,
+            setup=setup,
+            recording_id=20,
+            end=export.utc(ROW_START + 60),
+            allowed_roots=[tmp_path],
+        )
+        assert replay.calls("Recording", "RangeExport")[0]["toTime"] == str(ROW_START + 60)
+
+    async def test_progress_over_100_is_done(self, tmp_path: Path) -> None:
+        _, replay = await run(
+            download_recording,
+            setup=export_ok(progress=[101]),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert len(replay.calls("Recording", "OnRangeExportDone")) == 1
+
+    @pytest.mark.timeout(10)
+    async def test_a_1_s_stretch_not_ready_suggests_1_s(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(export, "PROGRESS_DEADLINE", 0.1)
+        monkeypatch.setattr(export, "POLL_INTERVAL", 0.02)
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(progress=[3]),
+            allowed_roots=[tmp_path],
+            **by_camera(end="2026-12-01T22:00:01"),
+        )
+        assert "start=2026-12-01 22:00:00 UTC, end=2026-12-01 22:00:01 UTC" in (error["suggestion"])
+
+    async def test_a_short_page_with_no_total_ends_the_list(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            def page(_: dict[str, str]) -> dict[str, Any]:
+                return ok({"events": [row(10_000 + i) for i in range(3)]})  # no total
+
+            replay.answer({"api": REC, "method": "List"}, page)
+
+        error, replay = await run_error(
+            download_recording, setup=setup, recording_id=5, allowed_roots=[tmp_path]
+        )
+        assert error["code"] == "not_found"
+        assert len(replay.calls("Recording", "List")) == 1
 
 
 class TestCallTrace:

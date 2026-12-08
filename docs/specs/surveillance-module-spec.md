@@ -105,7 +105,7 @@ Phase 1 uses the legacy API: it covers every READ tool, it's what the captures v
 
 Every Surveillance Station API reports `requestFormat=JSON` (verified: all 162), so DSM parses each value as JSON, as File Station's (#121). Camera lists go as one comma-joined string (`cameraIds="3,4"`), which isn't valid JSON and so stays text; a single ID goes as a number. No free text is sent: the log keyword is matched by the tool, never sent to DSM (`list_surveillance_logs`).
 
-**Transport:** GET for every call: all phase 1 calls are reads with short, non-secret parameters, and GET is what the captures used (the proposed phase 2 tools state theirs below). Snapshot images stream over GET through `DsmClient.download_binary()`.
+**Transport:** GET for every call: all phase 1 calls are reads with short, non-secret parameters, and GET is what the captures used; `download_recording`'s export calls are GET too (its section below), and the proposed `move_camera` states its own. Snapshot images stream over GET through `DsmClient.download_binary()`.
 
 **Versions:** each call is pinned to the version the captures used, never the NAS's highest: `License Load` answers **103** at v2, the maximum `SYNO.API.Info` reports, and works at v1 (verified).
 
@@ -119,8 +119,9 @@ Every Surveillance Station API reports `requestFormat=JSON` (verified: all 162),
 | `Recording List` | 5 |
 | `Log List` | 3 |
 | `PTZ ListPreset` | 6 |
+| `Recording RangeExport`, `GetRangeExportProgress`, `OnRangeExportDone` | 6 |
 
-The parameter naming the camera differs by call (verified): `idList` (`Camera List`), `cameraIds` (`Camera GetInfo`, `Recording List`), `id_list` (`Camera.Status`), `id` (`GetSnapshot`), `camId` (`MotionEnum`), `cameraId` (`PTZ`), `camIdList` (`Alert Enum`). The tools take one name, `camera_id` or `camera_ids`, and map it.
+The parameter naming the camera differs by call (verified): `idList` (`Camera List`), `cameraIds` (`Camera GetInfo`, `Recording List`), `id_list` (`Camera.Status`), `id` (`GetSnapshot`), `camId` (`MotionEnum`, `RangeExport`), `cameraId` (`PTZ`), `camIdList` (`Alert Enum`). The tools take one name, `camera_id` or `camera_ids`, and map it.
 
 ### Unknown camera IDs
 
@@ -187,7 +188,7 @@ Surveillance Station's own codes (guide; the captures saw 401 and 117): 400 exec
 Both tools state their limits as requirements under these rules (#812, #813). `download_recording` enforces them with `anyio.move_on_after` scopes and `core/client.py` `trace_calls`, whose `CallTrace` says whether a cut-off came during a re-login.
 
 - **Cut-offs are cancel scopes**, each around a request together with any re-login it causes: a per-request bound can't cut off a re-login, which is a request of its own (`core/client.py` `request`'s `read_timeout` applies to that request only).
-- **A request counts as never sent** when it fails with one of `helpers.py` `NOT_SENT`'s types (a refused connection is `unavailable`, a connect or pool timeout `timeout`, the rest as the module reports them), or is cut off during a re-login, before it was sent or after DSM refused it with a session error (`timeout`; a cancel scope's cut-off raises none of `NOT_SENT`'s types, so this is a rule of its own). Nothing ran: the cause's own code and flag apply (retryable).
+- **A request counts as never sent** when it fails with one of `helpers.py` `NOT_SENT`'s types (a refused connection is `unavailable`, a connect or pool timeout `timeout`, the rest as the module reports them), or is cut off during a re-login, before it was sent or after DSM refused it with a session error (`timeout`; a cancel scope's cut-off raises none of `NOT_SENT`'s types, so this is a rule of its own), or DSM refused it with a session error and logging in again then failed (the login's own DSM error as it is; with no DSM answer to the login, `timeout` or `unavailable`, retryable: the request wasn't sent again). Nothing ran: the cause's own code and flag apply (retryable).
 - **A request sent without a usable answer** (a cut-off after it was sent, an HTTP error status, a reply that isn't DSM's, a dropped connection: `timeout` for the cut-off, `unavailable` for the rest) may have taken effect: never retryable.
 - **A deadline governs what starts**: a request already started when a deadline passes keeps its own cut-off, unless the deadline says it cuts off what's still unanswered.
 

@@ -13,6 +13,7 @@ import os
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import anyio
+import anyio.to_thread
 import httpx
 
 from mcp_synology.core.client import trace_calls
@@ -92,11 +93,30 @@ class _CutOffError(Exception):
         self.sent = sent
 
 
-async def _bounded(client: DsmClient, short: str, method: str, params: dict[str, Any]) -> Any:
-    """One request cut off at ``REQUEST_CUTOFF``, its re-login included (``_CutOffError``)."""
+class _LoginFailedError(Exception):
+    """The request met an expired session and logging in again failed: DSM refused the
+    request itself, and it wasn't sent again (pre-QA r2). The login's error is the cause."""
+
+
+async def _bounded(
+    client: DsmClient,
+    short: str,
+    method: str,
+    params: dict[str, Any],
+    *,
+    login_failures: bool = False,
+) -> Any:
+    """One request cut off at ``REQUEST_CUTOFF``, its re-login included (``_CutOffError``).
+    With ``login_failures``, an error raised while logging in again is a
+    ``_LoginFailedError``."""
     with trace_calls() as trace:
-        with anyio.move_on_after(REQUEST_CUTOFF) as scope:
-            return await raw_call(client, short, method, params)
+        try:
+            with anyio.move_on_after(REQUEST_CUTOFF) as scope:
+                return await raw_call(client, short, method, params)
+        except Exception as e:
+            if login_failures and trace.relogin:
+                raise _LoginFailedError from e
+            raise
         if scope.cancelled_caught:
             raise _CutOffError(sent=not trace.relogin)
     raise AssertionError("unreachable")  # pragma: no cover
@@ -339,7 +359,8 @@ async def download_recording(
         )
     else:
         try:
-            end_at = mp4_end(dest)
+            # Off the event loop: a body of many tiny boxes takes a while (pre-QA r2).
+            end_at = await anyio.to_thread.run_sync(mp4_end, dest)
             if end_at is not None and end_at < written:
                 os.truncate(dest, end_at)
                 written = end_at
@@ -402,7 +423,23 @@ async def _start_export(
     params = {"camId": cam_id, "fromTime": t_start, "toTime": t_end, "fileName": EXPORT_NAME}
     may_have = "it may have started an export"
     try:
-        data = await _bounded(client, "Recording", "RangeExport", params)
+        data = await _bounded(client, "Recording", "RangeExport", params, login_failures=True)
+    except _LoginFailedError as e:
+        cause = e.__cause__
+        assert cause is not None  # always raised from the login's error
+        if isinstance(cause, SynologyError) and cause.code is not None:
+            synology_error_response(OP, cause)  # the login's own answer
+        if not isinstance(cause, (SynologyError, httpx.TransportError)):
+            raise cause from None  # anything else stays as it was raised
+        why = failure(cause) if isinstance(cause, SynologyError) else type(cause).__name__
+        timed_out = isinstance(cause, httpx.TimeoutException)
+        error_response(
+            ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
+            f"{OP} failed: the session had expired, and logging in again failed ({why}); "
+            "the export wasn't started.",
+            retryable=True,
+            suggestion="Try again.",
+        )
     except _CutOffError as e:
         if not e.sent:
             error_response(
