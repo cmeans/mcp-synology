@@ -263,6 +263,22 @@ class TestEachTool:
         assert (tmp_path / there).read_bytes() == b"other"
 
     @respx.mock
+    async def test_a_link_there_gets_the_plain_refusal(
+        self, mock_client: DsmClient, tmp_path: Path
+    ) -> None:
+        """A download never writes a link, so one there was no NAS file's (pre-QA r8)."""
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            content=b"new", headers={"content-type": "application/octet-stream"}
+        )
+        (tmp_path / "a_b.txt").symlink_to(tmp_path / "nowhere")
+        with pytest.raises(ToolError) as exc:
+            await download_file(mock_client, path="/video/a$b.txt", dest_folder=str(tmp_path))
+        err = json.loads(str(exc.value))["error"]
+        assert (
+            err["message"] == f"Download failed: Local file already exists: {tmp_path / 'a_b.txt'}"
+        )
+
+    @respx.mock
     async def test_a_file_that_appears_meanwhile_isnt_an_earlier_download(
         self, mock_client: DsmClient, tmp_path: Path
     ) -> None:

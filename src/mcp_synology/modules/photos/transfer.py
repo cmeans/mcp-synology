@@ -108,13 +108,18 @@ def _safe_name(name: str, fallback: str) -> str:
 def _base_name(item: dict[str, Any]) -> str:
     """The item's own file name as a local one, before a preview's size or a uniqueness
     suffix is added."""
+    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
+    return shell_safe_name(_usable_name(item))
+
+
+def _usable_name(item: dict[str, Any]) -> str:
+    """The item's own file name, or its fallback, before shell characters are replaced."""
     filename = str(item.get("filename") or "")
     # A name that can't be used as it is (one DSM's reply escaped, #604, holds a backslash)
     # keeps its extension, so the file still opens as what it is.
     suffix = PurePosixPath(filename).suffix
     plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
-    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
-    return shell_safe_name(_safe_name(filename, f"item-{item.get('id')}{plain_suffix}"))
+    return _safe_name(filename, f"item-{item.get('id')}{plain_suffix}")
 
 
 def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
@@ -271,14 +276,23 @@ async def download_photos(
 
 _ALREADY_THERE = "already there"
 _MAY_BE_ANOTHER = f"it may be another item's ({SAVED_WITH_REPLACEMENT})"
+_MAY_HAVE_BEEN_ANOTHER = f"it may have been another item's ({SAVED_WITH_REPLACEMENT})"
 
 
 def _may_be_another(item: dict[str, Any]) -> bool:
     """Whether a file at this item's name may be another item's from an earlier call: a NAS
-    name holding a character a shell reads is saved with ``_`` in its place, so any name
-    holding ``_`` can meet one (``a$b.jpg`` and ``a_b.jpg``, either way round; QA r1 on
-    #854, pre-QA r7)."""
+    name holding a character a shell reads is saved with ``_`` in its place, so an item whose
+    own file name holds ``_`` can meet one (``a$b.jpg`` and ``a_b.jpg``, either way round;
+    QA r1 on #854, pre-QA r7). The item's own name, not the saved one: a preview's
+    ``_<size>`` and a uniqueness suffix (``_41``) always hold ``_``, and a note on each would
+    be noise, so a preview meeting a cleaned original's copy (``a$m.jpg`` and a's ``a_m.jpg``)
+    gets none (pre-QA r8)."""
     return REPLACEMENT in _base_name(item)
+
+
+def _was_cleaned(item: dict[str, Any]) -> bool:
+    """Whether the item's own name had characters replaced with ``_``."""
+    return _base_name(item) != _usable_name(item)
 
 
 _REPLACED = "replaced the file that was there"
@@ -288,7 +302,7 @@ _REPLACED_LINK = "replaced the symlink that was there; its target is untouched"
 def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
     """`_kept`, and for a name holding ``_``, whose it may be (`_may_be_another`)."""
     line = _kept(dest, item, size)
-    if _may_be_another(item) and not line.startswith(_ALREADY_THERE):
+    if _may_be_another(item) and line.startswith("not downloaded: a file with this name"):
         line += f"; {_MAY_BE_ANOTHER}"
     return line
 
@@ -312,7 +326,11 @@ def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
             )
         except (OSError, ValueError, TypeError):
             same = False
-        if same and _may_be_another(item):
+        # Only a cleaned name: the other way round (a plain `a_b.jpg` meeting `a$b.jpg`'s
+        # copy) needs that other item to be the same size too, and most camera names hold
+        # "_" (IMG_0001.jpg), where the note would replace "most likely" on every re-run
+        # (pre-QA r8).
+        if same and _was_cleaned(item):
             return (
                 f"{_ALREADY_THERE}: a file with this name and this item's size, but "
                 f"{_MAY_BE_ANOTHER}; not verified (kept)"
@@ -323,6 +341,12 @@ def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
             return (
                 f"{_ALREADY_THERE}: a file with this name and this item's size, most likely "
                 "this item from an earlier run; same name and size only, not verified (kept)"
+            )
+        if _may_be_another(item):
+            # Another call's item, not this call's (pre-QA r8): repeating doesn't help.
+            return (
+                f"not downloaded: another file has this name, and {_MAY_BE_ANOTHER} (choose "
+                "another folder; overwrite=true replaces it)"
             )
         return (
             "not downloaded: another file has this name (if it's another item's, from a "
@@ -393,8 +417,9 @@ async def _download_one(
         return f"not downloaded: couldn't write the file ({e.strerror or e})", False
     logger.debug("Downloaded item %s to %s (replaced a file there: %s)", item["id"], dest, replaced)
     note = f" ({_REPLACED_LINK})" if replaced_link else f" ({_REPLACED})" if replaced else ""
-    if replaced and _may_be_another(item):
-        note += f"; {_MAY_BE_ANOTHER.replace('may be', 'may have been')}"
+    if replaced and not replaced_link and _may_be_another(item):
+        # A download never writes a link, so a replaced link was no item's (pre-QA r8).
+        note += f"; {_MAY_HAVE_BEEN_ANOTHER}"
     return format_size(written) + note, False
 
 

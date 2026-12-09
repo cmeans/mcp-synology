@@ -228,10 +228,11 @@ class TestOriginals:
     @pytest.mark.parametrize(
         ("nas_name", "there", "may_be_another"),
         [
-            # Saved with "_", it may meet another item's file; and a plain name holding "_"
-            # may meet a cleaned one's (QA r1 on #854, pre-QA r7).
+            # Saved with "_", a same-size file may be another item's (QA r1 on #854). A
+            # plain name holding "_" keeps "most likely": the other way round needs another
+            # item of the same size, and most camera names hold "_" (pre-QA r8).
             ("forest$trail.jpg", "forest_trail.jpg", True),
-            ("forest_trail.jpg", "forest_trail.jpg", True),
+            ("forest_trail.jpg", "forest_trail.jpg", False),
             ("-trail.jpg", "_trail.jpg", True),
             # A backslash falls back to item-<id>, never cleaned: no note (pre-QA r7).
             ("a\\b.jpg", "item-12.jpg", False),
@@ -276,11 +277,57 @@ class TestOriginals:
                 client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             )
         assert (
-            "12  forest_trail.jpg: not downloaded: another file has this name (if it's another "
-            "item's, from a call with more ids, repeat that whole call instead; otherwise "
-            "overwrite=true replaces it, or choose another folder); it may be another item's "
-            f"({SAVED_WITH_REPLACEMENT})" in out
+            "12  forest_trail.jpg: not downloaded: another file has this name, and it may be "
+            f"another item's ({SAVED_WITH_REPLACEMENT}) (choose another folder; overwrite=true "
+            "replaces it)" in out
         ), out
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("nas_name", "noted"),
+        [("forest_trail.jpg", True), ("forest$trail.jpg", True), ("forest-trail.jpg", False)],
+    )
+    async def test_a_kept_preview_says_whose_it_may_be(
+        self, tmp_path: Path, nas_name: str, noted: bool
+    ) -> None:
+        """A preview's own `_m` isn't counted: only the item's own name (pre-QA r8)."""
+        there = tmp_path / f"{nas_name.replace('$', '_').removesuffix('.jpg')}_m.jpg"
+        there.write_bytes(b"mine")
+        (item,) = _items("ready")["list"][:1]
+        install(FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]}))
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path], size="m"
+            )
+        assert "not downloaded: a file with this name is already there" in out, out
+        assert (f"; it may be another item's ({SAVED_WITH_REPLACEMENT})" in out) is noted, out
+        assert there.read_bytes() == b"mine"
+
+    @respx.mock
+    async def test_a_replaced_link_was_no_items(self, tmp_path: Path) -> None:
+        """A download never writes a link, so a replaced one gets no note (pre-QA r8)."""
+        target = tmp_path / "elsewhere.jpg"
+        target.write_bytes(b"theirs")
+        (tmp_path / "forest_trail.jpg").symlink_to(target)
+        (item,) = _items("ready")["list"][:1]
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": "forest$trail.jpg"}]})
+        fake.on("SYNO.Foto.Download", "download", 1, binary(b"new"))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client,
+                ids=[12],
+                dest_folder=str(tmp_path),
+                allowed_roots=[tmp_path],
+                overwrite=True,
+            )
+        assert (
+            "12  forest_trail.jpg  3 B (replaced the symlink that was there; its target is "
+            "untouched)\n" in out
+        ), out
+        assert target.read_bytes() == b"theirs"
 
     @respx.mock
     async def test_a_replaced_file_at_a_name_holding_an_underscore_says_so(

@@ -277,7 +277,8 @@ def _already_there(dest_file: Path, *, raced: bool, chosen: bool) -> NoReturn:
     where = shown_local_beside(dest_file, " (") if raced else shown_local(dest_file)
     message = f"Download failed: Local file already exists: {where}{why}"
     suggestion = "Use overwrite=true to replace the existing file."
-    if not chosen and REPLACEMENT in dest_file.name:
+    # A download never writes a link, so a link there was no NAS file's (pre-QA r8).
+    if not chosen and REPLACEMENT in dest_file.name and not dest_file.is_symlink():
         # The path stays last, as in the plain refusal: a sentence after it could read as
         # part of a name.
         message = (
