@@ -323,6 +323,11 @@ Fix:
   replace the existing file. Only do this if you actually want the existing
   data gone — overwrite is **not** transactional, so a failure mid-write can
   leave the destination in a corrupted state.
+- For `download_file`, when the refusal says the file there may be another NAS
+  file's copy: a NAS name holding `$`, a backtick, a quote, `%`, `!` or a
+  leading `-` is saved with `_` in its place, so `a$b.txt` and `a_b.txt` both
+  save as `a_b.txt`. Pass `filename` to save under another name; use
+  `overwrite=true` only if the file there is this file's earlier download.
 - For `rename`: choose a different target name, or `delete_files` the existing
   target first.
 - For `create_folder`: if it's a folder, it already exists: leave it out of

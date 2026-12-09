@@ -1309,7 +1309,9 @@ class TestShownQuotesSentenceMarks:
             "/s/a.b/c",
             "/s/Mr.Smith",
             "/s/.hidden",
-            "/s/a; b",
+            # "; " doesn't end a sentence either, but a local path holding ";" is quoted for
+            # the shell (core/local_names), so ": " stands in for it here.
+            "/s/a: b",
             "/s/a…b",
             "/s/v1.\u0301x",
             "/s/Café.txt",

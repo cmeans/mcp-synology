@@ -30,6 +30,12 @@ from mcp_synology.core.formatting import (
     format_status,
     synology_error_response,
 )
+from mcp_synology.core.local_names import (
+    REPLACEMENT,
+    SAVED_WITH_REPLACEMENT,
+    shell_problem,
+    shell_safe_name,
+)
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.filestation.helpers import (
     NO_PERMISSION_CODES,
@@ -260,6 +266,43 @@ async def upload_file(
     return result
 
 
+def _already_there(dest_file: Path, *, raced: bool, chosen: bool) -> NoReturn:
+    """download_file's refusal of a local file already at ``dest_file`` (``raced``: one that
+    appeared while the download streamed). A NAS name holding a character a shell reads is
+    saved with ``_`` in its place (core/local_names), so a name holding ``_`` that the caller
+    didn't choose can be another NAS file's copy (``a$b.txt`` and ``a_b.txt``, either way
+    round): then the refusal says so, and overwrite=true isn't its only advice (QA r1 on
+    #854, pre-QA r7)."""
+    why = " (it was created while the download was in progress)" if raced else ""
+    where = shown_local_beside(dest_file, " (") if raced else shown_local(dest_file)
+    message = f"Download failed: Local file already exists: {where}{why}"
+    suggestion = "Use overwrite=true to replace the existing file."
+    # A download never writes a link, so a link there was no NAS file's (pre-QA r8).
+    if not chosen and REPLACEMENT in dest_file.name and not dest_file.is_symlink():
+        # The path stays last, as in the plain refusal: a sentence after it could read as
+        # part of a name.
+        message = (
+            f"Download failed: Local file already exists, and it may be another NAS file's "
+            f"copy ({SAVED_WITH_REPLACEMENT}): {where}{why}"
+        )
+        suggestion = (
+            "Pass filename to save it under another name: something else wrote that file "
+            "during the download."
+            if raced
+            else "Pass filename to save it under another name; use overwrite=true only if "
+            "the file there is this file's earlier download."
+        )
+    error_response(
+        ErrorCode.ALREADY_EXISTS,
+        message,
+        retryable=False,
+        # The conflict is the local file's name, as upload_file reports one (#189).
+        param="filename",
+        value=dest_file.name,
+        suggestion=suggestion,
+    )
+
+
 async def download_file(
     client: DsmClient,
     *,
@@ -298,6 +341,15 @@ async def download_file(
     # Checked before anything is asked of the NAS; a folder's ".zip" doesn't change it.
     effective_name = filename or PurePosixPath(nas_path).name
     problem = _local_name_problem(effective_name)
+    suggestion = (
+        "Pass a plain file name (no folders) as filename; choose the local folder with dest_folder."
+    )
+    if problem is None and filename:
+        # The caller's own name is refused, not changed: they chose it (core/local_names).
+        problem = shell_problem(filename)
+        suggestion = (
+            "Pass a filename without $, backticks, quotes, %, ! or \\, and not starting with '-'."
+        )
     if problem:
         param, value = ("filename", filename) if filename else ("path", path)
         error_response(
@@ -306,11 +358,13 @@ async def download_file(
             retryable=False,
             param=param,
             value=value,
-            suggestion=(
-                "Pass a plain file name (no folders) as filename; "
-                "choose the local folder with dest_folder."
-            ),
+            suggestion=suggestion,
         )
+    # A NAS name holding a character a shell would run or expand inside quotes (`$(id)`) is
+    # saved with "_" in its place (core/local_names); the reply says so.
+    if not filename:
+        effective_name = shell_safe_name(effective_name)
+    renamed = not filename and effective_name != PurePosixPath(nas_path).name
     dest_file = local_dir / effective_name
     if dest_file.parent != local_dir:
         # Backstop for any name shape the rules above miss: never write outside dest_folder.
@@ -431,14 +485,7 @@ async def download_file(
 
     # lexists, not exists: a dangling symlink is still a name in the way (QA R1 on #178).
     if os.path.lexists(dest_file) and not overwrite:
-        error_response(
-            ErrorCode.ALREADY_EXISTS,
-            f"Download failed: Local file already exists: {shown_local(dest_file)}",
-            retryable=False,
-            param="filename",
-            value=dest_file.name,
-            suggestion="Use overwrite=true to replace the existing file.",
-        )
+        _already_there(dest_file, raced=False, chosen=bool(filename))
 
     # With overwrite, the reply says a local file was replaced (#625): the download alone
     # read like a new file. Checked before the download starts; a file that appears while it
@@ -471,16 +518,7 @@ async def download_file(
         )
     except FileExistsError:
         # The local file appeared while the download streamed; overwrite=False holds.
-        error_response(
-            ErrorCode.ALREADY_EXISTS,
-            "Download failed: Local file already exists: "
-            f"{shown_local_beside(dest_file, ' (')} (it was created "
-            "while the download was in progress)",
-            retryable=False,
-            param="filename",
-            value=dest_file.name,
-            suggestion="Use overwrite=true to replace the existing file.",
-        )
+        _already_there(dest_file, raced=True, chosen=bool(filename))
     except SynologyError as e:
         # client.download() streams to a temp file and removes it on failure,
         # so there is nothing to clean up here. Never unlink dest_file: with
@@ -547,6 +585,11 @@ async def download_file(
         result = format_status(
             f"Downloaded {shown_beside(effective_name, ' (')} ({format_size(bytes_written)}) "
             f"to {written}"
+        )
+    if renamed:
+        result += (
+            "\n    Saved with _ in place of characters in the NAS name that a shell would run or "
+            "expand ($, backticks, quotes, %, !, a leading -)."
         )
 
     # The server log, too, says which local file was written and whether one was replaced

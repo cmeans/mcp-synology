@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import time
-import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +20,12 @@ from mcp_synology.core.formatting import (
     error_response,
     format_size,
     synology_error_response,
+)
+from mcp_synology.core.local_names import (
+    SAVED_WITH_REPLACEMENT,
+    SHELL_SPECIAL,
+    file_name_key,
+    shell_safe_name,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
@@ -65,6 +70,13 @@ def _row_name(name: str, *also: str) -> str:
     return text
 
 
+def _saved_row_name(name: str) -> str:
+    """A saved local file's name in a download row: `_row_name`, and quoted when it holds a
+    character a shell reads outside quotes, as `shown_local` quotes a local path holding one
+    (core/local_names)."""
+    return _row_name(name, *sorted(SHELL_SPECIAL))
+
+
 def _folder_shown(folder: str | os.PathLike[str]) -> str:
     """``download_photos``' local folder as `shown_local` writes it, and quoted when it holds
     ``" ("``, which the heading puts after it: a folder named ``dl (shared space)`` would
@@ -92,11 +104,21 @@ def _safe_name(name: str, fallback: str) -> str:
     return name if plain else fallback
 
 
-def _name_key(name: str) -> str:
-    """Names that are one file on some filesystem compare equal: case (Windows, macOS) and
-    Unicode normalization (macOS treats NFC and NFD as one name; QA round 1 on #462), as
-    Unicode's canonical caseless match does (NFD, casefold, then NFC for a stable key)."""
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", name).casefold())
+def _base_name(item: dict[str, Any]) -> str:
+    """The item's own file name as a local one, before a preview's size or a uniqueness
+    suffix is added."""
+    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
+    return shell_safe_name(_usable_name(item))
+
+
+def _usable_name(item: dict[str, Any]) -> str:
+    """The item's own file name, or its fallback, before shell characters are replaced."""
+    filename = str(item.get("filename") or "")
+    # A name that can't be used as it is (one DSM's reply escaped, #604, holds a backslash)
+    # keeps its extension, so the file still opens as what it is.
+    suffix = PurePosixPath(filename).suffix
+    plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
+    return _safe_name(filename, f"item-{item.get('id')}{plain_suffix}")
 
 
 def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
@@ -110,26 +132,21 @@ def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     their order, so the same call names each item the same way again and the overwrite
     rule then applies to each file on its own, as long as the same items are found (an
     item not found gets no name, so a later item can take the one it would have had).
-    Names compare as ``_name_key`` does, so
+    Names compare as ``file_name_key`` does, so
     two that are one file on Windows or macOS count as the same name.
     """
     item_id = item.get("id")
-    filename = str(item.get("filename") or "")
-    # A name that can't be used as it is (one DSM's reply escaped, #604, holds a backslash)
-    # keeps its extension, so the file still opens as what it is.
-    suffix = PurePosixPath(filename).suffix
-    plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
-    name = _safe_name(filename, f"item-{item_id}{plain_suffix}")
+    name = _base_name(item)
     if size != "original":
         name = f"{PurePosixPath(name).stem or f'item-{item_id}'}_{size}.jpg"
-    if _name_key(name) in used:
+    if file_name_key(name) in used:
         path = PurePosixPath(name)
         base, count = f"{path.stem}_{item_id}", 1
         name = f"{base}{path.suffix}"
-        while _name_key(name) in used:
+        while file_name_key(name) in used:
             count += 1
             name = f"{base}_{count}{path.suffix}"
-    used.add(_name_key(name))
+    used.add(file_name_key(name))
     return name
 
 
@@ -214,7 +231,7 @@ async def download_photos(
             # DSM didn't answer (a dropped connection or a timeout): the rest would most
             # likely wait out the same timeout, so stop and say which weren't tried.
             lines.append(
-                f"  {item_id}  {_row_name(name)}: not downloaded: couldn't reach DSM "
+                f"  {item_id}  {_saved_row_name(name)}: not downloaded: couldn't reach DSM "
                 f"({type(e).__name__})"
             )
             rest = unique[n + 1 :]
@@ -225,14 +242,14 @@ async def download_photos(
         retry = retry or retryable
         if result.startswith(_ALREADY_THERE):
             kept += 1
-            lines.append(f"  {item_id}  {_row_name(name)}: {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}: {result}")
         elif result.startswith("not downloaded"):
-            lines.append(f"  {item_id}  {_row_name(name)}: {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}: {result}")
         else:
             done += 1
-            replaced += result.endswith((f"({_REPLACED})", f"({_REPLACED_LINK})"))
+            replaced += f"({_REPLACED})" in result or f"({_REPLACED_LINK})" in result
             # A local name built from the NAS's: padding or a tab shows (pre-QA r1 on #691).
-            lines.append(f"  {item_id}  {_row_name(name)}  {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}  {result}")
     if len(unique) > 1 and retry:
         # A name depends on every item in the call, so retrying only the ones that failed
         # can give one of them another item's file name and, with overwrite=true, replace
@@ -257,11 +274,34 @@ async def download_photos(
 
 
 _ALREADY_THERE = "already there"
+_MAY_BE_ANOTHER = f"it may be another item's ({SAVED_WITH_REPLACEMENT})"
+_MAY_HAVE_BEEN_ANOTHER = f"it may have been another item's ({SAVED_WITH_REPLACEMENT})"
+
+
+def _may_be_another(item: dict[str, Any], dest: Path) -> bool:
+    """Whether the file at ``dest`` may be another item's from an earlier call because this
+    item's own name was saved with ``_`` (``a$b.jpg`` meets ``a_b.jpg``'s copy; QA r1 on
+    #854). Only a cleaned name: most camera names hold ``_`` (``IMG_0001.jpg``), and a note on
+    each of their re-runs would be noise; a plain ``a_b.jpg`` meeting ``a$b.jpg``'s copy keeps
+    the rows' own wording, which already allows for another item's file. Never a link: no
+    download writes one (pre-QA r8, r9)."""
+    return _base_name(item) != _usable_name(item) and not dest.is_symlink()
+
+
 _REPLACED = "replaced the file that was there"
 _REPLACED_LINK = "replaced the symlink that was there; its target is untouched"
 
 
 def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
+    """`_kept`, and for a row that doesn't say it already, whose the file may be
+    (`_may_be_another`)."""
+    line = _kept(dest, item, size)
+    if line.startswith("not downloaded") and _may_be_another(item, dest):
+        line += f"; {_MAY_BE_ANOTHER}"
+    return line
+
+
+def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
     """The result line for a file already at ``dest``, kept (``overwrite=false``).
 
     A retry of the same call finds the files the first run wrote. An original whose size
@@ -280,6 +320,11 @@ def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
             )
         except (OSError, ValueError, TypeError):
             same = False
+        if same and _may_be_another(item, dest):
+            return (
+                f"{_ALREADY_THERE}: a file with this name and this item's size, but "
+                f"{_MAY_BE_ANOTHER}; not verified (kept)"
+            )
         if same:
             # A size match isn't proof: another photo can have the same name and size (a
             # camera's RAW files; QA round 3 on #462).
@@ -313,6 +358,7 @@ async def _download_one(
     # the download starts; a file that appears while it streams is replaced without the note.
     replaced = os.path.lexists(dest)
     replaced_link = replaced and dest.is_symlink()  # the link, not its target
+    may_have_been_another = replaced and _may_be_another(item, dest)
     if size == "original":
         api, method, version = ph.api("Download"), "download", 1
         params = {"item_id": json.dumps([int(item["id"])]), "force_download": "true"}
@@ -356,6 +402,8 @@ async def _download_one(
         return f"not downloaded: couldn't write the file ({e.strerror or e})", False
     logger.debug("Downloaded item %s to %s (replaced a file there: %s)", item["id"], dest, replaced)
     note = f" ({_REPLACED_LINK})" if replaced_link else f" ({_REPLACED})" if replaced else ""
+    if may_have_been_another:
+        note += f"; {_MAY_HAVE_BEEN_ANOTHER}"
     return format_size(written) + note, False
 
 

@@ -21,6 +21,7 @@ from mcp_synology.core.formatting import (
     format_table,
     synology_error_response,
 )
+from mcp_synology.core.local_names import file_name_key, shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.surveillance.guide import (
     CAMERA,
@@ -59,6 +60,7 @@ from mcp_synology.modules.surveillance.helpers import (
     pre_post,
     refuse_permission,
     resolve_cameras,
+    resolve_cameras_and_list,
     schedule_pairs,
     text,
     utc_stamp,
@@ -69,6 +71,10 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 logger = logging.getLogger(__name__)
+
+
+# The name a camera falls back to (`local_name`); no camera's own name is written that way.
+_FALLBACK = re.compile(r"camera-[0-9]+")
 
 
 def _row(cam: dict[str, Any]) -> list[str]:
@@ -331,17 +337,61 @@ _MAX_NAME_BYTES = 255
 _EMPTY_BODY = "the answer was 0 bytes"
 
 
-def image_name(camera_name: object, camera_id: int, stamp: str) -> str:
+def image_name(
+    camera_name: object, camera_id: int, stamp: str, cams: list[dict[str, Any]] | None = None
+) -> str:
     """``<camera name>-<UTC time>.jpg``, or ``camera-<id>-…`` when the camera's name can't
     be a local file name on every supported platform (spec, get_camera_image)."""
-    return local_name(camera_name, camera_id, f"-{stamp}.jpg")
+    return local_name(camera_name, camera_id, f"-{stamp}.jpg", cams)
 
 
-def local_name(camera_name: object, camera_id: int, tail: str) -> str:
+def local_name(
+    camera_name: object, camera_id: int, tail: str, cams: list[dict[str, Any]] | None = None
+) -> str:
     """``<camera name><tail>``, or ``camera-<id><tail>`` when the camera's name can't be a
     local file name on every supported platform: ``get_camera_image``'s rule, which
-    ``download_recording`` shares (spec)."""
-    name = str(camera_name or "")
+    ``download_recording`` shares (spec). A character a shell runs or expands even inside
+    quotes is written as ``_`` (core/local_names); a name that then matches another camera's
+    in ``cams`` (Camera List), as `file_name_key` compares names (case and Unicode form),
+    falls back too, and a name written like a fallback (``camera-5``) always does, so a
+    file names one camera."""
+    name = _file_name(camera_name, tail)
+    if name is not None and cams:
+        key = file_name_key(name)
+        name = next(
+            (
+                None
+                for c in cams
+                if _whole_id(c.get("id"))
+                and str(c.get("id")) != str(camera_id)
+                and file_name_key(_file_name(c.get("newName"), tail) or "") == key
+            ),
+            name,
+        )
+    return f"{name if name is not None else f'camera-{camera_id}'}{tail}"
+
+
+def _whole_id(value: object) -> bool:
+    """A Camera List row's id that a tool could be given (a whole number or its digits); a
+    row with none is no camera to clash with (pre-QA r3, r4)."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (
+        isinstance(value, str) and value.isascii() and value.isdigit()
+    )
+
+
+def _file_name(camera_name: object, tail: str) -> str | None:
+    """The camera's name as a local file name, ``_`` for each character a shell would read,
+    or None when it can't be one."""
+    raw = str(camera_name or "")
+    # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13), also
+    # one that cleaning makes into one (`api$key=1` becomes `api_key=1`, pre-QA r4).
+    if mask_reply(raw) != raw or mask_reply(shell_safe_name(raw)) != shell_safe_name(raw):
+        return None
+    # The rules read the name as Surveillance Station gives it, so a name they refuse
+    # (`CONIN$`, `a"b`) falls back as before; only then is it cleaned for the shell.
+    name = raw
     bad = (
         not name
         or name in (".", "..")
@@ -355,10 +405,10 @@ def local_name(camera_name: object, camera_id: int, tail: str) -> str:
         or forges(name)
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
         or not _encodable(name + tail)
-        # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13).
-        or mask_reply(name) != name
+        # Another camera's fallback name (pre-QA r3): `camera-3` would be camera 3's file.
+        or _FALLBACK.fullmatch(file_name_key(name)) is not None
     )
-    return f"{f'camera-{camera_id}' if bad else name}{tail}"
+    return None if bad else shell_safe_name(name)
 
 
 def _encodable(name: str) -> bool:
@@ -448,8 +498,8 @@ async def get_camera_image(
             valid=list(QUALITIES),
         )
     local_dir = local_folder(op, dest_folder, allowed_roots)
-    (cam,) = await resolve_cameras(client, op, "camera_id", [camera_id])
-    dest = local_dir / image_name(cam.get("newName"), camera_id, utc_stamp(time.time()))
+    (cam,), cams = await resolve_cameras_and_list(client, op, "camera_id", [camera_id])
+    dest = local_dir / image_name(cam.get("newName"), camera_id, utc_stamp(time.time()), cams)
     refuse_existing(
         op,
         dest,
