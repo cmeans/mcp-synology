@@ -39,27 +39,34 @@ class TestSurveillanceInfo:
     async def test_each_level_says_what_it_allows(self) -> None:
         """#859: "viewer" alone was read as "no camera control", wrong for a Spectator."""
         admin, _ = await run(get_surveillance_info)
-        assert "It allows: every camera, recording, snapshot and log entry" in flat(admin)
-        assert "moving pan/tilt cameras" in flat(admin)
+        a = flat(admin)
+        assert "On the NAS, it allows: seeing every camera and recording, and the snapshot" in a
+        assert "moving pan/tilt cameras" in a
         viewer, _ = await run(get_surveillance_info, persona="spectator")
         f = flat(viewer)
-        assert "It allows: the cameras, recordings, snapshots and log entries its profile" in f
-        assert "saving pictures and video of them" in f
+        assert "On the NAS, it allows: seeing the cameras and recordings its profile shows" in f
+        assert "saving pictures, and video where the profile allows downloads" in f
         assert "moving a pan/tilt camera where the profile gives it lens control" in f
+        # Nothing claimed beyond the captures (pre-QA r1): snapshots and logs aren't "every",
+        # and what a profile without a right gets isn't known.
+        for claimed in (a, f):
+            assert "every snapshot" not in claimed and "every log" not in claimed
+        assert "a refusal, or a list that leaves things out" in f
         # Right after the privilege line, so the two read together.
         lines = [line.strip() for line in viewer.splitlines()]
         at = next(i for i, line in enumerate(lines) if line.startswith("Your privilege:"))
-        assert lines[at + 1].startswith("It allows:")
+        assert lines[at + 1].startswith("On the NAS, it allows:")
 
     async def test_no_profile_gets_the_advice(self) -> None:
         text, _ = await run(get_surveillance_info, persona="noprofile")
         assert "Your privilege: no access" in flat(text)
-        assert "It allows:" not in text
+        assert "it allows:" not in text
         assert text.rstrip().endswith("Privilege profile.")
 
-    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", None])
+    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", None, True, [1]])
     async def test_a_level_not_captured_claims_nothing(self, level: object) -> None:
-        """Manager (2) and all (0xFF) aren't captured: the reply doesn't guess."""
+        """Manager (2) and all (0xFF) aren't captured: the reply doesn't guess. True isn't
+        admin's 1, and an unhashable value doesn't crash the lookup."""
 
         def with_level(replay: Replay) -> None:
             reply = captured("admin", f"{SS}.Info.GetInfo.v8")
@@ -67,7 +74,7 @@ class TestSurveillanceInfo:
             replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
 
         text, _ = await run(get_surveillance_info, setup=with_level)
-        assert "It allows: not checked on a NAS for this level, so not known" in flat(text)
+        assert "it allows: not checked on a NAS for this level, so not known" in flat(text)
         assert "pan/tilt" not in text
 
     async def test_license_keys_are_never_shown(self) -> None:

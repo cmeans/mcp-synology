@@ -25,7 +25,8 @@ _GLYPHS = {"1": "#", "0": "."}
 _LEGEND = "Legend: # = may run   . = doesn't run"
 _STYLES = {"quick": "quick", "extend": "extended"}
 SOME_MAY_HAVE_FINISHED = (
-    "some may have finished: get_storage_overview or list_disks shows which are still testing"
+    "a disk listed may have finished already: get_storage_overview or list_disks shows which "
+    "are still testing"
 )
 _RUN_OPTIONS = {"run_all_time": "any time", "run_setting_time": "only in the hours below"}
 
@@ -95,12 +96,13 @@ def smart_block(scheduler: Any, tasks: Any) -> str:
         # The task's targets: some disks may have finished already (list_disks shows
         # which are still testing).
         f"{_STYLES.get(str(t.get('test_style')), t.get('test_style'))} test, started on "
-        f"{', '.join(map(str, t.get('target') or []))}"
+        f"{', '.join(map(str, t.get('target') or [])) or '—'}"
         for t in task_list(tasks, "smart")
         if t.get("status") == "running"
     ]
     if running:
-        # Read as "these disks are testing" otherwise (#860, a live-test tester did).
+        # Once for the row, after the last task: without it the row read as "these disks
+        # are testing" (#860, a live-test tester did).
         rows.append(("Running now", "; ".join(running) + f" ({SOME_MAY_HAVE_FINISHED})"))
     if not rows:
         rows.append(("Tasks", "none"))

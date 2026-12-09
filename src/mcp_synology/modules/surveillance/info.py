@@ -55,10 +55,11 @@ def privilege_text(level: object) -> str:
 
 def allows_text(level: object) -> str | None:
     """What the level allows; None for no profile, whose advice follows the fields."""
+    if not isinstance(level, int) or isinstance(level, bool):
+        return PRIVILEGE_NOT_CAPTURED
     if level == 0:
         return None
-    allowed = PRIVILEGE_ALLOWS.get(level) if isinstance(level, int) else None
-    return allowed or PRIVILEGE_NOT_CAPTURED
+    return PRIVILEGE_ALLOWS.get(level, PRIVILEGE_NOT_CAPTURED)
 
 
 def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -92,7 +93,7 @@ async def get_surveillance_info(client: DsmClient) -> str:
     pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
     allows = allows_text(info.get("userPriv"))
     if allows:
-        pairs.append(("It allows", allows))
+        pairs.append(("On the NAS, it allows", allows))
     pairs.append(("Model", value_text(info.get("DSModelName"))))
     pairs.append(("Serial", value_text(info.get("serial"))))
     # DSM spells it `liscenseNumber`; the guide `licenseNumber`. Both would be one line twice.
