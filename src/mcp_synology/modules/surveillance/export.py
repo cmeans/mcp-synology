@@ -50,7 +50,7 @@ from mcp_synology.modules.surveillance.helpers import (
     raw_call,
     refuse_permission,
     require_installed,
-    resolve_cameras,
+    resolve_cameras_and_list,
     utc,
     utc_stamp,
 )
@@ -459,10 +459,10 @@ async def download_recording(
             row = await _find_recording(client, recording_id)
             t_start, t_end = _recording_stretch(row, t_start, t_end, max_seconds)
             cam_id = _camera_of(row)
-            cam = await _recording_camera(client, recording_id, cam_id)
+            cam, cams = await _recording_camera(client, recording_id, cam_id)
         else:
             cam_id = camera_id  # type: ignore[assignment]
-            (cam,) = await resolve_cameras(client, OP, "camera_id", [cam_id])
+            (cam,), cams = await resolve_cameras_and_list(client, OP, "camera_id", [cam_id])
     if prep.cancelled_caught or anyio.current_time() - began >= PREPARE_DEADLINE:
         error_response(
             ErrorCode.TIMEOUT,
@@ -474,13 +474,13 @@ async def download_recording(
     assert t_start is not None and t_end is not None
     job = _Job(camera_label(cam), t_start, t_end, looked_up=recording_id is not None)
     stem = f"-{utc_stamp(t_start)}-{utc_stamp(t_end)}"
-    dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4")
+    dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4", cams)
     _refuse_existing(dest, overwrite)
 
     job.dlid = await _start_export(client, job, cam_id)
     ext = await _wait_for_export(client, job, began)
     if ext == "zip":
-        dest = dest.with_name(local_name(cam.get("newName"), cam_id, f"{stem}.zip"))
+        dest = dest.with_name(local_name(cam.get("newName"), cam_id, f"{stem}.zip", cams))
         if not overwrite and os.path.lexists(dest):
             _after_export(
                 job,
@@ -543,12 +543,16 @@ async def download_recording(
     )
 
 
-async def _recording_camera(client: DsmClient, recording_id: int, cam_id: int) -> dict[str, Any]:
-    """The recording's camera from Camera List; one it no longer lists is named as the
-    recording's (pre-QA r3: a camera error under recording_id read as an ID to retry)."""
-    for cam in await cameras_or_refuse(client, OP):
+async def _recording_camera(
+    client: DsmClient, recording_id: int, cam_id: int
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The recording's camera from Camera List, with the whole list; one it no longer lists
+    is named as the recording's (pre-QA r3: a camera error under recording_id read as an ID
+    to retry)."""
+    cams = await cameras_or_refuse(client, OP)
+    for cam in cams:
         if str(cam.get("id")) == str(cam_id):
-            return cam
+            return cam, cams
     error_response(
         ErrorCode.NOT_FOUND,
         f"{OP} failed: recording {recording_id} belongs to camera {cam_id}, which Surveillance "

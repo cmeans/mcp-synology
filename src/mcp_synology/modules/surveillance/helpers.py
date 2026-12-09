@@ -626,6 +626,14 @@ async def resolve_cameras(
     Surveillance Station answers an unknown id with an empty list, an invented status row
     or a 401, depending on the call (spec, "Unknown camera IDs"), so it's never sent one.
     """
+    return (await resolve_cameras_and_list(client, operation, param, ids))[0]
+
+
+async def resolve_cameras_and_list(
+    client: DsmClient, operation: str, param: str, ids: list[int]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """`resolve_cameras`, with the whole Camera List beside them (a local file name is
+    checked against every camera's, `cameras.local_name`)."""
     for value in ids:
         check_camera_id(operation, param, value)
     cams = await cameras_or_refuse(client, operation)
@@ -646,7 +654,7 @@ async def resolve_cameras(
             valid=valid,
             suggestion="Use an id from list_cameras.",
         )
-    return [by_id[str(i)] for i in dict.fromkeys(ids)]
+    return [by_id[str(i)] for i in dict.fromkeys(ids)], cams
 
 
 def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:

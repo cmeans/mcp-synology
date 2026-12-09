@@ -103,9 +103,37 @@ class TestShownLocal:
 
 class TestEachTool:
     @pytest.mark.parametrize("name", HOSTILE)
-    def test_a_camera_name_falls_back_to_its_id(self, name: str) -> None:
-        assert local_name(name, 7, "-20261201T220000Z.mp4") == "camera-7-20261201T220000Z.mp4"
-        assert image_name(name, 7, "20261201T220000Z") == "camera-7-20261201T220000Z.jpg"
+    def test_a_camera_name_is_cleaned(self, name: str) -> None:
+        saved = local_name(name, 7, "-20261201T220000Z.mp4")
+        # A `"` is one Windows refuses in a name: that falls back as before (spec).
+        kept = "camera-7" if '"' in name else shell_safe_name(name)
+        assert saved == f"{kept}-20261201T220000Z.mp4", saved
+        assert shell_problem(saved) is None
+        assert image_name(name, 7, "Z") == f"{kept}-Z.jpg"
+
+    def test_a_camera_name_keeps_the_rest(self) -> None:
+        assert image_name("Kid's Room", 3, "Z") == "Kid_s Room-Z.jpg"
+        assert image_name("Mom’s Car", 3, "Z") == "Mom_s Car-Z.jpg"
+        assert image_name("50% Hall!", 3, "Z") == "50_ Hall_-Z.jpg"
+
+    def test_a_name_matching_another_cameras_falls_back(self) -> None:
+        """Cleaned, a name can match another camera's (case ignored, as Windows and macOS
+        compare file names): it falls back to its ID, so a file names one camera."""
+        cams = [
+            {"id": 3, "newName": "Kid's Room"},
+            {"id": 4, "newName": "kid_s room"},
+            {"id": 5, "newName": "Garage"},
+        ]
+        assert image_name("Kid's Room", 3, "Z", cams) == "camera-3-Z.jpg"
+        assert image_name("kid_s room", 4, "Z", cams) == "camera-4-Z.jpg"
+        assert image_name("Garage", 5, "Z", cams) == "Garage-Z.jpg"
+        # Its own row isn't another camera, an id sent as text included.
+        assert image_name("Garage", 5, "Z", [{"id": "5", "newName": "Garage"}]) == "Garage-Z.jpg"
+        # A camera whose name falls back anyway matches nothing.
+        assert image_name("A", 1, "Z", [{"id": 2, "newName": "a:b"}]) == "A-Z.jpg"
+
+    def test_a_credential_item_still_falls_back(self) -> None:
+        assert image_name("Gate pwd=1", 7, "Z") == "camera-7-Z.jpg"
 
     @pytest.mark.parametrize("name", ["Tom & Jerry (1999)", "Gate; side"])
     def test_a_camera_name_a_shell_reads_only_unquoted_is_kept(self, name: str) -> None:
@@ -238,6 +266,19 @@ def test_every_local_write_names_through_the_helper() -> None:
     assert found == WRITE_SITES
 
 
+def test_every_camera_file_name_is_checked_against_the_list() -> None:
+    """Each call naming a camera's local file passes Camera List (``cams``), so a cleaned name
+    matching another camera's falls back: a call without it would skip that check."""
+    calls = []
+    for file in (SRC / "modules" / "surveillance").glob("*.py"):
+        for node in ast.walk(ast.parse(file.read_text("utf-8"))):
+            if isinstance(node, ast.Call) and _named(node.func) in ("local_name", "image_name"):
+                calls.append((file.name, node.lineno, len(node.args) + len(node.keywords)))
+    # image_name passes its own cams on to local_name; every call gives all four.
+    assert {f for f, _, _ in calls} == {"cameras.py", "export.py"}
+    assert all(n == 4 for _, _, n in calls), calls
+
+
 class TestPhotosRows:
     """A download row shows the saved local name: one holding a character a shell reads
     outside quotes is quoted, as `shown_local` quotes a path (pre-QA r1)."""
@@ -252,6 +293,35 @@ class TestPhotosRows:
 
 def test_the_instructions_say_how_to_quote_in_each_shell() -> None:
     text = (SRC / "instructions" / "local.md").read_text("utf-8")
-    assert "single quotes,\nwriting each ' in it as '\\''" in text
-    assert "PowerShell, single quotes with each ' doubled" in text
-    assert "in Windows cmd, double quotes" in text
+    flat = " ".join(text.split())
+    assert "single quotes, writing each ' in it as the four characters '\\''" in flat
+    # PowerShell ends a single-quoted string at any of these (pre-QA r2).
+    assert "each single quote mark in it (' \u2018 \u2019 \u201a \u201b) doubled" in flat
+    assert "in Windows cmd, double quotes" in flat
+
+
+# A user's own folder may hold anything its OS allows: the instructions' quoting rule has to
+# hold with it, since the NAS part of the path follows (pre-QA r1 and r2).
+FOLDERS = ["dl", "Chris's dl", 'a"b', "$HOME", "`x`", "100%", "wow!", "a'\"b", "x'", "'lead"]
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+@pytest.mark.parametrize("folder", FOLDERS)
+def test_the_posix_rule_runs_nothing(tmp_path: Path, folder: str) -> None:
+    """Each path as `shown_local` writes it, taken from inside its quotes as LOCAL MACHINE
+    says, then single-quoted with each ' written '\\'': /bin/sh prints it and runs nothing."""
+    import ast
+    import subprocess
+
+    marker = tmp_path / "RAN"
+    for name in [*HOSTILE, f"x;touch {marker};#", f"x$(touch {marker})", "a&b (1)"]:
+        path = f"{tmp_path}/{folder}/{shell_safe_name(name)}"
+        text = shown_local(path)
+        passed = ast.literal_eval(text) if text[:1] in "'\"" else text
+        assert passed == path, text
+        quoted = "'" + passed.replace("'", "'\\''") + "'"
+        out = subprocess.run(
+            ["/bin/sh", "-c", f"printf %s {quoted}"], capture_output=True, text=True, check=True
+        ).stdout
+        assert out == path
+        assert not marker.exists(), (folder, name)

@@ -1051,7 +1051,7 @@ class TestRound16:
             replay.answer({"api": f"{SS}.Camera", "method": "GetSnapshot"}, b"")
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(cameras, "image_name", lambda name, cid, _s: f"Camera 2-{stamp}.jpg")
+            mp.setattr(cameras, "image_name", lambda name, cid, _s, _cams: f"Camera 2-{stamp}.jpg")
             error, _ = await run_error(
                 get_camera_image, camera_id=4, overwrite=True, setup=empty,
                 allowed_roots=[tmp_path],

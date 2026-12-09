@@ -22,8 +22,9 @@ from __future__ import annotations
 # one (PowerShell takes the curly ones as quotes too), cmd's %VAR%, and bash's history `!`.
 SHELL_ACTIVE = frozenset("$`\\'\"%!‘’‚‛“”„‟")
 
-# Read by a shell outside quotes: kept in names, but a local path holding one is quoted
-# when shown (`display.shown_local`).
+# The commonest characters a shell reads outside quotes (not all: whitespace, `#`, `~`, `^`
+# and `=` too, in some shells): kept in names, but a local path holding one is quoted when
+# shown (`display.shown_local`). The instructions say to quote every local path anyway.
 SHELL_SPECIAL = frozenset(";&|<>()*?[]{}")
 
 REPLACEMENT = "_"
