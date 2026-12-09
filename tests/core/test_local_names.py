@@ -148,8 +148,26 @@ class TestEachTool:
         assert image_name(name, 5, "Z") == "camera-5-Z.jpg"
         assert image_name("camera-3 porch", 5, "Z") == "camera-3 porch-Z.jpg"
 
-    def test_a_credential_item_still_falls_back(self) -> None:
-        assert image_name("Gate pwd=1", 7, "Z") == "camera-7-Z.jpg"
+    @pytest.mark.parametrize(
+        "name", ["Gate pwd=1", "Gate api$key=abc123", "Gate api'key=abc", "Gate pass!word=x"]
+    )
+    def test_a_credential_item_still_falls_back(self, name: str) -> None:
+        """Checked before and after cleaning: `api$key=` becomes `api_key=` (pre-QA r4)."""
+        assert image_name(name, 7, "Z") == "camera-7-Z.jpg"
+
+    @pytest.mark.parametrize("cam_id", [None, "", "x", True, [1]])
+    def test_a_row_with_no_usable_id_is_no_camera(self, cam_id: object) -> None:
+        assert image_name("A", 1, "Z", [{"id": cam_id, "newName": "A"}]) == "A-Z.jpg"
+
+    def test_names_compare_as_photos_do(self) -> None:
+        """One key for both (core/local_names.file_name_key), the canonical caseless match:
+        a Greek pair NFC-then-casefold kept apart is one name (pre-QA r4)."""
+        from mcp_synology.core.local_names import file_name_key
+
+        a, b = "CamΪ́", "Camΐ"
+        assert file_name_key(a) == file_name_key(b)
+        cams = [{"id": 1, "newName": a}, {"id": 2, "newName": b}]
+        assert image_name(a, 1, "Z", cams) == "camera-1-Z.jpg"
 
     @pytest.mark.parametrize("name", ["Tom & Jerry (1999)", "Gate; side"])
     def test_a_camera_name_a_shell_reads_only_unquoted_is_kept(self, name: str) -> None:

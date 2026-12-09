@@ -1538,3 +1538,54 @@ class TestQaRound2:
             assert not isinstance(caught.value, export._ChangedError)
         finally:
             dest.chmod(0o600)
+
+
+def _twin_of_camera_4(replay: Replay) -> None:
+    """Camera List with another camera named camera 4's name in other case (pre-QA r4)."""
+    reply = captured("admin", f"{SS}.Camera.List.v9")
+    cams = reply["data"]["cameras"]
+    mine = next(c for c in cams if str(c["id"]) == "4")
+    other = next(c for c in cams if str(c["id"]) != "4")
+    other["newName"] = mine["newName"].upper()
+    replay.answer({"api": f"{SS}.Camera", "method": "List"}, reply)
+
+
+class TestFileNamesNameOneCamera:
+    """Each tool checks a camera's file name against Camera List: a name matching another
+    camera's falls back to camera-<id> (pre-QA r3, r4)."""
+
+    async def test_get_camera_image(self, tmp_path: Path) -> None:
+        from mcp_synology.modules.surveillance.cameras import get_camera_image
+
+        await run(get_camera_image, camera_id=4, allowed_roots=[tmp_path], setup=_twin_of_camera_4)
+        (saved,) = tmp_path.iterdir()
+        assert saved.name.startswith("camera-4-"), saved.name
+
+    async def test_download_recording_by_camera(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            _twin_of_camera_4(replay)
+            export_ok()(replay)
+
+        await run(download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera())
+        (saved,) = tmp_path.iterdir()
+        assert saved.name.startswith("camera-4-"), saved.name
+
+    async def test_download_recording_by_id(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            listing = captured("admin", f'{REC}.List.v5:{{"limit": 5, "offset": 0}}')
+            replay.answer({"api": REC, "method": "List", "offset": "0"}, listing)
+            _twin_of_camera_4(replay)
+            export_ok()(replay)
+
+        await run(download_recording, setup=setup, recording_id=ROW_ID, allowed_roots=[tmp_path])
+        (saved,) = tmp_path.iterdir()
+        assert saved.name.startswith("camera-4-"), saved.name
+
+    async def test_a_zip_answer_too(self, tmp_path: Path) -> None:
+        def setup(replay: Replay) -> None:
+            _twin_of_camera_4(replay)
+            export_ok(content=b"PK\x03\x04zip", ext="zip")(replay)
+
+        await run(download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera())
+        (saved,) = tmp_path.iterdir()
+        assert saved.name.startswith("camera-4-") and saved.suffix == ".zip", saved.name

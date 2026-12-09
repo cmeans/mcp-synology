@@ -17,6 +17,8 @@ from those too; the defense there is the agent's (no shell, or arguments as a li
 
 from __future__ import annotations
 
+import unicodedata
+
 # Read by a shell even inside double quotes ($, `, \), a quote of any kind that could end
 # one (PowerShell takes the curly ones as quotes too), cmd's %VAR%, and bash's history `!`.
 SHELL_ACTIVE = frozenset("$`\\'\"%!‘’‚‛“”„‟")
@@ -27,6 +29,14 @@ SHELL_ACTIVE = frozenset("$`\\'\"%!‘’‚‛“”„‟")
 SHELL_SPECIAL = frozenset(";&|<>()*?[]{}")
 
 REPLACEMENT = "_"
+
+
+def file_name_key(name: str) -> str:
+    """Names that are one file on some file system compare equal: case (Windows, macOS) and
+    Unicode normalization (macOS treats NFC and NFD as one name; QA round 1 on #462), as
+    Unicode's canonical caseless match does (NFD, casefold, then NFC for a stable key). A
+    little wider than those file systems: full case folding also matches `ß` and `ss`."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", name).casefold())
 
 
 def shell_problem(name: str) -> str | None:

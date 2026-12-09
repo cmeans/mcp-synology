@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import time
-import unicodedata
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +21,7 @@ from mcp_synology.core.formatting import (
     format_table,
     synology_error_response,
 )
-from mcp_synology.core.local_names import shell_safe_name
+from mcp_synology.core.local_names import file_name_key, shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.surveillance.guide import (
     CAMERA,
@@ -353,36 +352,42 @@ def local_name(
     local file name on every supported platform: ``get_camera_image``'s rule, which
     ``download_recording`` shares (spec). A character a shell runs or expands even inside
     quotes is written as ``_`` (core/local_names); a name that then matches another camera's
-    in ``cams`` (Camera List), case and Unicode form ignored as Windows and macOS compare file
-    names, falls back too, and a name written like a fallback (``camera-5``) always does, so a
+    in ``cams`` (Camera List), as `file_name_key` compares names (case and Unicode form),
+    falls back too, and a name written like a fallback (``camera-5``) always does, so a
     file names one camera."""
     name = _file_name(camera_name, tail)
     if name is not None and cams:
-        key = _same_file(name)
+        key = file_name_key(name)
         name = next(
             (
                 None
                 for c in cams
-                if c.get("id") is not None
+                if _whole_id(c.get("id"))
                 and str(c.get("id")) != str(camera_id)
-                and _same_file(_file_name(c.get("newName"), tail) or "") == key
+                and file_name_key(_file_name(c.get("newName"), tail) or "") == key
             ),
             name,
         )
     return f"{name if name is not None else f'camera-{camera_id}'}{tail}"
 
 
-def _same_file(name: str) -> str:
-    """What a case-insensitive file system compares (macOS also ignores NFC vs NFD)."""
-    return unicodedata.normalize("NFC", name).casefold()
+def _whole_id(value: object) -> bool:
+    """A Camera List row's id that a tool could be given (a whole number or its digits); a
+    row with none is no camera to clash with (pre-QA r3, r4)."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (
+        isinstance(value, str) and value.isascii() and value.isdigit()
+    )
 
 
 def _file_name(camera_name: object, tail: str) -> str | None:
     """The camera's name as a local file name, ``_`` for each character a shell would read,
     or None when it can't be one."""
     raw = str(camera_name or "")
-    # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13).
-    if mask_reply(raw) != raw:
+    # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13), also
+    # one that cleaning makes into one (`api$key=1` becomes `api_key=1`, pre-QA r4).
+    if mask_reply(raw) != raw or mask_reply(shell_safe_name(raw)) != shell_safe_name(raw):
         return None
     # The rules read the name as Surveillance Station gives it, so a name they refuse
     # (`CONIN$`, `a"b`) falls back as before; only then is it cleaned for the shell.
@@ -401,7 +406,7 @@ def _file_name(camera_name: object, tail: str) -> str | None:
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
         or not _encodable(name + tail)
         # Another camera's fallback name (pre-QA r3): `camera-3` would be camera 3's file.
-        or _FALLBACK.fullmatch(_same_file(shell_safe_name(name))) is not None
+        or _FALLBACK.fullmatch(file_name_key(shell_safe_name(name))) is not None
     )
     return None if bad else shell_safe_name(name)
 

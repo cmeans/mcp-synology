@@ -14,10 +14,10 @@ import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA
+from mcp_synology.core.local_names import file_name_key
 from mcp_synology.modules.photos.transfer import (
     _dest_name,
     _folder_shown,
-    _name_key,
     _row_name,
     download_photos,
     upload_photos,
@@ -1607,12 +1607,12 @@ class TestDestName:
     ) -> None:
         names = self._names(items, size)
         assert names == expected
-        assert len({_name_key(n) for n in names}) == len(names)
+        assert len({file_name_key(n) for n in names}) == len(names)
 
     def test_many_repeats(self) -> None:
         items = [(7, "x.jpg")] * 2 + [(1, f"x_7_{n}.jpg") for n in range(2, 5)] + [(7, "x.jpg")]
         names = self._names(items, "original")
-        assert len({_name_key(n) for n in names}) == len(names)
+        assert len({file_name_key(n) for n in names}) == len(names)
 
 
 class TestDestNameAcrossFilesystems:
@@ -1915,7 +1915,7 @@ class TestRetryAdvice:
 def test_name_key_is_a_canonical_caseless_match() -> None:
     # U+0390 and U+0399 U+0308 U+0301 are one name under Unicode's canonical caseless
     # match; NFC-then-casefold alone keyed them apart.
-    assert _name_key("ΐ.jpg") == _name_key("Ϊ́.jpg")
+    assert file_name_key("ΐ.jpg") == file_name_key("Ϊ́.jpg")
 
 
 def test_a_name_that_cant_be_used_keeps_its_extension() -> None:

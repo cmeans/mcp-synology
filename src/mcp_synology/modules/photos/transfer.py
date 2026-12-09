@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import time
-import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +21,7 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
-from mcp_synology.core.local_names import SHELL_SPECIAL, shell_safe_name
+from mcp_synology.core.local_names import SHELL_SPECIAL, file_name_key, shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
     SETUP_CODES,
@@ -100,13 +99,6 @@ def _safe_name(name: str, fallback: str) -> str:
     return name if plain else fallback
 
 
-def _name_key(name: str) -> str:
-    """Names that are one file on some filesystem compare equal: case (Windows, macOS) and
-    Unicode normalization (macOS treats NFC and NFD as one name; QA round 1 on #462), as
-    Unicode's canonical caseless match does (NFD, casefold, then NFC for a stable key)."""
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", name).casefold())
-
-
 def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     """The local file name, unique within this call.
 
@@ -118,7 +110,7 @@ def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     their order, so the same call names each item the same way again and the overwrite
     rule then applies to each file on its own, as long as the same items are found (an
     item not found gets no name, so a later item can take the one it would have had).
-    Names compare as ``_name_key`` does, so
+    Names compare as ``file_name_key`` does, so
     two that are one file on Windows or macOS count as the same name.
     """
     item_id = item.get("id")
@@ -131,14 +123,14 @@ def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     name = shell_safe_name(_safe_name(filename, f"item-{item_id}{plain_suffix}"))
     if size != "original":
         name = f"{PurePosixPath(name).stem or f'item-{item_id}'}_{size}.jpg"
-    if _name_key(name) in used:
+    if file_name_key(name) in used:
         path = PurePosixPath(name)
         base, count = f"{path.stem}_{item_id}", 1
         name = f"{base}{path.suffix}"
-        while _name_key(name) in used:
+        while file_name_key(name) in used:
             count += 1
             name = f"{base}_{count}{path.suffix}"
-    used.add(_name_key(name))
+    used.add(file_name_key(name))
     return name
 
 
