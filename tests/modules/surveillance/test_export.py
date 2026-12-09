@@ -11,7 +11,11 @@ import httpx
 import pytest
 
 from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
-from mcp_synology.core.errors import AuthenticationError, DsmHttpError
+from mcp_synology.core.errors import (
+    AuthenticationError,
+    DsmHttpError,
+    RequestTooLongError,
+)
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import export
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
@@ -1239,6 +1243,77 @@ class TestQaRound1:
             assert error["code"] == code
         assert len(replay.calls("Recording", method)) == 1
         assert list(tmp_path.iterdir()) == []
+
+    @staticmethod
+    def _raised(make: Callable[[], object]) -> Exception:
+        """The error the client's own code raises, so the advice is what users get."""
+        try:
+            make()
+        except Exception as e:  # noqa: BLE001 - whatever it raises is the case
+            return e
+        raise AssertionError("nothing was raised")
+
+    @pytest.mark.parametrize(
+        ("case", "why", "busy"),
+        [
+            ("407", "DSM error 407", False),  # Auto Block: its own advice first
+            ("402", "DSM error 402", False),  # the application privilege
+            ("403", "HTTP 403", False),  # a proxy's refusal keeps its check advice
+            ("page", "no DSM reply", False),  # a proxy's page
+            ("502", "HTTP 502", True),
+            ("414", "HTTP 414", False),  # its own advice (make it smaller) doesn't fit
+            ("refused", "ConnectError", True),
+            ("412", "DSM error 412", False),  # a DSM code with no advice of its own
+        ],
+    )
+    async def test_a_failed_relogin_keeps_the_logins_own_advice(
+        self, tmp_path: Path, case: str, why: str, busy: bool
+    ) -> None:
+        """#851: the login error's own advice first, then what a new call does, never a
+        second "Try again"; still never retryable, since a new call starts a new export
+        (spec, step 3)."""
+        from mcp_synology.core.client import _check_status, _read_json
+        from mcp_synology.core.errors import error_from_code
+
+        label = "SYNO.API.Auth/login"
+        login_error: Exception = {
+            "407": lambda: error_from_code(407, "SYNO.API.Auth"),
+            "402": lambda: error_from_code(402, "SYNO.API.Auth"),
+            "403": lambda: self._raised(lambda: _check_status(httpx.Response(403), label)),
+            "page": lambda: self._raised(
+                lambda: _read_json(httpx.Response(200, text="<html/>", headers=HTML), label)
+            ),
+            "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
+            "414": lambda: RequestTooLongError("x", suggestion="Reduce the size of the request."),
+            "refused": lambda: httpx.ConnectError("refused"),
+            "412": lambda: error_from_code(412, "SYNO.API.Auth"),
+        }[case]()
+        own = getattr(login_error, "suggestion", None)
+        if case == "414":
+            own = (
+                "Something in front of the NAS (a reverse proxy) refused this short request: "
+                "check its URL length limit."
+            )
+
+        async def failing_login() -> None:
+            raise login_error
+
+        error, _ = await run_error(
+            _relogin_call(failing_login),
+            setup=_expired("GetRangeExportProgress"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert f"logging in again failed ({why})" in error["message"], error["message"]
+        if own:
+            expected = f"{own} A new call logs in and starts a new export."
+        elif busy:
+            expected = "Try again shortly: a new call logs in and starts a new export."
+        else:
+            expected = "Try again once that's fixed: a new call logs in and starts a new export."
+        assert error["suggestion"] == expected, error["suggestion"]
+        assert error["suggestion"].count("Try again") <= 1
+        assert error["retryable"] is False
 
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
         async def broken_login() -> None:

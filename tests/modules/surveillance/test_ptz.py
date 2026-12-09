@@ -385,6 +385,33 @@ class TestFailures:
         assert "It was sent, so it may or may not have moved the camera." in error["message"]
         assert "Nothing was moved" not in error["message"]
 
+    async def test_an_undecodable_reply_at_step_two_says_a_step_was_made(self) -> None:
+        """#844: a body that won't decode reached the model as a bare httpx.DecodingError,
+        with no word of the step already made."""
+        answers: list[Any] = [ok()]
+
+        def answer(_: dict[str, str]) -> Any:
+            if answers:
+                return answers.pop(0)
+            return httpx.Response(
+                200,
+                stream=httpx.ByteStream(b"not gzip"),
+                headers={"content-type": "application/json", "content-encoding": "gzip"},
+            )
+
+        def setup(replay: Replay) -> None:
+            replay.answer({"api": PTZ, "method": "Move"}, answer)
+
+        error, _ = await run_error(
+            move_camera, setup=setup, camera_id=3, action="step", direction="down", steps=2
+        )
+        assert error["retryable"] is False  # a step was made
+        assert error["message"] == (
+            "Move camera failed: step 2 of 2 got no DSM reply. It was sent, so it may or may "
+            "not have moved the camera. 1 step down was made before it, so the camera is left "
+            "there."
+        ), error["message"]
+
     async def test_an_unreachable_nas_at_step_two(self) -> None:
         answers: list[Any] = [ok()]
 

@@ -24,6 +24,7 @@ from mcp_synology.core.errors import (
     DsmReplyError,
     DsmShortBodyError,
     ErrorCode,
+    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import (
@@ -204,11 +205,33 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     failed: reported as the login's failure, not the request's (QA r1 on #842)."""
     if not isinstance(cause, (SynologyError, httpx.TransportError)):
         raise cause from None  # anything else stays as it was raised
+    # The login error's own advice first, as file_task's and photo_task's are (#851): a
+    # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
+    # 414's (make the request smaller) doesn't fit a login. That advice already says when
+    # to try again, so only what a new call does follows it. Still never retryable: a new
+    # call starts a new export (spec, step 3).
+    hint = None
+    if isinstance(cause, RequestTooLongError):
+        hint = (
+            "Something in front of the NAS (a reverse proxy) refused this short request: "
+            "check its URL length limit."
+        )
+    elif isinstance(cause, SynologyError):
+        hint = cause.suggestion
+    # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
+    # answer at all reads as a busy NAS.
+    busy = isinstance(cause, httpx.TransportError)
+    if hint:
+        then = "A new call logs in and starts a new export."
+    elif busy:
+        then = "Try again shortly: a new call logs in and starts a new export."
+    else:
+        then = "Try again once that's fixed: a new call logs in and starts a new export."
     _after_export(
         job,
         f"the session expired {during}, and logging in again failed ({_why(cause)})",
         cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
-        suggestion="Try again: a new call logs in and starts a new export.",
+        suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,
     )
 

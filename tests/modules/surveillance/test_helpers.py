@@ -108,3 +108,12 @@ class TestTheOtherRefusalsStay:
         error, _ = await run_error(list_surveillance_logs, persona="spectator", setup=refuse)
         assert "privilege profile doesn't allow it" in error["message"]
         assert NO_APP_PRIVILEGE not in error["message"]
+
+
+def test_a_414_is_named_by_its_status() -> None:
+    """A proxy's 414 has no DSM code and isn't a DsmHttpError: replies read "a progress
+    read got RequestTooLongError" (pre-QA r1 on the #851 PR)."""
+    from mcp_synology.core.errors import RequestTooLongError
+    from mcp_synology.modules.surveillance.helpers import failure
+
+    assert failure(RequestTooLongError("x")) == "HTTP 414"

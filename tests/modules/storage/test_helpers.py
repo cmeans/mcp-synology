@@ -75,3 +75,12 @@ def test_ui_fields() -> None:
     assert is_ui_field("can_do")
     assert is_ui_field("foo_btn_bar")
     assert not is_ui_field("status")
+
+
+def test_a_414_is_named_by_its_status() -> None:
+    """A proxy's 414 has no DSM code and isn't a DsmHttpError: it read "RequestTooLongError"
+    (pre-QA r1 on the #851 PR)."""
+    from mcp_synology.core.errors import RequestTooLongError
+    from mcp_synology.modules.storage.helpers import failure
+
+    assert failure(RequestTooLongError("x")) == "HTTP 414"

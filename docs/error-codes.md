@@ -798,7 +798,11 @@ The not-a-DSM-reply case (#282): the answer wasn't a JSON object, typically a
 reverse proxy's or captive portal's login page in front of the NAS. The message
 names the API and method and the Content-Type (for example
 `SYNO.FileStation.List/list_share: the answer wasn't a DSM reply (Content-Type
-text/html).`), never the page itself. It's `retryable=true`, except for a
+text/html).`), never the page itself; a Content-Type holding a character that would start a
+line of its own is shown escaped, as NAS text is (#830). A body that won't decode (a bad gzip
+body, say) is the same case, "the answer wasn't a DSM reply (its body couldn't be decoded:
+DecodingError)." (#844); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
+since the upload was sent and answered and DSM may have stored it. It's `retryable=true`, except for a
 `create_download`, which may still have been applied, a `download_recording`
 once the export may have started, and a `move_camera` move that was sent. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
