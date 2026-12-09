@@ -563,7 +563,7 @@ async def download_file(
     if renamed:
         result += (
             "\n    Saved with _ in place of characters in the NAS name that a shell would run or "
-            "expand ($, backticks, quotes, %, !, \\, a leading -)."
+            "expand ($, backticks, quotes, %, !, a leading -)."
         )
 
     # The server log, too, says which local file was written and whether one was replaced

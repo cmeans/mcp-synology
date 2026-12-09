@@ -2248,8 +2248,9 @@ class TestLocalPathsShown:
                         if call in _LOCAL_SHOWN and not raw:
                             continue
                         # _row_name calls shown (#699); shown_beside is shown, quoted beside its
-                        # line's separator (#706).
-                        named = call in ("shown", "shown_beside", "_row_name")
+                        # line's separator (#706); _saved_row_name is _row_name, quoted for
+                        # the shell (core/local_names).
+                        named = call in ("shown", "shown_beside", "_row_name", "_saved_row_name")
                         if named and not raw and value.args and a_name(value.args[0]):
                             continue
                         # The caller's own file name, refused as given ("Can't save as '..'"),

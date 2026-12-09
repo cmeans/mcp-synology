@@ -22,7 +22,7 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
-from mcp_synology.core.local_names import shell_safe_name
+from mcp_synology.core.local_names import SHELL_SPECIAL, shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
     SETUP_CODES,
@@ -64,6 +64,13 @@ def _row_name(name: str, *also: str) -> str:
     if text == name and (forged or any(sep in name for sep in (": ", "  ", *also))):
         return plain_quoted(name)
     return text
+
+
+def _saved_row_name(name: str) -> str:
+    """A saved local file's name in a download row: `_row_name`, and quoted when it holds a
+    character a shell reads outside quotes, as `shown_local` quotes a local path holding one
+    (core/local_names)."""
+    return _row_name(name, *sorted(SHELL_SPECIAL))
 
 
 def _folder_shown(folder: str | os.PathLike[str]) -> str:
@@ -216,7 +223,7 @@ async def download_photos(
             # DSM didn't answer (a dropped connection or a timeout): the rest would most
             # likely wait out the same timeout, so stop and say which weren't tried.
             lines.append(
-                f"  {item_id}  {_row_name(name)}: not downloaded: couldn't reach DSM "
+                f"  {item_id}  {_saved_row_name(name)}: not downloaded: couldn't reach DSM "
                 f"({type(e).__name__})"
             )
             rest = unique[n + 1 :]
@@ -227,14 +234,14 @@ async def download_photos(
         retry = retry or retryable
         if result.startswith(_ALREADY_THERE):
             kept += 1
-            lines.append(f"  {item_id}  {_row_name(name)}: {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}: {result}")
         elif result.startswith("not downloaded"):
-            lines.append(f"  {item_id}  {_row_name(name)}: {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}: {result}")
         else:
             done += 1
             replaced += result.endswith((f"({_REPLACED})", f"({_REPLACED_LINK})"))
             # A local name built from the NAS's: padding or a tab shows (pre-QA r1 on #691).
-            lines.append(f"  {item_id}  {_row_name(name)}  {result}")
+            lines.append(f"  {item_id}  {_saved_row_name(name)}  {result}")
     if len(unique) > 1 and retry:
         # A name depends on every item in the call, so retrying only the ones that failed
         # can give one of them another item's file name and, with overwrite=true, replace

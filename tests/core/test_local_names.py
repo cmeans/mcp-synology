@@ -209,7 +209,10 @@ def _named(node: ast.expr) -> str:
 
 def test_every_local_write_names_through_the_helper() -> None:
     """A path joined onto a local folder (``local_dir / x``) or renamed (``.with_name(x)``) is
-    a local file a tool writes: each is one of `WRITE_SITES`."""
+    a local file a tool writes: each is one of `WRITE_SITES`. It sees only those two forms,
+    with the folder under one of the names below, and matches the name joined, not whether it
+    went through the helper: a write built another way (``os.path.join``, ``with_stem``,
+    ``Path(folder) / x``) is held by the behavior tests above."""
     found: set[tuple[str, str, str]] = set()
     for file in SRC.rglob("*.py"):
         rel = file.relative_to(SRC).as_posix()
@@ -233,3 +236,22 @@ def test_every_local_write_names_through_the_helper() -> None:
                 ):
                     found.add((rel, func.name, _named(node.args[0])))
     assert found == WRITE_SITES
+
+
+class TestPhotosRows:
+    """A download row shows the saved local name: one holding a character a shell reads
+    outside quotes is quoted, as `shown_local` quotes a path (pre-QA r1)."""
+
+    def test_a_shell_character_is_quoted(self) -> None:
+        from mcp_synology.modules.photos.transfer import _saved_row_name
+
+        assert _saved_row_name("a;touch x;b.jpg") == "'a;touch x;b.jpg'"
+        assert _saved_row_name("Tom & Jerry.jpg") == "'Tom & Jerry.jpg'"
+        assert _saved_row_name("beach.jpg") == "beach.jpg"
+
+
+def test_the_instructions_say_how_to_quote_in_each_shell() -> None:
+    text = (SRC / "instructions" / "local.md").read_text("utf-8")
+    assert "single quotes,\nwriting each ' in it as '\\''" in text
+    assert "PowerShell, single quotes with each ' doubled" in text
+    assert "in Windows cmd, double quotes" in text
