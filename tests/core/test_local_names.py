@@ -8,14 +8,16 @@ import ast
 import json
 import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.display import shown_local
 from mcp_synology.core.local_names import (
+    SAVED_WITH_REPLACEMENT,
     SHELL_ACTIVE,
     SHELL_SPECIAL,
     shell_problem,
@@ -211,37 +213,85 @@ class TestEachTool:
         assert nas_name not in result.split("\n", 2)[1], result
 
     @respx.mock
-    @pytest.mark.parametrize("filename", [None, "x.txt"])
-    async def test_a_cleaned_name_meeting_a_file_says_whose_it_may_be(
-        self, mock_client: DsmClient, tmp_path: Path, filename: str | None
+    @pytest.mark.parametrize(
+        ("nas_name", "filename", "there", "may_be_another"),
+        [
+            # A cleaned name meeting another NAS file's copy, and the other way round: only
+            # "_" is added, so a name holding it may be either (QA r1 on #854, pre-QA r7).
+            ("a$b.txt", None, "a_b.txt", True),
+            ("a_b.txt", None, "a_b.txt", True),
+            ("-rf.txt", None, "_rf.txt", True),
+            # A name without "_" can't be a cleaned one; a name the caller chose is theirs.
+            ("ab.txt", None, "ab.txt", False),
+            ("a$b.txt", "x_y.txt", "x_y.txt", False),
+        ],
+    )
+    async def test_a_file_at_a_name_holding_an_underscore_may_be_anothers(
+        self,
+        mock_client: DsmClient,
+        tmp_path: Path,
+        nas_name: str,
+        filename: str | None,
+        there: str,
+        may_be_another: bool,
     ) -> None:
-        """`a$b.txt` saves as `a_b.txt`, which another NAS file's download can be: the
-        refusal says so, and doesn't offer overwrite=true as the way past (QA r1 on #854).
-        A name the caller chose keeps the plain refusal."""
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             content=b"new", headers={"content-type": "application/octet-stream"}
         )
-        there = tmp_path / ("a_b.txt" if filename is None else filename)
-        there.write_bytes(b"other")
+        (tmp_path / there).write_bytes(b"other")
         with pytest.raises(ToolError) as exc:
             await download_file(
-                mock_client, path="/video/a$b.txt", dest_folder=str(tmp_path), filename=filename
+                mock_client, path=f"/video/{nas_name}", dest_folder=str(tmp_path), filename=filename
             )
         err = json.loads(str(exc.value))["error"]
         assert err["code"] == "already_exists"
-        if filename is None:
+        assert (err["param"], err["value"]) == ("filename", there)  # #189
+        if may_be_another:
             assert err["message"] == (
-                "Download failed: a$b.txt is saved with _ in place of characters a shell would "
-                "run or expand, and a local file of that name already exists, which may be "
-                f"another NAS file's copy: {there}"
+                "Download failed: Local file already exists, and it may be another NAS "
+                f"file's copy ({SAVED_WITH_REPLACEMENT}): {tmp_path / there}"
             ), err["message"]
-            assert err["suggestion"].startswith("Pass filename to save it under another name")
-            assert (err["param"], err["value"]) == ("filename", "a_b.txt")  # #189
+            assert err["suggestion"] == (
+                "Pass filename to save it under another name; use overwrite=true only if the "
+                "file there is this file's earlier download."
+            )
         else:
-            assert err["message"] == f"Download failed: Local file already exists: {there}"
+            assert (
+                err["message"] == f"Download failed: Local file already exists: {tmp_path / there}"
+            )
             assert err["suggestion"] == "Use overwrite=true to replace the existing file."
-            assert (err["param"], err["value"]) == ("filename", filename)
-        assert there.read_bytes() == b"other"
+        assert (tmp_path / there).read_bytes() == b"other"
+
+    @respx.mock
+    async def test_a_file_that_appears_meanwhile_isnt_an_earlier_download(
+        self, mock_client: DsmClient, tmp_path: Path
+    ) -> None:
+        """The race path's advice doesn't offer an earlier download (pre-QA r7)."""
+        dest = tmp_path / "a_b.txt"
+
+        async def body() -> Any:
+            yield b"first "
+            dest.write_bytes(b"CREATED MEANWHILE")
+            yield b"second"
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=[
+                httpx.Response(200, json={"success": True, "data": {"files": []}}),
+                httpx.Response(
+                    200, headers={"content-type": "application/octet-stream"}, content=body()
+                ),
+            ]
+        )
+        with pytest.raises(ToolError) as exc:
+            await download_file(mock_client, path="/video/a$b.txt", dest_folder=str(tmp_path))
+        err = json.loads(str(exc.value))["error"]
+        assert err["message"].endswith(" (it was created while the download was in progress)")
+        assert "may be another NAS file's copy" in err["message"]
+        assert err["suggestion"] == (
+            "Pass filename to save it under another name: something else wrote that file "
+            "during the download."
+        )
+        assert dest.read_bytes() == b"CREATED MEANWHILE"
 
     @respx.mock
     async def test_a_plain_nas_name_gets_no_note(
@@ -374,7 +424,7 @@ def test_the_instructions_say_how_to_quote_in_each_shell() -> None:
     # PowerShell ends a single-quoted string at any of these (pre-QA r2).
     assert "each single quote mark in it (' \u2018 \u2019 \u201a \u201b) doubled" in flat
     # With -Path, PowerShell reads [ ] as wildcards: Remove-Item took a sibling file (QA r1).
-    assert "passed as -LiteralPath (with -Path, [ ] and * are wildcards)" in flat
+    assert "passed as -LiteralPath (with -Path, [ ] * ? are wildcards)" in flat
     assert "in Windows cmd, double quotes (a % in the path still expands)" in flat
 
 

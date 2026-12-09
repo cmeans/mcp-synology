@@ -14,7 +14,7 @@ import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA
-from mcp_synology.core.local_names import file_name_key
+from mcp_synology.core.local_names import SAVED_WITH_REPLACEMENT, file_name_key
 from mcp_synology.modules.photos.transfer import (
     _dest_name,
     _folder_shown,
@@ -225,25 +225,89 @@ class TestOriginals:
         assert out.splitlines()[-1] == DOWNLOADED_CONTENTS_ARE_DATA
 
     @respx.mock
-    async def test_a_cleaned_name_says_the_file_may_be_another_items(self, tmp_path: Path) -> None:
-        """`forest$trail.jpg` is saved as `forest_trail.jpg`, the name another item's file
-        from an earlier call can have: the kept row says so (QA r1 on #854)."""
-        (tmp_path / "forest_trail.jpg").write_bytes(b"x" * 49546)  # the capture's filesize
+    @pytest.mark.parametrize(
+        ("nas_name", "there", "may_be_another"),
+        [
+            # Saved with "_", it may meet another item's file; and a plain name holding "_"
+            # may meet a cleaned one's (QA r1 on #854, pre-QA r7).
+            ("forest$trail.jpg", "forest_trail.jpg", True),
+            ("forest_trail.jpg", "forest_trail.jpg", True),
+            ("-trail.jpg", "_trail.jpg", True),
+            # A backslash falls back to item-<id>, never cleaned: no note (pre-QA r7).
+            ("a\\b.jpg", "item-12.jpg", False),
+            ("forest-trail.jpg", "forest-trail.jpg", False),
+        ],
+    )
+    async def test_a_name_holding_an_underscore_may_be_another_items(
+        self, tmp_path: Path, nas_name: str, there: str, may_be_another: bool
+    ) -> None:
+        (tmp_path / there).write_bytes(b"x" * 49546)  # the capture's filesize
         (item,) = _items("ready")["list"][:1]
-        item = {**item, "filename": "forest$trail.jpg"}
-        install(FakePhotos().on(ITEM, "get", 2, {"list": [item]}))
+        install(FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]}))
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        row = next(line for line in out.splitlines() if line.startswith("  12  "))
+        if may_be_another:
+            # Not "most likely this item": the row would contradict itself (pre-QA r7).
+            assert row == (
+                f"  12  {there}: already there: a file with this name and this item's size, "
+                f"but it may be another item's ({SAVED_WITH_REPLACEMENT}); not verified (kept)"
+            ), row
+        else:
+            assert "most likely this item from an earlier run" in row, row
+            assert "another item's" not in row, row
+        assert (tmp_path / there).read_bytes() == b"x" * 49546
+
+    @respx.mock
+    async def test_another_size_at_a_name_holding_an_underscore_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "forest_trail.jpg").write_bytes(b"mine")
+        (item,) = _items("ready")["list"][:1]
+        install(
+            FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": "forest$trail.jpg"}]})
+        )
         client = make_client()
         async with client:
             out = await download_photos(
                 client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             )
         assert (
-            "12  forest_trail.jpg: already there: a file with this name and this item's size, "
-            "most likely this item from an earlier run; same name and size only, not verified "
-            "(kept); its file name is the NAS name with _ in place of characters a shell would "
-            "run or expand, so the file there may be another item's" in out
+            "12  forest_trail.jpg: not downloaded: another file has this name (if it's another "
+            "item's, from a call with more ids, repeat that whole call instead; otherwise "
+            "overwrite=true replaces it, or choose another folder); it may be another item's "
+            f"({SAVED_WITH_REPLACEMENT})" in out
         ), out
-        assert (tmp_path / "forest_trail.jpg").read_bytes() == b"x" * 49546
+
+    @respx.mock
+    async def test_a_replaced_file_at_a_name_holding_an_underscore_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        """With overwrite=true the row says the replaced file may have been another item's
+        (QA r1 on #854, pre-QA r7), and still counts as replaced."""
+        (tmp_path / "forest_trail.jpg").write_bytes(b"mine")
+        (item,) = _items("ready")["list"][:1]
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": "forest$trail.jpg"}]})
+        fake.on("SYNO.Foto.Download", "download", 1, binary(b"new"))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client,
+                ids=[12],
+                dest_folder=str(tmp_path),
+                allowed_roots=[tmp_path],
+                overwrite=True,
+            )
+        assert (
+            "12  forest_trail.jpg  3 B (replaced the file that was there); it may have been "
+            f"another item's ({SAVED_WITH_REPLACEMENT})" in out
+        ), out
+        assert ", 1 replaced a file that was there" in out, out
+        assert (tmp_path / "forest_trail.jpg").read_bytes() == b"new"
 
     @respx.mock
     async def test_overwrite_replaces(self, tmp_path: Path) -> None:

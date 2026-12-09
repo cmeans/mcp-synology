@@ -22,9 +22,10 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.local_names import (
+    REPLACEMENT,
+    SAVED_WITH_REPLACEMENT,
     SHELL_SPECIAL,
     file_name_key,
-    shell_problem,
     shell_safe_name,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
@@ -104,6 +105,18 @@ def _safe_name(name: str, fallback: str) -> str:
     return name if plain else fallback
 
 
+def _base_name(item: dict[str, Any]) -> str:
+    """The item's own file name as a local one, before a preview's size or a uniqueness
+    suffix is added."""
+    filename = str(item.get("filename") or "")
+    # A name that can't be used as it is (one DSM's reply escaped, #604, holds a backslash)
+    # keeps its extension, so the file still opens as what it is.
+    suffix = PurePosixPath(filename).suffix
+    plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
+    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
+    return shell_safe_name(_safe_name(filename, f"item-{item.get('id')}{plain_suffix}"))
+
+
 def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     """The local file name, unique within this call.
 
@@ -119,13 +132,7 @@ def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     two that are one file on Windows or macOS count as the same name.
     """
     item_id = item.get("id")
-    filename = str(item.get("filename") or "")
-    # A name that can't be used as it is (one DSM's reply escaped, #604, holds a backslash)
-    # keeps its extension, so the file still opens as what it is.
-    suffix = PurePosixPath(filename).suffix
-    plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
-    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
-    name = shell_safe_name(_safe_name(filename, f"item-{item_id}{plain_suffix}"))
+    name = _base_name(item)
     if size != "original":
         name = f"{PurePosixPath(name).stem or f'item-{item_id}'}_{size}.jpg"
     if file_name_key(name) in used:
@@ -236,7 +243,7 @@ async def download_photos(
             lines.append(f"  {item_id}  {_saved_row_name(name)}: {result}")
         else:
             done += 1
-            replaced += result.endswith((f"({_REPLACED})", f"({_REPLACED_LINK})"))
+            replaced += f"({_REPLACED})" in result or f"({_REPLACED_LINK})" in result
             # A local name built from the NAS's: padding or a tab shows (pre-QA r1 on #691).
             lines.append(f"  {item_id}  {_saved_row_name(name)}  {result}")
     if len(unique) > 1 and retry:
@@ -263,17 +270,15 @@ async def download_photos(
 
 
 _ALREADY_THERE = "already there"
-_CLEANED = (
-    "; its file name is the NAS name with _ in place of characters a shell would run or "
-    "expand, so the file there may be another item's"
-)
+_MAY_BE_ANOTHER = f"it may be another item's ({SAVED_WITH_REPLACEMENT})"
 
 
-def _cleaned_note(item: dict[str, Any]) -> str:
-    """For a file kept because one is already there: a NAS name saved with ``_`` can meet
-    another item's file from an earlier call (``a$b.jpg`` and ``a_b.jpg``), so the row says
-    so rather than call it most likely this item's (QA r1 on #854)."""
-    return _CLEANED if shell_problem(str(item.get("filename") or "")) is not None else ""
+def _may_be_another(item: dict[str, Any]) -> bool:
+    """Whether a file at this item's name may be another item's from an earlier call: a NAS
+    name holding a character a shell reads is saved with ``_`` in its place, so any name
+    holding ``_`` can meet one (``a$b.jpg`` and ``a_b.jpg``, either way round; QA r1 on
+    #854, pre-QA r7)."""
+    return REPLACEMENT in _base_name(item)
 
 
 _REPLACED = "replaced the file that was there"
@@ -281,6 +286,14 @@ _REPLACED_LINK = "replaced the symlink that was there; its target is untouched"
 
 
 def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
+    """`_kept`, and for a name holding ``_``, whose it may be (`_may_be_another`)."""
+    line = _kept(dest, item, size)
+    if _may_be_another(item) and not line.startswith(_ALREADY_THERE):
+        line += f"; {_MAY_BE_ANOTHER}"
+    return line
+
+
+def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
     """The result line for a file already at ``dest``, kept (``overwrite=false``).
 
     A retry of the same call finds the files the first run wrote. An original whose size
@@ -299,6 +312,11 @@ def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
             )
         except (OSError, ValueError, TypeError):
             same = False
+        if same and _may_be_another(item):
+            return (
+                f"{_ALREADY_THERE}: a file with this name and this item's size, but "
+                f"{_MAY_BE_ANOTHER}; not verified (kept)"
+            )
         if same:
             # A size match isn't proof: another photo can have the same name and size (a
             # camera's RAW files; QA round 3 on #462).
@@ -326,7 +344,7 @@ async def _download_one(
     if dest.is_dir() and not dest.is_symlink():
         return "not downloaded: a folder has that name", False
     if os.path.lexists(dest) and not overwrite:
-        return _existing(dest, item, size) + _cleaned_note(item), False
+        return _existing(dest, item, size), False
     # With overwrite, the line says a local file was replaced (#625): it read like a new
     # one. Names are unique within a call, so it's never this call's own file. Checked before
     # the download starts; a file that appears while it streams is replaced without the note.
@@ -375,6 +393,8 @@ async def _download_one(
         return f"not downloaded: couldn't write the file ({e.strerror or e})", False
     logger.debug("Downloaded item %s to %s (replaced a file there: %s)", item["id"], dest, replaced)
     note = f" ({_REPLACED_LINK})" if replaced_link else f" ({_REPLACED})" if replaced else ""
+    if replaced and _may_be_another(item):
+        note += f"; {_MAY_BE_ANOTHER.replace('may be', 'may have been')}"
     return format_size(written) + note, False
 
 

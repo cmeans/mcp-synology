@@ -2780,9 +2780,9 @@ class TestInstructionComments:
 # +1,460 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
 # it beside get_camera_image, and SURVEILLANCE STATION's "Camera images and recorded video".
 # +342 by #813: move_camera (its description and five parameters).
-# +542: LOCAL MACHINE says how to quote a local path in a shell command (POSIX, PowerShell
+# +540: LOCAL MACHINE says how to quote a local path in a shell command (POSIX, PowerShell
 # with -LiteralPath, cmd).
-PAYLOAD_BUDGET_CHARS = 71_772
+PAYLOAD_BUDGET_CHARS = 71_770
 
 
 class TestPayloadBudget:

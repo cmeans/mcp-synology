@@ -31,6 +31,11 @@ SHELL_SPECIAL = frozenset(";&|<>()*?[]{}")
 
 REPLACEMENT = "_"
 
+# How a reply says why a local file holding "_" may be another item's copy.
+SAVED_WITH_REPLACEMENT = (
+    "a NAS name holding $, a backtick, a quote, %, ! or a leading - is saved with _ in its place"
+)
+
 # The quote marks among them: a shell doesn't run one, but one ends a quoted word.
 QUOTES = frozenset("'\"\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f")
 

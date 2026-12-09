@@ -12,4 +12,4 @@ quote it so nothing in it runs (these shell rules aren't a path's quotes). In ba
 another POSIX shell put it in single quotes, writing each ' in it as the four characters '\''
 (inside double quotes $(...) and backticks still run); in PowerShell, single quotes, with
 each single quote mark in it (' ‘ ’ ‚ ‛) doubled, passed as -LiteralPath (with -Path,
-[ ] and * are wildcards); in Windows cmd, double quotes (a % in the path still expands).
+[ ] * ? are wildcards); in Windows cmd, double quotes (a % in the path still expands).
