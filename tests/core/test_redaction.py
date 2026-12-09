@@ -225,6 +225,12 @@ class TestRedactUri:
     def test_a_uri_list(self, value: str) -> None:
         assert "SEC" not in redact_secrets(redact_uri_list(value))
 
+    def test_a_line_break_in_userinfo_stays_masked_in_the_log(self) -> None:
+        """Pre-QA r3: ``urlsplit`` drops a tab or line break, which turned this userinfo into a
+        host and port the log's full pass left alone."""
+        for value in ("udp://u?\n:SEKRET#@h}Z/p", "https://u\t:SEKRET?@h/p"):
+            assert "SEKRET" not in redact_secrets(repr({"uri": redact_uri_list(value)}))
+
     def test_a_clean_list_keeps_its_shape(self) -> None:
         value = json.dumps(["http://h/a.iso", "http://u:p@h2/b.iso"])
         assert json.loads(redact_uri_list(value)) == ["http://h/a.iso", "http://***@h2/b.iso"]
@@ -242,6 +248,7 @@ class TestRedactUri:
         quotes = ['"', "'", "", '\\"', "%22", "\u201c", "`"]
         hosts = ["h", "u:SECU@h", "h:8080", "[::1]", "u@h"]
         filler = ["x", "", " ", "=", "?", "&", ";", ",", '"', "'", "/", "%20", "\\", "#", "@"]
+        filler += ["\t", "\n", "\r", "?\n:"]
 
         def uri() -> str:
             s = rng.choice(schemes)
@@ -260,8 +267,9 @@ class TestRedactUri:
             scan = redact_secrets(redact_urls(u), names=True)
             assert not [s for s in secrets if s in line and s not in scan], u
             for value in (json.dumps([u, uri()]), ",".join([u, uri()])):
-                logged = redact_secrets(redact_uri_list(value))
-                scan = redact_secrets(redact_urls(value))
+                # As the log formatter reads them: the record's repr, a line break escaped.
+                logged = redact_secrets(repr({"uri": redact_uri_list(value)}))
+                scan = redact_secrets(repr({"uri": redact_urls(value)}))
                 assert not [s for s in secrets if s in logged and s not in scan], value
 
 

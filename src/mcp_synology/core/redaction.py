@@ -516,7 +516,13 @@ def _redact_magnet(magnet: str) -> str:
 
 def _redact_quoted_url(url: str) -> str:
     """``redact_url`` for a URL that may be in quotes (a magnet's ``tr="http://…"``, #824):
-    a quote before the scheme makes it no URL at all to ``urlsplit``, so its secrets showed."""
+    a quote before the scheme makes it no URL at all to ``urlsplit``, so its secrets showed.
+
+    A URL holding a tab or a line break is returned as it is: ``urlsplit`` drops those, which
+    can turn userinfo into what reads as a host and port, and a log record's full pass, which
+    reads the record's ``repr`` with the break escaped, masked it before (pre-QA r3 on #824)."""
+    if any(c in url for c in "\t\r\n"):
+        return url
     stripped = url.strip()
     quote_char = stripped[:1]
     if quote_char in ("'", '"'):
