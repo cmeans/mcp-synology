@@ -753,7 +753,8 @@ def _gzip(data: bytes) -> bytes:
 class TestACompressedDownloadIsChecked:
     """#857: httpx doesn't check a gzip stream's end, and Content-Length counts compressed
     bytes, so a body cut inside its gzip stream was saved shorter, over the existing file,
-    with no error."""
+    with no error, wherever no expected size was given (``download_photos``; ``download_file``
+    when ``getinfo`` gave none). These calls pass none, so the decoder alone is tested."""
 
     @staticmethod
     async def _download(
