@@ -225,6 +225,27 @@ class TestOriginals:
         assert out.splitlines()[-1] == DOWNLOADED_CONTENTS_ARE_DATA
 
     @respx.mock
+    async def test_a_cleaned_name_says_the_file_may_be_another_items(self, tmp_path: Path) -> None:
+        """`forest$trail.jpg` is saved as `forest_trail.jpg`, the name another item's file
+        from an earlier call can have: the kept row says so (QA r1 on #854)."""
+        (tmp_path / "forest_trail.jpg").write_bytes(b"x" * 49546)  # the capture's filesize
+        (item,) = _items("ready")["list"][:1]
+        item = {**item, "filename": "forest$trail.jpg"}
+        install(FakePhotos().on(ITEM, "get", 2, {"list": [item]}))
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        assert (
+            "12  forest_trail.jpg: already there: a file with this name and this item's size, "
+            "most likely this item from an earlier run; same name and size only, not verified "
+            "(kept); its file name is the NAS name with _ in place of characters a shell would "
+            "run or expand, so the file there may be another item's" in out
+        ), out
+        assert (tmp_path / "forest_trail.jpg").read_bytes() == b"x" * 49546
+
+    @respx.mock
     async def test_overwrite_replaces(self, tmp_path: Path) -> None:
         (tmp_path / "forest-trail.jpg").write_bytes(b"mine")
         fake = FakePhotos().on(ITEM, "get", 2, {"list": _items("ready")["list"][:1]})

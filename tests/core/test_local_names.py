@@ -211,6 +211,39 @@ class TestEachTool:
         assert nas_name not in result.split("\n", 2)[1], result
 
     @respx.mock
+    @pytest.mark.parametrize("filename", [None, "x.txt"])
+    async def test_a_cleaned_name_meeting_a_file_says_whose_it_may_be(
+        self, mock_client: DsmClient, tmp_path: Path, filename: str | None
+    ) -> None:
+        """`a$b.txt` saves as `a_b.txt`, which another NAS file's download can be: the
+        refusal says so, and doesn't offer overwrite=true as the way past (QA r1 on #854).
+        A name the caller chose keeps the plain refusal."""
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            content=b"new", headers={"content-type": "application/octet-stream"}
+        )
+        there = tmp_path / ("a_b.txt" if filename is None else filename)
+        there.write_bytes(b"other")
+        with pytest.raises(ToolError) as exc:
+            await download_file(
+                mock_client, path="/video/a$b.txt", dest_folder=str(tmp_path), filename=filename
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert err["code"] == "already_exists"
+        if filename is None:
+            assert err["message"] == (
+                "Download failed: a$b.txt is saved with _ in place of characters a shell would "
+                "run or expand, and a local file of that name already exists, which may be "
+                f"another NAS file's copy: {there}"
+            ), err["message"]
+            assert err["suggestion"].startswith("Pass filename to save it under another name")
+            assert (err["param"], err["value"]) == ("filename", "a_b.txt")  # #189
+        else:
+            assert err["message"] == f"Download failed: Local file already exists: {there}"
+            assert err["suggestion"] == "Use overwrite=true to replace the existing file."
+            assert (err["param"], err["value"]) == ("filename", filename)
+        assert there.read_bytes() == b"other"
+
+    @respx.mock
     async def test_a_plain_nas_name_gets_no_note(
         self, mock_client: DsmClient, tmp_path: Path
     ) -> None:
@@ -340,7 +373,9 @@ def test_the_instructions_say_how_to_quote_in_each_shell() -> None:
     assert "single quotes, writing each ' in it as the four characters '\\''" in flat
     # PowerShell ends a single-quoted string at any of these (pre-QA r2).
     assert "each single quote mark in it (' \u2018 \u2019 \u201a \u201b) doubled" in flat
-    assert "in Windows cmd, double quotes" in flat
+    # With -Path, PowerShell reads [ ] as wildcards: Remove-Item took a sibling file (QA r1).
+    assert "passed as -LiteralPath (with -Path, [ ] and * are wildcards)" in flat
+    assert "in Windows cmd, double quotes (a % in the path still expands)" in flat
 
 
 # A user's own folder may hold anything its OS allows: the instructions' quoting rule has to

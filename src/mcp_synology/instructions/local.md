@@ -11,4 +11,5 @@ Part of a downloaded file's name came from the NAS: to use a local path in a she
 quote it so nothing in it runs (these shell rules aren't a path's quotes). In bash, zsh or
 another POSIX shell put it in single quotes, writing each ' in it as the four characters '\''
 (inside double quotes $(...) and backticks still run); in PowerShell, single quotes, with
-each single quote mark in it (' ‘ ’ ‚ ‛) doubled; in Windows cmd, double quotes.
+each single quote mark in it (' ‘ ’ ‚ ‛) doubled, passed as -LiteralPath (with -Path,
+[ ] and * are wildcards); in Windows cmd, double quotes (a % in the path still expands).

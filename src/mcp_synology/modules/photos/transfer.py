@@ -21,7 +21,12 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
-from mcp_synology.core.local_names import SHELL_SPECIAL, file_name_key, shell_safe_name
+from mcp_synology.core.local_names import (
+    SHELL_SPECIAL,
+    file_name_key,
+    shell_problem,
+    shell_safe_name,
+)
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
     SETUP_CODES,
@@ -258,6 +263,19 @@ async def download_photos(
 
 
 _ALREADY_THERE = "already there"
+_CLEANED = (
+    "; its file name is the NAS name with _ in place of characters a shell would run or "
+    "expand, so the file there may be another item's"
+)
+
+
+def _cleaned_note(item: dict[str, Any]) -> str:
+    """For a file kept because one is already there: a NAS name saved with ``_`` can meet
+    another item's file from an earlier call (``a$b.jpg`` and ``a_b.jpg``), so the row says
+    so rather than call it most likely this item's (QA r1 on #854)."""
+    return _CLEANED if shell_problem(str(item.get("filename") or "")) is not None else ""
+
+
 _REPLACED = "replaced the file that was there"
 _REPLACED_LINK = "replaced the symlink that was there; its target is untouched"
 
@@ -308,7 +326,7 @@ async def _download_one(
     if dest.is_dir() and not dest.is_symlink():
         return "not downloaded: a folder has that name", False
     if os.path.lexists(dest) and not overwrite:
-        return _existing(dest, item, size), False
+        return _existing(dest, item, size) + _cleaned_note(item), False
     # With overwrite, the line says a local file was replaced (#625): it read like a new
     # one. Names are unique within a call, so it's never this call's own file. Checked before
     # the download starts; a file that appears while it streams is replaced without the note.

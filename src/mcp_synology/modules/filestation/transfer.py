@@ -261,6 +261,39 @@ async def upload_file(
     return result
 
 
+def _already_there(
+    dest_file: Path, why: str, *, renamed: bool, nas_path: str, filename: str | None
+) -> NoReturn:
+    """download_file's refusal of a local file already at ``dest_file``. A NAS name saved
+    with ``_`` (core/local_names) can meet another NAS file's copy (``a$b.txt`` and
+    ``a_b.txt``), so then the refusal says so, and overwrite=true isn't its only advice
+    (QA r1 on #854)."""
+    where = shown_local_beside(dest_file, " (") if why else shown_local(dest_file)
+    message = f"Download failed: Local file already exists: {where}{why}"
+    suggestion = "Use overwrite=true to replace the existing file."
+    if renamed:
+        # The path stays last, as in the plain refusal: a sentence after it could read as
+        # part of a name.
+        message = (
+            f"Download failed: {shown(PurePosixPath(nas_path).name)} is saved with _ in place "
+            "of characters a shell would run or expand, and a local file of that name already "
+            f"exists, which may be another NAS file's copy: {where}{why}"
+        )
+        suggestion = (
+            "Pass filename to save it under another name; use overwrite=true only if the "
+            "file there is this one's earlier download."
+        )
+    error_response(
+        ErrorCode.ALREADY_EXISTS,
+        message,
+        retryable=False,
+        # The conflict is the local file's name, as upload_file reports one (#189).
+        param="filename",
+        value=dest_file.name,
+        suggestion=suggestion,
+    )
+
+
 async def download_file(
     client: DsmClient,
     *,
@@ -443,14 +476,7 @@ async def download_file(
 
     # lexists, not exists: a dangling symlink is still a name in the way (QA R1 on #178).
     if os.path.lexists(dest_file) and not overwrite:
-        error_response(
-            ErrorCode.ALREADY_EXISTS,
-            f"Download failed: Local file already exists: {shown_local(dest_file)}",
-            retryable=False,
-            param="filename",
-            value=dest_file.name,
-            suggestion="Use overwrite=true to replace the existing file.",
-        )
+        _already_there(dest_file, "", renamed=renamed, nas_path=nas_path, filename=filename)
 
     # With overwrite, the reply says a local file was replaced (#625): the download alone
     # read like a new file. Checked before the download starts; a file that appears while it
@@ -483,15 +509,12 @@ async def download_file(
         )
     except FileExistsError:
         # The local file appeared while the download streamed; overwrite=False holds.
-        error_response(
-            ErrorCode.ALREADY_EXISTS,
-            "Download failed: Local file already exists: "
-            f"{shown_local_beside(dest_file, ' (')} (it was created "
-            "while the download was in progress)",
-            retryable=False,
-            param="filename",
-            value=dest_file.name,
-            suggestion="Use overwrite=true to replace the existing file.",
+        _already_there(
+            dest_file,
+            " (it was created while the download was in progress)",
+            renamed=renamed,
+            nas_path=nas_path,
+            filename=filename,
         )
     except SynologyError as e:
         # client.download() streams to a temp file and removes it on failure,

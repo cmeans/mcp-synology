@@ -12,7 +12,8 @@ only outside quotes (``;``, ``&``, ``(``…) are kept in names, which they are c
 
 What this doesn't cover: names on the NAS that a listing shows (list_files, the camera
 tools, Photos' lists) reach the model as DSM writes them, and a model can build a command
-from those too; the defense there is the agent's (no shell, or arguments as a list).
+from those too; the defense there is the agent's (no shell, or arguments as a list). Nor
+are the names inside a folder downloaded as a ZIP: they're the NAS's, as it wrote them.
 """
 
 from __future__ import annotations

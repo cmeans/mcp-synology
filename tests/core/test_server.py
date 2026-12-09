@@ -364,7 +364,7 @@ class TestInstructionsPerModule:
         local = text.index("LOCAL MACHINE:")
         # Directly before LOCAL PATHS, with nothing (e.g. PERMISSIONS) between them.
         assert "local filesystem.\nA local path shown in quotes (in a reply," in text
-        assert "in Windows cmd, double quotes.\n\nLOCAL PATHS:" in text[local:]
+        assert "a % in the path still expands).\n\nLOCAL PATHS:" in text[local:]
         assert "This MCP server runs on the user's Linux machine." in text
         assert f"Home directory: {Path.home()}" in text
         assert "{" not in text[local:]  # template variables filled in
@@ -2780,8 +2780,9 @@ class TestInstructionComments:
 # +1,460 by #812: download_recording (its description and six parameters), LOCAL PATHS naming
 # it beside get_camera_image, and SURVEILLANCE STATION's "Camera images and recorded video".
 # +342 by #813: move_camera (its description and five parameters).
-# +448: LOCAL MACHINE says how to quote a local path in a shell command (POSIX, PowerShell, cmd).
-PAYLOAD_BUDGET_CHARS = 71_678
+# +542: LOCAL MACHINE says how to quote a local path in a shell command (POSIX, PowerShell
+# with -LiteralPath, cmd).
+PAYLOAD_BUDGET_CHARS = 71_772
 
 
 class TestPayloadBudget:
