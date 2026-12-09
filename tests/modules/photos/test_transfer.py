@@ -353,14 +353,17 @@ class TestOriginals:
             ("forest$trail.jpg", "forest_trail.jpg", True),
             # Most camera names hold "_": no note on their re-runs (pre-QA r9, r10).
             ("IMG_0001.jpg", "IMG_0001.jpg", False),
+            # Nothing there: a fresh file, no note (pre-QA r11).
+            ("forest$trail.jpg", None, False),
         ],
     )
     async def test_a_replaced_file_says_whose_it_may_have_been(
-        self, tmp_path: Path, nas_name: str, there: str, noted: bool
+        self, tmp_path: Path, nas_name: str, there: str | None, noted: bool
     ) -> None:
         """With overwrite=true a cleaned name's row says the replaced file may have been
         another item's (QA r1 on #854, pre-QA r7), and still counts as replaced."""
-        (tmp_path / there).write_bytes(b"mine")
+        if there is not None:
+            (tmp_path / there).write_bytes(b"mine")
         (item,) = _items("ready")["list"][:1]
         fake = FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]})
         fake.on("SYNO.Foto.Download", "download", 1, binary(b"new"))
@@ -376,6 +379,9 @@ class TestOriginals:
             )
         row = next(line for line in out.splitlines() if line.startswith("  12  "))
         note = f"; it may have been another item's ({SAVED_WITH_REPLACEMENT})" if noted else ""
+        if there is None:
+            assert row == "  12  forest_trail.jpg  3 B", row
+            return
         assert row == f"  12  {there}  3 B (replaced the file that was there){note}", row
         assert ", 1 replaced a file that was there" in out, out
         assert (tmp_path / there).read_bytes() == b"new"
