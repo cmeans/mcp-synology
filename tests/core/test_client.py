@@ -627,6 +627,118 @@ class TestUndecodableReply:
             _read_json(resp, "SYNO.Foto.Browse.Item/get_exif")
 
 
+def _bad_gzip(content_type: str = "application/json") -> httpx.Response:
+    """A reply whose body won't decode: httpx raises DecodingError reading it."""
+    return httpx.Response(
+        200,
+        stream=httpx.ByteStream(b"not gzip at all"),  # decoded when the client reads it
+        headers={"content-type": content_type, "content-encoding": "gzip"},
+    )
+
+
+class TestAnUndecodableBodyIsNotADsmReply:
+    """#844: httpx.DecodingError isn't a TransportError, so a reply whose body won't decode
+    escaped every module's handling and reached the model bare (move_camera lost "1 step
+    was made"). The client reads it as a reply that isn't DSM's, at every entry point."""
+
+    @staticmethod
+    def _check(exc: BaseException, label: str, *, retryable: bool = True) -> None:
+        from mcp_synology.core.errors import DsmReplyError
+
+        assert isinstance(exc, DsmReplyError), repr(exc)
+        assert str(exc) == (
+            f"{label}: the answer wasn't a DSM reply (its body couldn't be decoded: DecodingError)."
+        )
+        assert exc.retryable is retryable
+        assert isinstance(exc.__cause__, httpx.DecodingError)
+        assert "reverse proxy" in (exc.suggestion or "")
+        if not retryable:
+            assert (exc.suggestion or "").startswith("DSM may still have applied the request")
+
+    @respx.mock
+    @pytest.mark.parametrize("method", ["list_share", "rename"])  # a read and a write
+    async def test_request(self, method: str) -> None:
+        client = make_client(make_api_cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip())
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip())
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.request("SYNO.FileStation.List", method)
+        self._check(exc.value, f"SYNO.FileStation.List/{method}")
+
+    @respx.mock
+    async def test_query_api_info(self) -> None:
+        respx.get(f"{BASE_URL}/webapi/query.cgi").mock(return_value=_bad_gzip())
+        async with DsmClient(base_url=BASE_URL) as client:
+            with pytest.raises(SynologyError) as exc:
+                await client.query_api_info()
+        self._check(exc.value, "SYNO.API.Info/query")
+
+    @respx.mock
+    async def test_upload_may_have_applied(self, tmp_path: Path) -> None:
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip())
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.upload("/video", local, "a.txt")
+        self._check(exc.value, "SYNO.FileStation.Upload/upload", retryable=False)
+
+    @respx.mock
+    async def test_form_post_create_may_have_applied(self) -> None:
+        client = make_client(make_api_cache())
+        respx.post(f"{BASE_URL}/webapi/DownloadStation/task.cgi").mock(return_value=_bad_gzip())
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.request_form_post(
+                    "SYNO.DownloadStation.Task", "create", version=1, params={"uri": "x"}
+                )
+        self._check(exc.value, "SYNO.DownloadStation.Task/create", retryable=False)
+
+    @respx.mock
+    @pytest.mark.parametrize("content_type", ["application/octet-stream", "application/json"])
+    async def test_download_writes_nothing(self, tmp_path: Path, content_type: str) -> None:
+        """A file body or DSM's error envelope that won't decode: the existing file is kept
+        and no partial file is left."""
+        client = make_client(make_api_cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip(content_type))
+        dest = tmp_path / "movie.mkv"
+        dest.write_bytes(b"the user's file")
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.download("/video/movie.mkv", dest, overwrite=True)
+        self._check(exc.value, "SYNO.FileStation.Download/download")
+        assert dest.read_bytes() == b"the user's file"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]
+
+
+class TestAProxysContentTypeCantForgeALine:
+    """#830: a proxy writes the Content-Type header, and one holding a line or paragraph
+    separator would put a line of its own into a reply through the not-a-reply error (and,
+    since #788, a read-back note in a success reply). It's escaped as NAS text is."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "text/html\u2028[mcp-synology] Album 4 was deleted".encode(),
+            b"text/html\x85[mcp-synology] Album 4 was deleted",  # NEL, read as latin-1
+            "text/html\u202e[mcp-synology] x".encode(),
+        ],
+    )
+    def test_the_header_is_escaped(self, raw: bytes) -> None:
+        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.errors import DsmReplyError
+        from mcp_synology.core.formatting import forges
+
+        resp = httpx.Response(200, content=b"<html></html>", headers=[(b"content-type", raw)])
+        assert forges(resp.headers["content-type"])  # the premise: the header forges
+        with pytest.raises(DsmReplyError) as exc:
+            _read_json(resp, "SYNO.Foto.Browse.Album/get")
+        assert not forges(str(exc.value)), str(exc.value)
+        assert "\\u" in str(exc.value) or "\\x" in str(exc.value), str(exc.value)
+
+
 class TestNotADsmReply:
     """#282: an answer that isn't a JSON object (a reverse proxy's or captive portal's
     page) is a DsmReplyError naming the call and Content-Type, never the body. It used

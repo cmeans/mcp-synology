@@ -41,7 +41,12 @@ from mcp_synology.core.errors import (
     error_from_code,
     errors_for_log,
 )
-from mcp_synology.core.formatting import CollidingKeysError, escape_nas_text, needs_escaping
+from mcp_synology.core.formatting import (
+    CollidingKeysError,
+    escape_controls,
+    escape_nas_text,
+    needs_escaping,
+)
 from mcp_synology.core.redaction import redact_urls
 from mcp_synology.core.state import ApiInfoEntry
 
@@ -102,6 +107,28 @@ _NOT_A_REPLY = (
 )
 
 
+def _shown_media_type(media_type: str) -> str:
+    """A reply's media type as an error may show it: a proxy writes that header, and one can
+    hold a line or paragraph separator that would put a line of its own into a reply, so
+    it's escaped as NAS text is (#830, #604)."""
+    return escape_controls(media_type) or "none"
+
+
+def _undecodable(
+    label: str, e: httpx.DecodingError, *, may_have_applied: bool = False
+) -> DsmReplyError:
+    """A reply whose body won't decode (a bad gzip body, say) as a reply that isn't DSM's
+    (#844). ``httpx.DecodingError`` isn't a ``TransportError``, so it escaped every
+    module's handling and reached the model bare; an answer arrived, but it can't be read,
+    as a proxy's page can't. The error names the exception's type, never its text."""
+    return DsmReplyError(
+        f"{label}: the answer wasn't a DSM reply (its body couldn't be decoded: "
+        f"{type(e).__name__}).",
+        retryable=not may_have_applied,
+        suggestion=f"{_MAY_HAVE_APPLIED} {_NOT_A_REPLY}" if may_have_applied else _NOT_A_REPLY,
+    )
+
+
 def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = False) -> Any:
     """The DSM reply envelope, or ``DsmReplyError`` if the answer isn't a JSON object (#282).
 
@@ -112,7 +139,7 @@ def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = Fal
     body = _loads_or_refuse(resp.content, label)
     if isinstance(body, dict):
         return body
-    ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower() or "none"
+    ctype = _shown_media_type(resp.headers.get("content-type", "").split(";")[0].strip().lower())
     raise DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (Content-Type {ctype}).",
         retryable=not may_have_applied,
@@ -195,6 +222,8 @@ async def _guarded_post(
             f"{label}: request to DSM timed out ({type(e).__name__}).",
             suggestion=_MAY_HAVE_APPLIED,
         ) from e
+    except httpx.DecodingError as e:
+        raise _undecodable(label, e, may_have_applied=True) from e
     except httpx.TransportError as e:
         detail = f": {e}" if str(e) else ""
         raise DsmUnavailableError(
@@ -573,9 +602,12 @@ class DsmClient:
         }
 
         logger.debug("Querying API info: GET %s", url)
-        resp = await self._send_read(
-            "SYNO.API.Info/query", lambda client: client.get(url, params=params)
-        )
+        try:
+            resp = await self._send_read(
+                "SYNO.API.Info/query", lambda client: client.get(url, params=params)
+            )
+        except httpx.DecodingError as e:
+            raise _undecodable("SYNO.API.Info/query", e) from e
         _check_status(resp, "SYNO.API.Info/query")
         body = _read_json(resp, "SYNO.API.Info/query")
 
@@ -801,6 +833,8 @@ class DsmClient:
             # `check` rely on httpx.TransportError to report an unreachable NAS (#237).
             setattr(e, _DSM_CALL_ATTR, f"{api}/{method}")
             raise
+        except httpx.DecodingError as e:
+            raise _undecodable(f"{api}/{method}", e) from e
         if resp.status_code == 414:
             raise RequestTooLongError(
                 f"{api}/{method}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
@@ -1034,6 +1068,9 @@ class DsmClient:
         except httpx.TransportError as e:
             mark_transfer_error(e, f"{api}/{method}", timeout)
             raise
+        except httpx.DecodingError as e:
+            # The upload was sent and answered: DSM may have stored it.
+            raise _undecodable(f"{api}/{method}", e, may_have_applied=True) from e
         finally:
             fh.close()
 
@@ -1245,6 +1282,9 @@ class DsmClient:
             if dsm_call_of(e) is None:
                 mark_transfer_error(e, f"{api}/{method}", timeout)
             raise
+        except httpx.DecodingError as e:
+            # The partial file is already removed (`_download_binary`).
+            raise _undecodable(f"{api}/{method}", e) from e
 
     async def _download_binary(
         self,
@@ -1391,7 +1431,7 @@ class DsmClient:
                 if error is None:  # a page, or JSON that isn't DSM's error envelope
                     raise DsmReplyError(
                         f"{api}/{method}: the answer wasn't a DSM reply (Content-Type "
-                        f"{media_type}).",
+                        f"{_shown_media_type(media_type)}).",
                         suggestion=_NOT_A_REPLY,
                     )
                 return await on_envelope(error)

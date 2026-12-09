@@ -11,7 +11,13 @@ import httpx
 import pytest
 
 from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
-from mcp_synology.core.errors import AuthenticationError, DsmHttpError
+from mcp_synology.core.errors import (
+    AuthenticationError,
+    DsmHttpError,
+    DsmReplyError,
+    RequestTooLongError,
+    SynologyError,
+)
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import export
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
@@ -1239,6 +1245,77 @@ class TestQaRound1:
             assert error["code"] == code
         assert len(replay.calls("Recording", method)) == 1
         assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("login_error", "why", "hint", "busy"),
+        [
+            # 407 (Auto Block): a retry is blocked too, so its own advice comes first.
+            (
+                SynologyError("Blocked", code=407, suggestion="Unblock this IP address."),
+                "DSM error 407",
+                "Unblock this IP address.",
+                False,
+            ),
+            # 402 (application privilege): a retry can't work until it's granted.
+            (
+                SynologyError("No privilege", code=402, suggestion="Grant the privilege."),
+                "DSM error 402",
+                "Grant the privilege.",
+                False,
+            ),
+            # A proxy's 403 and a page that isn't DSM's keep their check advice.
+            (
+                DsmHttpError("forbidden", status=403, suggestion="Run mcp-synology check."),
+                "HTTP 403",
+                "Run mcp-synology check.",
+                False,
+            ),
+            (
+                DsmReplyError("a page", suggestion="Check what's in front of the NAS."),
+                "no DSM reply",
+                "Check what's in front of the NAS.",
+                False,
+            ),
+            (DsmHttpError("bad gateway", status=502), "HTTP 502", None, True),
+            (httpx.ConnectError("refused"), "ConnectError", None, True),
+            # A 414's own advice (make the request smaller) doesn't fit a login.
+            (
+                RequestTooLongError("too long", suggestion="Reduce the size of the request."),
+                "HTTP 414",
+                "Something in front of the NAS (a reverse proxy) refused this short request: "
+                "check its URL length limit.",
+                False,
+            ),
+        ],
+    )
+    async def test_a_failed_relogin_keeps_the_logins_own_advice(
+        self,
+        tmp_path: Path,
+        login_error: Exception,
+        why: str,
+        hint: str | None,
+        busy: bool,
+    ) -> None:
+        """#851: the login error's own advice first, then what a new call does; still never
+        retryable, since a new call starts a new export (spec, step 3)."""
+
+        async def failing_login() -> None:
+            raise login_error
+
+        error, _ = await run_error(
+            _relogin_call(failing_login),
+            setup=_expired("GetRangeExportProgress"),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert f"logging in again failed ({why})" in error["message"], error["message"]
+        then = (
+            "Try again shortly: a new call logs in and starts a new export."
+            if busy
+            else "Try again once that's fixed: a new call logs in and starts a new export."
+        )
+        assert error["suggestion"] == (f"{hint} {then}" if hint else then), error["suggestion"]
+        assert error["retryable"] is False
 
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
         async def broken_login() -> None:

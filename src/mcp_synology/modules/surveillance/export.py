@@ -21,9 +21,11 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.errors import (
+    DsmHttpError,
     DsmReplyError,
     DsmShortBodyError,
     ErrorCode,
+    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import (
@@ -204,11 +206,32 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     failed: reported as the login's failure, not the request's (QA r1 on #842)."""
     if not isinstance(cause, (SynologyError, httpx.TransportError)):
         raise cause from None  # anything else stays as it was raised
+    # The login error's own advice first, as file_task's and photo_task's are (#851): a
+    # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
+    # 414's (make the request smaller) doesn't fit a login. Still never retryable: a new
+    # call starts a new export (spec, step 3).
+    hint = None
+    if isinstance(cause, RequestTooLongError):
+        hint = (
+            "Something in front of the NAS (a reverse proxy) refused this short request: "
+            "check its URL length limit."
+        )
+    elif isinstance(cause, SynologyError):
+        hint = cause.suggestion
+    busy = isinstance(cause, httpx.TransportError) or (
+        isinstance(cause, DsmHttpError) and cause.status >= 500
+    )
+    then = (
+        "Try again shortly: a new call logs in and starts a new export."
+        if busy
+        else "Try again once that's fixed: a new call logs in and starts a new export."
+    )
     _after_export(
         job,
-        f"the session expired {during}, and logging in again failed ({_why(cause)})",
+        f"the session expired {during}, and logging in again failed "
+        f"({'HTTP 414' if isinstance(cause, RequestTooLongError) else _why(cause)})",
         cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
-        suggestion="Try again: a new call logs in and starts a new export.",
+        suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,
     )
 
