@@ -347,14 +347,22 @@ class TestOriginals:
         assert target.read_bytes() == b"theirs"
 
     @respx.mock
-    async def test_a_replaced_file_at_a_name_holding_an_underscore_says_so(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("nas_name", "there", "noted"),
+        [
+            ("forest$trail.jpg", "forest_trail.jpg", True),
+            # Most camera names hold "_": no note on their re-runs (pre-QA r9, r10).
+            ("IMG_0001.jpg", "IMG_0001.jpg", False),
+        ],
+    )
+    async def test_a_replaced_file_says_whose_it_may_have_been(
+        self, tmp_path: Path, nas_name: str, there: str, noted: bool
     ) -> None:
-        """With overwrite=true the row says the replaced file may have been another item's
-        (QA r1 on #854, pre-QA r7), and still counts as replaced."""
-        (tmp_path / "forest_trail.jpg").write_bytes(b"mine")
+        """With overwrite=true a cleaned name's row says the replaced file may have been
+        another item's (QA r1 on #854, pre-QA r7), and still counts as replaced."""
+        (tmp_path / there).write_bytes(b"mine")
         (item,) = _items("ready")["list"][:1]
-        fake = FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": "forest$trail.jpg"}]})
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]})
         fake.on("SYNO.Foto.Download", "download", 1, binary(b"new"))
         install(fake)
         client = make_client()
@@ -366,12 +374,11 @@ class TestOriginals:
                 allowed_roots=[tmp_path],
                 overwrite=True,
             )
-        assert (
-            "12  forest_trail.jpg  3 B (replaced the file that was there); it may have been "
-            f"another item's ({SAVED_WITH_REPLACEMENT})" in out
-        ), out
+        row = next(line for line in out.splitlines() if line.startswith("  12  "))
+        note = f"; it may have been another item's ({SAVED_WITH_REPLACEMENT})" if noted else ""
+        assert row == f"  12  {there}  3 B (replaced the file that was there){note}", row
         assert ", 1 replaced a file that was there" in out, out
-        assert (tmp_path / "forest_trail.jpg").read_bytes() == b"new"
+        assert (tmp_path / there).read_bytes() == b"new"
 
     @respx.mock
     async def test_overwrite_replaces(self, tmp_path: Path) -> None:

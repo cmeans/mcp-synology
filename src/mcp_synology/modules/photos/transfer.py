@@ -358,6 +358,7 @@ async def _download_one(
     # the download starts; a file that appears while it streams is replaced without the note.
     replaced = os.path.lexists(dest)
     replaced_link = replaced and dest.is_symlink()  # the link, not its target
+    may_have_been_another = replaced and _may_be_another(item, dest)
     if size == "original":
         api, method, version = ph.api("Download"), "download", 1
         params = {"item_id": json.dumps([int(item["id"])]), "force_download": "true"}
@@ -401,7 +402,7 @@ async def _download_one(
         return f"not downloaded: couldn't write the file ({e.strerror or e})", False
     logger.debug("Downloaded item %s to %s (replaced a file there: %s)", item["id"], dest, replaced)
     note = f" ({_REPLACED_LINK})" if replaced_link else f" ({_REPLACED})" if replaced else ""
-    if replaced and not replaced_link and _base_name(item) != _usable_name(item):
+    if may_have_been_another:
         note += f"; {_MAY_HAVE_BEEN_ANOTHER}"
     return format_size(written) + note, False
 
