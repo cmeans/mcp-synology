@@ -22,6 +22,7 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
+from mcp_synology.core.local_names import shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.photos.helpers import (
     SETUP_CODES,
@@ -119,7 +120,8 @@ def _dest_name(item: dict[str, Any], size: str, used: set[str]) -> str:
     # keeps its extension, so the file still opens as what it is.
     suffix = PurePosixPath(filename).suffix
     plain_suffix = suffix if suffix[1:].isalnum() and len(suffix) <= 10 else ""
-    name = _safe_name(filename, f"item-{item_id}{plain_suffix}")
+    # A character a shell would run or expand inside quotes becomes "_" (core/local_names).
+    name = shell_safe_name(_safe_name(filename, f"item-{item_id}{plain_suffix}"))
     if size != "original":
         name = f"{PurePosixPath(name).stem or f'item-{item_id}'}_{size}.jpg"
     if _name_key(name) in used:

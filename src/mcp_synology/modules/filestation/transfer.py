@@ -30,6 +30,7 @@ from mcp_synology.core.formatting import (
     format_status,
     synology_error_response,
 )
+from mcp_synology.core.local_names import shell_problem, shell_safe_name
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.filestation.helpers import (
     NO_PERMISSION_CODES,
@@ -298,6 +299,15 @@ async def download_file(
     # Checked before anything is asked of the NAS; a folder's ".zip" doesn't change it.
     effective_name = filename or PurePosixPath(nas_path).name
     problem = _local_name_problem(effective_name)
+    suggestion = (
+        "Pass a plain file name (no folders) as filename; choose the local folder with dest_folder."
+    )
+    if problem is None and filename:
+        # The caller's own name is refused, not changed: they chose it (core/local_names).
+        problem = shell_problem(filename)
+        suggestion = (
+            "Pass a filename without $, backticks, quotes, %, ! or \\, and not starting with '-'."
+        )
     if problem:
         param, value = ("filename", filename) if filename else ("path", path)
         error_response(
@@ -306,11 +316,13 @@ async def download_file(
             retryable=False,
             param=param,
             value=value,
-            suggestion=(
-                "Pass a plain file name (no folders) as filename; "
-                "choose the local folder with dest_folder."
-            ),
+            suggestion=suggestion,
         )
+    # A NAS name holding a character a shell would run or expand inside quotes (`$(id)`) is
+    # saved with "_" in its place (core/local_names); the reply says so.
+    if not filename:
+        effective_name = shell_safe_name(effective_name)
+    renamed = not filename and effective_name != PurePosixPath(nas_path).name
     dest_file = local_dir / effective_name
     if dest_file.parent != local_dir:
         # Backstop for any name shape the rules above miss: never write outside dest_folder.
@@ -547,6 +559,11 @@ async def download_file(
         result = format_status(
             f"Downloaded {shown_beside(effective_name, ' (')} ({format_size(bytes_written)}) "
             f"to {written}"
+        )
+    if renamed:
+        result += (
+            "\n    Saved with _ in place of characters in the NAS name that a shell would run or "
+            "expand ($, backticks, quotes, %, !, \\, a leading -)."
         )
 
     # The server log, too, says which local file was written and whether one was replaced

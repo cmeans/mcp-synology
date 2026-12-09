@@ -1928,8 +1928,9 @@ class TestLocalPathsShown:
         # Not normalized: the caller's text as sent (pre-QA r2).
         assert shown_local("x/./y//z/") == "x/./y//z/"
         assert shown_local("") == "''"
-        # A part that is itself quoted can't pass for a quoted part (pre-QA r2): it's plain.
-        assert shown_local("/h/'a '/f") == "/h/'a '/f"
+        # A part that is itself quoted can't pass for a quoted part (pre-QA r2): the whole
+        # path is quoted, never the part, here for the quote a shell would read.
+        assert shown_local("/h/'a '/f") == "\"/h/'a '/f\""
         assert shown_local("/h/a /f") == repr("/h/a /f")
         # A path that starts or ends with a quote is quoted, so it can't pass for a quoted
         # path (pre-QA r3).

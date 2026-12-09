@@ -21,6 +21,7 @@ from mcp_synology.core.formatting import (
     format_table,
     synology_error_response,
 )
+from mcp_synology.core.local_names import shell_problem
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.modules.surveillance.guide import (
     CAMERA,
@@ -357,6 +358,8 @@ def local_name(camera_name: object, camera_id: int, tail: str) -> str:
         or not _encodable(name + tail)
         # A name holding a credential item (`Gate pwd=1`) stays off the disk (pre-QA r13).
         or mask_reply(name) != name
+        # A name a shell would run or expand inside quotes (`$(id)`) stays off the disk too.
+        or shell_problem(name) is not None
     )
     return f"{f'camera-{camera_id}' if bad else name}{tail}"
 

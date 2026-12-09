@@ -18,6 +18,7 @@ import regex
 
 from mcp_synology.core.decompositions import NEW_DECOMPOSITIONS
 from mcp_synology.core.formatting import RGI_FLAG_TAGS
+from mcp_synology.core.local_names import SHELL_ACTIVE, SHELL_SPECIAL
 from mcp_synology.core.standardized_variants import (
     EMOJI_VS_BASES,
     STANDARDIZED_BASES,
@@ -587,6 +588,10 @@ def _needs_escapes(part: str) -> bool:
     return part != part.strip() or invisible_problem(part) is not None or any(map(_hides, part))
 
 
+# A local path holding what a shell reads is quoted, so a model sees it's one word.
+_SHELL = SHELL_ACTIVE | SHELL_SPECIAL
+
+
 def shown_local(path: str | os.PathLike[str]) -> str:
     """A path on this machine, for a message (#691), by `shown`'s rule for a NAS path: as the
     OS writes it, Windows backslashes too, unless a part (split by the OS's separators) holds
@@ -598,12 +603,16 @@ def shown_local(path: str | os.PathLike[str]) -> str:
     with a quote would read like a quoted one (pre-QA r2 on #691). A path that starts or ends
     with a quote is quoted too, so it can't read as a quoted path (pre-QA r3). The text isn't
     normalized (``Path`` would drop ``./`` and a trailing slash), so the caller's own path
-    reads as they sent it."""
+    reads as they sent it. A path holding a character a shell reads (`core/local_names`) is
+    quoted too: a name built from the NAS can't hold one that works inside quotes, so the
+    quotes make it one word."""
     text = os.fspath(path)
     seps = "".join(re.escape(s) for s in (os.sep, os.altsep) if s)
-    if any(_needs_escapes(part) for part in re.split(f"[{seps}]", text) if part):
+    parts = [part for part in re.split(f"[{seps}]", text) if part]
+    if any(map(_needs_escapes, parts)):
         return escaped_repr(text)
-    if not text or _reads_as_structure(text):
+    # By part, as above: Windows' own separator is a backslash (pre-QA on the shell rule).
+    if not text or _reads_as_structure(text) or any(c in _SHELL for p in parts for c in p):
         return plain_quoted(text)
     return text
 
