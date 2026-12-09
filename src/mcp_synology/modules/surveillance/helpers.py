@@ -94,6 +94,26 @@ PRIVILEGES = {
     0xFF: "all",
 }
 
+# What each level allows through this module's tools, for the levels the captures verified
+# (admin and an All-Object Spectator; spec, "Privileges"). Without it a model guesses from the
+# name: a live-test tester read "viewer" as "no camera control" (#859).
+PRIVILEGE_ALLOWS = {
+    1: (
+        "every camera, recording, snapshot and log entry; saving pictures and video; "
+        "moving pan/tilt cameras"
+    ),
+    4: (
+        "the cameras, recordings, snapshots and log entries its profile shows (an All-Object "
+        "Spectator's shows every one); saving pictures and video of them; moving a pan/tilt "
+        "camera where the profile gives it lens control (move_camera reports a refusal "
+        "where it doesn't)"
+    ),
+}
+PRIVILEGE_NOT_CAPTURED = (
+    "not checked on a NAS for this level, so not known; a tool reports a refusal where it "
+    "isn't allowed"
+)
+
 # Camera List `status` (verified 1; the rest from the guide).
 CAMERA_STATUS = {
     1: "normal",

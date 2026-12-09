@@ -18,7 +18,8 @@ async def test_real_nas() -> None:
         "Runs: only in the hours below",
         "Disk Test: quick test of all disks, on, next 2026-10-29 04:00 (NAS time)",
         "Extended Tests: extended test of all disks, on, next 2026-11-01 02:00 (NAS time)",
-        "Running now: extended test, started on sda, sdb, sdc, sdd, sde, sdf",
+        "Running now: extended test, started on sda, sdb, sdc, sdd, sde, sdf (some may have "
+        "finished: get_storage_overview or list_disks shows which are still testing)",
         "First run: about 2022-12-18 06:00:00 UTC",
         "Legend: # = may run . = doesn't run",
         "Deduplication: not available on this NAS",

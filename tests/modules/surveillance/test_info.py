@@ -36,10 +36,39 @@ class TestSurveillanceInfo:
         text, _ = await run(get_surveillance_info, persona="spectator")
         assert "Your privilege: viewer " in flat(text)
 
+    async def test_each_level_says_what_it_allows(self) -> None:
+        """#859: "viewer" alone was read as "no camera control", wrong for a Spectator."""
+        admin, _ = await run(get_surveillance_info)
+        assert "It allows: every camera, recording, snapshot and log entry" in flat(admin)
+        assert "moving pan/tilt cameras" in flat(admin)
+        viewer, _ = await run(get_surveillance_info, persona="spectator")
+        f = flat(viewer)
+        assert "It allows: the cameras, recordings, snapshots and log entries its profile" in f
+        assert "saving pictures and video of them" in f
+        assert "moving a pan/tilt camera where the profile gives it lens control" in f
+        # Right after the privilege line, so the two read together.
+        lines = [line.strip() for line in viewer.splitlines()]
+        at = next(i for i, line in enumerate(lines) if line.startswith("Your privilege:"))
+        assert lines[at + 1].startswith("It allows:")
+
     async def test_no_profile_gets_the_advice(self) -> None:
         text, _ = await run(get_surveillance_info, persona="noprofile")
         assert "Your privilege: no access" in flat(text)
+        assert "It allows:" not in text
         assert text.rstrip().endswith("Privilege profile.")
+
+    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", None])
+    async def test_a_level_not_captured_claims_nothing(self, level: object) -> None:
+        """Manager (2) and all (0xFF) aren't captured: the reply doesn't guess."""
+
+        def with_level(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            reply["data"]["userPriv"] = level
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=with_level)
+        assert "It allows: not checked on a NAS for this level, so not known" in flat(text)
+        assert "pan/tilt" not in text
 
     async def test_license_keys_are_never_shown(self) -> None:
         def with_key(replay: Replay) -> None:

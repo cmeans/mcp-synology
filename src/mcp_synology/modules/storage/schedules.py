@@ -24,6 +24,9 @@ OPERATION = "Get storage schedules"
 _GLYPHS = {"1": "#", "0": "."}
 _LEGEND = "Legend: # = may run   . = doesn't run"
 _STYLES = {"quick": "quick", "extend": "extended"}
+SOME_MAY_HAVE_FINISHED = (
+    "some may have finished: get_storage_overview or list_disks shows which are still testing"
+)
 _RUN_OPTIONS = {"run_all_time": "any time", "run_setting_time": "only in the hours below"}
 
 
@@ -97,7 +100,8 @@ def smart_block(scheduler: Any, tasks: Any) -> str:
         if t.get("status") == "running"
     ]
     if running:
-        rows.append(("Running now", "; ".join(running)))
+        # Read as "these disks are testing" otherwise (#860, a live-test tester did).
+        rows.append(("Running now", "; ".join(running) + f" ({SOME_MAY_HAVE_FINISHED})"))
     if not rows:
         rows.append(("Tasks", "none"))
     return format_key_value(rows, title="S.M.A.R.T. tests")

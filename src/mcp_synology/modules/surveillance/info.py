@@ -10,6 +10,8 @@ from mcp_synology.modules.surveillance.helpers import (
     HOME_TYPES,
     HOME_WHOLE_WEEK,
     NO_PROFILE,
+    PRIVILEGE_ALLOWS,
+    PRIVILEGE_NOT_CAPTURED,
     PRIVILEGES,
     RECORD_TYPES,
     Notes,
@@ -51,6 +53,14 @@ def privilege_text(level: object) -> str:
     return named(PRIVILEGES, level, "level")
 
 
+def allows_text(level: object) -> str | None:
+    """What the level allows; None for no profile, whose advice follows the fields."""
+    if level == 0:
+        return None
+    allowed = PRIVILEGE_ALLOWS.get(level) if isinstance(level, int) else None
+    return allowed or PRIVILEGE_NOT_CAPTURED
+
+
 def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """Each installed license: the guide documents none of its fields, so each is marked;
     its key is never shown (spec, "What's shown")."""
@@ -80,6 +90,9 @@ async def get_surveillance_info(client: DsmClient) -> str:
         ),
     ]
     pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
+    allows = allows_text(info.get("userPriv"))
+    if allows:
+        pairs.append(("It allows", allows))
     pairs.append(("Model", value_text(info.get("DSModelName"))))
     pairs.append(("Serial", value_text(info.get("serial"))))
     # DSM spells it `liscenseNumber`; the guide `licenseNumber`. Both would be one line twice.
