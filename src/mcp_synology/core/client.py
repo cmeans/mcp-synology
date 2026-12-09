@@ -121,11 +121,16 @@ def _undecodable(
     (#844). ``httpx.DecodingError`` isn't a ``TransportError``, so it escaped every
     module's handling and reached the model bare; an answer arrived, but it can't be read,
     as a proxy's page can't. The error names the exception's type, never its text."""
+    advice = (
+        "DSM, or something in front of the NAS such as a reverse proxy, sent a body that "
+        "couldn't be decoded. Try again shortly; if it keeps happening, check what's in "
+        f"front of the NAS, and run {CHECK_COMMAND} {NO_FILE_NOTE}."
+    )
     return DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (its body couldn't be decoded: "
         f"{type(e).__name__}).",
         retryable=not may_have_applied,
-        suggestion=f"{_MAY_HAVE_APPLIED} {_NOT_A_REPLY}" if may_have_applied else _NOT_A_REPLY,
+        suggestion=f"{_MAY_HAVE_APPLIED} {advice}" if may_have_applied else advice,
     )
 
 

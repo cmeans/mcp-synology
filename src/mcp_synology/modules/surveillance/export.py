@@ -208,7 +208,8 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         raise cause from None  # anything else stays as it was raised
     # The login error's own advice first, as file_task's and photo_task's are (#851): a
     # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
-    # 414's (make the request smaller) doesn't fit a login. Still never retryable: a new
+    # 414's (make the request smaller) doesn't fit a login. That advice already says when
+    # to try again, so only what a new call does follows it. Still never retryable: a new
     # call starts a new export (spec, step 3).
     hint = None
     if isinstance(cause, RequestTooLongError):
@@ -221,15 +222,15 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     busy = isinstance(cause, httpx.TransportError) or (
         isinstance(cause, DsmHttpError) and cause.status >= 500
     )
-    then = (
-        "Try again shortly: a new call logs in and starts a new export."
-        if busy
-        else "Try again once that's fixed: a new call logs in and starts a new export."
-    )
+    if hint:
+        then = "A new call logs in and starts a new export."
+    elif busy:
+        then = "Try again shortly: a new call logs in and starts a new export."
+    else:
+        then = "Try again once that's fixed: a new call logs in and starts a new export."
     _after_export(
         job,
-        f"the session expired {during}, and logging in again failed "
-        f"({'HTTP 414' if isinstance(cause, RequestTooLongError) else _why(cause)})",
+        f"the session expired {during}, and logging in again failed ({_why(cause)})",
         cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
         suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,

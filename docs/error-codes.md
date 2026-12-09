@@ -801,7 +801,8 @@ names the API and method and the Content-Type (for example
 text/html).`), never the page itself; a Content-Type holding a character that would start a
 line of its own is shown escaped, as NAS text is (#830). A body that won't decode (a bad gzip
 body, say) is the same case, "the answer wasn't a DSM reply (its body couldn't be decoded:
-DecodingError)." (#844). It's `retryable=true`, except for a
+DecodingError)." (#844); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
+since the upload was sent and answered and DSM may have stored it. It's `retryable=true`, except for a
 `create_download`, which may still have been applied, a `download_recording`
 once the export may have started, and a `move_camera` move that was sent. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".

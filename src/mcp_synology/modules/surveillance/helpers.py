@@ -27,6 +27,7 @@ from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
+    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import (
@@ -573,6 +574,8 @@ def failure(e: SynologyError) -> str:
         return f"HTTP {e.status}"
     if isinstance(e, DsmReplyError):
         return "no DSM reply"
+    if isinstance(e, RequestTooLongError):  # no DSM code, and not a DsmHttpError
+        return "HTTP 414"
     return type(e).__name__
 
 

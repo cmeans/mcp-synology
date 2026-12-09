@@ -14,9 +14,7 @@ from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
-    DsmReplyError,
     RequestTooLongError,
-    SynologyError,
 )
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import export
@@ -1246,58 +1244,54 @@ class TestQaRound1:
         assert len(replay.calls("Recording", method)) == 1
         assert list(tmp_path.iterdir()) == []
 
+    @staticmethod
+    def _raised(make: Callable[[], object]) -> Exception:
+        """The error the client's own code raises, so the advice is what users get."""
+        try:
+            make()
+        except Exception as e:  # noqa: BLE001 - whatever it raises is the case
+            return e
+        raise AssertionError("nothing was raised")
+
     @pytest.mark.parametrize(
-        ("login_error", "why", "hint", "busy"),
+        ("case", "why", "busy"),
         [
-            # 407 (Auto Block): a retry is blocked too, so its own advice comes first.
-            (
-                SynologyError("Blocked", code=407, suggestion="Unblock this IP address."),
-                "DSM error 407",
-                "Unblock this IP address.",
-                False,
-            ),
-            # 402 (application privilege): a retry can't work until it's granted.
-            (
-                SynologyError("No privilege", code=402, suggestion="Grant the privilege."),
-                "DSM error 402",
-                "Grant the privilege.",
-                False,
-            ),
-            # A proxy's 403 and a page that isn't DSM's keep their check advice.
-            (
-                DsmHttpError("forbidden", status=403, suggestion="Run mcp-synology check."),
-                "HTTP 403",
-                "Run mcp-synology check.",
-                False,
-            ),
-            (
-                DsmReplyError("a page", suggestion="Check what's in front of the NAS."),
-                "no DSM reply",
-                "Check what's in front of the NAS.",
-                False,
-            ),
-            (DsmHttpError("bad gateway", status=502), "HTTP 502", None, True),
-            (httpx.ConnectError("refused"), "ConnectError", None, True),
-            # A 414's own advice (make the request smaller) doesn't fit a login.
-            (
-                RequestTooLongError("too long", suggestion="Reduce the size of the request."),
-                "HTTP 414",
-                "Something in front of the NAS (a reverse proxy) refused this short request: "
-                "check its URL length limit.",
-                False,
-            ),
+            ("407", "DSM error 407", False),  # Auto Block: its own advice first
+            ("402", "DSM error 402", False),  # the application privilege
+            ("403", "HTTP 403", False),  # a proxy's refusal keeps its check advice
+            ("page", "no DSM reply", False),  # a proxy's page
+            ("502", "HTTP 502", True),
+            ("414", "HTTP 414", False),  # its own advice (make it smaller) doesn't fit
+            ("refused", "ConnectError", True),
         ],
     )
     async def test_a_failed_relogin_keeps_the_logins_own_advice(
-        self,
-        tmp_path: Path,
-        login_error: Exception,
-        why: str,
-        hint: str | None,
-        busy: bool,
+        self, tmp_path: Path, case: str, why: str, busy: bool
     ) -> None:
-        """#851: the login error's own advice first, then what a new call does; still never
-        retryable, since a new call starts a new export (spec, step 3)."""
+        """#851: the login error's own advice first, then what a new call does, never a
+        second "Try again"; still never retryable, since a new call starts a new export
+        (spec, step 3)."""
+        from mcp_synology.core.client import _check_status, _read_json
+        from mcp_synology.core.errors import error_from_code
+
+        label = "SYNO.API.Auth/login"
+        login_error: Exception = {
+            "407": lambda: error_from_code(407, "SYNO.API.Auth"),
+            "402": lambda: error_from_code(402, "SYNO.API.Auth"),
+            "403": lambda: self._raised(lambda: _check_status(httpx.Response(403), label)),
+            "page": lambda: self._raised(
+                lambda: _read_json(httpx.Response(200, text="<html/>", headers=HTML), label)
+            ),
+            "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
+            "414": lambda: RequestTooLongError("x", suggestion="Reduce the size of the request."),
+            "refused": lambda: httpx.ConnectError("refused"),
+        }[case]()
+        own = getattr(login_error, "suggestion", None)
+        if case == "414":
+            own = (
+                "Something in front of the NAS (a reverse proxy) refused this short request: "
+                "check its URL length limit."
+            )
 
         async def failing_login() -> None:
             raise login_error
@@ -1309,12 +1303,14 @@ class TestQaRound1:
             **by_camera(),
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
-        then = (
-            "Try again shortly: a new call logs in and starts a new export."
-            if busy
-            else "Try again once that's fixed: a new call logs in and starts a new export."
-        )
-        assert error["suggestion"] == (f"{hint} {then}" if hint else then), error["suggestion"]
+        if own:
+            expected = f"{own} A new call logs in and starts a new export."
+        elif busy:
+            expected = "Try again shortly: a new call logs in and starts a new export."
+        else:
+            expected = "Try again once that's fixed: a new call logs in and starts a new export."
+        assert error["suggestion"] == expected, error["suggestion"]
+        assert error["suggestion"].count("Try again") <= 1
         assert error["retryable"] is False
 
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
