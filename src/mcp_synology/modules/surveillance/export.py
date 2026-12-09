@@ -21,7 +21,6 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.errors import (
-    DsmHttpError,
     DsmReplyError,
     DsmShortBodyError,
     ErrorCode,
@@ -219,9 +218,9 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         )
     elif isinstance(cause, SynologyError):
         hint = cause.suggestion
-    busy = isinstance(cause, httpx.TransportError) or (
-        isinstance(cause, DsmHttpError) and cause.status >= 500
-    )
+    # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
+    # answer at all reads as a busy NAS.
+    busy = isinstance(cause, httpx.TransportError)
     if hint:
         then = "A new call logs in and starts a new export."
     elif busy:

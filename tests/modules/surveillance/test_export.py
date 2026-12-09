@@ -1263,6 +1263,7 @@ class TestQaRound1:
             ("502", "HTTP 502", True),
             ("414", "HTTP 414", False),  # its own advice (make it smaller) doesn't fit
             ("refused", "ConnectError", True),
+            ("412", "DSM error 412", False),  # a DSM code with no advice of its own
         ],
     )
     async def test_a_failed_relogin_keeps_the_logins_own_advice(
@@ -1285,6 +1286,7 @@ class TestQaRound1:
             "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
             "414": lambda: RequestTooLongError("x", suggestion="Reduce the size of the request."),
             "refused": lambda: httpx.ConnectError("refused"),
+            "412": lambda: error_from_code(412, "SYNO.API.Auth"),
         }[case]()
         own = getattr(login_error, "suggestion", None)
         if case == "414":
