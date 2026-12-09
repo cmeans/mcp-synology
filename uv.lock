@@ -1002,7 +1002,7 @@ wheels = [
 
 [[package]]
 name = "mcp-synology"
-version = "0.12.2"
+version = "0.13.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
