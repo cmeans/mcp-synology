@@ -801,7 +801,9 @@ names the API and method and the Content-Type (for example
 text/html).`), never the page itself; a Content-Type holding a character that would start a
 line of its own is shown escaped, as NAS text is (#830). A body that won't decode (a bad gzip
 body, say) is the same case, "the answer wasn't a DSM reply (its body couldn't be decoded:
-DecodingError)." (#844); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
+DecodingError)." (#844); a download's file body names its encoding instead ("the
+answer's gzip body couldn't be decoded; nothing was saved.", or "ended inside its compressed
+stream", #857); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
 since the upload was sent and answered and DSM may have stored it. It's `retryable=true`, except for a
 `create_download`, which may still have been applied, a `download_recording`
 once the export may have started, and a `move_camera` move that was sent. Check what's in front of
@@ -810,7 +812,13 @@ Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_rec
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
 nothing is written; neither is JSON that isn't DSM's error envelope (#292). Nor is
 any status but 200 (a proxy's redirect, a 204: "the answer wasn't a DSM reply (HTTP
-302); nothing was written."), a body that isn't the length it announced, or a
+302); nothing was written."), a body that isn't the length it announced, a compressed body
+that ends inside its compressed stream or doesn't decode, or one in an encoding other than gzip
+or deflate, named by the first coding it can't check ("one it can't name" when that isn't a registered
+content coding, "a list of codings" for a list of ones it checks) (#857: a download asks for the file's own bytes, but
+something in front of the NAS may compress it anyway; for a cut or undecodable body the suggestion says so, or that the
+connection was cut, and an encoding it can't check isn't retryable: the proxy will compress
+it again, so the suggestion is to turn that off), or a
 `download_file` body shorter than the size DSM reported for the file ("the answer
 was 10 bytes for a file DSM reported as 1,000 bytes; nothing was saved."), or an
 empty camera image ("Surveillance Station sent no image for camera 4; nothing was

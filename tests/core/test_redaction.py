@@ -12,7 +12,15 @@ from functools import partial
 
 import pytest
 
-from mcp_synology.core.redaction import redact_secrets, redact_title, redact_url, redact_urls
+from mcp_synology.core.redaction import (
+    redact_secrets,
+    redact_title,
+    redact_tracker,
+    redact_uri,
+    redact_uri_list,
+    redact_url,
+    redact_urls,
+)
 
 PASSKEY = "a1B2c3D4e5F6g7H8i9J0"
 
@@ -174,6 +182,247 @@ class TestRedactUrls:
 
     def test_comma_after_a_url_in_prose_stays_outside(self) -> None:
         assert redact_urls(f"see https://h/x?k={PASSKEY}, then") == "see https://h/x?k=***, then"
+
+
+class TestRedactUri:
+    """#824: a URI whose bounds are known (a Download Station task's, the URIs its create
+    sends) is parsed as one URL after the free-text scan, so a quoted credential value the scan
+    ends at its quote is masked, and nothing the scan masks can show."""
+
+    @pytest.mark.parametrize(
+        ("uri", "shown"),
+        [
+            ('http://h/?password="hunter2"x', "http://h/?password=***"),
+            ('http://h/a;_sid="SEC"x', "http://h/a;_sid=***"),
+            ('http://h/?password=",SEC"', "http://h/?password=***"),
+            ('magnet:?xt=urn:btih:abc&passkey="SEC"x', "magnet:?xt=urn:btih:abc&passkey=***"),
+            ('"http://h/?token=SEC"', '"http://h/?token=***"'),
+            ("http://u:pw@h/f.iso", "http://***@h/f.iso"),
+            ("magnet:?xt=urn:btih:abc&dn=show", "magnet:?xt=urn:btih:abc&dn=show"),
+        ],
+    )
+    def test_a_uri(self, uri: str, shown: str) -> None:
+        assert redact_secrets(redact_uri(uri), names=True) == shown
+
+    def test_a_quoted_tracker_in_a_magnet(self) -> None:
+        """A regression row: the scan alone masks it, and the parse after it must keep that
+        (#824 first dropped a change here that was redundant)."""
+        out = redact_uri('magnet:?xt=urn:btih:abc&tr="http://t/a?passkey=SEC"')
+        assert "SEC" not in out
+        assert "passkey" in out
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            json.dumps(['http://h/?password="SEC"x', 'magnet:?xt=urn:btih:a&passkey="SEC"x']),
+            json.dumps(['http://h/?password="SEC"x']),
+            json.dumps(["http://h/?token='SEC'x"]),  # the list still reads as JSON
+            json.dumps(["http://h/?token=`a SEC`"]),
+            json.dumps(["http://h/?a=b c&token=SEC d"]),  # regression row: the scan masks it
+            'http://h/?a=1\\,b&password="SEC"x,http://h2/?token="SEC"y',
+        ],
+    )
+    def test_a_uri_list(self, value: str) -> None:
+        assert "SEC" not in redact_secrets(redact_uri_list(value))
+
+    @pytest.mark.parametrize(
+        "uris",
+        [
+            ['http://t/a,b?passkey="Q7secretZ"'],
+            ['https://u:p@t/dl/a,b.iso?token="Q7secretZ"'],
+            ["http://h/a.iso", 'http://t/a,b?passkey="Q7secretZ"&x=1'],
+            ["http://t/a b,c?token='Q7secretZ'"],
+        ],
+    )
+    def test_a_comma_in_a_ds2_uri_doesnt_show_its_credential(self, uris: list[str]) -> None:
+        """QA r1 on #858: DS2's list is read before the mask, so a comma in a URI's path no
+        longer splits it, and the piece after the comma can't pass as no URL."""
+        from mcp_synology.core.client import _log_safe
+
+        for value in (json.dumps(uris), ",".join(u.replace(",", "\\,") for u in uris)):
+            shown = redact_secrets(repr(_log_safe({"url": value, "uri": value})))
+            assert "Q7secretZ" not in shown, shown
+
+    @pytest.mark.parametrize("odd", ["\xa0", "\u2028", "\x0b", "\t", "\n"])
+    def test_an_unprintable_character_in_userinfo_doesnt_show_the_password(self, odd: str) -> None:
+        """Pre-QA r5 on #858: ``urlsplit`` dropped ``#x@nas.example/f``, and with it the ``@``
+        the log's userinfo rule needed. A URI that isn't printable is shown as its scheme."""
+        from mcp_synology.core.client import _log_safe
+
+        uri = f"https://john.doe:hunter22{odd}#x@nas.example/f"
+        for value in (uri, json.dumps([uri])):
+            shown = redact_secrets(repr(_log_safe({"uri": value, "url": value})))
+            assert "hunter22" not in shown, shown
+        assert "hunter22" not in redact_secrets(redact_uri(uri), names=True)
+
+    def test_a_list_nested_past_pythons_limit_is_still_masked(self) -> None:
+        """Pre-QA r6 on #858: `json.loads` raised RecursionError out of `_log_safe`, so
+        `create_download` failed before sending anything."""
+        from mcp_synology.core.client import _log_safe
+
+        shown = redact_secrets(repr(_log_safe({"uri": "[" * 5000 + "http://u:pw@h/?password=x"})))
+        assert "pw@" not in shown and "password=x" not in shown
+
+    def test_a_v1_list_splits_only_at_unescaped_commas(self) -> None:
+        """A v1 list split at the escaped commas too showed short values the whole-value scan
+        masked (pre-QA r6's mutant)."""
+        from mcp_synology.core.client import _log_safe
+
+        value = "https://u:p@h/a\\,b?id=\u79d8\u5bc6,https://h/x\\,y#k=Ab1"
+        shown = redact_secrets(repr(_log_safe({"uri": value})))
+        assert "\u79d8" not in shown and "Ab1" not in shown, shown
+
+    def test_a_word_in_any_script_the_whole_scan_hid_stays_hidden(self) -> None:
+        """An earlier URI's unclosed quote runs on through the next one in the whole value's
+        scan; the next one, read alone, would show its fragment (pre-QA r6)."""
+        from mcp_synology.core.client import _log_safe
+
+        uris = ['http://h/p a?api_key="vZq', "udp://?h/f.iso#pwd=\u0436\u043d\u0436\u0449"]
+        shown = redact_secrets(repr(_log_safe({"uri": ",".join(uris)})))
+        assert "\u0436\u043d\u0436\u0449" not in shown, shown
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "https://john:pa@ss\u00e9word?@nas.example/f.iso",
+            "https://john:p@ssw\u00f6rd/x@nas.example/f",
+            "https://john:p@ssw\u00f6rd#1@nas.example/f",
+            "ftp://anna:caf\u00e9@caf\u00e9?@ftp.example/a.iso",
+            "https://john:p@ssw\U0001d5ccrd#1@nas.example/f",  # a surrogate pair in JSON
+        ],
+    )
+    def test_a_non_ascii_password_in_a_ds2_list_stays_hidden(self, uri: str) -> None:
+        """DS2's list is sent ASCII-escaped (`json.dumps`), so the whole-value check read
+        `ss\\u00e9word` as two short words and missed it in the decoded URI (pre-QA r7)."""
+        from mcp_synology.core.client import _log_safe
+
+        shown = redact_secrets(repr(_log_safe({"url": json.dumps([uri])})))
+        assert f'{uri.split(":")[0]}://***"]' in shown, shown
+
+    @pytest.mark.parametrize(
+        ("uri", "expected"),
+        [
+            ("magnet:?xt=urn:btih:abc&dn=a\xa0b", "magnet:?***"),
+            ("https://h/a\u00adb.iso", "https://h/a\u00adb.iso"),  # a soft hyphen draws nothing
+            ("magnet:?xt=urn:btih:abc&dn=\U0001f469\u200d\U0001f4bb", None),
+        ],
+    )
+    def test_only_whitespace_and_controls_hide_a_uri(self, uri: str, expected: str | None) -> None:
+        """Pre-QA r6: a format character ends neither reading, so the URI is shown."""
+        shown = redact_uri(uri)
+        assert shown == (expected if expected is not None else uri), shown
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "magnet:?xt=urn:btih:abc&tr=http://u:p@t.example/a\ud800",
+            "magnet:?xt=urn:btih:abc&tr=http://t.example/a\ud800?passkey=1",
+        ],
+    )
+    def test_a_lone_surrogate_doesnt_stop_create_download(self, uri: str) -> None:
+        """Pre-QA r8: DS2's list read first put a lone surrogate into the parse's quoting,
+        which raised UnicodeEncodeError out of `_log_safe` before the request was sent."""
+        from mcp_synology.core.client import _log_safe
+
+        shown = redact_secrets(repr(_log_safe({"url": json.dumps([uri])})))
+        assert "u:p@" not in shown and "passkey=1" not in shown, shown
+
+    def test_a_word_after_a_backslash_stays_hidden(self) -> None:
+        """Pre-QA r8: a backslash took the character after it, so a 4-character word after
+        one was read as 3 and missed."""
+        from mcp_synology.core.client import _log_safe
+
+        value = (
+            "http://h.example/thunder?tr='udp://t.example/ann?passkey=abcdefgh,"
+            "thunder://user:\\Z5cw#MxVPs@h.example/p/q"
+        )
+        shown = redact_secrets(repr(_log_safe({"uri": value})))
+        assert "Z5cw" not in shown and "MxVPs" not in shown, shown
+
+    def test_a_line_break_in_userinfo_stays_masked_in_the_log(self) -> None:
+        """Pre-QA r3: ``urlsplit`` drops a tab or line break, which turned this userinfo into a
+        host and port the log's full pass left alone."""
+        for value in ("udp://u?\n:SEKRET#@h}Z/p", "https://u\t:SEKRET?@h/p"):
+            assert "SEKRET" not in redact_secrets(repr({"uri": redact_uri_list(value)}))
+
+    def test_a_clean_list_keeps_its_shape(self) -> None:
+        value = json.dumps(["http://h/a.iso", "http://u:p@h2/b.iso"])
+        assert json.loads(redact_uri_list(value)) == ["http://h/a.iso", "http://***@h2/b.iso"]
+
+    def test_nothing_the_free_text_scan_masks_shows(self) -> None:
+        """A seeded fuzz of URI shapes (#809's lesson: a scan's edge cases are found by
+        generation, not by listing): every secret the scan alone masks stays masked, in the
+        reply (names pass) and the log record (full pass)."""
+        import random
+
+        rng = random.Random(824)
+        schemes = ["http://", "https://", "ftp://", "magnet:?", "thunder://", "ed2k://"]
+        keys = ["password", "token", "passkey", "api_key", "_sid", "secret", "a", "tr", "dn"]
+        seps = ["?", "&", ";", "#", "/", ",", "\\,", " ", "&amp;"]
+        quotes = ['"', "'", "", '\\"', "%22", "\u201c", "`"]
+        hosts = ["h", "u:SECU@h", "h:8080", "[::1]", "u@h"]
+        filler = ["x", "", " ", "=", "?", "&", ";", ",", '"', "'", "/", "%20", "\\", "#", "@"]
+        filler += ["\t", "\n", "\r", "?\n:", "\xa0", "\u2028", "\x0b", "\xa0#x@"]
+
+        def uri() -> str:
+            s = rng.choice(schemes)
+            out = "magnet:?xt=urn:btih:abc" if s == "magnet:?" else s + rng.choice(hosts) + "/p"
+            for i in range(rng.randint(1, 4)):
+                q = rng.choice(quotes)
+                close = rng.choice([q, "", q + rng.choice(filler)])
+                val = rng.choice([f"SEC{i}Z", f"{q}SEC{i}Z{close}", f"{q}a SEC{i}Z{close}"])
+                out += f"{rng.choice(seps)}{rng.choice(keys)}={val}" + rng.choice(filler)
+            return out
+
+        secrets = [f"SEC{i}Z" for i in range(4)] + ["SECU"]
+        for _ in range(3000):
+            u = uri()
+            line = redact_secrets(redact_uri(u), names=True)
+            scan = redact_secrets(redact_urls(u), names=True)
+            assert not [s for s in secrets if s in line and s not in scan], u
+            for value in (json.dumps([u, uri()]), ",".join([u, uri()])):
+                # As the log formatter reads them: the record's repr, a line break escaped.
+                logged = redact_secrets(repr({"uri": redact_uri_list(value)}))
+                scan = redact_secrets(repr({"uri": redact_urls(value)}))
+                assert not [s for s in secrets if s in logged and s not in scan], value
+
+
+class TestRedactTracker:
+    """#824 pre-QA r2: neither reading of a tracker URL masks every shape the other does, so it
+    shows the URL only where both agree, and only its scheme otherwise."""
+
+    @pytest.mark.parametrize(
+        ("url", "shown"),
+        [
+            ("http://t.example/announce", "http://t.example/announce"),
+            ("udp://t.example:80/announce", "udp://t.example:80/announce"),
+            ("https://t.example/announce?passkey=SECRET", "https://t.example/announce?passkey=***"),
+            ('http://t.example/announce#passkey="SECRET"', "http://***"),
+            ("udp://t.example:80/announce#auth='SECRET'", "udp://***"),
+        ],
+    )
+    def test_a_tracker(self, url: str, shown: str) -> None:
+        assert redact_tracker(url) == shown
+
+    def test_nothing_either_reading_masks_shows(self) -> None:
+        import random
+
+        rng = random.Random(8242)
+        schemes = ["http://", "https://", "udp://", "wss://"]
+        keys = ["passkey", "token", "auth", "a", "uk", "_sid"]
+        seps = ["?", "&", ";", "#", "/", " "]
+        quotes = ['"', "'", ""]
+        secrets = [f"SEC{i}Z" for i in range(3)] + ["SECU"]
+        for _ in range(3000):
+            url = rng.choice(schemes) + rng.choice(["h", "u:SECU@h", "h:80"]) + "/announce"
+            for i in range(rng.randint(1, 3)):
+                q = rng.choice(quotes)
+                url += f"{rng.choice(seps)}{rng.choice(keys)}={q}SEC{i}Z{rng.choice([q, ''])}"
+                url += rng.choice(["", "x", " ", "#", "/"])
+            shown = redact_secrets(redact_tracker(url), names=True)
+            for reading in (redact_url(url), redact_uri(url)):
+                masked = redact_secrets(reading, names=True)
+                assert not [s for s in secrets if s in shown and s not in masked], url
 
 
 class TestRedactTitle:
@@ -393,6 +642,27 @@ def test_long_inputs_take_linear_time(redact: object, text: str) -> None:
         if took[-1] < 1.0:
             return
     raise AssertionError(f"each run took over 1 s of CPU time: {took}")
+
+
+_URI_LISTS = [
+    pytest.param(
+        json.dumps([f"http://h/{i}?token={i:040x}" for i in range(5_000)]), id="ds2-hidden-words"
+    ),
+    pytest.param(
+        ",".join(f"http://h/{i}?token={i:040x}" for i in range(5_000)), id="v1-hidden-words"
+    ),
+    pytest.param(
+        "http://h/x?a=1" + "".join(f"&token={i:040x}" for i in range(5_000)), id="one-long-uri"
+    ),
+]
+
+
+@pytest.mark.parametrize("text", _URI_LISTS)
+@pytest.mark.parametrize("redact", [redact_uri_list, redact_uri], ids=["uri-list", "uri"])
+def test_long_uri_lists_take_linear_time(redact: object, text: str) -> None:
+    """Pre-QA r6 on #858: the hidden-word check compared each word by substring, quadratic in
+    a list of many credentials, and `_log_safe` runs on every request."""
+    test_long_inputs_take_linear_time(redact, text)
 
 
 # --- #514 PR 1, pre-QA: userinfo next to other `@`s, false positives, key forms ---

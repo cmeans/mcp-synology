@@ -25,7 +25,7 @@ from mcp_synology.core.formatting import (
     unescaped_length,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
-from mcp_synology.core.redaction import redact_title, redact_url, redact_urls
+from mcp_synology.core.redaction import redact_title, redact_tracker, redact_uri, redact_urls
 from mcp_synology.modules.downloadstation.helpers import (
     STATUS_GROUPS,
     TASK_STATUSES,
@@ -483,7 +483,7 @@ async def get_download_info(
     if detail:
         detail_pairs = [
             ("Destination", detail.get("destination", "—")),
-            ("URI", redact_urls(str(detail.get("uri", "—")))),
+            ("URI", redact_uri(str(detail.get("uri", "—")))),
             ("Priority", detail.get("priority", "—")),
             ("Created", _format_epoch(detail.get("create_time"))),
             ("Started", _format_epoch(detail.get("started_time"))),
@@ -531,7 +531,7 @@ async def get_download_info(
     if trackers:
         tracker_rows = [
             [
-                redact_url(str(tr.get("url", "—"))),
+                redact_tracker(str(tr.get("url", "—"))),
                 tr.get("status", "—"),
                 str(tr.get("peers", 0)),
                 str(tr.get("seeds", 0)),
