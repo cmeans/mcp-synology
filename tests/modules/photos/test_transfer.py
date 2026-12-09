@@ -263,34 +263,51 @@ class TestOriginals:
         assert (tmp_path / there).read_bytes() == b"x" * 49546
 
     @respx.mock
-    async def test_another_size_at_a_name_holding_an_underscore_says_so(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("nas_name", "there", "link", "noted"),
+        [
+            ("forest$trail.jpg", "forest_trail.jpg", False, True),
+            # Most camera names hold "_": the row's own advice (#467) stays, unnoted (pre-QA r9).
+            ("IMG_0001.jpg", "IMG_0001.jpg", False, False),
+            # No download writes a link (pre-QA r9).
+            ("forest$trail.jpg", "forest_trail.jpg", True, False),
+        ],
+    )
+    async def test_another_size_keeps_its_advice(
+        self, tmp_path: Path, nas_name: str, there: str, link: bool, noted: bool
     ) -> None:
-        (tmp_path / "forest_trail.jpg").write_bytes(b"mine")
+        dest = tmp_path / there
+        if link:
+            (tmp_path / "elsewhere.jpg").write_bytes(b"mine")
+            dest.symlink_to(tmp_path / "elsewhere.jpg")
+        else:
+            dest.write_bytes(b"mine")
         (item,) = _items("ready")["list"][:1]
-        install(
-            FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": "forest$trail.jpg"}]})
-        )
+        install(FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]}))
         client = make_client()
         async with client:
             out = await download_photos(
                 client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             )
-        assert (
-            "12  forest_trail.jpg: not downloaded: another file has this name, and it may be "
-            f"another item's ({SAVED_WITH_REPLACEMENT}) (choose another folder; overwrite=true "
-            "replaces it)" in out
-        ), out
+        row = next(line for line in out.splitlines() if line.startswith("  12  "))
+        assert row.startswith(
+            f"  12  {there}: not downloaded: another file has this name (if it's another "
+            "item's, from a call with more ids, repeat that whole call instead; otherwise "
+            "overwrite=true replaces it, or choose another folder)"
+        ), row
+        assert row.endswith(f"; it may be another item's ({SAVED_WITH_REPLACEMENT})") is noted, row
+        assert (tmp_path / "elsewhere.jpg" if link else dest).read_bytes() == b"mine"
 
     @respx.mock
     @pytest.mark.parametrize(
         ("nas_name", "noted"),
-        [("forest_trail.jpg", True), ("forest$trail.jpg", True), ("forest-trail.jpg", False)],
+        [("forest_trail.jpg", False), ("forest$trail.jpg", True), ("forest-trail.jpg", False)],
     )
     async def test_a_kept_preview_says_whose_it_may_be(
         self, tmp_path: Path, nas_name: str, noted: bool
     ) -> None:
-        """A preview's own `_m` isn't counted: only the item's own name (pre-QA r8)."""
+        """Only a cleaned name of the item's own is noted: not a preview's `_m`, nor a name
+        holding "_" (pre-QA r8, r9)."""
         there = tmp_path / f"{nas_name.replace('$', '_').removesuffix('.jpg')}_m.jpg"
         there.write_bytes(b"mine")
         (item,) = _items("ready")["list"][:1]

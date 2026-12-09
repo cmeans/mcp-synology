@@ -22,7 +22,6 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.local_names import (
-    REPLACEMENT,
     SAVED_WITH_REPLACEMENT,
     SHELL_SPECIAL,
     file_name_key,
@@ -279,20 +278,14 @@ _MAY_BE_ANOTHER = f"it may be another item's ({SAVED_WITH_REPLACEMENT})"
 _MAY_HAVE_BEEN_ANOTHER = f"it may have been another item's ({SAVED_WITH_REPLACEMENT})"
 
 
-def _may_be_another(item: dict[str, Any]) -> bool:
-    """Whether a file at this item's name may be another item's from an earlier call: a NAS
-    name holding a character a shell reads is saved with ``_`` in its place, so an item whose
-    own file name holds ``_`` can meet one (``a$b.jpg`` and ``a_b.jpg``, either way round;
-    QA r1 on #854, pre-QA r7). The item's own name, not the saved one: a preview's
-    ``_<size>`` and a uniqueness suffix (``_41``) always hold ``_``, and a note on each would
-    be noise, so a preview meeting a cleaned original's copy (``a$m.jpg`` and a's ``a_m.jpg``)
-    gets none (pre-QA r8)."""
-    return REPLACEMENT in _base_name(item)
-
-
-def _was_cleaned(item: dict[str, Any]) -> bool:
-    """Whether the item's own name had characters replaced with ``_``."""
-    return _base_name(item) != _usable_name(item)
+def _may_be_another(item: dict[str, Any], dest: Path) -> bool:
+    """Whether the file at ``dest`` may be another item's from an earlier call because this
+    item's own name was saved with ``_`` (``a$b.jpg`` meets ``a_b.jpg``'s copy; QA r1 on
+    #854). Only a cleaned name: most camera names hold ``_`` (``IMG_0001.jpg``), and a note on
+    each of their re-runs would be noise; a plain ``a_b.jpg`` meeting ``a$b.jpg``'s copy keeps
+    the rows' own wording, which already allows for another item's file. Never a link: no
+    download writes one (pre-QA r8, r9)."""
+    return _base_name(item) != _usable_name(item) and not dest.is_symlink()
 
 
 _REPLACED = "replaced the file that was there"
@@ -300,9 +293,10 @@ _REPLACED_LINK = "replaced the symlink that was there; its target is untouched"
 
 
 def _existing(dest: Path, item: dict[str, Any], size: str) -> str:
-    """`_kept`, and for a name holding ``_``, whose it may be (`_may_be_another`)."""
+    """`_kept`, and for a row that doesn't say it already, whose the file may be
+    (`_may_be_another`)."""
     line = _kept(dest, item, size)
-    if _may_be_another(item) and line.startswith("not downloaded: a file with this name"):
+    if line.startswith("not downloaded") and _may_be_another(item, dest):
         line += f"; {_MAY_BE_ANOTHER}"
     return line
 
@@ -326,11 +320,7 @@ def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
             )
         except (OSError, ValueError, TypeError):
             same = False
-        # Only a cleaned name: the other way round (a plain `a_b.jpg` meeting `a$b.jpg`'s
-        # copy) needs that other item to be the same size too, and most camera names hold
-        # "_" (IMG_0001.jpg), where the note would replace "most likely" on every re-run
-        # (pre-QA r8).
-        if same and _was_cleaned(item):
+        if same and _may_be_another(item, dest):
             return (
                 f"{_ALREADY_THERE}: a file with this name and this item's size, but "
                 f"{_MAY_BE_ANOTHER}; not verified (kept)"
@@ -341,12 +331,6 @@ def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
             return (
                 f"{_ALREADY_THERE}: a file with this name and this item's size, most likely "
                 "this item from an earlier run; same name and size only, not verified (kept)"
-            )
-        if _may_be_another(item):
-            # Another call's item, not this call's (pre-QA r8): repeating doesn't help.
-            return (
-                f"not downloaded: another file has this name, and {_MAY_BE_ANOTHER} (choose "
-                "another folder; overwrite=true replaces it)"
             )
         return (
             "not downloaded: another file has this name (if it's another item's, from a "
@@ -417,8 +401,7 @@ async def _download_one(
         return f"not downloaded: couldn't write the file ({e.strerror or e})", False
     logger.debug("Downloaded item %s to %s (replaced a file there: %s)", item["id"], dest, replaced)
     note = f" ({_REPLACED_LINK})" if replaced_link else f" ({_REPLACED})" if replaced else ""
-    if replaced and not replaced_link and _may_be_another(item):
-        # A download never writes a link, so a replaced link was no item's (pre-QA r8).
+    if replaced and not replaced_link and _base_name(item) != _usable_name(item):
         note += f"; {_MAY_HAVE_BEEN_ANOTHER}"
     return format_size(written) + note, False
 
