@@ -699,10 +699,11 @@ class TestAnUndecodableBodyIsNotADsmReply:
         self._check(exc.value, "SYNO.DownloadStation.Task/create", retryable=False)
 
     @respx.mock
-    @pytest.mark.parametrize("content_type", ["application/octet-stream", "application/json"])
+    @pytest.mark.parametrize("content_type", ["application/json"])
     async def test_download_writes_nothing(self, tmp_path: Path, content_type: str) -> None:
-        """A file body or DSM's error envelope that won't decode: the existing file is kept
-        and no partial file is left."""
+        """DSM's error envelope that won't decode: the existing file is kept and no partial
+        file is left. A file body is decoded by the download itself (#857):
+        ``TestACompressedDownloadIsChecked``."""
         client = make_client(make_api_cache())
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip(content_type))
         dest = tmp_path / "movie.mkv"
@@ -755,13 +756,17 @@ class TestACompressedDownloadIsChecked:
     with no error."""
 
     @staticmethod
-    async def _download(tmp_path: Path, reply: httpx.Response) -> tuple[Path, respx.Route]:
+    async def _download(
+        tmp_path: Path, reply: httpx.Response, chunk_size: int = 65536
+    ) -> tuple[Path, respx.Route]:
+        """httpx regroups the body into ``chunk_size`` pieces, which is what the decoder
+        meets."""
         client = make_client(make_api_cache())
         route = respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=reply)
         dest = tmp_path / "movie.mkv"
         dest.write_bytes(b"the user's file")
         async with client:
-            await client.download("/video/movie.mkv", dest, overwrite=True)
+            await client.download("/video/movie.mkv", dest, overwrite=True, chunk_size=chunk_size)
         return dest, route
 
     @respx.mock
@@ -786,6 +791,37 @@ class TestACompressedDownloadIsChecked:
         assert dest.read_bytes() == _FILE
 
     @respx.mock
+    async def test_a_member_ending_at_a_chunk_boundary_isnt_padding(self, tmp_path: Path) -> None:
+        first, second = _gzip(_FILE[:50_000]), _gzip(_FILE[50_000:])
+        reply = _encoded(first + second, "gzip")
+        dest, _ = await self._download(tmp_path, reply, chunk_size=len(first))
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
+    @pytest.mark.parametrize("split", [False, True], ids=["joined", "own chunks"])
+    async def test_zero_padding_after_gzip_is_dropped(self, tmp_path: Path, split: bool) -> None:
+        """As gzip(1) drops it, and httpx did."""
+        body = _gzip(_FILE)
+        reply = _encoded(body + b"\0" * 8, "gzip")
+        dest, _ = await self._download(tmp_path, reply, len(body) if split else 65536)
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
+    @pytest.mark.parametrize("raw", [True, False], ids=["raw", "zlib-wrapped"])
+    @pytest.mark.parametrize("chunk_size", [65536, 1], ids=["one chunk", "byte by byte"])
+    async def test_a_deflate_body_is_saved_decoded(
+        self, tmp_path: Path, raw: bool, chunk_size: int
+    ) -> None:
+        """RFC 9110's zlib-wrapped deflate, or raw deflate as httpx reads it too; its header
+        is read whole even when it arrives a byte at a time."""
+        import zlib
+
+        packer = zlib.compressobj(wbits=-zlib.MAX_WBITS if raw else zlib.MAX_WBITS)
+        body = packer.compress(_FILE) + packer.flush()
+        dest, _ = await self._download(tmp_path, _encoded(body, "deflate"), chunk_size)
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
     async def test_a_whole_deflate_body_is_saved_decoded(self, tmp_path: Path) -> None:
         import zlib
 
@@ -800,9 +836,23 @@ class TestACompressedDownloadIsChecked:
             (_gzip(_FILE)[:-4], "x-gzip", "ended inside its compressed stream"),  # no size
             (__import__("zlib").compress(_FILE)[:-50], "deflate", "ended inside its"),
             (b"not gzip at all", "gzip", "couldn't be decoded"),
+            (b"", "gzip", "ended inside its compressed stream"),  # `gzip -t` refuses it
+            (b"", "deflate", "ended inside its compressed stream"),
+            (b"\x78", "deflate", "ended inside its compressed stream"),
+            (_gzip(_FILE) + b"\0\0x", "gzip", "couldn't be decoded"),
             (__import__("zlib").compress(_FILE) + b"x", "deflate", "couldn't be decoded"),
         ],
-        ids=["gzip cut", "gzip without its trailer", "deflate cut", "not gzip", "deflate tail"],
+        ids=[
+            "gzip cut",
+            "gzip without its trailer",
+            "deflate cut",
+            "not gzip",
+            "empty gzip",
+            "empty deflate",
+            "one byte of deflate",
+            "data after padding",
+            "deflate tail",
+        ],
     )
     async def test_a_cut_or_bad_body_saves_nothing(
         self, tmp_path: Path, body: bytes, encoding: str, why: str

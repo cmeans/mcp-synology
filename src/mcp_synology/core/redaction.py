@@ -222,12 +222,12 @@ _JSON_ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|[\\/])")
 _PORT_THEN_PATH = re.compile(r"\d*[/\\]")
 
 
-# A query item or path parameter glued to a title: ``?key=value``, ``&key=value``
-# or ``;key=value``, with no spaces. "Tom & Jerry" doesn't match, because the
-# ``&`` must be followed by ``key=``.
 # A v1 URI list's separator: a comma not escaped as `\,` (#824).
 _UNESCAPED_COMMA = re.compile(r"(?<!\\),")
 _LIST_LEAD = re.compile(r"\s*\[?\s*")
+# A query item or path parameter glued to a title: ``?key=value``, ``&key=value``
+# or ``;key=value``, with no spaces. "Tom & Jerry" doesn't match, because the
+# ``&`` must be followed by ``key=``.
 _QUERY_ITEM = re.compile(r"([?&;])([^\s=&?;#]+)=[^\s&;#]*")
 
 

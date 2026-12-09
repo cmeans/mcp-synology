@@ -204,6 +204,8 @@ class TestRedactUri:
         assert redact_secrets(redact_uri(uri), names=True) == shown
 
     def test_a_quoted_tracker_in_a_magnet(self) -> None:
+        """A regression row: the scan alone masks it, and the parse after it must keep that
+        (#824 first dropped a change here that was redundant)."""
         out = redact_uri('magnet:?xt=urn:btih:abc&tr="http://t/a?passkey=SEC"')
         assert "SEC" not in out
         assert "passkey" in out
@@ -215,7 +217,7 @@ class TestRedactUri:
             json.dumps(['http://h/?password="SEC"x']),
             json.dumps(["http://h/?token='SEC'x"]),  # the list still reads as JSON
             json.dumps(["http://h/?token=`a SEC`"]),
-            json.dumps(["http://h/?a=b c&token=SEC d"]),
+            json.dumps(["http://h/?a=b c&token=SEC d"]),  # regression row: the scan masks it
             'http://h/?a=1\\,b&password="SEC"x,http://h2/?token="SEC"y',
         ],
     )

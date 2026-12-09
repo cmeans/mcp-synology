@@ -125,35 +125,61 @@ class _TruncatedEncodingError(Exception):
     """A compressed download body that ended before its stream did (#857)."""
 
 
+def _is_zlib_header(head: bytes) -> bool:
+    """Whether ``head`` starts a zlib stream (RFC 1950: deflate method, header check)."""
+    return len(head) >= 2 and head[0] & 0x0F == 8 and (head[0] << 8 | head[1]) % 31 == 0
+
+
 async def _checked_decode(raw: AsyncIterator[bytes], encoding: str) -> AsyncIterator[bytes]:
     """Decode a gzip or deflate download body and require the stream's own end (#857).
 
     httpx's decoders don't check that a gzip stream reached its end, and Content-Length
     counts the compressed bytes, so a body cut inside its compressed stream was saved as
-    the file, shorter, with no error. Concatenated gzip members are each decoded; deflate
-    is zlib-wrapped, as RFC 9110 says (a raw deflate stream doesn't decode). A body that
-    doesn't decode raises ``zlib.error``; one that ends early, ``_TruncatedEncodingError``."""
+    the file, shorter, with no error. Concatenated gzip members are each decoded, and zero
+    bytes after the last one (padding some servers add) are dropped, as gzip(1) does. Deflate
+    is read zlib-wrapped, as RFC 9110 says, or raw when it doesn't start with a zlib header,
+    as httpx reads it. A body that doesn't decode raises ``zlib.error``; one that ends early
+    or is empty, ``_TruncatedEncodingError``."""
     wbits = _CHECKED_ENCODINGS[encoding]
-    decoder = zlib.decompressobj(wbits)
-    started = False
+    decoder: Any = None
+    head = b""
+    started = ended = padding = False
     async for chunk in raw:
+        if decoder is None:
+            head += chunk
+            if encoding == "deflate" and len(head) < 2:
+                continue
+            if encoding == "deflate" and not _is_zlib_header(head):
+                wbits = -zlib.MAX_WBITS
+            decoder = zlib.decompressobj(wbits)
+            chunk, head = head, b""
         while chunk:
+            if ended and not started and not chunk.strip(b"\0"):
+                padding = True  # after a member that ended with its chunk
+            if padding:
+                if chunk.strip(b"\0"):
+                    raise zlib.error("data after the end of the compressed stream")
+                break
             started = True
             out = decoder.decompress(chunk)
             if out:
                 yield out
             if not decoder.eof:
                 break
+            ended, started = True, False
             # A gzip body may hold several members: the next one starts in unused_data.
+            # Deflate is one stream: anything after it but zero bytes is refused.
             chunk = decoder.unused_data
-            if chunk and encoding == "deflate":
-                raise zlib.error("data after the end of the deflate stream")
-            decoder = zlib.decompressobj(wbits)
-            started = False
-    tail = decoder.flush()
-    if tail:
-        yield tail
-    if started and not decoder.eof:
+            if encoding == "deflate" or (chunk and not chunk.strip(b"\0")):
+                padding = True
+            else:
+                decoder = zlib.decompressobj(wbits)
+    if decoder is not None and started and not decoder.eof:
+        tail = decoder.flush()
+        if tail:
+            yield tail
+    if started or not ended:
+        # Ended inside a member, or no member at all (an empty body: `gzip -t` refuses it).
         raise _TruncatedEncodingError
 
 
