@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +72,10 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 logger = logging.getLogger(__name__)
+
+
+# The name a camera falls back to (`local_name`); no camera's own name is written that way.
+_FALLBACK = re.compile(r"camera-[0-9]+")
 
 
 def _row(cam: dict[str, Any]) -> list[str]:
@@ -348,20 +353,28 @@ def local_name(
     local file name on every supported platform: ``get_camera_image``'s rule, which
     ``download_recording`` shares (spec). A character a shell runs or expands even inside
     quotes is written as ``_`` (core/local_names); a name that then matches another camera's
-    in ``cams`` (Camera List), case ignored, falls back too, so a file names one camera."""
+    in ``cams`` (Camera List), case and Unicode form ignored as Windows and macOS compare file
+    names, falls back too, and a name written like a fallback (``camera-5``) always does, so a
+    file names one camera."""
     name = _file_name(camera_name, tail)
     if name is not None and cams:
-        key = name.casefold()
+        key = _same_file(name)
         name = next(
             (
                 None
                 for c in cams
-                if str(c.get("id")) != str(camera_id)
-                and (_file_name(c.get("newName"), tail) or "").casefold() == key
+                if c.get("id") is not None
+                and str(c.get("id")) != str(camera_id)
+                and _same_file(_file_name(c.get("newName"), tail) or "") == key
             ),
             name,
         )
     return f"{name if name is not None else f'camera-{camera_id}'}{tail}"
+
+
+def _same_file(name: str) -> str:
+    """What a case-insensitive file system compares (macOS also ignores NFC vs NFD)."""
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def _file_name(camera_name: object, tail: str) -> str | None:
@@ -387,6 +400,8 @@ def _file_name(camera_name: object, tail: str) -> str | None:
         or forges(name)
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
         or not _encodable(name + tail)
+        # Another camera's fallback name (pre-QA r3): `camera-3` would be camera 3's file.
+        or _FALLBACK.fullmatch(_same_file(shell_safe_name(name))) is not None
     )
     return None if bad else shell_safe_name(name)
 

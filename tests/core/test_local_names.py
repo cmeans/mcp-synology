@@ -131,6 +131,22 @@ class TestEachTool:
         assert image_name("Garage", 5, "Z", [{"id": "5", "newName": "Garage"}]) == "Garage-Z.jpg"
         # A camera whose name falls back anyway matches nothing.
         assert image_name("A", 1, "Z", [{"id": 2, "newName": "a:b"}]) == "A-Z.jpg"
+        # A row without an id is no camera to clash with (pre-QA r3).
+        assert image_name("A", 1, "Z", [{"newName": "A"}]) == "A-Z.jpg"
+
+    def test_unicode_forms_count_as_one_name(self) -> None:
+        """macOS compares file names ignoring NFC vs NFD (pre-QA r3)."""
+        nfc, nfd = "Café", "Café"
+        cams = [{"id": 1, "newName": nfc}, {"id": 2, "newName": nfd}]
+        assert image_name(nfc, 1, "Z", cams) == "camera-1-Z.jpg"
+        assert image_name(nfd, 2, "Z", cams) == "camera-2-Z.jpg"
+
+    @pytest.mark.parametrize("name", ["camera-3", "Camera-3", "camera-03"])
+    def test_a_name_written_like_a_fallback_falls_back(self, name: str) -> None:
+        """`camera-3` is camera 3's fallback file: a camera named that way falls back to its own
+        id, so the two can't share a file (pre-QA r3)."""
+        assert image_name(name, 5, "Z") == "camera-5-Z.jpg"
+        assert image_name("camera-3 porch", 5, "Z") == "camera-3 porch-Z.jpg"
 
     def test_a_credential_item_still_falls_back(self) -> None:
         assert image_name("Gate pwd=1", 7, "Z") == "camera-7-Z.jpg"
@@ -273,10 +289,15 @@ def test_every_camera_file_name_is_checked_against_the_list() -> None:
     for file in (SRC / "modules" / "surveillance").glob("*.py"):
         for node in ast.walk(ast.parse(file.read_text("utf-8"))):
             if isinstance(node, ast.Call) and _named(node.func) in ("local_name", "image_name"):
-                calls.append((file.name, node.lineno, len(node.args) + len(node.keywords)))
-    # image_name passes its own cams on to local_name; every call gives all four.
+                last = node.args[3] if len(node.args) == 4 else None
+                calls.append((file.name, node.lineno, isinstance(last, ast.Name) and last.id))
+    # image_name passes its own cams on to local_name; every call gives the list as `cams`,
+    # which the tools take from resolve_cameras_and_list or _recording_camera (pre-QA r3).
     assert {f for f, _, _ in calls} == {"cameras.py", "export.py"}
-    assert all(n == 4 for _, _, n in calls), calls
+    assert all(arg == "cams" for _, _, arg in calls), calls
+    for name in ("cameras.py", "export.py"):
+        text = (SRC / "modules" / "surveillance" / name).read_text("utf-8")
+        assert ", cams = await " in text, name
 
 
 class TestPhotosRows:

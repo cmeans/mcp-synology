@@ -4,12 +4,11 @@ A tool that saves a file on this machine names it after something on the NAS (a 
 photo's file name, a File Station file or folder), and the reply shows the path. A model
 with a shell may then put that path into a command: inside double quotes a shell still runs
 ``$(…)`` and backticks and expands ``$VAR`` (``%VAR%`` in Windows' cmd), and a quote ends the
-quoting. So every local name built from NAS text goes through `shell_safe_name` (or, for a
-camera, falls back to ``camera-<id>`` on `shell_problem`), and a name the caller passes
-holding one of these characters is refused (`shell_problem`): whatever quotes a model puts
-around the path, the name can't run anything. Characters a shell reads only outside quotes
-(``;``, ``&``, ``(``…) are kept in names, which they are common in (``Tom & Jerry (1999)``),
-and `display.shown_local` quotes a path holding them.
+quoting. So every local name built from NAS text goes through `shell_safe_name`, and a name
+the caller passes holding one of these characters is refused (`shell_problem`): whatever
+quotes a model puts around the path, the name can't run anything. Characters a shell reads
+only outside quotes (``;``, ``&``, ``(``…) are kept in names, which they are common in
+(``Tom & Jerry (1999)``), and `display.shown_local` quotes a path holding them.
 
 What this doesn't cover: names on the NAS that a listing shows (list_files, the camera
 tools, Photos' lists) reach the model as DSM writes them, and a model can build a command
