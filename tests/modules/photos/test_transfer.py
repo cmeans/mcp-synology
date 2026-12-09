@@ -361,7 +361,8 @@ class TestOriginals:
         self, tmp_path: Path, nas_name: str, there: str | None, noted: bool
     ) -> None:
         """With overwrite=true a cleaned name's row says the replaced file may have been
-        another item's (QA r1 on #854, pre-QA r7), and still counts as replaced."""
+        another item's (QA r1 on #854, pre-QA r7), and still counts as replaced; a fresh file
+        gets no note (pre-QA r11)."""
         if there is not None:
             (tmp_path / there).write_bytes(b"mine")
         (item,) = _items("ready")["list"][:1]
