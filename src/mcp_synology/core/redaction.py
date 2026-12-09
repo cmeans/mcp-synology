@@ -224,9 +224,13 @@ _PORT_THEN_PATH = re.compile(r"\d*[/\\]")
 
 # A tracker URL's scheme, the one part `redact_tracker` shows when its readings differ.
 _TRACKER_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://")
+# A word `redact_uri_list` checks the whole value's scan for.
+_WORD = re.compile(r"[^\W_]{4,}")
+# A JSON string's escape (RFC 8259 7), which `_words` reads as its character.
+_JSON_STRING_ESCAPE = re.compile(r'\\(?:u[0-9A-Fa-f]{4}|["\\/bfnrt])')
+_JSON_SINGLE = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 # A v1 URI list's separator: a comma not escaped as `\,` (#824).
 _UNESCAPED_COMMA = re.compile(r"(?<!\\),")
-_LIST_LEAD = re.compile(r"\s*\[?\s*")
 # A query item or path parameter glued to a title: ``?key=value``, ``&key=value``
 # or ``;key=value``, with no spaces. "Tom & Jerry" doesn't match, because the
 # ``&`` must be followed by ``key=``.
@@ -518,12 +522,14 @@ def _redact_quoted_url(url: str) -> str:
     """``redact_url`` for a URL that may be in quotes (a magnet's ``tr="http://…"``, #824):
     a quote before the scheme makes it no URL at all to ``urlsplit``, so its secrets showed.
 
-    A URL holding a tab or a line break is returned as it is: ``urlsplit`` drops those, which
-    can turn userinfo into what reads as a host and port, and a log record's full pass, which
-    reads the record's ``repr`` with the break escaped, masked it before (pre-QA r3 on #824)."""
-    if any(c in url for c in "\t\r\n"):
-        return url
+    A URL holding whitespace (a space, a tab, a line break, a no-break space, U+2028) is shown
+    as its scheme alone: ``urlsplit`` drops some of those, which can turn
+    userinfo into what reads as a host and port, and the rest end the free-text scan's run, so
+    neither reading can be trusted with it (pre-QA r3 and r5 on #858). A format or other control
+    character (a soft hyphen, a joiner in an emoji) ends neither, so it's shown (pre-QA r6)."""
     stripped = url.strip()
+    if any(c.isspace() for c in stripped):
+        return _scheme_only(stripped.lstrip("\"'"))
     quote_char = stripped[:1]
     if quote_char in ("'", '"'):
         body = stripped[1:]
@@ -558,34 +564,74 @@ def redact_tracker(url: str) -> str:
     parsed = redact_secrets(redact_url(url), names=True)
     if parsed == redact_secrets(redact_uri(url), names=True):
         return parsed
+    return _scheme_only(url)
+
+
+def _scheme_only(url: str) -> str:
+    """``url`` shown as its scheme alone (``udp://***``, ``magnet:?***``), or the mask when it
+    has none."""
+    if url[: len("magnet:?")].lower() == "magnet:?":
+        return url[: len("magnet:?")] + MASK
     scheme = _TRACKER_SCHEME.match(url)
     return f"{scheme.group(0)}{MASK}" if scheme else MASK
+
+
+def _json_char(m: re.Match[str]) -> str:
+    esc = m[0][1:]
+    return chr(int(esc[1:], 16)) if esc[0] == "u" else _JSON_SINGLE.get(esc, esc)
+
+
+def _words(text: str, *, json_text: bool = False) -> set[str]:
+    """The words of ``text``: runs of 4 or more letters or digits, in any script (a backslash
+    ends one, taking nothing after it). Only JSON text (DS2's list, sent ASCII-escaped, while
+    the URIs shown from it aren't: pre-QA r7) has its string escapes read as their characters
+    first, a surrogate pair as one: read in raw text, an escape took the next character
+    (pre-QA r8). Compared as sets, so a long list takes linear time (pre-QA r6)."""
+    if json_text:
+        text = _JSON_STRING_ESCAPE.sub(_json_char, text)
+        text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return set(_WORD.findall(text))
 
 
 def redact_uri_list(value: str) -> str:
     """URIs sent as one parameter, for a log record (#824): Download Station's create sends
     DS2's JSON list (``url``) or v1's comma-joined list with its commas escaped (``uri``).
 
-    The free-text scan with the full pass a log record gets runs first, then each URI it left
-    is parsed as one URL, as ``redact_uri`` does: from a JSON list, element by element (when
-    the masked text still reads as one), otherwise split at each comma not escaped as ``\\,``."""
-    masked = redact_secrets(redact_urls(value))
+    The value is this server's own, so a JSON list is read before anything is masked, and
+    each URI is masked on its own: the free-text scan with the full pass a log record gets,
+    then parsed as one URL, as ``redact_uri`` does. Read after the mask instead, a list whose
+    mask broke its JSON was split at a comma inside a URI's path, and the piece after it
+    passed as no URL (QA r1 on #858). Any other value is split at each comma not escaped as
+    ``\\,``, each piece read the same way. A URI that still holds a word the scan of the whole
+    value hid (an unclosed quote there runs on into the next URI) is shown as its scheme
+    alone, so no word of 4 or more letters or digits that scan masks shows; a shorter value
+    it masked only in passing can (pre-QA r6)."""
     try:
-        parsed = json.loads(masked)  # this server's own request parameter, for its log
-    except ValueError:
+        parsed = json.loads(value)  # this server's own request parameter, for its log
+    except (ValueError, RecursionError):  # a v1 list nested past Python's limit (pre-QA r6)
         parsed = None
-    if isinstance(parsed, list) and all(isinstance(u, str) for u in parsed):
-        return json.dumps([_redact_quoted_url(u) for u in parsed])
-    if isinstance(parsed, str):
-        return json.dumps(_redact_quoted_url(parsed))
-    # The mask may leave a list that no longer reads as JSON: each piece's `[` and spaces are
-    # set aside, and its quotes are read as a quoted URL's.
-    pieces = []
-    for piece in _UNESCAPED_COMMA.split(masked):
-        lead = _LIST_LEAD.match(piece)
-        start = lead.end() if lead else 0
-        pieces.append(piece[:start] + _redact_quoted_url(piece[start:]))
-    return ",".join(pieces)
+    is_list = isinstance(parsed, list) and all(isinstance(u, str) for u in parsed)
+    scanned = redact_urls(value)
+    # The log formatter's full pass reads the record's repr: its masks there count too (a
+    # backslash the repr doubles still only splits words). Either view only adds words to
+    # hide, so neither can show what the other masks (fail-safe; pre-QA r8).
+    as_repr = redact_secrets(repr(scanned))
+    words = _words(value, json_text=is_list)
+    hidden = (words - _words(redact_secrets(scanned), json_text=is_list)) | (
+        words - _words(as_repr, json_text=is_list)
+    )
+
+    def one(uri: str) -> str:
+        try:
+            shown = _redact_quoted_url(redact_secrets(redact_urls(uri)))
+        except UnicodeError:  # a lone surrogate, which the parse's quoting can't encode
+            return _scheme_only(uri)
+        return _scheme_only(uri) if hidden & _words(shown) else shown
+
+    if is_list:
+        assert isinstance(parsed, list)
+        return json.dumps([one(u) for u in parsed])
+    return ",".join(one(piece) for piece in _UNESCAPED_COMMA.split(value))
 
 
 def redact_url(url: str) -> str:

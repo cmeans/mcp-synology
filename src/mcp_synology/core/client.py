@@ -125,6 +125,10 @@ class _TruncatedEncodingError(Exception):
     """A compressed download body that ended before its stream did (#857)."""
 
 
+# A gzip member's first two bytes (RFC 1952 2.3.1).
+_GZIP_MAGIC = b"\x1f\x8b"
+
+
 def _is_zlib_header(head: bytes) -> bool:
     """Whether ``head`` starts a zlib stream (RFC 1950: deflate method, header check)."""
     return len(head) >= 2 and head[0] & 0x0F == 8 and (head[0] << 8 | head[1]) % 31 == 0
@@ -160,6 +164,10 @@ async def _checked_decode(raw: AsyncIterator[bytes], encoding: str) -> AsyncIter
                 if chunk.strip(b"\0"):
                     raise zlib.error("data after the end of the compressed stream")
                 break
+            if ended and not started and not _GZIP_MAGIC.startswith(chunk[:2]):
+                # Not zero padding and not another member's start: data after the body, which
+                # a member decoder would wait on and report as a cut (pre-QA r9).
+                raise zlib.error("data after the end of the compressed stream")
             started = True
             out = decoder.decompress(chunk)
             if out:
@@ -172,9 +180,10 @@ async def _checked_decode(raw: AsyncIterator[bytes], encoding: str) -> AsyncIter
             # after a gzip member are read as padding at the loop's top.
             chunk = decoder.unused_data
             if encoding == "deflate":
-                padding = True
-            else:
-                decoder = zlib.decompressobj(wbits)
+                if chunk.strip(b"\0"):
+                    raise zlib.error("data after the end of the compressed stream")
+                break
+            decoder = zlib.decompressobj(wbits)
     if started or not ended:
         # Ended inside a member, or no member at all (an empty body: `gzip -t` refuses it).
         raise _TruncatedEncodingError
@@ -187,11 +196,43 @@ _NOT_A_REPLY = (
 )
 
 
+_UNCHECKED_ENCODING = (
+    "Something in front of the NAS, such as a reverse proxy, compressed the download in a way "
+    "this server can't check, and will again. Turn off its compression for the NAS's "
+    f"downloads, or connect to the NAS directly, and run {CHECK_COMMAND} {NO_FILE_NOTE}."
+)
+_COMPRESSED_BODY = (
+    "The download asks for the file's own bytes, so something in front of the NAS, such as a "
+    "reverse proxy, may be compressing it, or the connection was cut. Try again shortly; if it "
+    f"keeps happening, check what's in front of the NAS, and run {CHECK_COMMAND} {NO_FILE_NOTE}."
+)
+
+
 def _shown_media_type(media_type: str) -> str:
     """A reply's media type as an error may show it: a proxy writes that header, and one can
     hold a line or paragraph separator that would put a line of its own into a reply, so
     it's escaped as NAS text is (#830, #604)."""
     return escape_controls(media_type) or "none"
+
+
+# The codings a refusal names (IANA's HTTP Content Coding Registry, less the ones the download
+# checks): any other text in the header is the proxy's own, never repeated (pre-QA r10).
+_KNOWN_CODINGS = frozenset(
+    {"br", "zstd", "compress", "x-compress", "aes128gcm", "exi", "pack200-gzip", "dcb", "dcz"}
+)
+
+
+def _shown_encoding(encoding: str) -> str:
+    """A download's Content-Encoding as its refusal shows it: the first coding it can't check,
+    by name when it's a registered one (``br``, ``zstd``), else "one it can't name"; a list of
+    codings it checks each of (``gzip, deflate``, ``gzip,``) is "a list of codings". A proxy
+    writes that header, and the whole of it could carry prose of any length into the reply
+    (QA r1 on #858)."""
+    codings = [c.strip() for c in encoding.split(",")]
+    unchecked = [c for c in codings if c not in ("", "identity", *_CHECKED_ENCODINGS)]
+    if not unchecked:
+        return "a list of codings"
+    return unchecked[0] if unchecked[0] in _KNOWN_CODINGS else "one it can't name"
 
 
 def _undecodable(
@@ -1527,11 +1568,13 @@ class DsmClient:
             if encoding not in ("", "identity", *_CHECKED_ENCODINGS):
                 # httpx passes an encoding it can't decode through as it is, which would be
                 # saved as the file (#857).
+                logger.debug("%s/%s: refused Content-Encoding %r", api, method, encoding)
                 raise DsmReplyError(
                     f"{api}/{method}: the answer was sent with a content encoding the "
-                    f"download can't check ({_shown_media_type(encoding)}); nothing was "
-                    "written.",
-                    suggestion=_NOT_A_REPLY,
+                    f"download can't check ({_shown_encoding(encoding)}); nothing was "
+                    "saved.",
+                    retryable=False,
+                    suggestion=_UNCHECKED_ENCODING,
                 )
 
             # Check disk space before writing
@@ -1606,9 +1649,10 @@ class DsmClient:
                         if isinstance(e, _TruncatedEncodingError)
                         else "couldn't be decoded"
                     )
+                    logger.debug("%s/%s: %s body %s: %r", api, method, encoding, why, e)
                     raise DsmReplyError(
                         f"{api}/{method}: the answer's {encoding} body {why}; nothing was saved.",
-                        suggestion=_NOT_A_REPLY,
+                        suggestion=_COMPRESSED_BODY,
                     ) from None
                 raise
 
