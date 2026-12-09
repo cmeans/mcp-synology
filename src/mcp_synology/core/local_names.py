@@ -30,6 +30,9 @@ SHELL_SPECIAL = frozenset(";&|<>()*?[]{}")
 
 REPLACEMENT = "_"
 
+# The quote marks among them: a shell doesn't run one, but one ends a quoted word.
+QUOTES = frozenset("'\"\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f")
+
 
 def file_name_key(name: str) -> str:
     """Names that are one file on some file system compare equal: case (Windows, macOS) and
@@ -43,7 +46,10 @@ def shell_problem(name: str) -> str | None:
     """Why ``name`` can't be a local file name a shell command could hold safely, or None."""
     for c in name:
         if c in SHELL_ACTIVE:
-            return f"it holds {c!r}, which a shell can run or expand even inside quotes"
+            what = (
+                "can end a quoted word" if c in QUOTES else "can run or expand even inside quotes"
+            )
+            return f"it holds {c!r}, which {what} in a shell command"
     if name.startswith("-"):
         return "it starts with '-', which a command can read as an option"
     return None

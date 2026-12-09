@@ -65,7 +65,11 @@ class TestHelper:
 
     def test_the_problem_names_the_character(self) -> None:
         assert shell_problem("a$b") == (
-            "it holds '$', which a shell can run or expand even inside quotes"
+            "it holds '$', which can run or expand even inside quotes in a shell command"
+        )
+        # A quote isn't run: it ends the quoting (pre-QA r5).
+        assert shell_problem("a’b") == (
+            "it holds '’', which can end a quoted word in a shell command"
         )
         assert shell_problem("-x") == "it starts with '-', which a command can read as an option"
 
@@ -155,7 +159,7 @@ class TestEachTool:
         """Checked before and after cleaning: `api$key=` becomes `api_key=` (pre-QA r4)."""
         assert image_name(name, 7, "Z") == "camera-7-Z.jpg"
 
-    @pytest.mark.parametrize("cam_id", [None, "", "x", True, [1]])
+    @pytest.mark.parametrize("cam_id", [None, "", "x", True, [1], "\u0663"])
     def test_a_row_with_no_usable_id_is_no_camera(self, cam_id: object) -> None:
         assert image_name("A", 1, "Z", [{"id": cam_id, "newName": "A"}]) == "A-Z.jpg"
 

@@ -406,7 +406,7 @@ def _file_name(camera_name: object, tail: str) -> str | None:
         or len((name + tail).encode("utf-8")) > _MAX_NAME_BYTES
         or not _encodable(name + tail)
         # Another camera's fallback name (pre-QA r3): `camera-3` would be camera 3's file.
-        or _FALLBACK.fullmatch(file_name_key(shell_safe_name(name))) is not None
+        or _FALLBACK.fullmatch(file_name_key(name)) is not None
     )
     return None if bad else shell_safe_name(name)
 
