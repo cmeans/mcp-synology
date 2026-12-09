@@ -29,8 +29,9 @@ class TestRunningSmartTest:
         assert "extended test, started on sda; quick test, started on sdc (a disk listed" in text
         assert text.count("may have finished already") == 1
 
-    def test_no_target_says_so(self) -> None:
-        text = flat(smart_block({}, self._tasks({"test_style": "extend"})))
+    @pytest.mark.parametrize("target", [None, [], [""]])
+    def test_no_target_says_so(self, target: object) -> None:
+        text = flat(smart_block({}, self._tasks({"test_style": "extend", "target": target})))
         assert "Running now: extended test, started on —" in text
         # No disk listed, so no note about one (pre-QA r2).
         assert "a disk listed" not in text

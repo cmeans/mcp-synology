@@ -79,12 +79,17 @@ class TestSurveillanceInfo:
         # Only a whole-number 0 is no profile (pre-QA r2: False and 0.0 got both lines).
         assert "Privilege profile." not in text
 
-    async def test_no_level_sent_gets_no_line(self) -> None:
-        """A reply without userPriv shows "—": no line about a level it doesn't show."""
+    @pytest.mark.parametrize("level", [None, ""])
+    async def test_no_level_sent_gets_no_line(self, level: object) -> None:
+        """A reply without userPriv, or an empty one, shows "—": no line about a level it
+        doesn't show (pre-QA r3: "" got one)."""
 
         def without_level(replay: Replay) -> None:
             reply = captured("admin", f"{SS}.Info.GetInfo.v8")
-            del reply["data"]["userPriv"]
+            if level is None:
+                del reply["data"]["userPriv"]
+            else:
+                reply["data"]["userPriv"] = level
             replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
 
         text, _ = await run(get_surveillance_info, setup=without_level)

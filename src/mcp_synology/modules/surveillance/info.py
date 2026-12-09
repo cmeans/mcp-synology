@@ -61,7 +61,8 @@ def no_profile(level: object) -> bool:
 def allows_text(level: object) -> str | None:
     """What the level allows. None when the NAS sent no level, and for no profile, whose
     advice follows the fields."""
-    if level is None or no_profile(level):
+    # No line about a level the reply shows as "—" (None or "": `named`).
+    if privilege_text(level) == "—" or no_profile(level):
         return None
     if not isinstance(level, int) or isinstance(level, bool):
         return PRIVILEGE_NOT_CAPTURED
