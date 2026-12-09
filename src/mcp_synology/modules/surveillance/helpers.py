@@ -108,8 +108,8 @@ PRIVILEGE_ALLOWS = {
         "seeing the cameras and recordings its profile shows (an All-Object Spectator's "
         "shows every one), and the snapshot and log lists; saving pictures, and video where "
         "the profile allows downloads; moving a pan/tilt camera where the profile gives it "
-        "lens control (what a profile without a right gets isn't known: a refusal, or a "
-        "list that leaves things out)"
+        "lens control. For a profile without one of these rights, what it gets isn't "
+        "known: a refusal, or a list that leaves things out"
     ),
 }
 PRIVILEGE_NOT_CAPTURED = (

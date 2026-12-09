@@ -63,7 +63,7 @@ class TestSurveillanceInfo:
         assert "it allows:" not in text
         assert text.rstrip().endswith("Privilege profile.")
 
-    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", None, True, [1]])
+    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", True, False, 0.0, [1]])
     async def test_a_level_not_captured_claims_nothing(self, level: object) -> None:
         """Manager (2) and all (0xFF) aren't captured: the reply doesn't guess. True isn't
         admin's 1, and an unhashable value doesn't crash the lookup."""
@@ -76,6 +76,20 @@ class TestSurveillanceInfo:
         text, _ = await run(get_surveillance_info, setup=with_level)
         assert "it allows: not checked on a NAS for this level, so not known" in flat(text)
         assert "pan/tilt" not in text
+        # Only a whole-number 0 is no profile (pre-QA r2: False and 0.0 got both lines).
+        assert "Privilege profile." not in text
+
+    async def test_no_level_sent_gets_no_line(self) -> None:
+        """A reply without userPriv shows "—": no line about a level it doesn't show."""
+
+        def without_level(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            del reply["data"]["userPriv"]
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=without_level)
+        assert "Your privilege: —" in flat(text)
+        assert "it allows:" not in text
 
     async def test_license_keys_are_never_shown(self) -> None:
         def with_key(replay: Replay) -> None:

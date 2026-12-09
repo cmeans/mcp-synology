@@ -92,18 +92,20 @@ def smart_block(scheduler: Any, tasks: Any) -> str:
                 f"{item.get('next_trigger_time') or '—'} (NAS time)",
             )
         )
+    started = [t for t in task_list(tasks, "smart") if t.get("status") == "running"]
     running = [
         # The task's targets: some disks may have finished already (list_disks shows
         # which are still testing).
         f"{_STYLES.get(str(t.get('test_style')), t.get('test_style'))} test, started on "
         f"{', '.join(map(str, t.get('target') or [])) or '—'}"
-        for t in task_list(tasks, "smart")
-        if t.get("status") == "running"
+        for t in started
     ]
     if running:
-        # Once for the row, after the last task: without it the row read as "these disks
-        # are testing" (#860, a live-test tester did).
-        rows.append(("Running now", "; ".join(running) + f" ({SOME_MAY_HAVE_FINISHED})"))
+        # Once for the row, after the last task, when it lists a disk: without it the row
+        # read as "these disks are testing" (#860, a live-test tester did).
+        listed = any(t.get("target") for t in started)
+        note = f" ({SOME_MAY_HAVE_FINISHED})" if listed else ""
+        rows.append(("Running now", "; ".join(running) + note))
     if not rows:
         rows.append(("Tasks", "none"))
     return format_key_value(rows, title="S.M.A.R.T. tests")

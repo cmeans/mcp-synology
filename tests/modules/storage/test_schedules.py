@@ -31,7 +31,9 @@ class TestRunningSmartTest:
 
     def test_no_target_says_so(self) -> None:
         text = flat(smart_block({}, self._tasks({"test_style": "extend"})))
-        assert "Running now: extended test, started on — (a disk listed" in text
+        assert "Running now: extended test, started on —" in text
+        # No disk listed, so no note about one (pre-QA r2).
+        assert "a disk listed" not in text
 
 
 async def test_real_nas() -> None:

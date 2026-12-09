@@ -53,12 +53,18 @@ def privilege_text(level: object) -> str:
     return named(PRIVILEGES, level, "level")
 
 
+def no_profile(level: object) -> bool:
+    """``userPriv`` 0, read as ``user_priv`` reads it: a whole number, never True or False."""
+    return isinstance(level, int) and not isinstance(level, bool) and level == 0
+
+
 def allows_text(level: object) -> str | None:
-    """What the level allows; None for no profile, whose advice follows the fields."""
+    """What the level allows. None when the NAS sent no level, and for no profile, whose
+    advice follows the fields."""
+    if level is None or no_profile(level):
+        return None
     if not isinstance(level, int) or isinstance(level, bool):
         return PRIVILEGE_NOT_CAPTURED
-    if level == 0:
-        return None
     return PRIVILEGE_ALLOWS.get(level, PRIVILEGE_NOT_CAPTURED)
 
 
@@ -106,7 +112,7 @@ async def get_surveillance_info(client: DsmClient) -> str:
     text = format_key_value(
         pairs, title=f"Surveillance Station {version_text(info.get('version'))}"
     )
-    if info.get("userPriv") == 0:
+    if no_profile(info.get("userPriv")):
         text += "\n\n" + NO_PROFILE
     return text + notes_block(notes)
 
