@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import httpx
@@ -9,6 +10,7 @@ import pytest
 import respx
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
 from mcp_synology.core.client import DsmClient
@@ -713,6 +715,123 @@ class TestAnUndecodableBodyIsNotADsmReply:
         assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]
 
 
+_FILE = bytes(range(256)) * 400  # 102,400 bytes that compress
+
+
+class _RawStream(httpx.AsyncByteStream):
+    """A body the client reads as a socket would give it: respx pre-reads (and so decodes)
+    an ``httpx.ByteStream`` itself, but not this, so the client meets the encoding."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for i in range(0, len(self._body), 4096):
+            yield self._body[i : i + 4096]
+
+
+def _encoded(body: bytes, encoding: str) -> httpx.Response:
+    """A download answered with an encoded body, Content-Length its compressed size."""
+    return httpx.Response(
+        200,
+        stream=_RawStream(body),
+        headers={
+            "content-type": "application/octet-stream",
+            "content-encoding": encoding,
+            "content-length": str(len(body)),
+        },
+    )
+
+
+def _gzip(data: bytes) -> bytes:
+    import gzip
+
+    return gzip.compress(data)
+
+
+class TestACompressedDownloadIsChecked:
+    """#857: httpx doesn't check a gzip stream's end, and Content-Length counts compressed
+    bytes, so a body cut inside its gzip stream was saved shorter, over the existing file,
+    with no error."""
+
+    @staticmethod
+    async def _download(tmp_path: Path, reply: httpx.Response) -> tuple[Path, respx.Route]:
+        client = make_client(make_api_cache())
+        route = respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=reply)
+        dest = tmp_path / "movie.mkv"
+        dest.write_bytes(b"the user's file")
+        async with client:
+            await client.download("/video/movie.mkv", dest, overwrite=True)
+        return dest, route
+
+    @respx.mock
+    async def test_the_download_asks_for_the_files_own_bytes(self, tmp_path: Path) -> None:
+        dest, route = await self._download(
+            tmp_path, httpx.Response(200, content=_FILE, headers={"content-type": "video/x"})
+        )
+        assert route.calls.last.request.headers["accept-encoding"] == "identity"
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "body",
+        [
+            _gzip(_FILE),
+            _gzip(_FILE[:50_000]) + _gzip(_FILE[50_000:]),  # two members
+        ],
+        ids=["one member", "two members"],
+    )
+    async def test_a_whole_gzip_body_is_saved_decoded(self, tmp_path: Path, body: bytes) -> None:
+        dest, _ = await self._download(tmp_path, _encoded(body, "gzip"))
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
+    async def test_a_whole_deflate_body_is_saved_decoded(self, tmp_path: Path) -> None:
+        import zlib
+
+        dest, _ = await self._download(tmp_path, _encoded(zlib.compress(_FILE), "deflate"))
+        assert dest.read_bytes() == _FILE
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("body", "encoding", "why"),
+        [
+            (_gzip(_FILE)[:-200], "gzip", "ended inside its compressed stream"),
+            (_gzip(_FILE)[:-4], "x-gzip", "ended inside its compressed stream"),  # no size
+            (__import__("zlib").compress(_FILE)[:-50], "deflate", "ended inside its"),
+            (b"not gzip at all", "gzip", "couldn't be decoded"),
+            (__import__("zlib").compress(_FILE) + b"x", "deflate", "couldn't be decoded"),
+        ],
+        ids=["gzip cut", "gzip without its trailer", "deflate cut", "not gzip", "deflate tail"],
+    )
+    async def test_a_cut_or_bad_body_saves_nothing(
+        self, tmp_path: Path, body: bytes, encoding: str, why: str
+    ) -> None:
+        from mcp_synology.core.errors import DsmReplyError
+
+        with pytest.raises(DsmReplyError) as exc:
+            await self._download(tmp_path, _encoded(body, encoding))
+        assert why in str(exc.value), str(exc.value)
+        assert str(exc.value).endswith("nothing was saved.")
+        assert (tmp_path / "movie.mkv").read_bytes() == b"the user's file"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]
+
+    @respx.mock
+    @pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, br", "compress"])
+    async def test_an_encoding_it_cant_check_saves_nothing(
+        self, tmp_path: Path, encoding: str
+    ) -> None:
+        """httpx passes an encoding it can't decode through as it is: it was saved as the
+        file."""
+        from mcp_synology.core.errors import DsmReplyError
+
+        with pytest.raises(DsmReplyError) as exc:
+            await self._download(tmp_path, _encoded(b"compressed bytes", encoding))
+        assert "a content encoding the download can't check" in str(exc.value)
+        assert (tmp_path / "movie.mkv").read_bytes() == b"the user's file"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]
+
+
 class TestAProxysContentTypeCantForgeALine:
     """#830: a proxy writes the Content-Type header, and one holding a line or paragraph
     separator would put a line of its own into a reply through the not-a-reply error (and,
@@ -1300,6 +1419,25 @@ class TestRequestPostForm:
                 )
         assert "DSM POST: SYNO.API.Auth/login v6" in caplog.text
         assert "S3cretPW" not in caplog.text
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("url", json.dumps(['http://h/?password="SECRET"x', "magnet:?xt=urn:btih:a&tr=x"])),
+            ("url", json.dumps(['magnet:?xt=urn:btih:a&passkey="SECRET"x'])),
+            ("uri", 'http://h/?a=1\\,b&password="SECRET"x,http://h2/?token=T2SECRET'),
+            ("URI", 'http://h/a;_sid="SECRET"x'),
+        ],
+    )
+    def test_log_safe_masks_a_quoted_uri_credential(self, name: str, value: str) -> None:
+        """#824: Download Station's create sends its URIs as one parameter (DS2's JSON
+        list, v1's comma-joined list); each is parsed as one URL, so a quoted value is masked,
+        as the log record's own pass then leaves it."""
+        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.redaction import redact_secrets
+
+        logged = redact_secrets(str(_log_safe({name: value})))
+        assert "SECRET" not in logged
 
     def test_log_safe_masks_share_passphrase(self) -> None:
         """A Photos share link's passphrase is its secret, as a password is."""
@@ -2402,7 +2540,8 @@ def test_every_dsm_reply_is_read_through_one_parser() -> None:
                     r"json\.loads\(str\((e|error)\)\)|escape_nas_text\(json\.loads\("
                     r"|stack\.append\(\(key, json\.loads\(value\)\)\)"
                     r"|parsed = json\.loads\(value\)  # a tool argument"
-                    r"|json\.loads\(text\[start:\]\)  # this server's own error envelope",
+                    r"|json\.loads\(text\[start:\]\)  # this server's own error envelope"
+                    r"|parsed = json\.loads\(masked\)  # this server's own request parameter",
                     line,
                 ), f"{path.name}: {line.strip()}"
 

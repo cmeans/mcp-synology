@@ -15,7 +15,8 @@ import os
 import secrets
 import shutil
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+import zlib
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
 from contextvars import ContextVar
 from http.cookiejar import CookieJar
 from typing import TYPE_CHECKING, Any, BinaryIO, Self
@@ -47,7 +48,7 @@ from mcp_synology.core.formatting import (
     escape_nas_text,
     needs_escaping,
 )
-from mcp_synology.core.redaction import redact_urls
+from mcp_synology.core.redaction import redact_uri_list, redact_urls
 from mcp_synology.core.state import ApiInfoEntry
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,10 @@ logger = logging.getLogger(__name__)
 _SESSION_ERROR_CODES = frozenset({106, 107, 119})
 
 # Request params masked as *** in debug logs.
+# Parameters known to hold URIs (#824): Download Station's create sends them as one value,
+# DS2's `url` as a JSON list, v1's `uri` comma-joined.
+_URI_PARAMS = frozenset({"uri", "url"})
+
 # passphrase: a Photos share link's secret (its URL is /mo/sharing/<passphrase>).
 _SENSITIVE_PARAMS = frozenset({"passwd", "password", "_sid", "device_id", "otp_code", "passphrase"})
 
@@ -81,7 +86,14 @@ def _log_safe(
             return [safe(item) for item in value]
         return value
 
-    return {k: "***" if str(k).lower() in lowered else safe(v) for k, v in params.items()}
+    def top(name: Any, value: Any) -> Any:
+        if str(name).lower() in lowered:
+            return "***"
+        if str(name).lower() in _URI_PARAMS and isinstance(value, str):
+            return redact_uri_list(value)
+        return safe(value)
+
+    return {k: top(k, v) for k, v in params.items()}
 
 
 # Type alias for transfer progress callbacks.
@@ -99,6 +111,51 @@ _MAY_HAVE_APPLIED = "DSM may still have applied the request; check before retryi
 _DOWNLOAD_TYPES = ("application/octet-stream", "application/force-download", "application/zip")
 _DOWNLOAD_TYPE_PREFIXES = ("image/", "video/", "audio/")
 _ENVELOPE_SNIFF_LIMIT = 4096
+
+# Content-Encodings a download decodes itself (#857); any other is refused. The value is
+# zlib's wbits: gzip's header, or deflate's zlib wrapper (RFC 9110).
+_CHECKED_ENCODINGS = {
+    "gzip": 16 + zlib.MAX_WBITS,
+    "x-gzip": 16 + zlib.MAX_WBITS,
+    "deflate": zlib.MAX_WBITS,
+}
+
+
+class _TruncatedEncodingError(Exception):
+    """A compressed download body that ended before its stream did (#857)."""
+
+
+async def _checked_decode(raw: AsyncIterator[bytes], encoding: str) -> AsyncIterator[bytes]:
+    """Decode a gzip or deflate download body and require the stream's own end (#857).
+
+    httpx's decoders don't check that a gzip stream reached its end, and Content-Length
+    counts the compressed bytes, so a body cut inside its compressed stream was saved as
+    the file, shorter, with no error. Concatenated gzip members are each decoded; deflate
+    is zlib-wrapped, as RFC 9110 says (a raw deflate stream doesn't decode). A body that
+    doesn't decode raises ``zlib.error``; one that ends early, ``_TruncatedEncodingError``."""
+    wbits = _CHECKED_ENCODINGS[encoding]
+    decoder = zlib.decompressobj(wbits)
+    started = False
+    async for chunk in raw:
+        while chunk:
+            started = True
+            out = decoder.decompress(chunk)
+            if out:
+                yield out
+            if not decoder.eof:
+                break
+            # A gzip body may hold several members: the next one starts in unused_data.
+            chunk = decoder.unused_data
+            if chunk and encoding == "deflate":
+                raise zlib.error("data after the end of the deflate stream")
+            decoder = zlib.decompressobj(wbits)
+            started = False
+    tail = decoder.flush()
+    if tail:
+        yield tail
+    if started and not decoder.eof:
+        raise _TruncatedEncodingError
+
 
 _NOT_A_REPLY = (
     "A reverse proxy or captive portal in front of the NAS may be answering instead of "
@@ -1390,11 +1447,13 @@ class DsmClient:
                 )
             raise error_from_code(code, api, error.get("errors"))
 
+        # The file's own bytes (#857): with a compressed body, Content-Length counts the
+        # compressed bytes, so neither it nor the free-space check measures the file.
         async with http.stream(
             "GET",
             url,
             params=req_params,
-            headers=headers,
+            headers={**headers, "Accept-Encoding": "identity"},
             timeout=httpx.Timeout(timeout),
         ) as resp:
             # Check for HTTP-level errors (502, 404, etc.) before reading body.
@@ -1441,6 +1500,17 @@ class DsmClient:
                     )
                 return await on_envelope(error)
 
+            encoding = resp.headers.get("content-encoding", "").strip().lower()
+            if encoding not in ("", "identity", *_CHECKED_ENCODINGS):
+                # httpx passes an encoding it can't decode through as it is, which would be
+                # saved as the file (#857).
+                raise DsmReplyError(
+                    f"{api}/{method}: the answer was sent with a content encoding the "
+                    f"download can't check ({_shown_media_type(encoding)}); nothing was "
+                    "written.",
+                    suggestion=_NOT_A_REPLY,
+                )
+
             # Check disk space before writing
             content_length = resp.headers.get("content-length")
             total_size: int | None = int(content_length) if content_length else None
@@ -1471,7 +1541,12 @@ class DsmClient:
             fh = open(tmp_file, "xb")  # noqa: SIM115 - closed below, before publishing
             try:
                 with fh:
-                    async for chunk in resp.aiter_bytes(chunk_size=chunk_size):
+                    chunks = (
+                        _checked_decode(resp.aiter_raw(chunk_size=chunk_size), encoding)
+                        if encoding in _CHECKED_ENCODINGS
+                        else resp.aiter_bytes(chunk_size=chunk_size)
+                    )
+                    async for chunk in chunks:
                         fh.write(chunk)
                         bytes_written += len(chunk)
                         if progress_callback:
@@ -1493,7 +1568,7 @@ class DsmClient:
                         expected_size,
                     )
                     _publish_download(tmp_file, dest_file, overwrite=overwrite)
-            except BaseException:
+            except BaseException as e:
                 try:
                     tmp_file.unlink()
                 except FileNotFoundError:
@@ -1502,6 +1577,16 @@ class DsmClient:
                     logger.warning(
                         "Failed to clean up partial download %s: %s", tmp_file, cleanup_err
                     )
+                if isinstance(e, (_TruncatedEncodingError, zlib.error)):
+                    why = (
+                        "ended inside its compressed stream"
+                        if isinstance(e, _TruncatedEncodingError)
+                        else "couldn't be decoded"
+                    )
+                    raise DsmReplyError(
+                        f"{api}/{method}: the answer's {encoding} body {why}; nothing was saved.",
+                        suggestion=_NOT_A_REPLY,
+                    ) from None
                 raise
 
             if envelope is not None:

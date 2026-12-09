@@ -589,6 +589,27 @@ class TestGetDownloadInfoRedaction:
         assert "dn=show" in result
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            'http://h/f.iso?password="SECRET"x',
+            'http://h/f.iso;_sid="SECRET"x',
+            'http://h/f.iso?password=",SECRET"',
+            'magnet:?xt=urn:btih:abc&passkey="SECRET"x',
+        ],
+    )
+    async def test_a_quoted_uri_credential_is_masked(
+        self, mock_client: DsmClient, uri: str
+    ) -> None:
+        """#824: the line was scanned as free text, which ends a URL at a quote, and the
+        credential pass after it read `password=***` and left the quoted value."""
+        body = captured("task_getinfo_v1")
+        body["data"]["tasks"][0]["additional"]["detail"]["uri"] = uri
+        get_route(TASK, "getinfo", version=1).respond(json=body)
+        result = await get_download_info(mock_client, task_id="dbid_1")
+        assert "SECRET" not in result
+
+    @respx.mock
     async def test_title_query_secrets_are_masked(self, mock_client: DsmClient) -> None:
         body = captured("task_getinfo_v1")
         body["data"]["tasks"][0]["title"] = f"file.iso&_sid={self.PASSKEY}"

@@ -12,7 +12,14 @@ from functools import partial
 
 import pytest
 
-from mcp_synology.core.redaction import redact_secrets, redact_title, redact_url, redact_urls
+from mcp_synology.core.redaction import (
+    redact_secrets,
+    redact_title,
+    redact_uri,
+    redact_uri_list,
+    redact_url,
+    redact_urls,
+)
 
 PASSKEY = "a1B2c3D4e5F6g7H8i9J0"
 
@@ -174,6 +181,85 @@ class TestRedactUrls:
 
     def test_comma_after_a_url_in_prose_stays_outside(self) -> None:
         assert redact_urls(f"see https://h/x?k={PASSKEY}, then") == "see https://h/x?k=***, then"
+
+
+class TestRedactUri:
+    """#824: a URI whose bounds are known (a Download Station task's, the URIs its create
+    sends) is parsed as one URL after the free-text scan, so a quoted credential value the scan
+    ends at its quote is masked, and nothing the scan masks can show."""
+
+    @pytest.mark.parametrize(
+        ("uri", "shown"),
+        [
+            ('http://h/?password="hunter2"x', "http://h/?password=***"),
+            ('http://h/a;_sid="SEC"x', "http://h/a;_sid=***"),
+            ('http://h/?password=",SEC"', "http://h/?password=***"),
+            ('magnet:?xt=urn:btih:abc&passkey="SEC"x', "magnet:?xt=urn:btih:abc&passkey=***"),
+            ('"http://h/?token=SEC"', '"http://h/?token=***"'),
+            ("http://u:pw@h/f.iso", "http://***@h/f.iso"),
+            ("magnet:?xt=urn:btih:abc&dn=show", "magnet:?xt=urn:btih:abc&dn=show"),
+        ],
+    )
+    def test_a_uri(self, uri: str, shown: str) -> None:
+        assert redact_secrets(redact_uri(uri), names=True) == shown
+
+    def test_a_quoted_tracker_in_a_magnet(self) -> None:
+        out = redact_uri('magnet:?xt=urn:btih:abc&tr="http://t/a?passkey=SEC"')
+        assert "SEC" not in out
+        assert "passkey" in out
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            json.dumps(['http://h/?password="SEC"x', 'magnet:?xt=urn:btih:a&passkey="SEC"x']),
+            json.dumps(['http://h/?password="SEC"x']),
+            json.dumps(["http://h/?token='SEC'x"]),  # the list still reads as JSON
+            json.dumps(["http://h/?token=`a SEC`"]),
+            json.dumps(["http://h/?a=b c&token=SEC d"]),
+            'http://h/?a=1\\,b&password="SEC"x,http://h2/?token="SEC"y',
+        ],
+    )
+    def test_a_uri_list(self, value: str) -> None:
+        assert "SEC" not in redact_secrets(redact_uri_list(value))
+
+    def test_a_clean_list_keeps_its_shape(self) -> None:
+        value = json.dumps(["http://h/a.iso", "http://u:p@h2/b.iso"])
+        assert json.loads(redact_uri_list(value)) == ["http://h/a.iso", "http://***@h2/b.iso"]
+
+    def test_nothing_the_free_text_scan_masks_shows(self) -> None:
+        """A seeded fuzz of URI shapes (#809's lesson: a scan's edge cases are found by
+        generation, not by listing): every secret the scan alone masks stays masked, in the
+        reply (names pass) and the log record (full pass)."""
+        import random
+
+        rng = random.Random(824)
+        schemes = ["http://", "https://", "ftp://", "magnet:?", "thunder://", "ed2k://"]
+        keys = ["password", "token", "passkey", "api_key", "_sid", "secret", "a", "tr", "dn"]
+        seps = ["?", "&", ";", "#", "/", ",", "\\,", " ", "&amp;"]
+        quotes = ['"', "'", "", '\\"', "%22", "\u201c", "`"]
+        hosts = ["h", "u:SECU@h", "h:8080", "[::1]", "u@h"]
+        filler = ["x", "", " ", "=", "?", "&", ";", ",", '"', "'", "/", "%20", "\\", "#", "@"]
+
+        def uri() -> str:
+            s = rng.choice(schemes)
+            out = "magnet:?xt=urn:btih:abc" if s == "magnet:?" else s + rng.choice(hosts) + "/p"
+            for i in range(rng.randint(1, 4)):
+                q = rng.choice(quotes)
+                close = rng.choice([q, "", q + rng.choice(filler)])
+                val = rng.choice([f"SEC{i}Z", f"{q}SEC{i}Z{close}", f"{q}a SEC{i}Z{close}"])
+                out += f"{rng.choice(seps)}{rng.choice(keys)}={val}" + rng.choice(filler)
+            return out
+
+        secrets = [f"SEC{i}Z" for i in range(4)] + ["SECU"]
+        for _ in range(3000):
+            u = uri()
+            line = redact_secrets(redact_uri(u), names=True)
+            scan = redact_secrets(redact_urls(u), names=True)
+            assert not [s for s in secrets if s in line and s not in scan], u
+            for value in (json.dumps([u, uri()]), ",".join([u, uri()])):
+                logged = redact_secrets(redact_uri_list(value))
+                scan = redact_secrets(redact_urls(value))
+                assert not [s for s in secrets if s in logged and s not in scan], value
 
 
 class TestRedactTitle:

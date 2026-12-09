@@ -42,6 +42,7 @@ bounded, and the userinfo scan looks at a fixed window after each ``://`` (#465)
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote_plus, urlsplit, urlunsplit
@@ -224,6 +225,9 @@ _PORT_THEN_PATH = re.compile(r"\d*[/\\]")
 # A query item or path parameter glued to a title: ``?key=value``, ``&key=value``
 # or ``;key=value``, with no spaces. "Tom & Jerry" doesn't match, because the
 # ``&`` must be followed by ``key=``.
+# A v1 URI list's separator: a comma not escaped as `\,` (#824).
+_UNESCAPED_COMMA = re.compile(r"(?<!\\),")
+_LIST_LEAD = re.compile(r"\s*\[?\s*")
 _QUERY_ITEM = re.compile(r"([?&;])([^\s=&?;#]+)=[^\s&;#]*")
 
 
@@ -506,6 +510,58 @@ def _redact_magnet(magnet: str) -> str:
             item = f"{key}={MASK}"
         params.append(item)
     return prefix + "&".join(params)
+
+
+def _redact_quoted_url(url: str) -> str:
+    """``redact_url`` for a URL that may be in quotes (a magnet's ``tr="http://…"``, #824):
+    a quote before the scheme makes it no URL at all to ``urlsplit``, so its secrets showed."""
+    stripped = url.strip()
+    quote_char = stripped[:1]
+    if quote_char in ("'", '"'):
+        body = stripped[1:]
+        closed = body.endswith(quote_char)
+        if closed:
+            body = body[:-1]
+        return f"{quote_char}{redact_url(body)}{quote_char if closed else ''}"
+    return redact_url(url)
+
+
+def redact_uri(uri: str) -> str:
+    """One URI whose bounds are known, such as a Download Station task's, for a reply (#824).
+
+    The free-text scan (``redact_urls`` and the names pass, as every reply gets) runs first, and
+    ``redact_url`` then parses what's left as one URL: it masks a quoted query value
+    (``?password="…"x``) that the scan ends at its quote. In this order the parse only replaces
+    text with the mask or drops it, so nothing the scan masks can show; parsed first, it
+    rewrote the text so that the scan after it missed values (a fuzz against the scan alone
+    found 300 such URIs in 40,000)."""
+    return _redact_quoted_url(redact_secrets(redact_urls(uri), names=True))
+
+
+def redact_uri_list(value: str) -> str:
+    """URIs sent as one parameter, for a log record (#824): Download Station's create sends
+    DS2's JSON list (``url``) or v1's comma-joined list with its commas escaped (``uri``).
+
+    The free-text scan with the full pass a log record gets runs first, then each URI it left
+    is parsed as one URL, as ``redact_uri`` does: from a JSON list, element by element (when
+    the masked text still reads as one), otherwise split at each comma not escaped as ``\\,``."""
+    masked = redact_secrets(redact_urls(value))
+    try:
+        parsed = json.loads(masked)  # this server's own request parameter, for its log
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, list) and all(isinstance(u, str) for u in parsed):
+        return json.dumps([_redact_quoted_url(u) for u in parsed])
+    if isinstance(parsed, str):
+        return json.dumps(_redact_quoted_url(parsed))
+    # The mask may leave a list that no longer reads as JSON: each piece's `[` and spaces are
+    # set aside, and its quotes are read as a quoted URL's.
+    pieces = []
+    for piece in _UNESCAPED_COMMA.split(masked):
+        lead = _LIST_LEAD.match(piece)
+        start = lead.end() if lead else 0
+        pieces.append(piece[:start] + _redact_quoted_url(piece[start:]))
+    return ",".join(pieces)
 
 
 def redact_url(url: str) -> str:
