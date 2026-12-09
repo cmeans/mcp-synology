@@ -168,16 +168,13 @@ async def _checked_decode(raw: AsyncIterator[bytes], encoding: str) -> AsyncIter
                 break
             ended, started = True, False
             # A gzip body may hold several members: the next one starts in unused_data.
-            # Deflate is one stream: anything after it but zero bytes is refused.
+            # Deflate is one stream: anything after it but zero bytes is refused. Zero bytes
+            # after a gzip member are read as padding at the loop's top.
             chunk = decoder.unused_data
-            if encoding == "deflate" or (chunk and not chunk.strip(b"\0")):
+            if encoding == "deflate":
                 padding = True
             else:
                 decoder = zlib.decompressobj(wbits)
-    if decoder is not None and started and not decoder.eof:
-        tail = decoder.flush()
-        if tail:
-            yield tail
     if started or not ended:
         # Ended inside a member, or no member at all (an empty body: `gzip -t` refuses it).
         raise _TruncatedEncodingError

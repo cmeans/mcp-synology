@@ -576,6 +576,24 @@ class TestGetDownloadInfoRedaction:
         assert "51" in result
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "url",
+        ['http://t.example/announce#passkey="SECRET"', "udp://t.example:80/a#auth='SECRET'"],
+    )
+    async def test_a_quoted_tracker_fragment_is_masked(
+        self, mock_client: DsmClient, url: str
+    ) -> None:
+        """#824 pre-QA r2: the scan-first reading showed a quoted fragment value that the
+        parse alone drops; where the two readings differ, only the scheme is shown."""
+        body = captured("task_getinfo_v1")
+        add = body["data"]["tasks"][0]["additional"]
+        add["tracker"] = [{"url": url, "status": "Success", "seeds": 1, "peers": 0}]
+        get_route(TASK, "getinfo", version=1).respond(json=body)
+        result = await get_download_info(mock_client, task_id="dbid_1")
+        assert "SECRET" not in result
+        assert url.split("/")[0] + "//***" in result
+
+    @respx.mock
     async def test_source_uri_secrets_are_masked(self, mock_client: DsmClient) -> None:
         body = captured("task_getinfo_v1")
         detail = body["data"]["tasks"][0]["additional"]["detail"]

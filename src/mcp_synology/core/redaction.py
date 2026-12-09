@@ -222,6 +222,8 @@ _JSON_ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|[\\/])")
 _PORT_THEN_PATH = re.compile(r"\d*[/\\]")
 
 
+# A tracker URL's scheme, the one part `redact_tracker` shows when its readings differ.
+_TRACKER_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://")
 # A v1 URI list's separator: a comma not escaped as `\,` (#824).
 _UNESCAPED_COMMA = re.compile(r"(?<!\\),")
 _LIST_LEAD = re.compile(r"\s*\[?\s*")
@@ -536,6 +538,22 @@ def redact_uri(uri: str) -> str:
     rewrote the text so that the scan after it missed values (a fuzz against the scan alone
     found 300 such URIs in 40,000)."""
     return _redact_quoted_url(redact_secrets(redact_urls(uri), names=True))
+
+
+def redact_tracker(url: str) -> str:
+    """A BitTorrent tracker's URL, for a reply (#824).
+
+    Neither reading masks every shape the other does: ``redact_url`` alone drops a fragment
+    the scan shows parts of, and ``redact_uri``, scan first, shows a quoted fragment value
+    ``redact_url`` drops (``#passkey="…"``). Each is read with the names pass the reply gets;
+    where they differ, only the scheme is shown (``udp://***``), so nothing either masks can
+    show. A tracker's ordinary URL (an announce path, ``?passkey=…``) reads the same both
+    ways."""
+    parsed = redact_secrets(redact_url(url), names=True)
+    if parsed == redact_secrets(redact_uri(url), names=True):
+        return parsed
+    scheme = _TRACKER_SCHEME.match(url)
+    return f"{scheme.group(0)}{MASK}" if scheme else MASK
 
 
 def redact_uri_list(value: str) -> str:

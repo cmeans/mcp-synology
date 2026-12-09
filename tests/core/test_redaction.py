@@ -15,6 +15,7 @@ import pytest
 from mcp_synology.core.redaction import (
     redact_secrets,
     redact_title,
+    redact_tracker,
     redact_uri,
     redact_uri_list,
     redact_url,
@@ -262,6 +263,44 @@ class TestRedactUri:
                 logged = redact_secrets(redact_uri_list(value))
                 scan = redact_secrets(redact_urls(value))
                 assert not [s for s in secrets if s in logged and s not in scan], value
+
+
+class TestRedactTracker:
+    """#824 pre-QA r2: neither reading of a tracker URL masks every shape the other does, so it
+    shows the URL only where both agree, and only its scheme otherwise."""
+
+    @pytest.mark.parametrize(
+        ("url", "shown"),
+        [
+            ("http://t.example/announce", "http://t.example/announce"),
+            ("udp://t.example:80/announce", "udp://t.example:80/announce"),
+            ("https://t.example/announce?passkey=SECRET", "https://t.example/announce?passkey=***"),
+            ('http://t.example/announce#passkey="SECRET"', "http://***"),
+            ("udp://t.example:80/announce#auth='SECRET'", "udp://***"),
+        ],
+    )
+    def test_a_tracker(self, url: str, shown: str) -> None:
+        assert redact_tracker(url) == shown
+
+    def test_nothing_either_reading_masks_shows(self) -> None:
+        import random
+
+        rng = random.Random(8242)
+        schemes = ["http://", "https://", "udp://", "wss://"]
+        keys = ["passkey", "token", "auth", "a", "uk", "_sid"]
+        seps = ["?", "&", ";", "#", "/", " "]
+        quotes = ['"', "'", ""]
+        secrets = [f"SEC{i}Z" for i in range(3)] + ["SECU"]
+        for _ in range(3000):
+            url = rng.choice(schemes) + rng.choice(["h", "u:SECU@h", "h:80"]) + "/announce"
+            for i in range(rng.randint(1, 3)):
+                q = rng.choice(quotes)
+                url += f"{rng.choice(seps)}{rng.choice(keys)}={q}SEC{i}Z{rng.choice([q, ''])}"
+                url += rng.choice(["", "x", " ", "#", "/"])
+            shown = redact_secrets(redact_tracker(url), names=True)
+            for reading in (redact_url(url), redact_uri(url)):
+                masked = redact_secrets(reading, names=True)
+                assert not [s for s in secrets if s in shown and s not in masked], url
 
 
 class TestRedactTitle:
