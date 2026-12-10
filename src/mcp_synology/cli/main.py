@@ -18,6 +18,7 @@ from mcp_synology.cli.version import (
     _do_revert,
     _get_current_version,
     _upgrade_hint,
+    check_without_cache,
     refresh_update_check,
     set_state,
     state_write_problem,
@@ -54,13 +55,15 @@ def main(
 ) -> None:
     """mcp-synology — MCP server for Synology NAS."""
     if check_update:
+        current = _get_current_version()
         try:
             latest, security, _ = refresh_update_check(force=True)
         except OSError as e:
-            # The check reads and saves its cache under the state lock (#455).
-            say(f"Couldn't check for updates: {state_write_problem(e)}", fg="red", err=True)
-            ctx.exit(1)
-        current = _get_current_version()
+            # The check reads and saves its cache under the state lock (#455). Without it,
+            # PyPI is still asked: the user asked for a check, not for the cache.
+            problem = state_write_problem(e)
+            say(f"Note: couldn't use the update check's cache ({problem}).", err=True)
+            latest, security = check_without_cache(current)
         if latest:
             # The same text the update notice and `check` give (#314): the upgrade command
             # for this install, and whether it's a security release.

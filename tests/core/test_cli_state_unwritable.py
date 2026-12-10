@@ -46,7 +46,7 @@ def test_a_command_starts_and_says_what_wasn_t_recorded(unwritable_state: Path) 
     assert "Usage:" in result.stdout  # type: ignore[attr-defined]
     note = [line for line in result.stderr.splitlines() if line.startswith(NOTE)]  # type: ignore[attr-defined]
     assert len(note) == 1, result.stderr  # type: ignore[attr-defined]
-    assert "global.yaml" in note[0]
+    assert "not-a-folder/state: Not a directory" in note[0]  # the path that failed
     assert "Traceback" not in result.output  # type: ignore[attr-defined]
 
 
@@ -85,11 +85,71 @@ def test_a_setting_that_can_t_be_saved_is_an_error(unwritable_state: Path) -> No
     assert "Auto-upgrade enabled" not in result.output  # type: ignore[attr-defined]
 
 
-def test_check_update_says_why_it_couldn_t(unwritable_state: Path) -> None:
-    with patch.object(v, "_get_latest_pypi_version", return_value="99.0.0"):
+def test_check_update_still_asks_pypi(unwritable_state: Path) -> None:
+    """The user asked for a check, not for the cache: PyPI is asked without it, with a
+    note (pre-QA r1)."""
+    with (
+        patch.object(v, "_get_latest_pypi_version", return_value="99.0.0") as pypi,
+        patch.object(v, "_is_security_release", return_value=False),
+    ):
         result = _run("--check-update")
-    assert result.exit_code == 1, result.output  # type: ignore[attr-defined]
-    assert result.stderr.startswith("Couldn't check for updates: ")  # type: ignore[attr-defined]
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    pypi.assert_called_once()
+    assert result.stderr.startswith("Note: couldn't use the update check's cache (")  # type: ignore[attr-defined]
+    assert "99.0.0" in result.stdout  # type: ignore[attr-defined]
+
+
+def test_an_auto_upgrade_check_whose_save_fails_doesn_t_upgrade(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A full disk: the lock and the load work, the check finds a release, the save fails.
+    Nothing is upgraded on a check that wasn't recorded (pre-QA r1)."""
+    monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+    v._save_global_state({"auto_upgrade": True})
+
+    def full(_state: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(v, "_save_global_state", full)
+    with (
+        patch("mcp_synology.cli.main.detect_installer", return_value="uv"),
+        patch("mcp_synology.cli.main._check_for_update", return_value="99.0.0") as check,
+        patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
+    ):
+        result = _run()
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    check.assert_called_once()
+    upgrade.assert_not_called()
+    assert "Note: couldn't check for an automatic upgrade (No space left on device)" in (
+        result.stderr  # type: ignore[attr-defined]
+    )
+
+
+def test_no_home_folder_at_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No HOME and no passwd entry: Path.home() raises RuntimeError, read as an OSError
+    with no path (pre-QA r1)."""
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(v.Path, "home", staticmethod(no_home))
+    result = _run()
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    assert (
+        "Note: couldn't record the running version for --revert "
+        "(there's no home folder (HOME isn't set))."
+    ) in result.stderr  # type: ignore[attr-defined]
+
+
+def test_serve_runs_its_server(unwritable_state: Path, tmp_path: Path) -> None:
+    """Past the bookkeeping, serve loads its config and runs the server."""
+    config = tmp_path / "c.yaml"
+    config.write_text("schema_version: 1\nconnection:\n  host: 127.0.0.1\nmodules:\n  system: {}\n")
+    with patch("mcp_synology.server.create_server") as create:
+        result = _run("serve", "--config", str(config))
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    create.return_value.run.assert_called_once()
+    assert result.stderr == ""  # type: ignore[attr-defined]
 
 
 def test_a_revert_that_can_t_turn_auto_upgrade_off_says_so(

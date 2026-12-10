@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json as json_mod
 import logging
 import re
@@ -302,15 +303,22 @@ def _check_and_describe_update() -> str | None:
 
 
 def _global_state_path() -> Path:
-    return Path.home() / ".local" / "state" / "mcp-synology" / "global.yaml"
+    try:
+        home = Path.home()
+    except RuntimeError as e:
+        # No HOME and no passwd entry (an arbitrary-UID container under `env -i`): an
+        # OSError, so the state's best-effort writes skip it as they skip a home that
+        # can't be written (#455 pre-QA r1).
+        raise FileNotFoundError(errno.ENOENT, "there's no home folder (HOME isn't set)") from e
+    return home / ".local" / "state" / "mcp-synology" / "global.yaml"
 
 
 def _load_global_state() -> dict[str, Any]:
     """Load global (non-instance) state for version tracking."""
-    path = _global_state_path()
     from mcp_synology.core.config import parse_config_text
 
     try:
+        path = _global_state_path()
         # A device would read until memory ran out, a pipe would wait (QA round 2 on #541).
         if not path.is_file():
             return {}
@@ -368,11 +376,25 @@ def _with_global_state_lock() -> Iterator[None]:
 
 
 def state_write_problem(e: OSError) -> str:
-    """Why the state file couldn't be written, as one line: the file and the OS's reason."""
+    """Why the state file couldn't be written, as one line: the path that failed and the
+    OS's reason. ``filename2`` first: a failed ``os.replace`` names its source (the temp
+    file) in ``filename`` and the state file in ``filename2`` (#455 pre-QA r1)."""
     from mcp_synology.core.display import shown_local_beside
 
-    where = shown_local_beside(_global_state_path(), ": ")
-    return f"{where}: {e.strerror or type(e).__name__}"
+    why = e.strerror or type(e).__name__
+    failed = e.filename2 or e.filename
+    if not failed:
+        return why  # no path at all: no home folder
+    return f"{shown_local_beside(failed, ': ')}: {why}"
+
+
+def check_without_cache(current: str) -> tuple[str | None, bool]:
+    """``refresh_update_check`` without the state file, for ``--check-update`` when the
+    file's lock or cache can't be used (#455 pre-QA r1): PyPI, then GitHub for a newer
+    release; nothing is stored."""
+    fetched = _get_latest_pypi_version()
+    latest = fetched if fetched and _is_newer(fetched, current) else None
+    return latest, bool(latest and _is_security_release(latest))
 
 
 def set_state(update: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
@@ -397,8 +419,9 @@ def update_state(
     full home) made the lock's ``mkdir`` or the save raise, and every command, ``serve``
     included, ended in a traceback before it started. Here an ``OSError`` from the lock,
     the load or the save is logged at DEBUG and, with ``tell``, written as one line to
-    stderr (interactive commands; ``serve``'s stdout and stderr belong to its client), and
-    the command goes on without it. ``update`` runs only once the lock is held. Settings
+    stderr (interactive commands; ``serve``'s stdout and stderr belong to its client, and
+    its logging isn't set up yet, so for ``serve`` it's skipped silently), and the command
+    goes on without it. ``update`` runs only once the lock is held. Settings
     the user asked to change don't come here: a failure to save one is an error.
     """
     try:
