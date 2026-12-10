@@ -9,6 +9,7 @@ import json
 import re
 import time
 from functools import partial
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,6 +22,9 @@ from mcp_synology.core.redaction import (
     redact_url,
     redact_urls,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PASSKEY = "a1B2c3D4e5F6g7H8i9J0"
 
@@ -644,25 +648,49 @@ def test_long_inputs_take_linear_time(redact: object, text: str) -> None:
     raise AssertionError(f"each run took over 1 s of CPU time: {took}")
 
 
+# Each builds a URI list of n items: long ones must take linear time in n.
 _URI_LISTS = [
     pytest.param(
-        json.dumps([f"http://h/{i}?token={i:040x}" for i in range(5_000)]), id="ds2-hidden-words"
+        lambda n: json.dumps([f"http://h/{i}?token={i:040x}" for i in range(n)]),
+        id="ds2-hidden-words",
     ),
     pytest.param(
-        ",".join(f"http://h/{i}?token={i:040x}" for i in range(5_000)), id="v1-hidden-words"
+        lambda n: ",".join(f"http://h/{i}?token={i:040x}" for i in range(n)),
+        id="v1-hidden-words",
     ),
     pytest.param(
-        "http://h/x?a=1" + "".join(f"&token={i:040x}" for i in range(5_000)), id="one-long-uri"
+        lambda n: "http://h/x?a=1" + "".join(f"&token={i:040x}" for i in range(n)),
+        id="one-long-uri",
     ),
 ]
 
+# Four times the items may take at most this many times the CPU time: linear code takes about
+# 4 times (less, with a fixed cost), quadratic about 16.
+_GROWTH_LIMIT = 8.0
 
-@pytest.mark.parametrize("text", _URI_LISTS)
+
+def _best_cpu_time(call: Callable[[], object]) -> float:
+    """The least CPU time of three runs of ``call``: a run slowed by the machine only adds."""
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        call()
+        took.append(time.process_time() - started)
+    return min(took)
+
+
+@pytest.mark.parametrize("build", _URI_LISTS)
 @pytest.mark.parametrize("redact", [redact_uri_list, redact_uri], ids=["uri-list", "uri"])
-def test_long_uri_lists_take_linear_time(redact: object, text: str) -> None:
+def test_long_uri_lists_take_linear_time(
+    redact: Callable[[str], str], build: Callable[[int], str]
+) -> None:
     """Pre-QA r6 on #858: the hidden-word check compared each word by substring, quadratic in
-    a list of many credentials, and `_log_safe` runs on every request."""
-    test_long_inputs_take_linear_time(redact, text)
+    a list of many credentials, and `_log_safe` runs on every request. Measured as growth, not
+    against a fixed time (#864): under CI's coverage run on a slow runner, the linear code took
+    1.2 s of CPU time for 5,000 URIs, over the 1 s limit the other inputs here use."""
+    small, large = build(1_250), build(5_000)
+    growth = _best_cpu_time(lambda: redact(large)) / _best_cpu_time(lambda: redact(small))
+    assert growth < _GROWTH_LIMIT, f"4 times the items took {growth:.1f} times the CPU time"
 
 
 # --- #514 PR 1, pre-QA: userinfo next to other `@`s, false positives, key forms ---
