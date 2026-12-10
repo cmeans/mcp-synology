@@ -438,7 +438,7 @@ For multi-NAS setups, users must use the `--config` flag to specify which config
 
 ## State File
 
-There's no per-instance state file: `DsmClient` keeps the `SYNO.API.Info` cache in memory, read when the first call builds the client, and versions are computed from it per call. The one state file is the update check's, shared by every install's configs: `~/.local/state/mcp-synology/global.yaml`. An earlier design had a per-instance `state.yaml`; nothing ever used it, and its code is gone (#538).
+There's no per-instance state file: `DsmClient` keeps the `SYNO.API.Info` cache in memory, read when the first call builds the client, and versions are computed from it per call. The one state file is the update check's, shared by every install's configs: `~/.local/state/mcp-synology/global.yaml`. Its writes are best effort: a home that can't be written never stops a command (#455; architecture spec, Runtime State). An earlier design had a per-instance `state.yaml`; nothing ever used it, and its code is gone (#538).
 
 ---
 

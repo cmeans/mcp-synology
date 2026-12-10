@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json as json_mod
 import logging
 import re
@@ -17,7 +18,7 @@ from mcp_synology.core.errors import CLI
 from mcp_synology.core.installer import detect_installer as _detect_installer
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 import click
 import yaml
@@ -302,15 +303,22 @@ def _check_and_describe_update() -> str | None:
 
 
 def _global_state_path() -> Path:
-    return Path.home() / ".local" / "state" / "mcp-synology" / "global.yaml"
+    try:
+        home = Path.home()
+    except RuntimeError as e:
+        # No HOME and no passwd entry (an arbitrary-UID container under `env -i`): an
+        # OSError, so the state's best-effort writes skip it as they skip a home that
+        # can't be written (#455 pre-QA r1).
+        raise FileNotFoundError(errno.ENOENT, "there's no home folder (HOME isn't set)") from e
+    return home / ".local" / "state" / "mcp-synology" / "global.yaml"
 
 
 def _load_global_state() -> dict[str, Any]:
     """Load global (non-instance) state for version tracking."""
-    path = _global_state_path()
     from mcp_synology.core.config import parse_config_text
 
     try:
+        path = _global_state_path()
         # A device would read until memory ran out, a pipe would wait (QA round 2 on #541).
         if not path.is_file():
             return {}
@@ -365,6 +373,64 @@ def _with_global_state_lock() -> Iterator[None]:
             yield
         finally:
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def state_write_problem(e: OSError) -> str:
+    """Why the state file couldn't be written, as one line: the path that failed and the
+    OS's reason. ``filename2`` first: a failed ``os.replace`` names its source (the temp
+    file) in ``filename`` and the state file in ``filename2`` (#455 pre-QA r1)."""
+    from mcp_synology.core.display import shown_local_beside
+
+    why = e.strerror or type(e).__name__
+    failed = e.filename2 or e.filename
+    if not failed:
+        return why  # no path at all: no home folder
+    return f"{shown_local_beside(failed, ': ')}: {why}"
+
+
+def check_without_cache(current: str) -> tuple[str | None, bool]:
+    """``refresh_update_check`` without the state file, for ``--check-update`` when the
+    file's lock or cache can't be used (#455 pre-QA r1): PyPI, then GitHub for a newer
+    release; nothing is stored."""
+    fetched = _get_latest_pypi_version()
+    latest = fetched if fetched and _is_newer(fetched, current) else None
+    return latest, bool(latest and _is_security_release(latest))
+
+
+def set_state(update: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """Load the state, ``update`` it in place and save it, under the state lock; the saved
+    state. For a setting the user asked to change: an ``OSError`` is raised, for the
+    caller to report as an error (#455)."""
+    with _with_global_state_lock():
+        state = _load_global_state()
+        update(state)
+        _save_global_state(state)
+    return state
+
+
+def update_state(
+    what: str, update: Callable[[dict[str, Any]], None], *, tell: bool
+) -> tuple[bool, dict[str, Any]]:
+    """``set_state`` for bookkeeping that must never stop a command (#455): whether it was
+    saved, and the state (when it wasn't, what the file holds, read as ``_load_global_state``
+    reads it, never raising).
+
+    A home that can't be written (a read-only container, a sandboxed client, a missing or
+    full home) made the lock's ``mkdir`` or the save raise, and every command, ``serve``
+    included, ended in a traceback before it started. Here an ``OSError`` from the lock,
+    the load or the save is logged at DEBUG and, with ``tell``, written as one line to
+    stderr (interactive commands; ``serve``'s stdout and stderr belong to its client, and
+    its logging isn't set up yet, so for ``serve`` it's skipped silently), and the command
+    goes on without it. ``update`` runs only once the lock is held. Settings
+    the user asked to change don't come here: a failure to save one is an error.
+    """
+    try:
+        return True, set_state(update)
+    except OSError as e:
+        logger.debug("Couldn't %s, going on without it: %s", what, e)
+        if tell:
+            say(f"Note: couldn't {what} ({state_write_problem(e)}).", err=True)
+        return False, _load_global_state()
 
 
 def _check_for_update(state: dict[str, Any], *, force: bool = False) -> str | None:
@@ -500,10 +566,11 @@ def _do_auto_upgrade() -> bool:
     say(f"Upgrading {_PYPI_PACKAGE} via {installer}...")
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode == 0:
-        with _with_global_state_lock():
-            state = _load_global_state()
-            state["previous_version"] = current
-            _save_global_state(state)
+        update_state(
+            f"record {current} as the version --revert goes back to",
+            lambda state: state.update(previous_version=current),
+            tell=True,
+        )
         say("Upgrade complete — takes effect on next run.", fg="green")
         return True
     say(f"Upgrade failed: {result.stderr.strip()}", fg="red", err=True)
@@ -559,13 +626,20 @@ def _do_revert(target_version: str | None = None) -> None:
     say(f"Reverting from {current} to {prev}...")
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode == 0:
-        with _with_global_state_lock():
-            fresh = _load_global_state()
-            fresh["previous_version"] = None
-            fresh["auto_upgrade"] = False
-            _save_global_state(fresh)
+        saved, _ = update_state(
+            "turn auto-upgrade off after the revert",
+            lambda fresh: fresh.update(previous_version=None, auto_upgrade=False),
+            tell=True,
+        )
         say(f"Reverted to {prev}. Takes effect on next run.", fg="green")
-        say("Auto-upgrade has been disabled to prevent immediately re-upgrading.")
-        say(f"Re-enable with: {_PYPI_PACKAGE} --auto-upgrade enable")
+        if saved:
+            say("Auto-upgrade has been disabled to prevent immediately re-upgrading.")
+            say(f"Re-enable with: {_PYPI_PACKAGE} --auto-upgrade enable")
+        elif state.get("auto_upgrade"):
+            say(
+                "Auto-upgrade is still on and may upgrade again on the next run: "
+                f"{_PYPI_PACKAGE} --auto-upgrade disable turns it off.",
+                err=True,
+            )
     else:
         say(f"Revert failed: {result.stderr.strip()}", fg="red", err=True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
 import click
 
@@ -16,12 +17,13 @@ from mcp_synology.cli.version import (
     _do_auto_upgrade,
     _do_revert,
     _get_current_version,
-    _load_global_state,
-    _save_global_state,
     _upgrade_hint,
-    _with_global_state_lock,
+    check_without_cache,
     refresh_update_check,
+    set_state,
+    state_write_problem,
     update_notice,
+    update_state,
 )
 from mcp_synology.core.installer import detect_installer
 
@@ -53,8 +55,15 @@ def main(
 ) -> None:
     """mcp-synology — MCP server for Synology NAS."""
     if check_update:
-        latest, security, _ = refresh_update_check(force=True)
         current = _get_current_version()
+        try:
+            latest, security, _ = refresh_update_check(force=True)
+        except OSError as e:
+            # The check reads and saves its cache under the state lock (#455). Without it,
+            # PyPI is still asked: the user asked for a check, not for the cache.
+            problem = state_write_problem(e)
+            say(f"Note: couldn't use the update check's cache ({problem}).", err=True)
+            latest, security = check_without_cache(current)
         if latest:
             # The same text the update notice and `check` give (#314): the upgrade command
             # for this install, and whether it's a security release.
@@ -69,10 +78,16 @@ def main(
         ctx.exit()
 
     if auto_upgrade is not None:
-        with _with_global_state_lock():
-            state = _load_global_state()
-            state["auto_upgrade"] = auto_upgrade == "enable"
-            _save_global_state(state)
+        # A setting the user asked for: not saving it is an error, not a note (#455).
+        try:
+            state = set_state(lambda state: state.update(auto_upgrade=auto_upgrade == "enable"))
+        except OSError as e:
+            say(
+                f"Couldn't save the auto-upgrade setting: {state_write_problem(e)}",
+                fg="red",
+                err=True,
+            )
+            ctx.exit(1)
         status = "enabled" if state["auto_upgrade"] else "disabled"
         say(f"Auto-upgrade {status}.")
         ctx.exit()
@@ -81,15 +96,19 @@ def main(
         _do_revert(None if revert == "__PREVIOUS__" else revert)
         ctx.exit()
 
-    # Track version changes for --revert
-    with _with_global_state_lock():
-        state = _load_global_state()
+    # Track version changes for --revert. Best effort (#455): a home that can't be written
+    # must not stop serve, or any other command, from starting.
+    interactive = ctx.invoked_subcommand != "serve"
+
+    def track(state: dict[str, Any]) -> None:
         current = _get_current_version()
         last_known = state.get("running_version")
         if last_known and last_known != current:
             state["previous_version"] = last_known
         state["running_version"] = current
-        _save_global_state(state)
+
+    # Not saved: what the file holds is still read, so auto-upgrade's own note says it can't run.
+    _, state = update_state("record the running version for --revert", track, tell=interactive)
 
     # Auto-upgrade check — only on interactive commands, not serve
     # (serve is launched by Claude Desktop; upgrading mid-launch is risky). Not under uvx,
@@ -100,10 +119,13 @@ def main(
         and ctx.invoked_subcommand != "serve"
         and detect_installer() != "uvx"
     ):
-        with _with_global_state_lock():
-            fresh = _load_global_state()
-            latest = _check_for_update(fresh)
-            _save_global_state(fresh)
+        found: list[str | None] = []
+        checked, _ = update_state(
+            "check for an automatic upgrade",
+            lambda fresh: found.append(_check_for_update(fresh)),
+            tell=True,
+        )
+        latest = found[0] if checked and found else None
         if latest:
             _do_auto_upgrade()
 
