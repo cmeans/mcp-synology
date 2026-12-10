@@ -725,6 +725,61 @@ async def test_what_a_running_copy_writes_is_refused_until_it_ends(
         assert not nas.exists(dest)
 
 
+async def test_what_a_running_move_takes_away_is_refused_until_it_ends(
+    admin_client: Any, admin_session: Any, nas: Nas
+) -> None:
+    """#658 (maintainer decision 2026-12-10, option A): a delete of a running move's source went
+    ahead (reproduced by QA on #863). While DSM's task list shows the move running (to another
+    share, so it copies, as test_move_handoff_then_status_until_finished's does), a delete of the
+    source, a move of the folder holding it and a rename inside it are refused with nothing
+    changed; once a stop has taken effect, the delete goes ahead."""
+    client = _admin(admin_client)
+    holder = nas.folder("/writable/mv658")
+    src = nas.tree("/writable/mv658/mv658src", dirs=COPY_DIRS)
+    nas.created.append("/volume1/testshare/mv658src")
+    away = nas.folder("/writable/mv658_away")
+    inside = f"{src}/d{COPY_DIRS}"
+    records = TaskRecords()
+
+    async with _stopped_at_exit(client, records) as handles:
+        reply = await move_files(
+            client, paths=[src], dest_folder="/testshare", timeout=WAIT, records=records
+        )
+        handle = _handle(reply)
+        handles.append(handle)
+        for call, expected in [
+            (
+                lambda: delete_files(client, paths=[src], recycle_bin_status={}),
+                f"Delete refused: {src!r} is what a running move (`{handle}`) is still moving.",
+            ),
+            (
+                lambda: move_files(client, paths=[holder], dest_folder=away),
+                f"Move refused: {holder!r} holds {src!r}, which a running move (`{handle}`) is "
+                "still moving.",
+            ),
+            (
+                lambda: rename(client, path=inside, new_name="renamed"),
+                f"Rename refused: {inside!r} is inside {src!r}, which a running move "
+                f"(`{handle}`) is still moving.",
+            ),
+        ]:
+            with pytest.raises(ToolError) as refused:
+                await call()
+            body = json.loads(str(refused.value))["error"]
+            assert body["message"].startswith(expected), body
+            assert f"`{handle}`" in body["suggestion"], body
+        assert nas.exists(holder)
+        assert not nas.exists(f"{src}/renamed")
+        assert not nas.exists(f"{away}/mv658")
+
+        async with admin_session() as other:
+            await _stop(other, records, handle, f"Stopped move of {src}; it may be partly done.")
+            await _gone(other, records, handle)
+        deleted = await delete_files(client, paths=[src], recycle_bin_status={})
+        assert "deleted" in deleted.lower(), deleted
+        assert not nas.exists(src)
+
+
 async def test_a_started_task_is_listed_straight_away(admin_client: Any, nas: Nas) -> None:
     """The destination lock (#587) relies on this: a task is in DSM's list once its start returns,
     with what the check reads. The lock holds a parallel call only that long."""
