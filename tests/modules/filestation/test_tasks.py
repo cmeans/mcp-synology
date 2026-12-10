@@ -4250,7 +4250,9 @@ class TestBusyLanding:
         assert busy_landing([self._task("copy", ["/a/b"], "/d")], path) is None
 
     def test_a_delete_lands_nowhere(self) -> None:
-        assert busy_landing([self._task("delete", ["/d"], None)], "/d") is None
+        """Even with a destination in its params (DSM's Delete has none): it's the kind that
+        says so (pre-QA r1: dest=None alone left the kind check untested)."""
+        assert busy_landing([self._task("delete", ["/a/b"], "/d")], "/d") is None
 
     def test_each_source_has_its_landing(self) -> None:
         task = self._task("move", ["/a/x", "/a/y"], "/d")

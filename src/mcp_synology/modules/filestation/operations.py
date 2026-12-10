@@ -90,9 +90,9 @@ from mcp_synology.modules.filestation.tasks import (
     busy_landing,
     find_running,
     handoff_reply,
+    landings_now,
     pending_landing,
     running_landing,
-    running_task,
     skipped_line,
     tasks_for_landing_check,
     tracked_landings,
@@ -445,7 +445,9 @@ async def rename(
         else "Pass the new name only, e.g. Severance.",
         parent=normalized.rsplit("/", 1)[0] or "/",
     )
-    await _refuse_busy_landing(client, "Rename", [normalized], "path")
+    # Not what a running copy, move or restore is still writing (#861).
+    _, tasks = await tasks_for_landing_check(client)
+    _refuse_busy_landing(client, tasks, "Rename", normalized, "path")
 
     try:
         data = await client.request(
@@ -517,8 +519,6 @@ async def move_files(
 ) -> str:
     """Move files or folders to a new location (a share root, a whole bin or a user's home
     folder is refused by `resolve_paths`, #479, #510). ``paths_arg``: as `copy_files`'."""
-    # Not what a running task is still writing (#861). A copy reads its sources; it isn't refused.
-    await _refuse_busy_landing(client, "Move", [normalize_path(p) for p in paths], "paths")
     text, _ = await _copy_move(
         client,
         tool="move_files",
@@ -709,50 +709,58 @@ _ACTING = {
 }
 
 
-async def _refuse_busy_landing(
-    client: DsmClient, operation: str, paths: Sequence[str], param: str
+def _refuse_busy_landing(
+    client: DsmClient,
+    tasks: list[RunningTask],
+    operation: str,
+    path: str,
+    param: str,
+    *,
+    anything_done: bool = False,
 ) -> None:
-    """Refuse a delete, move or rename of a path that holds, or is inside, where a running copy,
-    move or restore is still landing (#861, maintainer decision 2026-12-09: refuse, after
-    checking DSM). DSM's list of this user's running tasks is read now, so a task that finished,
-    or whose stop took effect, no longer counts, whatever this server's records last saw; so are
-    the tasks parallel calls through this server have started or are about to. If DSM's list
-    can't be read, its tasks aren't checked (``tasks_for_landing_check`` logs a WARNING): a
-    guard never refuses a call for that (#587)."""
-    _, tasks = await tasks_for_landing_check(client)
-    for path in paths:
-        found = busy_landing(tasks, path)
-        if found is None:
-            continue
-        landing, task, relation = found
-        where = f"{relation} {escaped_repr(landing)}"
-        if task.task.get("local"):
-            # Another call through this server, started or about to start (as for #597).
-            what = (
-                f"{escaped_repr(path)} {where}, where another {task.handle.kind} call through "
-                "this server is landing (started or about to start when this call checked; it "
-                "may have returned since)"
-            )
-            advice = "Once that call has returned, run this again if it's still wanted."
-        else:
-            what = (
-                f"{escaped_repr(path)} {where}, where a running {task.handle.kind} "
-                f"(`{task.handle}`) is still landing"
-            )
-            advice = (
-                f"Check on it with file_task and the handle `{task.handle}`. Once it has "
-                'finished, or has stopped (file_task action="stop", if the user wants it '
-                "canceled), run this again if it's still wanted."
-            )
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{operation} refused: {what}. {_ACTING[operation][0]} it now would act on what "
-            f"the task is writing. Nothing was {_ACTING[operation][1]}.",
-            retryable=False,
-            param=param,
-            value=path,
-            suggestion=advice,
+    """Refuse a delete, move or rename of a path that is, holds, or is inside where a running
+    copy, move or restore is still landing (#861, maintainer decision 2026-12-09: refuse, after
+    checking DSM). ``tasks`` is ``tasks_for_landing_check``'s, read right before this path: a
+    task DSM's list no longer shows running (finished, or its stop took effect) doesn't count,
+    whatever this server's records last saw, though a parallel call's task counts until that
+    call returns, as for #597. If DSM's list can't be read, its tasks aren't checked (a WARNING
+    is logged): a guard never refuses a call for that (#587). Earlier paths of a batch may be
+    done: then the batch's failure formatter says what was (#482), as for #587's refusal."""
+    found = busy_landing([*tasks, *landings_now(client)], path)
+    if found is None:
+        return
+    landing, task, relation = found
+    # "'/d/b' is '/d/b'" repeats itself: the path is the landing (pre-QA r1).
+    where = "is" if relation == "is" else f"{relation} {escaped_repr(landing)}, which is"
+    if task.task.get("local"):
+        # Another call through this server, started or about to start (as for #597).
+        what = (
+            f"{escaped_repr(path)} {where} where another {task.handle.kind} call through this "
+            "server is landing (started or about to start when this call checked; it may have "
+            "returned since)"
         )
+        advice = "Once that call has returned, run this again if it's still wanted."
+    else:
+        what = (
+            f"{escaped_repr(path)} {where} where a running {task.handle.kind} "
+            f"(`{task.handle}`) is still landing"
+        )
+        advice = (
+            f"Check on it with file_task and the handle `{task.handle}`. Once it has "
+            'finished, or has stopped (file_task action="stop", if the user wants it '
+            "canceled), run this again if it's still wanted."
+        )
+    acting, past = _ACTING[operation]
+    outcome = "" if anything_done else f" Nothing was {past}."
+    error_response(
+        ErrorCode.INVALID_PARAMETER,
+        f"{operation} refused: {what}. {acting} it now would act on what the task is "
+        f"writing.{outcome}",
+        retryable=False,
+        param=param,
+        value=path,
+        suggestion=advice,
+    )
 
 
 async def _refuse_missing_destination(
@@ -1443,6 +1451,17 @@ class CopyMoveAdapter:
             remove_src=self.remove_src,
             anything_done=bool(self.done or self.skipped),
         )
+        if self.operation == "Move":
+            # A move's source isn't what a running copy, move or restore is still writing
+            # (#861). A copy only reads its sources, and a restore's are in a bin.
+            _refuse_busy_landing(
+                self.client,
+                tasks,
+                "Move",
+                p,
+                "paths",
+                anything_done=bool(self.done or self.skipped),
+            )
         # DSM's list only: a parallel call's finished task is nothing to hand back.
         return find_running(listed, api=self.api, path=p, params=match)
 
@@ -1835,10 +1854,14 @@ class DeleteAdapter:
         return contextlib.nullcontext()
 
     async def before_start(self, item: Item, read_timeout: float) -> dict[str, Any] | None:
-        # Never start a second delete of a path that already has one running (#245).
-        return await running_task(
-            self.client, api=self.api, path=item.source, read_timeout=read_timeout
+        listed, tasks = await tasks_for_landing_check(self.client, read_timeout=read_timeout)
+        # Not what a running copy, move or restore is still writing (#861), checked before each
+        # path: a task can start during an earlier path's wait (pre-QA r1).
+        _refuse_busy_landing(
+            self.client, tasks, "Delete", item.source, "paths", anything_done=bool(self.deleted)
         )
+        # Never start a second delete of a path that already has one running (#245).
+        return find_running(listed, api=self.api, path=item.source)
 
     def start_params(self, item: Item) -> dict[str, str]:
         return {
@@ -2040,7 +2063,6 @@ async def delete_files(
     _refuse_no_paths("Delete", paths)
     # A delete lands nowhere: its plan only says which sources the batch may run (#684).
     sources = [normalize_path(p) for p in paths]
-    await _refuse_busy_landing(client, "Delete", sources, "paths")
     plan = plan_deletes(sources)
     normalized = _collapse_overlaps(sources)
     adapter = DeleteAdapter(

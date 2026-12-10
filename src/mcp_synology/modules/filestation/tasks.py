@@ -1033,7 +1033,7 @@ async def tasks_for_landing_check(
         listed = await _list_running(client, read_timeout=read_timeout)
     except (SynologyError, httpx.TransportError) as e:
         logger.warning(
-            "BackgroundTask list failed, leaving DSM's tasks out of the same-landing check "
+            "BackgroundTask list failed, leaving DSM's tasks out of the running-task checks "
             "(this server's own calls are still checked): %s: %s",
             type(e).__name__,
             e,
@@ -1042,6 +1042,22 @@ async def tasks_for_landing_check(
     known = {task.handle.taskid for task in listed}
     local = [task for task in local if not task.task.get("withdrawn")]
     return listed, listed + [task for task in local if task.handle.taskid not in known]
+
+
+def landings_now(client: DsmClient) -> list[RunningTask]:
+    """The landings parallel calls on this client hold right now (not this call's own, nor a
+    withdrawn one). #861's check adds them to ``tasks_for_landing_check``'s after DSM's list
+    returns: its callers hold no destination lock, so a parallel call can record its landing and
+    start while that list is answered, which DSM's answer may predate (pre-QA r1 on #861).
+    #587's check doesn't: under the lock, the first of two calls to record would then be refused
+    too, by the second's record, and neither would land."""
+    current = _TRACKING.get()
+    own = set(current[1]) if current is not None else set()
+    return [
+        t
+        for t in _LANDINGS.get(client, {}).values()
+        if t.handle.taskid not in own and not t.task.get("withdrawn")
+    ]
 
 
 def running_landing(

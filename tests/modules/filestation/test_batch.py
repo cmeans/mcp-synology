@@ -1022,10 +1022,9 @@ async def test_the_task_list_before_a_start_waits_at_most_whats_left(
 
     monkeypatch.setattr(mock_client, "request", spy)
     await tool.call(mock_client, TaskRecords())
-    if tool.kind in ("restore", "delete", "move"):
+    if tool.kind == "restore":
         # A restore's check before anything starts (and before the call's wait begins) isn't
-        # bounded, as the spec says, nor is a delete's or a move's check that no running task
-        # is landing in its paths (#861); then one read per item.
+        # bounded, as the spec says; then one read per item.
         assert waits[0] is None, waits
         waits = waits[1:]
     assert len(waits) == 3, waits
@@ -1293,6 +1292,13 @@ async def test_a_list_read_that_fails_logs_its_type(
     """Pre-QA r4 on #687: an httpx timeout's text is empty, so the WARNING that the duplicate-
     task guard is down names the error's type."""
     tool = TOOLS[0]
+    # A delete's check reads through tasks_for_landing_check since #861; a copy's or move's did.
+    prefix = (
+        "BackgroundTask list failed, leaving DSM's tasks out of the running-task checks (this "
+        "server's own calls are still checked)"
+        if tool.name.startswith("delete")
+        else "BackgroundTask list failed, skipping the running-task check"
+    )
 
     class SlowList(FakeDsm):
         def _answer(self, request: httpx.Request) -> httpx.Response:
@@ -1304,10 +1310,7 @@ async def test_a_list_read_that_fails_logs_its_type(
     with caplog.at_level(logging.WARNING):
         await tool.call(mock_client, TaskRecords())
     lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any(
-        m == "BackgroundTask list failed, skipping the running-task check: ReadTimeout: "
-        for m in lines
-    ), lines
+    assert any(m == f"{prefix}: ReadTimeout: " for m in lines), lines
 
 
 async def test_a_summary_out_of_time_says_so_and_logs_it(

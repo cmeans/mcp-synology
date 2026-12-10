@@ -215,8 +215,8 @@ MODULE_INFO = ModuleInfo(
                 "folder, DSM refuses and nothing is replaced. To move something to another "
                 "folder, use move_files. A whole shared folder (`/video`), recycle bin or user's "
                 "home folder (`/homes/<user>`) is refused. "
-                "So is a path this user's running copy, move or restore is still writing, inside "
-                "or holding, until it ends (file_task shows it)."
+                "So is a path that is, holds or is inside what this user's running copy, move "
+                "or restore is still writing, until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
         ),
@@ -256,8 +256,8 @@ MODULE_INFO = ModuleInfo(
                 "refused if either one replaces. That can miss another account's task or a start "
                 "at the same moment from another server process, and DSM's tasks if its task "
                 "list fails; overwrite=false never replaces. "
-                "A source this user's running copy, move or restore is still writing, inside or "
-                "holding, is refused until it ends (file_task shows it)."
+                "A source that is, holds or is inside what this user's running copy, move or "
+                "restore is still writing is refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
@@ -276,8 +276,8 @@ MODULE_INFO = ModuleInfo(
                 "its items by path. So is a path with a "
                 "`.`, `..` or empty part, or a NUL. "
                 "A long delete keeps running on the NAS and returns a handle for file_task. "
-                "A path this user's running copy, move or restore is still writing, inside or "
-                "holding, is refused until it ends (file_task shows it)."
+                "A path that is, holds or is inside what this user's running copy, move or "
+                "restore is still writing is refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
