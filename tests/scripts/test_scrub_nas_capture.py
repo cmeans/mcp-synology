@@ -1437,9 +1437,10 @@ def test_problem_lines_never_print_a_license_key_or_device_token(sc: ModuleType)
 def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: Any) -> None:
     # 4x the matches take about 4x the time; a quadratic splice (one string rebuilt per
     # match) takes about 16x. Each size's time is this process's CPU time, the best of three
-    # runs taken in turn with the other size's, as `timeit` advises and as the Surveillance
-    # Station guard does: one wall-clock sample each under `-n auto` on a shared CI runner
-    # took 10.8x to 17.8x (#826, #836), most likely because the runner slowed one of them.
+    # runs (the least, as `timeit` advises) taken in turn with the other size's, as the
+    # Surveillance Station guard does since #864: one wall-clock sample each under `-n auto`
+    # on a shared CI runner took 10.8x to 17.8x (#826, #836), most likely because the runner
+    # slowed one of them.
     # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes the 0.2 s
     # allowance let a quadratic splice through on Python 3.15 (pre-QA r2 on #838).
     def took(n: int) -> float:

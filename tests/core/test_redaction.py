@@ -671,18 +671,23 @@ def test_long_uri_lists_take_linear_time(
     redact: Callable[[str], str], build: Callable[[int], str]
 ) -> None:
     """Pre-QA r6 on #858: the hidden-word check compared each word by substring, quadratic in
-    a list of many credentials, and `_log_safe` runs on every request. Measured as growth, not
-    against a fixed time (#864): under CI's coverage run on a slow runner, the linear code took
-    1.2 s of CPU time for 5,000 URIs, over the 1 s limit the other inputs here use.
+    a list of many credentials, and `_log_safe` runs on every request. The two lists of
+    hidden words (`uri-list-ds2`, `uri-list-v1`) guard that check; the other cases guard
+    general linearity, as they don't reach it. Measured as growth, not against a fixed time
+    (#864): under CI's coverage run on a slow runner, the linear code took 1.2 s of CPU time
+    for 5,000 URIs, over the 1 s limit the other inputs here use.
 
-    4x the items take about 4x the time. Each size's time is this process's CPU time, the best
-    of three runs taken in turn with the other size's, as `timeit` advises and as the scrubber's
-    and Surveillance Station's guards do: a burst of load over one size's runs alone would
-    otherwise skew the ratio (pre-QA r1 on #864). 2,500 against 10,000, not 1,250 against
-    5,000: coverage slows the linear Python part but not a substring compare done in C, and at
-    the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list under coverage;
-    at these it grows 10.7x there and 13.5x on the v1 list, while the linear code stays at about
-    4x, 5.2x at most under heavy CPU contention (pre-QA r1 on #864)."""
+    4x the items must take under 8x the time, halfway between linear's 4x and quadratic's 16x;
+    no fixed allowance is added, as the smallest run here takes 10 ms or more. Each size's time
+    is this process's CPU time, the best of three runs (the least, as `timeit` advises), taken
+    in turn with the other size's as the scrubber's guard does, so a burst of load over one
+    size's runs alone can't skew the ratio (pre-QA r1 on #864). 2,500 against 10,000, not
+    1,250 against 5,000: coverage slows the linear Python part but not a substring compare done
+    in C, and at the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list
+    under coverage; at these it grows 10.5x there and 13.2x on the v1 list. Measured on the
+    linear code (pre-QA r2 on #864): the lists grow about 4x; one long URI about 5.2x under
+    coverage and 5.9x to 6.4x without, a step at these sizes (about 4x at sizes 4 times smaller
+    or larger)."""
     small_in, large_in = build(2_500), build(10_000)
 
     def took(text: str) -> float:
