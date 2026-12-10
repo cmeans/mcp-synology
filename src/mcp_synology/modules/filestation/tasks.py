@@ -1067,6 +1067,35 @@ def running_landing(
     return None
 
 
+def _parts(path: str) -> list[str]:
+    """A path's parts as ``busy_landing`` compares them: case ignored, as ``name_key`` does."""
+    return [part.casefold() for part in path.split("/") if part]
+
+
+def busy_landing(tasks: list[RunningTask], path: str) -> tuple[str, RunningTask, str] | None:
+    """Where a running copy, move or restore of this user's is landing that ``path`` holds or is
+    inside (#861): a delete, a move or a rename of it would act on what the task is still
+    writing. Gives the landing (the destination and the source's name), the task, and how
+    ``path`` relates to it: ``is``, ``holds`` or ``is inside``. A delete task lands nowhere;
+    what lands beside ``path`` in the same folder isn't a clash. Parts compare ignoring case, as
+    ``running_landing``'s names do: a refusal costs less than a lost file."""
+    mine = _parts(path)
+    for task in tasks:
+        dest = task.dest
+        if task.handle.kind == "delete" or dest is None:
+            continue
+        for source in task.paths:
+            landing = f"{dest.rstrip('/')}/{source.rsplit('/', 1)[-1]}"
+            theirs = _parts(landing)
+            if theirs == mine:
+                return landing, task, "is"
+            if theirs[: len(mine)] == mine:
+                return landing, task, "holds"
+            if mine[: len(theirs)] == theirs:
+                return landing, task, "is inside"
+    return None
+
+
 async def running_task_for(client: DsmClient, *, api: str, path: str) -> str | None:
     """The taskid of this user's running task of ``api`` on ``path``, or None."""
     task = await running_task(client, api=api, path=path)

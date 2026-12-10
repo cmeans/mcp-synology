@@ -20,9 +20,11 @@ from mcp_synology.modules.filestation.tasks import (
     DiscoveryNote,
     Handle,
     HandleKind,
+    RunningTask,
     StopResult,
     TaskRecord,
     TaskRecords,
+    busy_landing,
     parse_handle,
     poll_task,
     progress_text,
@@ -4214,3 +4216,43 @@ async def test_the_bound_counts_from_the_first_599(
     result = await poll_task(mock_client, api=API, version=2, taskid="t1", wait=300, label="x")
     assert result.outcome == "lost"
     assert methods == ["status", "status"]
+
+
+class TestBusyLanding:
+    """#861: where a running copy, move or restore lands, and how a path relates to it."""
+
+    @staticmethod
+    def _task(kind: HandleKind, sources: list[str], dest: str | None) -> RunningTask:
+        params: dict[str, Any] = {} if dest is None else {"dest_folder_path": dest}
+        return RunningTask(Handle(kind, "FileStation_1"), sources, params, {})
+
+    @pytest.mark.parametrize(
+        ("path", "relation"),
+        [
+            ("/d/b", "is"),
+            ("/d", "holds"),
+            ("/D", "holds"),  # case ignored, as running_landing's names are
+            ("/d/b/sub/f.txt", "is inside"),
+        ],
+    )
+    def test_relation(self, path: str, relation: str) -> None:
+        task = self._task("copy", ["/a/b"], "/d")
+        found = busy_landing([task], path)
+        assert found is not None
+        assert found[0] == "/d/b"
+        assert found[1] is task
+        assert found[2] == relation
+
+    @pytest.mark.parametrize("path", ["/d/c", "/d/bb", "/a/b", "/e"])
+    def test_beside_or_elsewhere_is_no_clash(self, path: str) -> None:
+        """Another item in the destination folder, a name that only starts the same, the copy's
+        own source (a copy reads it) and another folder."""
+        assert busy_landing([self._task("copy", ["/a/b"], "/d")], path) is None
+
+    def test_a_delete_lands_nowhere(self) -> None:
+        assert busy_landing([self._task("delete", ["/d"], None)], "/d") is None
+
+    def test_each_source_has_its_landing(self) -> None:
+        task = self._task("move", ["/a/x", "/a/y"], "/d")
+        found = busy_landing([task], "/d/y")
+        assert found is not None and found[0] == "/d/y"

@@ -87,6 +87,7 @@ from mcp_synology.modules.filestation.tasks import (
     ProgressCallback,
     RunningTask,
     TaskRecords,
+    busy_landing,
     find_running,
     handoff_reply,
     pending_landing,
@@ -444,6 +445,7 @@ async def rename(
         else "Pass the new name only, e.g. Severance.",
         parent=normalized.rsplit("/", 1)[0] or "/",
     )
+    await _refuse_busy_landing(client, "Rename", [normalized], "path")
 
     try:
         data = await client.request(
@@ -515,6 +517,8 @@ async def move_files(
 ) -> str:
     """Move files or folders to a new location (a share root, a whole bin or a user's home
     folder is refused by `resolve_paths`, #479, #510). ``paths_arg``: as `copy_files`'."""
+    # Not what a running task is still writing (#861). A copy reads its sources; it isn't refused.
+    await _refuse_busy_landing(client, "Move", [normalize_path(p) for p in paths], "paths")
     text, _ = await _copy_move(
         client,
         tool="move_files",
@@ -695,6 +699,60 @@ def _refuse_landing_on_a_running_task(
         value=source,
         suggestion=advice,
     )
+
+
+# What a refusal of each says: acting on the path now, and what wasn't done (#861).
+_ACTING = {
+    "Delete": ("Deleting", "deleted"),
+    "Move": ("Moving", "moved"),
+    "Rename": ("Renaming", "renamed"),
+}
+
+
+async def _refuse_busy_landing(
+    client: DsmClient, operation: str, paths: Sequence[str], param: str
+) -> None:
+    """Refuse a delete, move or rename of a path that holds, or is inside, where a running copy,
+    move or restore is still landing (#861, maintainer decision 2026-12-09: refuse, after
+    checking DSM). DSM's list of this user's running tasks is read now, so a task that finished,
+    or whose stop took effect, no longer counts, whatever this server's records last saw; so are
+    the tasks parallel calls through this server have started or are about to. If DSM's list
+    can't be read, its tasks aren't checked (``tasks_for_landing_check`` logs a WARNING): a
+    guard never refuses a call for that (#587)."""
+    _, tasks = await tasks_for_landing_check(client)
+    for path in paths:
+        found = busy_landing(tasks, path)
+        if found is None:
+            continue
+        landing, task, relation = found
+        where = f"{relation} {escaped_repr(landing)}"
+        if task.task.get("local"):
+            # Another call through this server, started or about to start (as for #597).
+            what = (
+                f"{escaped_repr(path)} {where}, where another {task.handle.kind} call through "
+                "this server is landing (started or about to start when this call checked; it "
+                "may have returned since)"
+            )
+            advice = "Once that call has returned, run this again if it's still wanted."
+        else:
+            what = (
+                f"{escaped_repr(path)} {where}, where a running {task.handle.kind} "
+                f"(`{task.handle}`) is still landing"
+            )
+            advice = (
+                f"Check on it with file_task and the handle `{task.handle}`. Once it has "
+                'finished, or has stopped (file_task action="stop", if the user wants it '
+                "canceled), run this again if it's still wanted."
+            )
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} refused: {what}. {_ACTING[operation][0]} it now would act on what "
+            f"the task is writing. Nothing was {_ACTING[operation][1]}.",
+            retryable=False,
+            param=param,
+            value=path,
+            suggestion=advice,
+        )
 
 
 async def _refuse_missing_destination(
@@ -1982,6 +2040,7 @@ async def delete_files(
     _refuse_no_paths("Delete", paths)
     # A delete lands nowhere: its plan only says which sources the batch may run (#684).
     sources = [normalize_path(p) for p in paths]
+    await _refuse_busy_landing(client, "Delete", sources, "paths")
     plan = plan_deletes(sources)
     normalized = _collapse_overlaps(sources)
     adapter = DeleteAdapter(

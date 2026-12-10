@@ -214,7 +214,9 @@ MODULE_INFO = ModuleInfo(
                 "Rename a file or folder in place. If the new name is already taken in that "
                 "folder, DSM refuses and nothing is replaced. To move something to another "
                 "folder, use move_files. A whole shared folder (`/video`), recycle bin or user's "
-                "home folder (`/homes/<user>`) is refused."
+                "home folder (`/homes/<user>`) is refused. "
+                "So is a path this user's running copy, move or restore is still writing, inside "
+                "or holding, until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
         ),
@@ -253,7 +255,9 @@ MODULE_INFO = ModuleInfo(
                 "While this user's running task is landing the same name there, the call is "
                 "refused if either one replaces. That can miss another account's task or a start "
                 "at the same moment from another server process, and DSM's tasks if its task "
-                "list fails; overwrite=false never replaces."
+                "list fails; overwrite=false never replaces. "
+                "A source this user's running copy, move or restore is still writing, inside or "
+                "holding, is refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
@@ -271,7 +275,9 @@ MODULE_INFO = ModuleInfo(
                 "(`/video/#recycle`) or user's home folder (`/homes/<user>`) is refused: delete "
                 "its items by path. So is a path with a "
                 "`.`, `..` or empty part, or a NUL. "
-                "A long delete keeps running on the NAS and returns a handle for file_task."
+                "A long delete keeps running on the NAS and returns a handle for file_task. "
+                "A path this user's running copy, move or restore is still writing, inside or "
+                "holding, is refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,

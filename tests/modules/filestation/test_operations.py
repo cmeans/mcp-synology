@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import gc
 import json
 import logging
@@ -870,7 +871,8 @@ class TestRename:
         with pytest.raises(ToolError):
             await rename(mock_client, path="/video/a", new_name="b")
         methods = [dict(c.request.url.params)["method"] for c in route.calls]
-        assert methods == ["rename", "getinfo"]
+        # The running-task check first (#861), then the rename and its one getinfo.
+        assert methods == ["list", "rename", "getinfo"]
 
     @respx.mock
     async def test_rename_1200_failed_check_is_logged(
@@ -7510,10 +7512,11 @@ async def test_a_started_source_keeps_its_record_after_its_call_returns(
             starts.append(params["path"])
         if params.get("method") == "list":
             lists += 1
-            if lists == 1:  # A's list, under its lock: B records and reads meanwhile
+            # 1 is A's check that nothing is landing in its source (#861), before its lock.
+            if lists == 2:  # A's list, under its lock: B records and reads meanwhile
                 a_listing.set()
                 await b_listing.wait()
-            elif lists == 2:  # B's up-front list: A starts, finishes and returns meanwhile
+            elif lists == 3:  # B's up-front list: A starts, finishes and returns meanwhile
                 b_listing.set()
                 await a_done.wait()
             return httpx.Response(200, json={"success": True, "data": {"tasks": []}})
@@ -8381,3 +8384,117 @@ class TestSourcesDsmWontShow:
         ) in message, message
         # The name holding ". Not started: " is quoted too, so it can't write that line (#727).
         assert message.endswith("Not started: '/w/src/b. Not started: c'."), message
+
+
+class TestBusyLanding:
+    """#861 (maintainer decision 2026-12-09: refuse, after checking DSM): a delete, a move or a
+    rename of where a running copy, move or restore is still landing is refused, nothing sent."""
+
+    @staticmethod
+    async def _call(tool: str, client: DsmClient, path: str) -> str:
+        if tool == "delete":
+            return await delete_files(client, paths=[path])
+        if tool == "move":
+            return await move_files(client, paths=[path], dest_folder="/e")
+        return await rename(client, path=path, new_name="renamed")
+
+    @respx.mock
+    @pytest.mark.parametrize("tool", ["delete", "move", "rename"])
+    @pytest.mark.parametrize(
+        ("path", "relation"),
+        [("/d/b", "is"), ("/d", "holds"), ("/d/b/sub", "is inside")],
+    )
+    async def test_refused(
+        self, mock_client: DsmClient, tool: str, path: str, relation: str
+    ) -> None:
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await self._call(tool, mock_client, path)
+        error = json.loads(str(exc_info.value))["error"]
+        operation = {"delete": "Delete", "move": "Move", "rename": "Rename"}[tool]
+        past = {"delete": "deleted", "move": "moved", "rename": "renamed"}[tool]
+        assert error["message"] == (
+            f"{operation} refused: '{path}' {relation} '/d/b', where a running move "
+            f"(`move:FileStation_RUN`) is still landing. {operation[:-1]}ing it now would act "
+            f"on what the task is writing. Nothing was {past}."
+        ), error
+        assert "file_task and the handle `move:FileStation_RUN`" in error["suggestion"]
+        assert error["retryable"] is False
+        assert error["param"] == ("path" if tool == "rename" else "paths")
+        methods = [c.get("method") for c in calls]
+        assert methods == ["list"], methods  # nothing started, renamed or read beyond the list
+
+    @respx.mock
+    @pytest.mark.parametrize("tool", ["delete", "move", "rename"])
+    async def test_a_finished_task_is_no_clash(self, mock_client: DsmClient, tool: str) -> None:
+        """DSM decides: a task its list shows finished (or a stop that took effect) no longer
+        counts, whatever this server's records last saw."""
+        calls: list[dict[str, str]] = []
+        task = {**_a_task_landing("/a/b", "/d"), "finished": True}
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_dsm_with_running(task, calls))
+        await self._call(tool, mock_client, "/d")
+        methods = [c.get("method") for c in calls]
+        assert ("rename" if tool == "rename" else "start") in methods, methods
+
+    @respx.mock
+    async def test_beside_the_landing_goes_ahead(self, mock_client: DsmClient) -> None:
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        await delete_files(mock_client, paths=["/d/other"])
+        assert "start" in [c.get("method") for c in calls]
+
+    @respx.mock
+    async def test_a_list_that_fails_doesnt_refuse(
+        self, mock_client: DsmClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A guard never refuses for its own failure (#587): DSM's tasks aren't checked, and a
+        WARNING says so."""
+        calls: list[dict[str, str]] = []
+        base = _dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+
+        def side_effect(request: httpx.Request) -> httpx.Response:
+            params = dict(request.url.params)
+            if params.get("method") == "list":
+                calls.append(params)
+                return httpx.Response(200, json={"success": False, "error": {"code": 100}})
+            return base(request)
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+        with caplog.at_level(logging.WARNING):
+            await rename(mock_client, path="/d/b", new_name="renamed")
+        assert "rename" in [c.get("method") for c in calls]
+        assert "BackgroundTask list failed" in caplog.text
+
+    @respx.mock
+    async def test_a_parallel_call_through_this_server(self, mock_client: DsmClient) -> None:
+        """A copy another call through this server has started, or is about to, counts though
+        DSM's list doesn't show it yet (as #597's landing check)."""
+        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/x/y", "/z"), calls)
+        )
+        refused: ToolError | None = None
+
+        async def other_call() -> None:
+            nonlocal refused
+            try:
+                await delete_files(mock_client, paths=["/d"])
+            except ToolError as e:
+                refused = e
+
+        with tracked_landings(mock_client) as track:
+            track(pending_landing("copy", "/a/b", "/d", overwrite=False, remove_src=False))
+            # Another call: a fresh context, as a parallel tool call has (a task created here
+            # would inherit this call's tracking, and its own tasks aren't a clash).
+            await asyncio.create_task(other_call(), context=contextvars.Context())
+        assert refused is not None
+        message = json.loads(str(refused))["error"]["message"]
+        assert "another copy call through this server is landing" in message, message
+        assert "start" not in [c.get("method") for c in calls]

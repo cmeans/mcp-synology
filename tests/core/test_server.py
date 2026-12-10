@@ -2782,7 +2782,9 @@ class TestInstructionComments:
 # +342 by #813: move_camera (its description and five parameters).
 # +540: LOCAL MACHINE says how to quote a local path in a shell command (POSIX, PowerShell
 # with -LiteralPath, cmd).
-PAYLOAD_BUDGET_CHARS = 71_770
+# +396 by #861: delete_files, move_files and rename say a path a running copy, move or restore
+# is still writing is refused until it ends.
+PAYLOAD_BUDGET_CHARS = 72_166
 
 
 class TestPayloadBudget:

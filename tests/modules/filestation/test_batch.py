@@ -1022,9 +1022,10 @@ async def test_the_task_list_before_a_start_waits_at_most_whats_left(
 
     monkeypatch.setattr(mock_client, "request", spy)
     await tool.call(mock_client, TaskRecords())
-    if tool.kind == "restore":
+    if tool.kind in ("restore", "delete", "move"):
         # A restore's check before anything starts (and before the call's wait begins) isn't
-        # bounded, as the spec says; then one read per item.
+        # bounded, as the spec says, nor is a delete's or a move's check that no running task
+        # is landing in its paths (#861); then one read per item.
         assert waits[0] is None, waits
         waits = waits[1:]
     assert len(waits) == 3, waits
