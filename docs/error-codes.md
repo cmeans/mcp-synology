@@ -386,6 +386,14 @@ Common causes:
   through, and a failed task list leaves out DSM's tasks, though parallel calls through this
   server are still checked (logged as
   a warning). `overwrite=false` is the safe route: it never replaces.
+- `delete_files`, `move_files` (a source) or `rename` on a path that is, holds or is inside
+  where this user's running copy, move or restore is still landing (its destination folder joined
+  with a source's name; #861): acting on it now would act on what the task is writing. The refusal
+  names the task's handle, or says that another call through this server is landing there. Check
+  on the task with `file_task`, and run the call again once it has finished, or has stopped
+  (`file_task` with `action="stop"`, if the user wants it canceled). Another account's tasks
+  aren't listed, so they aren't checked, and a failed task list leaves out DSM's tasks (logged as
+  a warning).
 - `delete_files` on a whole shared folder (`/video`): a shared folder isn't deleted or
   emptied this way (#451; emptying one with the user's confirmation is #484). Delete a
   shared folder's items by path, or the shared folder itself in DSM's Control Panel.

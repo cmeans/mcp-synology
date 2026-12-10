@@ -1033,7 +1033,7 @@ async def tasks_for_landing_check(
         listed = await _list_running(client, read_timeout=read_timeout)
     except (SynologyError, httpx.TransportError) as e:
         logger.warning(
-            "BackgroundTask list failed, leaving DSM's tasks out of the same-landing check "
+            "BackgroundTask list failed, leaving DSM's tasks out of the running-task checks "
             "(this server's own calls are still checked): %s: %s",
             type(e).__name__,
             e,
@@ -1042,6 +1042,24 @@ async def tasks_for_landing_check(
     known = {task.handle.taskid for task in listed}
     local = [task for task in local if not task.task.get("withdrawn")]
     return listed, listed + [task for task in local if task.handle.taskid not in known]
+
+
+def landings_now(client: DsmClient) -> list[RunningTask]:
+    """The landings parallel calls on this client hold right now (not this call's own, nor a
+    withdrawn one). #861's check adds them to ``tasks_for_landing_check``'s after DSM's list
+    returns: its callers hold no destination lock, so a parallel call can record its landing and
+    start while that list is answered, which DSM's answer may predate (pre-QA r1 on #861).
+    #587's check doesn't: under the lock, the first of two calls to record would then be refused
+    too, by the second's record, and neither would land."""
+    current = _TRACKING.get()
+    own = set(current[1]) if current is not None else set()
+    # A withdrawn record has already left _LANDINGS (tracked_landings pops before it marks):
+    # the filter is the same rule as tasks_for_landing_check's, kept should that order change.
+    return [
+        t
+        for t in _LANDINGS.get(client, {}).values()
+        if t.handle.taskid not in own and not t.task.get("withdrawn")
+    ]
 
 
 def running_landing(
@@ -1064,6 +1082,35 @@ def running_landing(
             for path in task.paths:
                 if name_key(path) == key and (path != source or not same_operation):
                     return source, path, task
+    return None
+
+
+def _parts(path: str) -> list[str]:
+    """A path's parts as ``busy_landing`` compares them: case ignored, as ``name_key`` does."""
+    return [part.casefold() for part in path.split("/") if part]
+
+
+def busy_landing(tasks: list[RunningTask], path: str) -> tuple[str, RunningTask, str] | None:
+    """Where a running copy, move or restore of this user's is landing that ``path`` holds or is
+    inside (#861): a delete, a move or a rename of it would act on what the task is still
+    writing. Gives the landing (the destination and the source's name), the task, and how
+    ``path`` relates to it: ``is``, ``holds`` or ``is inside``. A delete task lands nowhere;
+    what lands beside ``path`` in the same folder isn't a clash. Parts compare ignoring case, as
+    ``running_landing``'s names do: a refusal costs less than a lost file."""
+    mine = _parts(path)
+    for task in tasks:
+        dest = task.dest
+        if task.handle.kind == "delete" or dest is None:
+            continue
+        for source in task.paths:
+            landing = f"{dest.rstrip('/')}/{source.rsplit('/', 1)[-1]}"
+            theirs = _parts(landing)
+            if theirs == mine:
+                return landing, task, "is"
+            if theirs[: len(mine)] == mine:
+                return landing, task, "holds"
+            if mine[: len(theirs)] == theirs:
+                return landing, task, "is inside"
     return None
 
 

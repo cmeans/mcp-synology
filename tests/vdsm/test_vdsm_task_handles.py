@@ -37,6 +37,7 @@ from mcp_synology.modules.filestation.operations import (
     copy_files,
     delete_files,
     move_files,
+    rename,
     restore_from_recycle_bin,
 )
 from mcp_synology.modules.filestation.tasks import (
@@ -671,6 +672,57 @@ async def test_overwrite_is_refused_while_a_task_lands_the_same_name(
         # Theirs replaces, so ours is refused without replacing: DSM's list says `overwrite` too.
         with pytest.raises(ToolError, match="is landing in"):
             await copy_files(client, paths=[other], dest_folder=dest, overwrite=False)
+
+
+async def test_what_a_running_copy_writes_is_refused_until_it_ends(
+    admin_client: Any, admin_session: Any, nas: Nas
+) -> None:
+    """#861 (0.13.0rc2 live test, 4m.5): a delete of a running copy's destination went ahead.
+    DSM's task list decides: while it shows the copy running, a delete of its destination, a
+    move of that folder and a rename of what's landing there are refused with nothing changed;
+    once a stop has taken effect, the delete goes ahead."""
+    client = _admin(admin_client)
+    src = nas.tree("/writable/cp861", dirs=COPY_DIRS)
+    dest = nas.folder("/writable/cp861_dst")
+    away = nas.folder("/writable/cp861_away")
+    records = TaskRecords()
+
+    async with _stopped_at_exit(client, records) as handles:
+        reply = await copy_files(
+            client, paths=[src], dest_folder=dest, timeout=WAIT, records=records
+        )
+        handle = _handle(reply)
+        handles.append(handle)
+        landing = f"{dest}/cp861"
+        for call, expected in [
+            (
+                lambda: delete_files(client, paths=[dest], recycle_bin_status={}),
+                f"Delete refused: {dest!r} holds {landing!r}, which is where a running copy",
+            ),
+            (
+                lambda: move_files(client, paths=[dest], dest_folder=away),
+                f"Move refused: {dest!r} holds {landing!r}, which is where a running copy",
+            ),
+            (
+                lambda: rename(client, path=landing, new_name="renamed"),
+                f"Rename refused: {landing!r} is where a running copy",
+            ),
+        ]:
+            with pytest.raises(ToolError) as refused:
+                await call()
+            body = json.loads(str(refused.value))["error"]
+            assert body["message"].startswith(expected), body
+            assert f"`{handle}`" in body["suggestion"], body
+        assert nas.exists(landing)
+        assert not nas.exists(f"{dest}/renamed")
+        assert not nas.exists(f"{away}/cp861_dst")
+
+        async with admin_session() as other:
+            await _stop(other, records, handle, f"Stopped copy of {src}; it may be partly done.")
+            await _gone(other, records, handle)
+        deleted = await delete_files(client, paths=[dest], recycle_bin_status={})
+        assert "deleted" in deleted.lower(), deleted
+        assert not nas.exists(dest)
 
 
 async def test_a_started_task_is_listed_straight_away(admin_client: Any, nas: Nas) -> None:

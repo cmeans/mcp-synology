@@ -1292,6 +1292,11 @@ async def test_a_list_read_that_fails_logs_its_type(
     """Pre-QA r4 on #687: an httpx timeout's text is empty, so the WARNING that the duplicate-
     task guard is down names the error's type."""
     tool = TOOLS[0]
+    # Every batch tool's checks read through tasks_for_landing_check (a delete's since #861).
+    prefix = (
+        "BackgroundTask list failed, leaving DSM's tasks out of the running-task checks (this "
+        "server's own calls are still checked)"
+    )
 
     class SlowList(FakeDsm):
         def _answer(self, request: httpx.Request) -> httpx.Response:
@@ -1303,10 +1308,7 @@ async def test_a_list_read_that_fails_logs_its_type(
     with caplog.at_level(logging.WARNING):
         await tool.call(mock_client, TaskRecords())
     lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any(
-        m == "BackgroundTask list failed, skipping the running-task check: ReadTimeout: "
-        for m in lines
-    ), lines
+    assert any(m == f"{prefix}: ReadTimeout: " for m in lines), lines
 
 
 async def test_a_summary_out_of_time_says_so_and_logs_it(
