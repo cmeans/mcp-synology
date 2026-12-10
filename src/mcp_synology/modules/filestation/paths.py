@@ -826,8 +826,8 @@ async def resolve_paths(
                 "Call list_shares to see the shared folders on this NAS.",
             )
         elif role is PathRole.DEST and in_bin(path):
-            # What lands in a bin drops out of normal listings and can go when the bin is
-            # emptied, while the reply said it was done (#870; a restore's since pre-QA on #515).
+            # What lands in a bin sits there, not where it was meant to go, and can go when the
+            # bin is emptied, while the reply said it was done (#870; a restore's since #515).
             operation, past, instead = _INTO_BIN[tool]
             _refuse(
                 f"{operation} refused: {named} {raw!r} is inside a recycle bin. Nothing was "
