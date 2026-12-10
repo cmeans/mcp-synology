@@ -297,6 +297,10 @@ async def test_original_downloads_match_their_filesize(photos: DsmClient, tmp_pa
             "Browse.Item", "get", {"id": list(ids.values()), "additional": []}, version=2
         )
         by_id = {int(i["id"]): i for i in listed["list"]}
+        # What Photos made of each upload, shown on failure (a grouped pair would show as
+        # one item of another type; the spec says grouping isn't checked).
+        types = {name: (by_id.get(i) or {}).get("type") for name, i in ids.items()}
+        assert ids[VIDEO] in by_id, types
         dest = tmp_path / "out"
         dest.mkdir()
         for name, item_id in ids.items():
@@ -306,7 +310,7 @@ async def test_original_downloads_match_their_filesize(photos: DsmClient, tmp_pa
             out = await download_photos(
                 photos, ids=[item_id], dest_folder=str(dest), allowed_roots=[tmp_path]
             )
-            assert "Downloaded 1 of 1" in out, (name, item.get("type"), out)
+            assert "Downloaded 1 of 1" in out, (name, types, out)
             saved = dest / item["filename"]
             assert saved.stat().st_size >= int(item["filesize"]), (name, item)
 
