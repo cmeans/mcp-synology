@@ -1112,10 +1112,12 @@ def busy_path(
     the destination and the source's name, or the source), the task, how ``path`` relates to it
     (``is``, ``holds`` or ``is inside``), and its role, ``landing`` or ``source``. Landings are
     checked first. A delete task lands nowhere; what lands beside ``path`` in the same folder isn't
-    a clash; a copy only reads its sources. ``moving``: the caller is a move, and a source already
-    moving under exactly its own spelling is a second run of it, which ``find_running`` hands
-    back (#245), not a clash. Parts compare ignoring case, as ``running_landing``'s names do: a
-    refusal costs less than a lost file."""
+    a clash; a copy only reads its sources. ``moving``: the caller is a move or a restore, and a
+    source DSM lists as already moving under exactly its own spelling is a second run of it, which
+    ``find_running`` hands back (#245), not a clash. One only a parallel call through this server
+    holds isn't handed back (``find_running`` reads DSM's list alone), so it's refused (pre-QA r1
+    on #658: it started a second move). Parts compare ignoring case, as ``running_landing``'s
+    names do: a refusal costs less than a lost file."""
     mine = _parts(path)
     for task in tasks:
         dest = task.dest
@@ -1131,7 +1133,9 @@ def busy_path(
             continue
         for source in task.paths:
             relation = _relation(mine, _parts(source))
-            if relation is None or (moving and source == path):
+            if relation is None:
+                continue
+            if moving and source == path and not task.task.get("local"):
                 continue
             return source, task, relation, "source"
     return None

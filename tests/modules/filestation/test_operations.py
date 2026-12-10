@@ -8710,3 +8710,105 @@ class TestBusyMoveSource:
             "since). Renaming it now would act on what the task is moving. Nothing was renamed."
         ), message
         assert "rename" not in [c.get("method") for c in calls]
+
+    @respx.mock
+    @pytest.mark.parametrize("dest", ["/d", "/e"])
+    async def test_a_parallel_move_of_the_same_source_is_refused(
+        self, mock_client: DsmClient, dest: str
+    ) -> None:
+        """Pre-QA r1: a move of a source only a parallel call through this server is moving
+        isn't handed back (find_running reads DSM's list alone), so it started a second move."""
+        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/x/y", "/z"), calls)
+        )
+        refused: ToolError | None = None
+
+        async def other_call() -> None:
+            nonlocal refused
+            try:
+                await move_files(mock_client, paths=["/a/b"], dest_folder=dest)
+            except ToolError as e:
+                refused = e
+
+        with tracked_landings(mock_client) as track:
+            track(pending_landing("move", "/a/b", "/d", overwrite=False, remove_src=True))
+            await asyncio.create_task(other_call(), context=contextvars.Context())
+        assert refused is not None
+        message = json.loads(str(refused))["error"]["message"]
+        assert message.startswith(
+            "Move refused: '/a/b' is what another move call through this server is moving"
+        ), message
+        assert "start" not in [c.get("method") for c in calls]
+
+    @respx.mock
+    async def test_a_parallel_move_dsm_lists_is_handed_back(self, mock_client: DsmClient) -> None:
+        """Pre-QA r1: a parallel call's task that DSM already lists is checked as DSM's, so a
+        second run of it is handed back (#245), not refused by that call's own record."""
+        from mcp_synology.modules.filestation.tasks import RunningTask, tracked_landings
+
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        result: str | None = None
+
+        async def other_call() -> None:
+            nonlocal result
+            result = await move_files(mock_client, paths=["/a/b"], dest_folder="/d")
+
+        params = {"dest_folder_path": "/d", "overwrite": True, "remove_src": True}
+        with tracked_landings(mock_client) as track:
+            track(RunningTask(Handle("move", "FileStation_RUN"), ["/a/b"], params, {"local": True}))
+            await asyncio.create_task(other_call(), context=contextvars.Context())
+        assert result is not None and "`move:FileStation_RUN`" in result, result
+        assert "start" not in [c.get("method") for c in calls]
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("running", "item", "relation"),
+        [("/s/#recycle/a/b", "a", "holds"), ("/s/#recycle/a", "a/b", "is inside")],
+    )
+    async def test_a_restore_over_a_running_restores_source(
+        self, mock_client: DsmClient, running: str, item: str, relation: str
+    ) -> None:
+        """Pre-QA r1: a restore takes its source away too, so it's checked like a move."""
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing(running, "/s"), calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await restore_from_recycle_bin(mock_client, share="s", paths=[item])
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert message.startswith(
+            f"Restore refused: '/s/#recycle/{item}' {relation} '{running}', which a running "
+            "restore (`restore:FileStation_RUN`) is still restoring. Restoring it now would act "
+            "on what the task is restoring."
+        ), message
+        assert "start" not in [c.get("method") for c in calls]
+
+    @respx.mock
+    async def test_a_match_only_by_case_names_the_tasks_spelling(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Pre-QA r1: on a case-sensitive share '/a/B' and '/a/b' are two items, so the refusal
+        names the task's own spelling rather than saying the path is it."""
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await delete_files(mock_client, paths=["/a/B"])
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert message.startswith(
+            "Delete refused: '/a/B' matches (case ignored) '/a/b', which a running move "
+            "(`move:FileStation_RUN`) is still moving."
+        ), message
+        with pytest.raises(ToolError) as exc_info:
+            await delete_files(mock_client, paths=["/D/b"])
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert message.startswith(
+            "Delete refused: '/D/b' matches (case ignored) '/d/b', which is where a running move"
+        ), message

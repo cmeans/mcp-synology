@@ -4299,6 +4299,14 @@ class TestBusyPath:
         assert busy_path([task], "/a/b/c", moving=True) == ("/a/b", task, "is inside", "source")
         assert busy_path([task], "/A/b", moving=True) == ("/a/b", task, "is", "source")
 
+    def test_only_dsms_listing_of_a_second_run_is_exempt(self) -> None:
+        """Pre-QA r1: find_running hands back only what DSM lists, so a parallel call's own record
+        of the same move is a clash."""
+        local = RunningTask(
+            Handle("move", "pending-1"), ["/a/b"], {"dest_folder_path": "/d"}, {"local": True}
+        )
+        assert busy_path([local], "/a/b", moving=True) == ("/a/b", local, "is", "source")
+
     def test_a_landing_is_found_before_a_source(self) -> None:
         """A path that is one task's landing and another's source gets the landing's refusal."""
         moving = self._task("move", ["/d/b"], "/e")

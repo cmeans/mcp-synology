@@ -707,6 +707,7 @@ _ACTING = {
     "Delete": ("Deleting", "deleted"),
     "Move": ("Moving", "moved"),
     "Rename": ("Renaming", "renamed"),
+    "Restore": ("Restoring", "restored"),
 }
 
 
@@ -734,11 +735,21 @@ def _refuse_busy_path(
     can't be read, its tasks aren't checked (a WARNING is logged): a guard never refuses a call
     for that (#587). Earlier paths of a batch may be done: then the batch's failure formatter
     says what was (#482), as for #587's refusal."""
-    tasks = [*tasks, *landings_now(client)]
+    # A parallel call's task DSM already lists is checked as DSM's: a second run of a move is
+    # then handed back, not refused by the call's own record (pre-QA r1 on #658).
+    seen = {task.handle.taskid for task in tasks}
+    tasks = [*tasks, *(t for t in landings_now(client) if t.handle.taskid not in seen)]
     for path in paths:
-        found = busy_path(tasks, path, moving=operation == "Move")
+        found = busy_path(tasks, path, moving=operation in ("Move", "Restore"))
         if found is not None:
             _refuse_one_busy(path, *found, operation, param, anything_done=anything_done)
+
+
+def _relation_text(relation: str) -> str:
+    """How a refusal says the path relates to the task's: a path that is the task's only when case
+    is ignored names the task's own spelling, since on a case-sensitive share they're two items
+    (pre-QA r1 on #658)."""
+    return "matches (case ignored)" if relation == "is" else relation
 
 
 def _refuse_one_busy(
@@ -757,7 +768,11 @@ def _refuse_one_busy(
     local = task.task.get("local")
     if role == "landing":
         # "'/d/b' is '/d/b'" repeats itself: the path is the landing (pre-QA r1 on #861).
-        where = "is" if relation == "is" else f"{relation} {escaped_repr(busy)}, which is"
+        where = (
+            "is"
+            if relation == "is" and path == busy
+            else f"{_relation_text(relation)} {escaped_repr(busy)}, which is"
+        )
         doing = "writing"
         if local:
             # Another call through this server, started or about to start (as for #597).
@@ -765,7 +780,11 @@ def _refuse_one_busy(
         else:
             what = f"{where} where a running {kind} (`{task.handle}`) is still landing"
     else:
-        where = "is what" if relation == "is" else f"{relation} {escaped_repr(busy)}, which"
+        where = (
+            "is what"
+            if relation == "is" and path == busy
+            else f"{_relation_text(relation)} {escaped_repr(busy)}, which"
+        )
         doing = _TAKING[kind]
         if local:
             what = f"{where} another {kind} call through this server is {doing}"
@@ -1481,14 +1500,14 @@ class CopyMoveAdapter:
             remove_src=self.remove_src,
             anything_done=bool(self.done or self.skipped),
         )
-        if self.operation == "Move":
-            # A move's source isn't what a running copy, move or restore is still writing, nor
-            # a running move's or restore's source (#861, #658). A copy only reads its
-            # sources, and a restore's are in a bin.
+        if self.operation in ("Move", "Restore"):
+            # A move's or restore's source isn't what a running copy, move or restore is still
+            # writing, nor a running move's or restore's source (#861, #658; a restore since
+            # pre-QA r1 on #658: it takes its source away too). A copy only reads its sources.
             _refuse_busy_path(
                 self.client,
                 tasks,
-                "Move",
+                self.operation,
                 self.group[at:],
                 "paths",
                 anything_done=bool(self.done or self.skipped),

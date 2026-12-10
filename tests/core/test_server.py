@@ -2784,7 +2784,8 @@ class TestInstructionComments:
 # with -LiteralPath, cmd).
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
-PAYLOAD_BUDGET_CHARS = 72_206
+# +155 by #658: they say what a running move or restore is still taking away is refused too.
+PAYLOAD_BUDGET_CHARS = 72_361
 
 
 class TestPayloadBudget:
