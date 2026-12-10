@@ -446,10 +446,10 @@ Common causes:
 - A `dest_folder` of `copy_files`, `move_files`, `upload_file` or `restore_from_recycle_bin`
   inside a recycle bin, or a bin itself (`/video/#recycle`, `/homes/<user>/#recycle`), and a
   `create_folder` path inside one (#870): what lands there drops out of normal listings and
-  goes with the bin's next empty. Give a folder outside the bin.
+  can go when the bin is emptied. Give a folder outside the bin.
 - A restore that would put an item back inside a recycle bin while saying "Restored"
-  (#515): a `dest_folder` inside a bin, or, with none, an item whose original folder is
-  itself in a bin (`#recycle/#recycle/x`). Give a `dest_folder` outside the bin.
+  (#515): with no `dest_folder`, an item whose original folder is itself in a bin
+  (`#recycle/#recycle/x`). Give a `dest_folder` outside the bin.
 - `upload_file` or `download_file` was called without `dest_folder`, and no
   default is configured (`default_upload_dir` or `default_download_dir` in the
   `filestation` module settings). The error's `param` is `dest_folder`.

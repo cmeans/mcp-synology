@@ -909,7 +909,37 @@ class TestResolvePaths:
             f"{past}."
         )
         assert error["param"] == "dest_folder"
+        instead = (
+            ", or leave it out to restore each item where it was deleted from"
+            if tool == "restore_from_recycle_bin"
+            else ""
+        )
+        assert error["suggestion"] == (
+            f"Give a dest_folder outside the bin{instead}. A recycle bin is the #recycle folder "
+            "at the top of a shared folder or of a user's home folder (/homes/<user>/#recycle)."
+        )
         assert [m for m, _ in client.calls] == ["list_share"]
+
+    async def test_a_default_upload_dir_in_a_bin_keeps_the_callers_advice(self) -> None:
+        """Pre-QA r1: the model can't change the config, so the upload handler's advice (pass
+        dest_folder) stays, with what a bin is."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                _FakeClient(),  # type: ignore[arg-type]
+                set(),
+                "upload_file",
+                "dest_folder",
+                ["/video/#recycle"],
+                error_param="default_upload_dir",
+                suggestion="Fix default_upload_dir, or pass dest_folder.",
+            )
+        error = _error(exc)
+        assert error["message"] == (
+            "Upload refused: default_upload_dir '/video/#recycle' is inside a recycle bin. "
+            "Nothing was uploaded."
+        )
+        assert error["param"] == "default_upload_dir"
+        assert error["suggestion"].startswith("Fix default_upload_dir, or pass dest_folder. A ")
 
     @pytest.mark.parametrize(
         "path", ["/video/#recycle/sub", "/homes/bob/#recycle/sub", "/video/#recycle/a/b"]

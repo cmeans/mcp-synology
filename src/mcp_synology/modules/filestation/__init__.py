@@ -1224,7 +1224,8 @@ def register(ctx: "RegisterContext") -> None:
                 if dest_folder
                 else None
             )
-            refuse_restore_into_a_bin(paths, items, bin_share.strip("/"), dest, dest_folder or None)
+            if dest is None:
+                refuse_restore_into_a_bin(paths, items, bin_share.strip("/"))
             # The landing checks run first thing in the operation, each item to dest or back to
             # the folder it was deleted from (#684).
             return _reply(

@@ -171,12 +171,16 @@ _OP_WORDS = {
     "restore_from_recycle_bin": "Restore",
 }
 # A destination inside a recycle bin, per tool (#870): what the refusal calls the operation,
-# and what wasn't done.
+# what wasn't done, and what to do instead beyond giving another folder.
 _INTO_BIN = {
-    "copy_files": ("Copy files", "copied"),
-    "move_files": ("Move files", "moved"),
-    "upload_file": ("Upload", "uploaded"),
-    "restore_from_recycle_bin": ("Restore", "restored"),
+    "copy_files": ("Copy files", "copied", ""),
+    "move_files": ("Move files", "moved", ""),
+    "upload_file": ("Upload", "uploaded", ""),
+    "restore_from_recycle_bin": (
+        "Restore",
+        "restored",
+        ", or leave it out to restore each item where it was deleted from",
+    ),
 }
 _BIN_IS = (
     "A recycle bin is the #recycle folder at the top of a shared folder or of a user's home "
@@ -822,15 +826,18 @@ async def resolve_paths(
                 "Call list_shares to see the shared folders on this NAS.",
             )
         elif role is PathRole.DEST and in_bin(path):
-            # What lands in a bin drops out of listings and goes with the bin's next empty,
-            # while the reply said it was done (#870; a restore's since pre-QA on #515).
-            operation, past = _INTO_BIN[tool]
+            # What lands in a bin drops out of normal listings and can go when the bin is
+            # emptied, while the reply said it was done (#870; a restore's since pre-QA on #515).
+            operation, past, instead = _INTO_BIN[tool]
             _refuse(
                 f"{operation} refused: {named} {raw!r} is inside a recycle bin. Nothing was "
                 f"{past}.",
                 named,
                 raw,
-                f"Give a {named} outside it. {_BIN_IS}",
+                # A caller's own advice wins (an upload's default_upload_dir: pre-QA r1).
+                f"{suggestion} {_BIN_IS}"
+                if suggestion
+                else f"Give a {named} outside the bin{instead}. {_BIN_IS}",
             )
         elif role is PathRole.NEW_FOLDER:
             parent, _, name = path.rpartition("/")
@@ -882,24 +889,12 @@ def refuse_restore_into_a_bin(
     given: Sequence[str],
     items: Sequence[str],
     share_name: str,
-    dest: str | None = None,
-    dest_raw: str | None = None,
 ) -> None:
-    """Refuse a restore that would put an item back inside a recycle bin while the reply
-    said "Restored" (pre-QA on #515): a ``dest_folder`` inside a bin, or, with none, an
-    item whose original folder is itself inside one (an item of a folder named
-    ``#recycle`` deleted from a share's top: ``#recycle/#recycle/x``)."""
-    if dest is not None:
-        if in_bin(dest):
-            _refuse(
-                f"Restore refused: dest_folder {dest_raw!r} is inside a recycle bin. Nothing "
-                "was restored.",
-                "dest_folder",
-                dest_raw or dest,
-                "Give a dest_folder outside the bin, or leave it out to restore each item "
-                "where it was deleted from.",
-            )
-        return
+    """Refuse a restore with no ``dest_folder`` that would put an item back inside a recycle bin
+    while the reply said "Restored" (pre-QA on #515): an item whose original folder is itself
+    inside one (an item of a folder named ``#recycle`` deleted from a share's top:
+    ``#recycle/#recycle/x``). A ``dest_folder`` inside a bin is refused by `resolve_paths` (#870).
+    """
     for raw, item in zip(given, items, strict=True):
         origin = bin_item_origin(share_name, item)
         if in_bin(origin):
