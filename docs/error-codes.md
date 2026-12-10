@@ -456,6 +456,9 @@ Common causes:
 - The request was too large for DSM to accept (HTTP 414 "Request-URI Too Large").
   Long magnet links and multi-URI lists are sent in the request body to avoid
   this; if it still happens, split the request.
+- A Download Station task ID that is empty or holds a comma or whitespace (#872). DSM reads
+  a comma as separating IDs, so `dbid_1,dbid_2` would act on two tasks. Give each ID as its
+  own list item, exactly as `list_downloads` shows it.
 - A Download Station `schedule_plan` is not exactly 168 characters of `0`, `1`
   and `2`. DSM stores whatever it is given, so mcp-synology validates it first.
 - DSM error 120: a JSON-format DSM API (e.g. `SYNO.DownloadStation2.*`) rejected
