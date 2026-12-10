@@ -94,6 +94,29 @@ PRIVILEGES = {
     0xFF: "all",
 }
 
+# What the NAS account's level allows, only as far as the captures verified it (admin and an
+# All-Object Spectator; spec, "Privileges"): which snapshots and log entries each account
+# sees, and what a profile without a right gets, aren't captured (open items 4, 11). Without
+# it a model guesses from the name: a live-test tester read "viewer" as "no camera
+# control" (#859). Whether this connection has move_camera is the PERMISSIONS section's.
+PRIVILEGE_ALLOWS = {
+    1: (
+        "seeing every camera and recording, and the snapshot and log lists; saving pictures "
+        "and video; moving pan/tilt cameras"
+    ),
+    4: (
+        "seeing the cameras and recordings its profile shows (an All-Object Spectator's "
+        "shows every one), and the snapshot and log lists; saving pictures, and video where "
+        "the profile allows downloads; moving a pan/tilt camera where the profile gives it "
+        "lens control. For a profile without one of these rights, what it gets isn't "
+        "known: a refusal, or a list that leaves things out"
+    ),
+}
+PRIVILEGE_NOT_CAPTURED = (
+    "not checked on a NAS for this level, so not known: a list may leave out what this "
+    "account can't see, or a tool may refuse"
+)
+
 # Camera List `status` (verified 1; the rest from the guide).
 CAMERA_STATUS = {
     1: "normal",

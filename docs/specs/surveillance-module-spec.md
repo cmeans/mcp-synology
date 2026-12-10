@@ -216,6 +216,7 @@ Surveillance Station 9.3.0-12143
 ============================================
   Cameras:                   2 added, up to 40 on this NAS
   Your privilege:            admin
+  On the NAS, it allows:     seeing every camera and recording, and the snapshot and log lists; saving pictures and video; moving pan/tilt cameras
   Model:                     DS1618+
   Serial:                    FAKE000000003
   Is license enough or not:  1
@@ -233,7 +234,7 @@ Surveillance Station 9.3.0-12143
 
 The tool's output from the fixture, cut. `Info GetInfo`'s other fields follow under the guide's descriptions, then the undocumented ones (`timezone`, `hostname`, client minimum versions, …) under DSM's names. `License Load`'s fields are one flat list under the guide's descriptions, in the order DSM sends them after the first three (maintainer, 2026-12-03, #811): nothing documents how the counters relate (`key_total`, `localKeyTotal`, `license_num`), so no line adds them up. Each installed license has a row of its fields, none documented, its key never shown.
 
-`Your privilege` uses the guide's names for `userPriv` (0 no access, 1 admin, 2 manager, 4 viewer, 0xFF all). A Spectator's reply says `Your privilege: viewer`; an account with `userPriv` 0 gets the no-profile advice after the fields, before any `Not shown:` notes. `License Load` answering 105 or 103 leaves the license line out with a note, as Storage's optional sections do.
+`Your privilege` uses the guide's names for `userPriv` (0 no access, 1 admin, 2 manager, 4 viewer, 0xFF all). A Spectator's reply says `Your privilege: viewer`. The `On the NAS, it allows` line after it says what the account's level allows, only as far as the captures verified it (#859: "viewer" alone was read by a live-test tester as "no camera control", wrong for the captured Spectator, who moved the camera): admin `seeing every camera and recording, and the snapshot and log lists; saving pictures and video; moving pan/tilt cameras`; viewer `seeing the cameras and recordings its profile shows (an All-Object Spectator's shows every one), and the snapshot and log lists; saving pictures, and video where the profile allows downloads; moving a pan/tilt camera where the profile gives it lens control. For a profile without one of these rights, what it gets isn't known: a refusal, or a list that leaves things out`; any other level (manager, all: not captured; a value that isn't a whole number, `True` and `False` included) `not checked on a NAS for this level, so not known: a list may leave out what this account can't see, or a tool may refuse`. It doesn't say "every" snapshot or log entry, since which ones each account sees isn't captured (open item 4), nor what a profile without a right gets (open item 11). It describes the NAS account, not this connection: whether `move_camera` is enabled is the server instructions' PERMISSIONS section. A reply with no `userPriv` (`Your privilege: —`) gets no such line, and neither does `userPriv` 0 (a whole number; `False` or `0.0` isn't no profile); the no-profile advice follows the fields instead, before any `Not shown:` notes. `License Load` answering 105 or 103 leaves the license line out with a note, as Storage's optional sections do.
 
 ---
 

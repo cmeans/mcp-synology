@@ -36,10 +36,65 @@ class TestSurveillanceInfo:
         text, _ = await run(get_surveillance_info, persona="spectator")
         assert "Your privilege: viewer " in flat(text)
 
+    async def test_each_level_says_what_it_allows(self) -> None:
+        """#859: "viewer" alone was read as "no camera control", wrong for a Spectator."""
+        admin, _ = await run(get_surveillance_info)
+        a = flat(admin)
+        assert "On the NAS, it allows: seeing every camera and recording, and the snapshot" in a
+        assert "moving pan/tilt cameras" in a
+        viewer, _ = await run(get_surveillance_info, persona="spectator")
+        f = flat(viewer)
+        assert "On the NAS, it allows: seeing the cameras and recordings its profile shows" in f
+        assert "saving pictures, and video where the profile allows downloads" in f
+        assert "moving a pan/tilt camera where the profile gives it lens control" in f
+        # Nothing claimed beyond the captures (pre-QA r1): snapshots and logs aren't "every",
+        # and what a profile without a right gets isn't known.
+        for claimed in (a, f):
+            assert "every snapshot" not in claimed and "every log" not in claimed
+        assert "a refusal, or a list that leaves things out" in f
+        # Right after the privilege line, so the two read together.
+        lines = [line.strip() for line in viewer.splitlines()]
+        at = next(i for i, line in enumerate(lines) if line.startswith("Your privilege:"))
+        assert lines[at + 1].startswith("On the NAS, it allows:")
+
     async def test_no_profile_gets_the_advice(self) -> None:
         text, _ = await run(get_surveillance_info, persona="noprofile")
         assert "Your privilege: no access" in flat(text)
+        assert "it allows:" not in text
         assert text.rstrip().endswith("Privilege profile.")
+
+    @pytest.mark.parametrize("level", [2, 0xFF, 8, "4", True, False, 0.0, [1]])
+    async def test_a_level_not_captured_claims_nothing(self, level: object) -> None:
+        """Manager (2) and all (0xFF) aren't captured: the reply doesn't guess. True isn't
+        admin's 1, and an unhashable value doesn't crash the lookup."""
+
+        def with_level(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            reply["data"]["userPriv"] = level
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=with_level)
+        assert "it allows: not checked on a NAS for this level, so not known" in flat(text)
+        assert "pan/tilt" not in text
+        # Only a whole-number 0 is no profile (pre-QA r2: False and 0.0 got both lines).
+        assert "Privilege profile." not in text
+
+    @pytest.mark.parametrize("level", [None, ""])
+    async def test_no_level_sent_gets_no_line(self, level: object) -> None:
+        """A reply without userPriv, or an empty one, shows "—": no line about a level it
+        doesn't show (pre-QA r3: "" got one)."""
+
+        def without_level(replay: Replay) -> None:
+            reply = captured("admin", f"{SS}.Info.GetInfo.v8")
+            if level is None:
+                del reply["data"]["userPriv"]
+            else:
+                reply["data"]["userPriv"] = level
+            replay.answer({"api": f"{SS}.Info", "method": "GetInfo"}, reply)
+
+        text, _ = await run(get_surveillance_info, setup=without_level)
+        assert "Your privilege: —" in flat(text)
+        assert "it allows:" not in text
 
     async def test_license_keys_are_never_shown(self) -> None:
         def with_key(replay: Replay) -> None:

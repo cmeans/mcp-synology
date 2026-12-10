@@ -10,6 +10,8 @@ from mcp_synology.modules.surveillance.helpers import (
     HOME_TYPES,
     HOME_WHOLE_WEEK,
     NO_PROFILE,
+    PRIVILEGE_ALLOWS,
+    PRIVILEGE_NOT_CAPTURED,
     PRIVILEGES,
     RECORD_TYPES,
     Notes,
@@ -51,6 +53,22 @@ def privilege_text(level: object) -> str:
     return named(PRIVILEGES, level, "level")
 
 
+def no_profile(level: object) -> bool:
+    """``userPriv`` 0, read as ``user_priv`` reads it: a whole number, never True or False."""
+    return isinstance(level, int) and not isinstance(level, bool) and level == 0
+
+
+def allows_text(level: object) -> str | None:
+    """What the level allows. None when the NAS sent no level, and for no profile, whose
+    advice follows the fields."""
+    # No line about a level the reply shows as "—" (None or "": `named`).
+    if privilege_text(level) == "—" or no_profile(level):
+        return None
+    if not isinstance(level, int) or isinstance(level, bool):
+        return PRIVILEGE_NOT_CAPTURED
+    return PRIVILEGE_ALLOWS.get(level, PRIVILEGE_NOT_CAPTURED)
+
+
 def _license_rows(licenses: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """Each installed license: the guide documents none of its fields, so each is marked;
     its key is never shown (spec, "What's shown")."""
@@ -80,6 +98,9 @@ async def get_surveillance_info(client: DsmClient) -> str:
         ),
     ]
     pairs.append(("Your privilege", privilege_text(info.get("userPriv"))))
+    allows = allows_text(info.get("userPriv"))
+    if allows:
+        pairs.append(("On the NAS, it allows", allows))
     pairs.append(("Model", value_text(info.get("DSModelName"))))
     pairs.append(("Serial", value_text(info.get("serial"))))
     # DSM spells it `liscenseNumber`; the guide `licenseNumber`. Both would be one line twice.
@@ -92,7 +113,7 @@ async def get_surveillance_info(client: DsmClient) -> str:
     text = format_key_value(
         pairs, title=f"Surveillance Station {version_text(info.get('version'))}"
     )
-    if info.get("userPriv") == 0:
+    if no_profile(info.get("userPriv")):
         text += "\n\n" + NO_PROFILE
     return text + notes_block(notes)
 
