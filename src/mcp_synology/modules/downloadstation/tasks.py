@@ -37,6 +37,7 @@ from mcp_synology.modules.downloadstation.helpers import (
     format_transfer_progress,
     named_status,
     normalize_destination,
+    refuse_bad_task_ids,
     task_error_detail,
     task_size_unknown,
 )
@@ -436,6 +437,7 @@ async def get_download_info(
     Requests all ``additional`` groups in one round-trip and renders them as
     distinct sections.
     """
+    refuse_bad_task_ids([task_id], operation="Get download info", param="task_id", writes=False)
     try:
         data = await client.request(
             "SYNO.DownloadStation.Task",
@@ -904,14 +906,7 @@ async def delete_download(
     counts only the tasks DSM actually removed and the result says to retry
     those with ``force_complete=False``.
     """
-    if not task_ids:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            "Delete download failed: task_ids list is empty.",
-            retryable=False,
-            param="task_ids",
-            value=task_ids,
-        )
+    refuse_bad_task_ids(task_ids, operation="Delete download")
 
     ids_joined = ",".join(task_ids)
 
@@ -1114,14 +1109,7 @@ async def _task_state_change(
     operation_label: str,
 ) -> str:
     """Shared shape for pause / resume / future state-toggle handlers."""
-    if not task_ids:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{operation_label} failed: task_ids list is empty.",
-            retryable=False,
-            param="task_ids",
-            value=task_ids,
-        )
+    refuse_bad_task_ids(task_ids, operation=operation_label)
 
     ids_joined = ",".join(task_ids)
 
@@ -1198,14 +1186,7 @@ async def edit_download(
     The guide documents only ``destination`` for ``Task.edit`` (v2+); other
     fields are follow-up work once verified against a live NAS.
     """
-    if not task_ids:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            "Edit download failed: task_ids list is empty.",
-            retryable=False,
-            param="task_ids",
-            value=task_ids,
-        )
+    refuse_bad_task_ids(task_ids, operation="Edit download")
     if destination is None:
         error_response(
             ErrorCode.INVALID_PARAMETER,

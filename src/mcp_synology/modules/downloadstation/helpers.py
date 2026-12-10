@@ -109,6 +109,55 @@ DESTINATION_PARAMS: dict[str, str] = {
 
 _DESTINATION_ADVICE = "Write the path out in full from the shared folder, e.g. 'video/Torrents'."
 
+# Every Download Station tool that takes task IDs, and the parameter that holds them: each
+# checks them with `refuse_bad_task_ids` before any request (#872).
+TASK_ID_PARAMS: dict[str, str] = {
+    "get_download_info": "task_id",
+    "delete_download": "task_ids",
+    "pause_download": "task_ids",
+    "resume_download": "task_ids",
+    "edit_download": "task_ids",
+}
+
+
+def refuse_bad_task_ids(
+    task_ids: list[str], *, operation: str, param: str = "task_ids", writes: bool = True
+) -> None:
+    """Refuse an empty list, or a task ID that is empty or holds a comma or whitespace (#872).
+
+    DSM reads ``id`` as a comma-separated list, so one ID holding a comma (``dbid_1,dbid_2``)
+    acted on two tasks, one the caller never named, and the reply counted "2 of 1". A task ID
+    (``dbid_…``) never holds a comma or whitespace.
+    """
+    if not task_ids:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: {param} list is empty.",
+            retryable=False,
+            param=param,
+            value=task_ids,
+        )
+    for task_id in task_ids:
+        if not task_id or any(c == "," or c.isspace() for c in task_id):
+            problem = (
+                "is empty"
+                if not task_id
+                else "holds a comma or whitespace, which no task ID does. DSM reads a comma "
+                "as separating IDs, so it could reach a task that wasn't named"
+            )
+            nothing = " Nothing was changed." if writes else ""
+            error_response(
+                ErrorCode.INVALID_PARAMETER,
+                f"{operation} refused: task ID {task_id!r} {problem}.{nothing}",
+                retryable=False,
+                param=param,
+                value=task_id,
+                suggestion=(
+                    "Give each task ID as its own list item, exactly as list_downloads "
+                    "shows it (dbid_…)."
+                ),
+            )
+
 
 def normalize_destination(destination: str, *, operation: str, param: str = "destination") -> str:
     """Make a destination share-relative, as Download Station requires.

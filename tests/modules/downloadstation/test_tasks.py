@@ -2072,6 +2072,9 @@ class TestPauseResume:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         monkeypatch.setattr(tasks_module, "_PAUSE_HOLD_INTERVAL", 0)
+        # Such an ID is refused before any request since #872; the log lines' escaping stays
+        # as a second guard, tested with that check off.
+        monkeypatch.setattr(tasks_module, "refuse_bad_task_ids", lambda *_, **__: None)
         forged = "A\nERROR forged"
         get_route(TASK, "pause", version=1).respond(json=ok([{"error": 0, "id": forged}]))
         statuses = iter(["waiting", "downloading"])
@@ -2193,6 +2196,9 @@ class TestPauseResume:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         monkeypatch.setattr(tasks_module, "_PAUSE_HOLD_INTERVAL", 0)
+        # Such an ID is refused before any request since #872; the log lines' escaping stays
+        # as a second guard, tested with that check off.
+        monkeypatch.setattr(tasks_module, "refuse_bad_task_ids", lambda *_, **__: None)
         forged = "A\nERROR forged"
         get_route(TASK, "pause", version=1).mock(
             side_effect=[
