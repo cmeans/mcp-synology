@@ -187,3 +187,13 @@ def test_a_read_only_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
     assert NOTE in result.stderr  # type: ignore[attr-defined]
     assert "Permission denied" in result.stderr  # type: ignore[attr-defined]
+
+
+def test_the_note_names_the_state_file_when_a_replace_fails() -> None:
+    """A failed os.replace names the temp file in ``filename`` and the state file in
+    ``filename2``: the note names the state file (QA r1 on #884)."""
+    e = OSError(21, "Is a directory", "/s/global.yaml.tmp", None, "/s/global.yaml")
+    assert v.state_write_problem(e) == "/s/global.yaml: Is a directory"
+    assert v.state_write_problem(OSError(13, "Permission denied", "/s/.local")) == (
+        "/s/.local: Permission denied"
+    )
