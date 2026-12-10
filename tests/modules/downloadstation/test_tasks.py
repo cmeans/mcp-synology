@@ -2072,9 +2072,7 @@ class TestPauseResume:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         monkeypatch.setattr(tasks_module, "_PAUSE_HOLD_INTERVAL", 0)
-        # Such an ID is refused before any request since #872; the log lines' escaping stays
-        # as a second guard, tested with that check off.
-        monkeypatch.setattr(tasks_module, "refuse_bad_task_ids", lambda *_, **__: None)
+        # DSM echoing a hostile ID for a valid request (the caller's own is refused, #872).
         forged = "A\nERROR forged"
         get_route(TASK, "pause", version=1).respond(json=ok([{"error": 0, "id": forged}]))
         statuses = iter(["waiting", "downloading"])
@@ -2085,7 +2083,7 @@ class TestPauseResume:
 
         get_route(TASK, "getinfo", version=1).mock(side_effect=answer)
         with caplog.at_level("INFO", logger=tasks_module.__name__):
-            await pause_download(mock_client, task_ids=[forged])
+            await pause_download(mock_client, task_ids=["dbid_1"])
         assert any("Pause undone" in m for m in caplog.messages)
         assert not [m for m in caplog.messages if "\n" in m or "forged" in m]
 
@@ -2196,9 +2194,7 @@ class TestPauseResume:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         monkeypatch.setattr(tasks_module, "_PAUSE_HOLD_INTERVAL", 0)
-        # Such an ID is refused before any request since #872; the log lines' escaping stays
-        # as a second guard, tested with that check off.
-        monkeypatch.setattr(tasks_module, "refuse_bad_task_ids", lambda *_, **__: None)
+        # DSM echoing a hostile ID for a valid request (the caller's own is refused, #872).
         forged = "A\nERROR forged"
         get_route(TASK, "pause", version=1).mock(
             side_effect=[
@@ -2214,7 +2210,7 @@ class TestPauseResume:
 
         get_route(TASK, "getinfo", version=1).mock(side_effect=answer)
         with caplog.at_level("WARNING", logger=tasks_module.__name__):
-            await pause_download(mock_client, task_ids=[forged])
+            await pause_download(mock_client, task_ids=["dbid_1"])
         assert (
             "Couldn't pause ['<not an ID, 15 chars>'] a second time: ReadTimeout" in caplog.messages
         )

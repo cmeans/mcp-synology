@@ -138,25 +138,31 @@ def refuse_bad_task_ids(
             value=task_ids,
         )
     for task_id in task_ids:
-        if not task_id or any(c == "," or c.isspace() for c in task_id):
+        if not task_id:
+            problem = "is empty"
+        elif "," in task_id:
             problem = (
-                "is empty"
-                if not task_id
-                else "holds a comma or whitespace, which no task ID does. DSM reads a comma "
-                "as separating IDs, so it could reach a task that wasn't named"
+                "holds a comma, which no task ID does. DSM reads a comma as separating IDs, "
+                "so it could reach a task that wasn't named"
             )
-            nothing = " Nothing was changed." if writes else ""
-            error_response(
-                ErrorCode.INVALID_PARAMETER,
-                f"{operation} refused: task ID {task_id!r} {problem}.{nothing}",
-                retryable=False,
-                param=param,
-                value=task_id,
-                suggestion=(
-                    "Give each task ID as its own list item, exactly as list_downloads "
-                    "shows it (dbid_…)."
-                ),
-            )
+        elif any(c.isspace() for c in task_id):
+            # DSM trims ASCII whitespace (vdsm DSM 7.2.2: 'dbid_1 ' reached dbid_1) and answers
+            # 101 to other spaces: refused so an ID is taken exactly (pre-QA r1 on #872).
+            problem = "holds whitespace, which no task ID does"
+        else:
+            continue
+        nothing = " Nothing was changed." if writes else ""
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} refused: task ID {task_id!r} {problem}.{nothing}",
+            retryable=False,
+            param=param,
+            value=task_id,
+            suggestion=(
+                "Give each task ID as its own list item, exactly as list_downloads shows it "
+                "(dbid_…)."
+            ),
+        )
 
 
 def normalize_destination(destination: str, *, operation: str, param: str = "destination") -> str:

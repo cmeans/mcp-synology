@@ -24,6 +24,7 @@ from mcp_synology.modules.downloadstation.tasks import (
     resume_download,
 )
 from tests.modules.downloadstation.test_paths import _tools
+from tests.path_words import words
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -54,7 +55,7 @@ def test_every_task_id_argument_is_registered() -> None:
         f"{name}.{param}"
         for name, fn in tools.items()
         for param in inspect.signature(fn).parameters
-        if param in ("task_id", "task_ids") and TASK_ID_PARAMS.get(name) != param
+        if words(param) & {"id", "ids"} and TASK_ID_PARAMS.get(name) != param
     ]
     assert not unregistered, f"task-ID arguments not in TASK_ID_PARAMS: {unregistered}"
     for name, param in TASK_ID_PARAMS.items():
@@ -70,13 +71,15 @@ def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("ids", "bad", "problem"),
     [
-        (["dbid_1,dbid_2"], "dbid_1,dbid_2", "holds a comma or whitespace"),
-        (["dbid_1", "dbid_2,dbid_3"], "dbid_2,dbid_3", "holds a comma or whitespace"),
-        (["dbid_1 "], "dbid_1 ", "holds a comma or whitespace"),
-        (["dbid_\t1"], "dbid_\t1", "holds a comma or whitespace"),
+        (["dbid_1,dbid_2"], "dbid_1,dbid_2", "holds a comma, which no task ID does. DSM"),
+        (["dbid_1", "dbid_2,dbid_3"], "dbid_2,dbid_3", "holds a comma, which no task ID"),
+        (["dbid_1 "], "dbid_1 ", "holds whitespace, which no task ID does."),
+        (["dbid_\t1"], "dbid_\t1", "holds whitespace, which no task ID does."),
+        (["dbid_1\xa0"], "dbid_1\xa0", "holds whitespace, which no task ID does."),
+        (["dbid_1 ,x"], "dbid_1 ,x", "holds a comma"),
         ([""], "", "is empty"),
     ],
-    ids=["comma", "comma-in-second", "trailing-space", "tab", "empty"],
+    ids=["comma", "comma-in-second", "trailing-space", "tab", "nbsp", "comma-and-space", "empty"],
 )
 @respx.mock  # no routes: a request would fail the test
 async def test_a_bad_task_id_is_refused_before_any_request(
