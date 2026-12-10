@@ -282,6 +282,37 @@ async def test_download_photos(photos: DsmClient, tmp_path: Path) -> None:
         assert (tmp_path / "beach-sunset_sm.jpg").read_bytes()[:2] == b"\xff\xd8"
 
 
+async def test_original_downloads_match_their_filesize(
+    photos: DsmClient, tmp_path: Path
+) -> None:
+    """#869: download_photos refuses an original whose body is shorter than the item's
+    ``filesize``. A video's, and a photo with a video of the same name beside it (how a
+    Live Photo arrives), download whole and at least that size, so the check refuses none."""
+    pair = tmp_path / "src"
+    pair.mkdir()
+    (pair / "pair-shot.jpg").write_bytes((SEED / "forest-trail.jpg").read_bytes())
+    (pair / "pair-shot.mov").write_bytes((SEED / VIDEO).read_bytes())
+    files: list[str | Path] = [VIDEO, pair / "pair-shot.jpg", pair / "pair-shot.mov"]
+    async with seeded(photos, files) as (_path, ids):
+        ph = Photos(photos, "personal", "probe")
+        listed = await ph.call(
+            "Browse.Item", "get", {"id": list(ids.values()), "additional": []}, version=2
+        )
+        by_id = {int(i["id"]): i for i in listed["list"]}
+        dest = tmp_path / "out"
+        dest.mkdir()
+        for name, item_id in ids.items():
+            item = by_id.get(item_id)
+            if item is None:  # grouped into another item
+                continue
+            out = await download_photos(
+                photos, ids=[item_id], dest_folder=str(dest), allowed_roots=[tmp_path]
+            )
+            assert "Downloaded 1 of 1" in out, (name, item.get("type"), out)
+            saved = dest / item["filename"]
+            assert saved.stat().st_size >= int(item["filesize"]), (name, item)
+
+
 async def test_favorites_by_version(photos: DsmClient) -> None:
     async with seeded(photos, JPEGS[:2]) as (path, ids):
         if not _is_191(photos):
