@@ -1624,7 +1624,10 @@ class TestQaRound1:
         for _ in range(3):
             small = min(small, took(small_in))
             large = min(large, took(large_in))
-        assert large < 8 * small + 0.05, f"40,000 took {large:.3f} s, 10,000 {small:.3f} s"
+        assert large < 8 * small + 0.05, (
+            f"40,000 took {large:.3f} s, 10,000 {small:.3f} s: {large / small:.1f}x, limit"
+            f" {8 * small + 0.05:.3f} s (CPU time, best of 3)"
+        )
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
         from mcp_synology.modules.surveillance.cameras import _row

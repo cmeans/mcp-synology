@@ -672,8 +672,10 @@ def test_long_uri_lists_take_linear_time(
 ) -> None:
     """Pre-QA r6 on #858: the hidden-word check compared each word by substring, quadratic in
     a list of many credentials, and `_log_safe` runs on every request. The two lists of
-    hidden words (`uri-list-ds2`, `uri-list-v1`) guard that check; the other cases guard
-    general linearity, as they don't reach it. Measured as growth, not against a fixed time
+    hidden words (`uri-list-ds2-hidden-words`, `uri-list-v1-hidden-words`) guard that check.
+    The others guard general linearity: the `uri-*` cases don't reach it, and
+    `uri-list-one-long-uri` reaches it once, for one URI, so a substring compare grows it only
+    to 6x-8x (pre-QA r3 on #864). Measured as growth, not against a fixed time
     (#864): under CI's coverage run on a slow runner, the linear code took 1.2 s of CPU time
     for 5,000 URIs, over the 1 s limit the other inputs here use.
 
@@ -686,8 +688,8 @@ def test_long_uri_lists_take_linear_time(
     in C, and at the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list
     under coverage; at these it grows 10.5x there and 13.2x on the v1 list. Measured on the
     linear code (pre-QA r2 on #864): the lists grow about 4x; one long URI about 5.2x under
-    coverage and 5.9x to 6.4x without, a step at these sizes (about 4x at sizes 4 times smaller
-    or larger)."""
+    coverage and 5.9x to 6.4x without, a step at these sizes (about 4x at a quarter of them,
+    4.4x to 4.8x at four times them)."""
     small_in, large_in = build(2_500), build(10_000)
 
     def took(text: str) -> float:
