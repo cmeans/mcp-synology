@@ -4306,6 +4306,12 @@ class TestBusyPath:
             Handle("move", "pending-1"), ["/a/b"], {"dest_folder_path": "/d"}, {"local": True}
         )
         assert busy_path([local], "/a/b", moving=True) == ("/a/b", local, "is", "source")
+        # Once DSM lists it, the call's own record is that task too (pre-QA r2).
+        listed = RunningTask(
+            Handle("move", "FileStation_RUN"), ["/a/b"], {"dest_folder_path": "/d"}, {}
+        )
+        assert busy_path([listed, local], "/a/b", moving=True) is None
+        assert busy_path([listed, local], "/a/b") == ("/a/b", listed, "is", "source")
 
     def test_a_landing_is_found_before_a_source(self) -> None:
         """A path that is one task's landing and another's source gets the landing's refusal."""

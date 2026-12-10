@@ -1114,9 +1114,10 @@ def busy_path(
     checked first. A delete task lands nowhere; what lands beside ``path`` in the same folder isn't
     a clash; a copy only reads its sources. ``moving``: the caller is a move or a restore, and a
     source DSM lists as already moving under exactly its own spelling is a second run of it, which
-    ``find_running`` hands back (#245), not a clash. One only a parallel call through this server
-    holds isn't handed back (``find_running`` reads DSM's list alone), so it's refused (pre-QA r1
-    on #658: it started a second move). Parts compare ignoring case, as ``running_landing``'s
+    ``find_running`` hands back (#245), not a clash, and so is a parallel call's own record of
+    it. One only a parallel call through this server holds, DSM not listing it yet, isn't handed
+    back (``find_running`` reads DSM's list alone), so it's refused (pre-QA r1 on #658: it started
+    a second move). Parts compare ignoring case, as ``running_landing``'s
     names do: a refusal costs less than a lost file."""
     mine = _parts(path)
     for task in tasks:
@@ -1128,6 +1129,14 @@ def busy_path(
             relation = _relation(mine, _parts(landing))
             if relation is not None:
                 return landing, task, relation, "landing"
+    # What DSM lists as moving: a parallel call's own record of the same source (kept until that
+    # call returns) is then that task too, handed back with it (pre-QA r2 on #658).
+    listed = {
+        source
+        for task in tasks
+        if task.handle.kind in ("move", "restore") and not task.task.get("local")
+        for source in task.paths
+    }
     for task in tasks:
         if task.handle.kind not in ("move", "restore"):
             continue
@@ -1135,7 +1144,7 @@ def busy_path(
             relation = _relation(mine, _parts(source))
             if relation is None:
                 continue
-            if moving and source == path and not task.task.get("local"):
+            if moving and source == path and path in listed:
                 continue
             return source, task, relation, "source"
     return None

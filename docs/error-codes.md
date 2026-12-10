@@ -395,8 +395,8 @@ Common causes:
   aren't listed, so they aren't checked, and a failed task list leaves out DSM's tasks (logged as
   a warning).
 - `delete_files`, `move_files` (a source), `restore_from_recycle_bin` (an item) or `rename` on a
-  path that is, holds or is inside a source of this user's running move or restore (#658): the task is still taking it away, and
-  acting on it now could lose what hasn't moved yet. The refusal names the task's handle (or says
+  path that is, holds or is inside a source of this user's running move or restore (#658): the
+  task is still taking it away, and acting on it now could lose what hasn't moved yet. The refusal names the task's handle (or says
   that another call through this server is moving it), with the same advice as above. A running
   copy's source isn't refused: a copy only reads it. Moving a source again while DSM lists its
   move running, spelled exactly as before, hands back the running task instead.

@@ -8747,7 +8747,11 @@ class TestBusyMoveSource:
     async def test_a_parallel_move_dsm_lists_is_handed_back(self, mock_client: DsmClient) -> None:
         """Pre-QA r1: a parallel call's task that DSM already lists is checked as DSM's, so a
         second run of it is handed back (#245), not refused by that call's own record."""
-        from mcp_synology.modules.filestation.tasks import RunningTask, tracked_landings
+        from mcp_synology.modules.filestation.tasks import (
+            RunningTask,
+            pending_landing,
+            tracked_landings,
+        )
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -8761,6 +8765,9 @@ class TestBusyMoveSource:
 
         params = {"dest_folder_path": "/d", "overwrite": True, "remove_src": True}
         with tracked_landings(mock_client) as track:
+            # As a real call holds them: its pending record until it returns, and the started
+            # task beside it (pre-QA r2).
+            track(pending_landing("move", "/a/b", "/d", overwrite=True, remove_src=True))
             track(RunningTask(Handle("move", "FileStation_RUN"), ["/a/b"], params, {"local": True}))
             await asyncio.create_task(other_call(), context=contextvars.Context())
         assert result is not None and "`move:FileStation_RUN`" in result, result
@@ -8812,3 +8819,23 @@ class TestBusyMoveSource:
         assert message.startswith(
             "Delete refused: '/D/b' matches (case ignored) '/d/b', which is where a running move"
         ), message
+
+    @respx.mock
+    @pytest.mark.parametrize("order", [["a", "q/r"], ["q/r", "a"]])
+    async def test_a_restore_is_checked_before_anything_starts(
+        self, mock_client: DsmClient, order: list[str]
+    ) -> None:
+        """Pre-QA r2: the check ran per destination group, so an earlier group was restored (or
+        a folder re-created) before a busy item in a later one was refused."""
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/s/#recycle/a/b", "/s/a"), calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await restore_from_recycle_bin(mock_client, share="s", paths=order)
+        message = json.loads(str(exc_info.value))["error"]["message"]
+        assert message.startswith(
+            "Restore refused: '/s/#recycle/a' holds '/s/#recycle/a/b', which a running restore"
+        ), message
+        assert "Nothing was restored." in message, message
+        assert not [c for c in calls if c.get("method") in ("start", "create")]

@@ -735,8 +735,8 @@ def _refuse_busy_path(
     can't be read, its tasks aren't checked (a WARNING is logged): a guard never refuses a call
     for that (#587). Earlier paths of a batch may be done: then the batch's failure formatter
     says what was (#482), as for #587's refusal."""
-    # A parallel call's task DSM already lists is checked as DSM's: a second run of a move is
-    # then handed back, not refused by the call's own record (pre-QA r1 on #658).
+    # A parallel call's task DSM already lists is checked as DSM's (``busy_path`` exempts a
+    # second run of what DSM lists, the call's own records of it too: pre-QA r1 and r2 on #658).
     seen = {task.handle.taskid for task in tasks}
     tasks = [*tasks, *(t for t in landings_now(client) if t.handle.taskid not in seen)]
     for path in paths:
@@ -2429,6 +2429,9 @@ async def restore_from_recycle_bin(
                 remove_src=True,
                 anything_done=False,
             )
+        # Every item, before any folder is re-created or any group starts, as #587's check
+        # (pre-QA r2 on #658): a restore takes its source away, like a move.
+        _refuse_busy_path(client, tasks, "Restore", [fp for fp, _ in landing], "paths")
         recreated, made = (
             ([], [])
             if dest_folder
