@@ -282,9 +282,7 @@ async def test_download_photos(photos: DsmClient, tmp_path: Path) -> None:
         assert (tmp_path / "beach-sunset_sm.jpg").read_bytes()[:2] == b"\xff\xd8"
 
 
-async def test_original_downloads_match_their_filesize(
-    photos: DsmClient, tmp_path: Path
-) -> None:
+async def test_original_downloads_match_their_filesize(photos: DsmClient, tmp_path: Path) -> None:
     """#869: download_photos refuses an original whose body is shorter than the item's
     ``filesize``. A video's, and a photo with a video of the same name beside it (how a
     Live Photo arrives), download whole and at least that size, so the check refuses none."""
