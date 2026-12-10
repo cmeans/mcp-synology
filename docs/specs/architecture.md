@@ -279,7 +279,7 @@ An entry from before this has no record. It takes the config's host on first use
 
 ### Runtime State
 
-There's no per-instance state file: `DsmClient` keeps the `SYNO.API.Info` cache in memory, read when the first call builds the client, and versions are computed from it per call. The update check's `~/.local/state/mcp-synology/global.yaml` is the one state file (#538). The config stays read-only from the server's perspective.
+There's no per-instance state file: `DsmClient` keeps the `SYNO.API.Info` cache in memory, read when the first call builds the client, and versions are computed from it per call. The update check's `~/.local/state/mcp-synology/global.yaml` is the one state file (#538). Its bookkeeping writes are best effort (#455, `cli/version.py` `update_state`): the version `--revert` goes back to, the auto-upgrade check and the update check's cache. A home that can't be written (a read-only container, a sandboxed client, a missing or full home) never stops a command, `serve` included: `serve` logs it at DEBUG and writes nothing to its streams, and an interactive command adds one `Note: couldn't …` line on stderr. A setting the user asks to change (`--auto-upgrade`, `--check-update`'s cache) that can't be saved is an error (`set_state`), exit 1, with the file and the reason. The config stays read-only from the server's perspective.
 
 ### Session Lifecycle
 

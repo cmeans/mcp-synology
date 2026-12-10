@@ -1672,8 +1672,8 @@ class TestMainGroupOptions:
             saved_state.update(state)
 
         with (
-            patch("mcp_synology.cli.main._load_global_state", return_value={}),
-            patch("mcp_synology.cli.main._save_global_state", side_effect=_save),
+            patch("mcp_synology.cli.version._load_global_state", return_value={}),
+            patch("mcp_synology.cli.version._save_global_state", side_effect=_save),
         ):
             result = runner.invoke(main, ["--auto-upgrade", "enable"])
 
@@ -1687,7 +1687,7 @@ class TestMainGroupOptions:
         with (
             patch("mcp_synology.cli.main.detect_installer", return_value="uvx"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
-            patch("mcp_synology.cli.main._save_global_state") as save,
+            patch("mcp_synology.cli.version._save_global_state") as save,
         ):
             result = runner.invoke(main, ["--auto-upgrade", "enable"])
 
@@ -1701,8 +1701,10 @@ class TestMainGroupOptions:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.main.detect_installer", return_value="uvx"),
-            patch("mcp_synology.cli.main._load_global_state", return_value={"auto_upgrade": True}),
-            patch("mcp_synology.cli.main._save_global_state"),
+            patch(
+                "mcp_synology.cli.version._load_global_state", return_value={"auto_upgrade": True}
+            ),
+            patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._check_for_update", return_value="99.0.0") as check,
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
         ):
@@ -1718,8 +1720,8 @@ class TestMainGroupOptions:
             saved_state.update(state)
 
         with (
-            patch("mcp_synology.cli.main._load_global_state", return_value={}),
-            patch("mcp_synology.cli.main._save_global_state", side_effect=_save),
+            patch("mcp_synology.cli.version._load_global_state", return_value={}),
+            patch("mcp_synology.cli.version._save_global_state", side_effect=_save),
         ):
             result = runner.invoke(main, ["--auto-upgrade", "disable"])
 
@@ -1746,8 +1748,8 @@ class TestMainGroupOptions:
     def test_no_subcommand_shows_help(self) -> None:
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.main._load_global_state", return_value={}),
-            patch("mcp_synology.cli.main._save_global_state"),
+            patch("mcp_synology.cli.version._load_global_state", return_value={}),
+            patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
         ):
             result = runner.invoke(main, [])
@@ -1764,10 +1766,10 @@ class TestMainGroupOptions:
 
         with (
             patch(
-                "mcp_synology.cli.main._load_global_state",
+                "mcp_synology.cli.version._load_global_state",
                 return_value={"running_version": "0.4.0"},
             ),
-            patch("mcp_synology.cli.main._save_global_state", side_effect=_save),
+            patch("mcp_synology.cli.version._save_global_state", side_effect=_save),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
         ):
             result = runner.invoke(main, [])
@@ -1792,10 +1794,10 @@ class TestMainGroupOptions:
         runner = CliRunner()
         with (
             patch(
-                "mcp_synology.cli.main._load_global_state",
+                "mcp_synology.cli.version._load_global_state",
                 return_value={"auto_upgrade": True},
             ),
-            patch("mcp_synology.cli.main._save_global_state"),
+            patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.main._check_for_update", return_value="9.9.9"),
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
@@ -1821,10 +1823,10 @@ class TestMainGroupOptions:
         runner = CliRunner()
         with (
             patch(
-                "mcp_synology.cli.main._load_global_state",
+                "mcp_synology.cli.version._load_global_state",
                 return_value={"auto_upgrade": True},
             ),
-            patch("mcp_synology.cli.main._save_global_state"),
+            patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.main._check_for_update", return_value=None),
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
@@ -1852,10 +1854,10 @@ class TestMainGroupOptions:
         with (
             patch("mcp_synology.server.create_server", return_value=fake_server) as create,
             patch(
-                "mcp_synology.cli.main._load_global_state",
+                "mcp_synology.cli.version._load_global_state",
                 return_value={},
             ),
-            patch("mcp_synology.cli.main._save_global_state"),
+            patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
         ):
             result = runner.invoke(main, ["serve", "-c", str(config_file)])
