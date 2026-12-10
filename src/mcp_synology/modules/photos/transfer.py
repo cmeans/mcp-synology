@@ -344,6 +344,19 @@ def _kept(dest: Path, item: dict[str, Any], size: str) -> str:
     )
 
 
+def _known_size(item: dict[str, Any]) -> int | None:
+    """The original's size as Photos reports it (``filesize``), or None when it's missing or
+    not a whole number of bytes."""
+    size = item.get("filesize")
+    if isinstance(size, bool) or not isinstance(size, int | str):
+        return None
+    try:
+        value = int(size)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
 async def _download_one(
     ph: Photos, item: dict[str, Any], size: str, dest: Path, *, overwrite: bool
 ) -> tuple[str, bool]:
@@ -362,6 +375,11 @@ async def _download_one(
     if size == "original":
         api, method, version = ph.api("Download"), "download", 1
         params = {"item_id": json.dumps([int(item["id"])]), "force_download": "true"}
+        # A body shorter than the item's size isn't the file (#869): without a Content-Length
+        # (a proxy, a connection closed cleanly mid-body) nothing else catches it, and with
+        # overwrite=true it would replace a good local copy. Longer is kept, as File Station's
+        # download_file does: the file may have changed on the NAS.
+        expected_size = _known_size(item)
     else:
         thumb = (item.get("additional") or {}).get("thumbnail") or {}
         state = thumb.get(size)
@@ -373,6 +391,7 @@ async def _download_one(
                 ), True
             return f"not downloaded: no {size} preview for this item ({state})", False
         api, method, version = ph.api("Thumbnail"), "get", 2
+        expected_size = None  # a preview's size isn't known beforehand
         params = {
             "id": json.dumps(int(thumb.get("unit_id") or item["id"])),
             "cache_key": json.dumps(str(thumb.get("cache_key", ""))),
@@ -381,7 +400,14 @@ async def _download_one(
         }
     try:
         written = await ph.client.download_binary(
-            api, method, version, params, dest, timeout=_TIMEOUT, overwrite=overwrite
+            api,
+            method,
+            version,
+            params,
+            dest,
+            timeout=_TIMEOUT,
+            overwrite=overwrite,
+            expected_size=expected_size,
         )
     except FileExistsError:
         # Another call or program wrote it: never this call's own earlier run (QA round 3).
