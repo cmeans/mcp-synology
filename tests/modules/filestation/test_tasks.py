@@ -24,7 +24,7 @@ from mcp_synology.modules.filestation.tasks import (
     StopResult,
     TaskRecord,
     TaskRecords,
-    busy_landing,
+    busy_path,
     parse_handle,
     poll_task,
     progress_text,
@@ -4218,8 +4218,9 @@ async def test_the_bound_counts_from_the_first_599(
     assert methods == ["status", "status"]
 
 
-class TestBusyLanding:
-    """#861: where a running copy, move or restore lands, and how a path relates to it."""
+class TestBusyPath:
+    """#861: where a running copy, move or restore lands, and how a path relates to it; #658: a
+    running move's or restore's source."""
 
     @staticmethod
     def _task(kind: HandleKind, sources: list[str], dest: str | None) -> RunningTask:
@@ -4237,24 +4238,70 @@ class TestBusyLanding:
     )
     def test_relation(self, path: str, relation: str) -> None:
         task = self._task("copy", ["/a/b"], "/d")
-        found = busy_landing([task], path)
+        found = busy_path([task], path)
         assert found is not None
         assert found[0] == "/d/b"
         assert found[1] is task
         assert found[2] == relation
+        assert found[3] == "landing"
 
     @pytest.mark.parametrize("path", ["/d/c", "/d/bb", "/a/b", "/e"])
     def test_beside_or_elsewhere_is_no_clash(self, path: str) -> None:
         """Another item in the destination folder, a name that only starts the same, the copy's
         own source (a copy reads it) and another folder."""
-        assert busy_landing([self._task("copy", ["/a/b"], "/d")], path) is None
+        assert busy_path([self._task("copy", ["/a/b"], "/d")], path) is None
 
     def test_a_delete_lands_nowhere(self) -> None:
         """Even with a destination in its params (DSM's Delete has none): it's the kind that
         says so (pre-QA r1: dest=None alone left the kind check untested)."""
-        assert busy_landing([self._task("delete", ["/a/b"], "/d")], "/d") is None
+        assert busy_path([self._task("delete", ["/a/b"], "/d")], "/d") is None
 
     def test_each_source_has_its_landing(self) -> None:
         task = self._task("move", ["/a/x", "/a/y"], "/d")
-        found = busy_landing([task], "/d/y")
+        found = busy_path([task], "/d/y")
         assert found is not None and found[0] == "/d/y"
+
+    @pytest.mark.parametrize("kind", ["move", "restore"])
+    @pytest.mark.parametrize(
+        ("path", "relation"),
+        [
+            ("/a/b", "is"),
+            ("/a", "holds"),
+            ("/A/B", "is"),  # case ignored, as for a landing
+            ("/a/b/sub/f.txt", "is inside"),
+        ],
+    )
+    def test_a_moving_source(self, kind: HandleKind, path: str, relation: str) -> None:
+        """#658 (option A): a running move's or restore's source is still being taken away."""
+        task = self._task(kind, ["/a/b"], "/d")
+        found = busy_path([task], path)
+        assert found == ("/a/b", task, relation, "source")
+
+    @pytest.mark.parametrize("path", ["/a/c", "/a/bb", "/e"])
+    def test_beside_a_moving_source_is_no_clash(self, path: str) -> None:
+        assert busy_path([self._task("move", ["/a/b"], "/d")], path) is None
+
+    def test_a_copys_source_is_no_clash(self) -> None:
+        """A copy only reads its source: a partial copy at worst, not lost data (#658)."""
+        assert busy_path([self._task("copy", ["/a/b"], "/d")], "/a/b") is None
+
+    def test_a_deletes_path_is_no_clash(self) -> None:
+        """A running delete's own path is #245's (a second delete is handed back)."""
+        assert busy_path([self._task("delete", ["/a/b"], None)], "/a/b") is None
+
+    def test_a_second_run_of_a_move_is_not_a_clash_for_a_move(self) -> None:
+        """Exactly the same source moving again is handed back by find_running (#245); what it
+        holds or is inside, or another spelling of it, still is a clash."""
+        task = self._task("move", ["/a/b"], "/d")
+        assert busy_path([task], "/a/b", moving=True) is None
+        assert busy_path([task], "/a/b", moving=False) is not None
+        assert busy_path([task], "/a", moving=True) == ("/a/b", task, "holds", "source")
+        assert busy_path([task], "/a/b/c", moving=True) == ("/a/b", task, "is inside", "source")
+        assert busy_path([task], "/A/b", moving=True) == ("/a/b", task, "is", "source")
+
+    def test_a_landing_is_found_before_a_source(self) -> None:
+        """A path that is one task's landing and another's source gets the landing's refusal."""
+        moving = self._task("move", ["/d/b"], "/e")
+        copying = self._task("copy", ["/a/b"], "/d")
+        found = busy_path([moving, copying], "/d/b")
+        assert found is not None and found[1] is copying and found[3] == "landing"

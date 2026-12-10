@@ -87,7 +87,7 @@ from mcp_synology.modules.filestation.tasks import (
     ProgressCallback,
     RunningTask,
     TaskRecords,
-    busy_landing,
+    busy_path,
     find_running,
     handoff_reply,
     landings_now,
@@ -445,9 +445,10 @@ async def rename(
         else "Pass the new name only, e.g. Severance.",
         parent=normalized.rsplit("/", 1)[0] or "/",
     )
-    # Not what a running copy, move or restore is still writing (#861).
+    # Not what a running copy, move or restore is still writing, nor a running move's or
+    # restore's source (#861, #658).
     _, tasks = await tasks_for_landing_check(client)
-    _refuse_busy_landing(client, tasks, "Rename", [normalized], "path")
+    _refuse_busy_path(client, tasks, "Rename", [normalized], "path")
 
     try:
         data = await client.request(
@@ -709,7 +710,11 @@ _ACTING = {
 }
 
 
-def _refuse_busy_landing(
+# What a running move or restore does to its source, for #658's refusal.
+_TAKING = {"move": "moving", "restore": "restoring"}
+
+
+def _refuse_busy_path(
     client: DsmClient,
     tasks: list[RunningTask],
     operation: str,
@@ -720,46 +725,56 @@ def _refuse_busy_landing(
 ) -> None:
     """Refuse a delete, move or rename of a path that is, holds, or is inside where a running
     copy, move or restore is still landing (#861, maintainer decision 2026-12-09: refuse, after
-    checking DSM). ``paths`` are the ones still to start (all of a batch's, before its first),
-    the first busy one refused. ``tasks`` is ``tasks_for_landing_check``'s, read right before: a
-    task DSM's list no longer shows running (finished, or its stop took effect) doesn't count,
-    whatever this server's records last saw, though a parallel call's task counts until that
-    call returns, as for #597. If DSM's list can't be read, its tasks aren't checked (a WARNING
-    is logged): a guard never refuses a call for that (#587). Earlier paths of a batch may be
-    done: then the batch's failure formatter says what was (#482), as for #587's refusal."""
+    checking DSM), or a running move's or restore's source (#658, maintainer decision 2026-12-10,
+    option A: the same rules; a copy only reads its source). ``paths`` are the ones still to
+    start (all of a batch's, before its first), the first busy one refused. ``tasks`` is
+    ``tasks_for_landing_check``'s, read right before: a task DSM's list no longer shows running
+    (finished, or its stop took effect) doesn't count, whatever this server's records last saw,
+    though a parallel call's task counts until that call returns, as for #597. If DSM's list
+    can't be read, its tasks aren't checked (a WARNING is logged): a guard never refuses a call
+    for that (#587). Earlier paths of a batch may be done: then the batch's failure formatter
+    says what was (#482), as for #587's refusal."""
     tasks = [*tasks, *landings_now(client)]
     for path in paths:
-        found = busy_landing(tasks, path)
+        found = busy_path(tasks, path, moving=operation == "Move")
         if found is not None:
             _refuse_one_busy(path, *found, operation, param, anything_done=anything_done)
 
 
 def _refuse_one_busy(
     path: str,
-    landing: str,
+    busy: str,
     task: RunningTask,
     relation: str,
+    role: str,
     operation: str,
     param: str,
     *,
     anything_done: bool,
 ) -> None:
-    """``_refuse_busy_landing``'s refusal of one path (#861)."""
-    # "'/d/b' is '/d/b'" repeats itself: the path is the landing (pre-QA r1).
-    where = "is" if relation == "is" else f"{relation} {escaped_repr(landing)}, which is"
-    if task.task.get("local"):
-        # Another call through this server, started or about to start (as for #597).
-        what = (
-            f"{escaped_repr(path)} {where} where another {task.handle.kind} call through this "
-            "server is landing (started or about to start when this call checked; it may have "
-            "returned since)"
-        )
+    """``_refuse_busy_path``'s refusal of one path (#861, #658)."""
+    kind = task.handle.kind
+    local = task.task.get("local")
+    if role == "landing":
+        # "'/d/b' is '/d/b'" repeats itself: the path is the landing (pre-QA r1 on #861).
+        where = "is" if relation == "is" else f"{relation} {escaped_repr(busy)}, which is"
+        doing = "writing"
+        if local:
+            # Another call through this server, started or about to start (as for #597).
+            what = f"{where} where another {kind} call through this server is landing"
+        else:
+            what = f"{where} where a running {kind} (`{task.handle}`) is still landing"
+    else:
+        where = "is what" if relation == "is" else f"{relation} {escaped_repr(busy)}, which"
+        doing = _TAKING[kind]
+        if local:
+            what = f"{where} another {kind} call through this server is {doing}"
+        else:
+            what = f"{where} a running {kind} (`{task.handle}`) is still {doing}"
+    if local:
+        what += " (started or about to start when this call checked; it may have returned since)"
         advice = "Once that call has returned, run this again if it's still wanted."
     else:
-        what = (
-            f"{escaped_repr(path)} {where} where a running {task.handle.kind} "
-            f"(`{task.handle}`) is still landing"
-        )
         advice = (
             f"Check on it with file_task and the handle `{task.handle}`. Once it has "
             'finished, or has stopped (file_task action="stop", if the user wants it '
@@ -769,8 +784,8 @@ def _refuse_one_busy(
     outcome = "" if anything_done else f" Nothing was {past}."
     error_response(
         ErrorCode.INVALID_PARAMETER,
-        f"{operation} refused: {what}. {acting} it now would act on what the task is "
-        f"writing.{outcome}",
+        f"{operation} refused: {escaped_repr(path)} {what}. {acting} it now would act on what "
+        f"the task is {doing}.{outcome}",
         retryable=False,
         param=param,
         value=path,
@@ -1467,9 +1482,10 @@ class CopyMoveAdapter:
             anything_done=bool(self.done or self.skipped),
         )
         if self.operation == "Move":
-            # A move's source isn't what a running copy, move or restore is still writing
-            # (#861). A copy only reads its sources, and a restore's are in a bin.
-            _refuse_busy_landing(
+            # A move's source isn't what a running copy, move or restore is still writing, nor
+            # a running move's or restore's source (#861, #658). A copy only reads its
+            # sources, and a restore's are in a bin.
+            _refuse_busy_path(
                 self.client,
                 tasks,
                 "Move",
@@ -1870,12 +1886,13 @@ class DeleteAdapter:
 
     async def before_start(self, item: Item, read_timeout: float) -> dict[str, Any] | None:
         listed, tasks = await tasks_for_landing_check(self.client, read_timeout=read_timeout)
-        # Not what a running copy, move or restore is still writing (#861), checked before each
+        # Not what a running copy, move or restore is still writing, nor a running move's or
+        # restore's source (#861, #658), checked before each
         # path, since a task can start during an earlier path's wait (pre-QA r1), and on every
         # path still to start, as #587's check does, so a call that will be refused stops before
         # deleting more than it must (pre-QA r2).
         rest = self.normalized[self.normalized.index(item.source) :]
-        _refuse_busy_landing(
+        _refuse_busy_path(
             self.client, tasks, "Delete", rest, "paths", anything_done=bool(self.deleted)
         )
         # Never start a second delete of a path that already has one running (#245).

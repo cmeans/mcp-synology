@@ -1086,17 +1086,36 @@ def running_landing(
 
 
 def _parts(path: str) -> list[str]:
-    """A path's parts as ``busy_landing`` compares them: case ignored, as ``name_key`` does."""
+    """A path's parts as ``busy_path`` compares them: case ignored, as ``name_key`` does."""
     return [part.casefold() for part in path.split("/") if part]
 
 
-def busy_landing(tasks: list[RunningTask], path: str) -> tuple[str, RunningTask, str] | None:
-    """Where a running copy, move or restore of this user's is landing that ``path`` holds or is
-    inside (#861): a delete, a move or a rename of it would act on what the task is still
-    writing. Gives the landing (the destination and the source's name), the task, and how
-    ``path`` relates to it: ``is``, ``holds`` or ``is inside``. A delete task lands nowhere;
-    what lands beside ``path`` in the same folder isn't a clash. Parts compare ignoring case, as
-    ``running_landing``'s names do: a refusal costs less than a lost file."""
+def _relation(mine: list[str], theirs: list[str]) -> str | None:
+    """How a path (``mine``) relates to a task's path (``theirs``): ``is``, ``holds`` or ``is
+    inside``; None when neither holds the other."""
+    if theirs == mine:
+        return "is"
+    if theirs[: len(mine)] == mine:
+        return "holds"
+    if mine[: len(theirs)] == theirs:
+        return "is inside"
+    return None
+
+
+def busy_path(
+    tasks: list[RunningTask], path: str, *, moving: bool = False
+) -> tuple[str, RunningTask, str, str] | None:
+    """What of this user's running copy, move or restore ``path`` is, holds or is inside: where
+    the task is landing (#861), or a running move's or restore's source, which it's still taking
+    away (#658, maintainer decision 2026-12-10, option A). A delete, a move or a rename of it
+    would act on what the task is still writing or moving. Gives that path (the landing, which is
+    the destination and the source's name, or the source), the task, how ``path`` relates to it
+    (``is``, ``holds`` or ``is inside``), and its role, ``landing`` or ``source``. Landings are
+    checked first. A delete task lands nowhere; what lands beside ``path`` in the same folder isn't
+    a clash; a copy only reads its sources. ``moving``: the caller is a move, and a source already
+    moving under exactly its own spelling is a second run of it, which ``find_running`` hands
+    back (#245), not a clash. Parts compare ignoring case, as ``running_landing``'s names do: a
+    refusal costs less than a lost file."""
     mine = _parts(path)
     for task in tasks:
         dest = task.dest
@@ -1104,13 +1123,17 @@ def busy_landing(tasks: list[RunningTask], path: str) -> tuple[str, RunningTask,
             continue
         for source in task.paths:
             landing = f"{dest.rstrip('/')}/{source.rsplit('/', 1)[-1]}"
-            theirs = _parts(landing)
-            if theirs == mine:
-                return landing, task, "is"
-            if theirs[: len(mine)] == mine:
-                return landing, task, "holds"
-            if mine[: len(theirs)] == theirs:
-                return landing, task, "is inside"
+            relation = _relation(mine, _parts(landing))
+            if relation is not None:
+                return landing, task, relation, "landing"
+    for task in tasks:
+        if task.handle.kind not in ("move", "restore"):
+            continue
+        for source in task.paths:
+            relation = _relation(mine, _parts(source))
+            if relation is None or (moving and source == path):
+                continue
+            return source, task, relation, "source"
     return None
 
 

@@ -216,7 +216,8 @@ MODULE_INFO = ModuleInfo(
                 "folder, use move_files. A whole shared folder (`/video`), recycle bin or user's "
                 "home folder (`/homes/<user>`) is refused. "
                 "So is a path that is, holds or is inside what this user's running copy, move "
-                "or restore is still writing, until it ends (file_task shows it)."
+                "or restore is still writing, or a running move or restore is still taking away, "
+                "until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
         ),
@@ -257,7 +258,8 @@ MODULE_INFO = ModuleInfo(
                 "at the same moment from another server process, and DSM's tasks if its task "
                 "list fails; overwrite=false never replaces. "
                 "A source that is, holds or is inside what this user's running copy, move or "
-                "restore is still writing is refused until it ends (file_task shows it)."
+                "restore is still writing, or a running move or restore is still taking away, is "
+                "refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
@@ -277,7 +279,8 @@ MODULE_INFO = ModuleInfo(
                 "`.`, `..` or empty part, or a NUL. "
                 "A long delete keeps running on the NAS and returns a handle for file_task. "
                 "A path that is, holds or is inside what this user's running copy, move or "
-                "restore is still writing is refused until it ends (file_task shows it)."
+                "restore is still writing, or a running move or restore is still taking away, is "
+                "refused until it ends (file_task shows it)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE,
