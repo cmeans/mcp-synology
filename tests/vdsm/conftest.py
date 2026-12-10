@@ -390,8 +390,18 @@ def _photos_problem(base_url: str, user: str, password: str) -> str | None:
             timeout=15,
         )
         apis = resp.json().get("data", {})
+        # Browse.Folder too: a test's first request is a folder's (``seeded``), and on 7.4.1
+        # a client whose API list held Browse.Item but not Browse.Folder failed with
+        # api_not_found once (#869's vdsm run), the folder read below having answered.
         missing = [
-            a for a in ("SYNO.Foto.Browse.Item", "SYNO.FotoTeam.Browse.Item") if a not in apis
+            a
+            for a in (
+                "SYNO.Foto.Browse.Item",
+                "SYNO.FotoTeam.Browse.Item",
+                "SYNO.Foto.Browse.Folder",
+                "SYNO.FotoTeam.Browse.Folder",
+            )
+            if a not in apis
         ]
         if missing:
             return f"not registered yet: {', '.join(missing)}"

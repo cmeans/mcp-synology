@@ -35,15 +35,25 @@ def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
     return json.loads(text[text.index("{") :])["error"]  # type: ignore[no-any-return]
 
 
-def _items(*states: str) -> dict[str, Any]:
-    """Two captured items whose m previews have the given states."""
+CAPTURED_FILESIZE = 49546  # the capture's filesize for item 12
+
+
+def _items(*states: str, filesize: int = 1) -> dict[str, Any]:
+    """Two captured items whose m previews have the given states.
+
+    Their ``filesize`` is 1 byte unless given: an original's download is refused when its
+    body is shorter than that (#869), and these tests' bodies (``b"one"``, ``b"x"``) stand in
+    for the file. A test of the size itself passes ``CAPTURED_FILESIZE`` or its own."""
     data = captured("item-get-thumb-wait")
     first = data["list"][0]
+    assert first["filesize"] == CAPTURED_FILESIZE
     second = json.loads(json.dumps(first))
     second.update(id=15, filename="beach-sunset_1.jpg")
     second["additional"]["thumbnail"].update(unit_id=15, cache_key="15_1")
     for item, state in zip((first, second), states, strict=False):
         item["additional"]["thumbnail"]["m"] = state
+    for item in (first, second):
+        item["filesize"] = filesize
     return {"list": [first, second]}
 
 
@@ -169,7 +179,7 @@ class TestOriginals:
             items["list"], ("ab: gone.jpg", "bc: gone.jpg", "cd.jpg:"), strict=True
         ):
             item["filename"] = name
-        (dest / "bc: gone.jpg").write_bytes(b"x" * 49546)  # the capture's filesize
+        (dest / "bc: gone.jpg").write_bytes(b"x")  # the items' filesize (1)
 
         def timeout(_params: dict[str, Any]) -> httpx.Response:
             raise httpx.ReadTimeout("timed out")
@@ -207,8 +217,9 @@ class TestOriginals:
     async def test_existing_file_of_the_item_s_size_is_kept_quietly(self, tmp_path: Path) -> None:
         """A file with the item's name and its filesize is most likely this item from an
         earlier run: kept, without pushing toward overwrite=true (QA round 2 on #462)."""
-        (tmp_path / "forest-trail.jpg").write_bytes(b"x" * 49546)  # the capture's filesize
-        install(FakePhotos().on(ITEM, "get", 2, {"list": _items("ready")["list"][:1]}))
+        (tmp_path / "forest-trail.jpg").write_bytes(b"x" * CAPTURED_FILESIZE)
+        items = _items("ready", filesize=CAPTURED_FILESIZE)
+        install(FakePhotos().on(ITEM, "get", 2, {"list": items["list"][:1]}))
         client = make_client()
         async with client:
             out = await download_photos(
@@ -242,8 +253,8 @@ class TestOriginals:
     async def test_a_name_holding_an_underscore_may_be_another_items(
         self, tmp_path: Path, nas_name: str, there: str, may_be_another: bool
     ) -> None:
-        (tmp_path / there).write_bytes(b"x" * 49546)  # the capture's filesize
-        (item,) = _items("ready")["list"][:1]
+        (tmp_path / there).write_bytes(b"x" * CAPTURED_FILESIZE)
+        (item,) = _items("ready", filesize=CAPTURED_FILESIZE)["list"][:1]
         install(FakePhotos().on(ITEM, "get", 2, {"list": [{**item, "filename": nas_name}]}))
         client = make_client()
         async with client:
@@ -701,6 +712,99 @@ class TestPreviews:
             )
         assert "not downloaded: SYNO.Foto.Thumbnail/get: DSM answered HTTP 404." in out
         assert not list(tmp_path.iterdir())
+
+
+def _unsized(content: bytes) -> Any:
+    """A body sent with no Content-Length (chunked), as a proxy or a connection closed cleanly
+    mid-body would leave it: nothing in the reply itself says it's short."""
+
+    async def chunks() -> Any:
+        yield content
+
+    return lambda _p: httpx.Response(200, content=chunks(), headers={"content-type": "image/jpeg"})
+
+
+class TestShortBody:
+    """#869: an original's body shorter than the item's ``filesize`` isn't the file. It's
+    refused, nothing is saved, and with ``overwrite`` the local file stays as it was."""
+
+    @respx.mock
+    @pytest.mark.parametrize("overwrite", [False, True])
+    async def test_a_short_original_is_refused(self, tmp_path: Path, overwrite: bool) -> None:
+        dest = tmp_path / "forest-trail.jpg"
+        if overwrite:
+            dest.write_bytes(b"the good copy")
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": _items("ready", filesize=1000)["list"][:1]})
+        fake.on("SYNO.Foto.Download", "download", 1, _unsized(b"y" * 400))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client,
+                ids=[12],
+                dest_folder=str(tmp_path),
+                allowed_roots=[tmp_path],
+                overwrite=overwrite,
+            )
+        assert out.startswith("Downloaded 0 of 1 item(s)"), out
+        assert (
+            "12  forest-trail.jpg: not downloaded: SYNO.Foto.Download/download: the answer was "
+            "400 bytes for a file DSM reported as 1,000 bytes; nothing was saved."
+        ) in out, out
+        if overwrite:
+            assert dest.read_bytes() == b"the good copy"
+        else:
+            assert not dest.exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == (
+            ["forest-trail.jpg"] if overwrite else []
+        )
+
+    @respx.mock
+    @pytest.mark.parametrize("written", [1000, 1200])
+    async def test_the_size_or_longer_is_saved(self, tmp_path: Path, written: int) -> None:
+        """Longer is kept, as File Station's download_file keeps it: the file may have
+        changed on the NAS."""
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": _items("ready", filesize=1000)["list"][:1]})
+        fake.on("SYNO.Foto.Download", "download", 1, _unsized(b"y" * written))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        assert out.startswith("Downloaded 1 of 1 item(s)"), out
+        assert (tmp_path / "forest-trail.jpg").read_bytes() == b"y" * written
+
+    @respx.mock
+    @pytest.mark.parametrize("filesize", [None, "not a number", True, -1, 1.5])
+    async def test_an_unknown_size_is_not_checked(self, tmp_path: Path, filesize: object) -> None:
+        items = _items("ready")
+        items["list"][0]["filesize"] = filesize
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": items["list"][:1]})
+        fake.on("SYNO.Foto.Download", "download", 1, _unsized(b"y"))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        assert out.startswith("Downloaded 1 of 1 item(s)"), out
+
+    @respx.mock
+    async def test_a_preview_has_no_size_to_check(self, tmp_path: Path) -> None:
+        """A preview's size isn't known beforehand: the item's filesize is the original's."""
+        fake = FakePhotos().on(
+            ITEM, "get", 2, {"list": _items("ready", filesize=CAPTURED_FILESIZE)["list"][:1]}
+        )
+        fake.on("SYNO.Foto.Thumbnail", "get", 2, _unsized(b"jpeg"))
+        install(fake)
+        client = make_client()
+        async with client:
+            out = await download_photos(
+                client, ids=[12], size="m", dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        assert out.startswith("Downloaded 1 of 1 item(s)"), out
+        assert (tmp_path / "forest-trail_m.jpg").read_bytes() == b"jpeg"
 
 
 class TestRefusals:

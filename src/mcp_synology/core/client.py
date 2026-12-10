@@ -1450,8 +1450,9 @@ class DsmClient:
         Only a 200 is a file (#642): any other status below 400 (a proxy's 3xx, a 204) raises
         ``DsmReplyError`` before anything is written, as httpx doesn't follow redirects. Before
         the file is published, a body that isn't the ``Content-Length`` it announced, or is
-        shorter than ``expected_size`` (the size ``getinfo`` reported; a file that grew while it
-        downloaded is kept), raises ``DsmReplyError``, and a small body of a type DSM doesn't
+        shorter than ``expected_size`` (the size DSM reported for the file: File Station's
+        ``getinfo``, a Photos item's ``filesize``; a file that grew while it downloaded is
+        kept), raises ``DsmReplyError``, and a small body of a type DSM doesn't
         send files as is checked for DSM's error envelope, handled as the JSON one is. In
         every case the temp file is removed and ``dest_file`` is untouched.
         """

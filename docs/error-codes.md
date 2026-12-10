@@ -840,7 +840,8 @@ content coding, "a list of codings" for a list of ones it checks) (#857: a downl
 something in front of the NAS may compress it anyway; for a cut or undecodable body the suggestion says so, or that the
 connection was cut, and an encoding it can't check isn't retryable: the proxy will compress
 it again, so the suggestion is to turn that off), or a
-`download_file` body shorter than the size DSM reported for the file ("the answer
+`download_file` or `download_photos` (original) body shorter than the size DSM reported
+for the file (`getinfo`'s size, or the Photos item's `filesize`; #869) ("the answer
 was 10 bytes for a file DSM reported as 1,000 bytes; nothing was saved."), or an
 empty camera image ("Surveillance Station sent no image for camera 4; nothing was
 saved.", retryable); a small body of a type DSM doesn't send files as is checked for DSM's
