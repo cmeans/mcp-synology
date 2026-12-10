@@ -170,6 +170,18 @@ _OP_WORDS = {
     "move_files": "Move files",
     "restore_from_recycle_bin": "Restore",
 }
+# A destination inside a recycle bin, per tool (#870): what the refusal calls the operation,
+# and what wasn't done.
+_INTO_BIN = {
+    "copy_files": ("Copy files", "copied"),
+    "move_files": ("Move files", "moved"),
+    "upload_file": ("Upload", "uploaded"),
+    "restore_from_recycle_bin": ("Restore", "restored"),
+}
+_BIN_IS = (
+    "A recycle bin is the #recycle folder at the top of a shared folder or of a user's home "
+    "folder (/homes/<user>/#recycle)."
+)
 _WRITE_OPS: dict[str, Literal["Delete", "Move", "Rename"]] = {
     "delete_files": "Delete",
     "move_files": "Move",
@@ -809,8 +821,26 @@ async def resolve_paths(
                 raw,
                 "Call list_shares to see the shared folders on this NAS.",
             )
+        elif role is PathRole.DEST and in_bin(path):
+            # What lands in a bin drops out of listings and goes with the bin's next empty,
+            # while the reply said it was done (#870; a restore's since pre-QA on #515).
+            operation, past = _INTO_BIN[tool]
+            _refuse(
+                f"{operation} refused: {named} {raw!r} is inside a recycle bin. Nothing was "
+                f"{past}.",
+                named,
+                raw,
+                f"Give a {named} outside it. {_BIN_IS}",
+            )
         elif role is PathRole.NEW_FOLDER:
             parent, _, name = path.rpartition("/")
+            if parent and in_bin(parent):
+                _refuse(
+                    f"Create folder refused: {raw!r} is inside a recycle bin. Nothing was created.",
+                    named,
+                    raw,
+                    f"Create it outside the bin. {_BIN_IS}",
+                )
             if not parent:
                 _refuse(
                     f"Create folder refused: {raw!r} is a shared folder, not a new folder in "

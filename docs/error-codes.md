@@ -443,6 +443,10 @@ Common causes:
   Work with its items by path, or manage the user's home in DSM's Control Panel.
 - A `restore_from_recycle_bin` item that names the whole bin (`""`, `"/"`, `#recycle`)
   (#479): give each item as `list_recycle_bin` shows it.
+- A `dest_folder` of `copy_files`, `move_files`, `upload_file` or `restore_from_recycle_bin`
+  inside a recycle bin, or a bin itself (`/video/#recycle`, `/homes/<user>/#recycle`), and a
+  `create_folder` path inside one (#870): what lands there drops out of normal listings and
+  goes with the bin's next empty. Give a folder outside the bin.
 - A restore that would put an item back inside a recycle bin while saying "Restored"
   (#515): a `dest_folder` inside a bin, or, with none, an item whose original folder is
   itself in a bin (`#recycle/#recycle/x`). Give a `dest_folder` outside the bin.
