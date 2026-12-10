@@ -1602,8 +1602,21 @@ class TestQaRound1:
 
         assert mask_reply("token rtsp://192.0.2.5/live") == "token rtsp://192.0.2.5/live"
 
-    @pytest.mark.parametrize("unit", [",a:", ";a:", "=a:", "(a:", "/a:", "a:b@", "@a:"])
-    def test_a_long_run_of_login_like_units_stays_fast(self, unit: str) -> None:
+    @pytest.mark.parametrize(
+        ("unit", "count"),
+        [
+            (",a:", 10_000),
+            (";a:", 10_000),
+            ("=a:", 10_000),
+            ("(a:", 10_000),
+            # Cheap units, read at C speed: at 10,000 they take only 4 to 10 ms, too little to
+            # time well, so they run at 40,000 (17 to 39 ms, with or without coverage; #865).
+            ("/a:", 40_000),
+            ("a:b@", 40_000),
+            ("@a:", 40_000),
+        ],
+    )
+    def test_a_long_run_of_login_like_units_stays_fast(self, unit: str, count: int) -> None:
         import time
 
         from mcp_synology.modules.surveillance.helpers import mask_reply
@@ -1617,16 +1630,19 @@ class TestQaRound1:
         # sixteen (it took ~11 s at 30,000 units). A ratio of CPU times, not a wall-clock limit,
         # so a slow or busy runner passes. The best of three runs of each size, taken in turn
         # with the other size's, so a burst of load over one size's runs alone can't skew it
-        # (pre-QA r2 on #864, as the scrubber's guard does since #838).
-        small_in, large_in = unit * 10_000, unit * 40_000
+        # (pre-QA r2 on #864, as the scrubber's guard does since #838). No fixed allowance on
+        # top of 8x: 0.05 s was 5 to 11 times the cheap units' small run, so a quadratic scan
+        # written in C passed there (#865). Without one, any quadratic part costing at least half
+        # the linear work at the small size fails: (4 + 16 / 2) / (1 + 1 / 2) = 8.
+        small_in, large_in = unit * count, unit * (4 * count)
         took(unit * 1_000)
         small = large = float("inf")
         for _ in range(3):
             small = min(small, took(small_in))
             large = min(large, took(large_in))
-        assert large < 8 * small + 0.05, (
-            f"40,000 took {large:.3f} s, 10,000 {small:.3f} s: {large / small:.1f}x, limit"
-            f" {8 * small + 0.05:.3f} s (CPU time, best of 3)"
+        assert large < 8 * small, (
+            f"{4 * count:,} took {large:.3f} s, {count:,} {small:.3f} s: {large / small:.1f}x,"
+            " limit 8x (CPU time, best of 3)"
         )
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:

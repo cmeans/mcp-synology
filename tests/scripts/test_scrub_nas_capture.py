@@ -1441,8 +1441,10 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
     # Surveillance Station guard does since #864: one wall-clock sample each under `-n auto`
     # on a shared CI runner took 10.8x to 17.8x (#826, #836), most likely because the runner
     # slowed one of them.
-    # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes the 0.2 s
-    # allowance let a quadratic splice through on Python 3.15 (pre-QA r2 on #838).
+    # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes a 0.2 s allowance
+    # let a quadratic splice through on Python 3.15 (pre-QA r2 on #838). No fixed allowance on
+    # top of 8x: 0.2 s was over 4 times the `pwd` case's small run, so a quadratic scan written
+    # in C passed (pre-QA r1 on #865, as the Surveillance Station guard there).
     def took(n: int) -> float:
         raw = {"admin:x": _ss("Info", "GetInfo", {"note": "http://h/x?a=1" + make(n)})}
         start = time.process_time()
@@ -1454,8 +1456,8 @@ def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: A
     for _ in range(3):
         small = min(small, took(20_000))
         large = min(large, took(80_000))
-    assert large < 8 * small + 0.2, (
-        f"80,000 took {large:.3f} s, 20,000 {small:.3f} s: {large / small:.1f}x"
+    assert large < 8 * small, (
+        f"80,000 took {large:.3f} s, 20,000 {small:.3f} s: {large / small:.1f}x, limit 8x"
         " (CPU time, best of 3)"
     )
 
