@@ -664,20 +664,6 @@ _URI_LISTS = [
     ),
 ]
 
-# Four times the items may take at most this many times the CPU time: linear code takes about
-# 4 times (less, with a fixed cost), quadratic about 16.
-_GROWTH_LIMIT = 8.0
-
-
-def _best_cpu_time(call: Callable[[], object]) -> float:
-    """The least CPU time of three runs of ``call``: a run slowed by the machine only adds."""
-    took = []
-    for _ in range(3):
-        started = time.process_time()
-        call()
-        took.append(time.process_time() - started)
-    return min(took)
-
 
 @pytest.mark.parametrize("build", _URI_LISTS)
 @pytest.mark.parametrize("redact", [redact_uri_list, redact_uri], ids=["uri-list", "uri"])
@@ -687,10 +673,32 @@ def test_long_uri_lists_take_linear_time(
     """Pre-QA r6 on #858: the hidden-word check compared each word by substring, quadratic in
     a list of many credentials, and `_log_safe` runs on every request. Measured as growth, not
     against a fixed time (#864): under CI's coverage run on a slow runner, the linear code took
-    1.2 s of CPU time for 5,000 URIs, over the 1 s limit the other inputs here use."""
-    small, large = build(1_250), build(5_000)
-    growth = _best_cpu_time(lambda: redact(large)) / _best_cpu_time(lambda: redact(small))
-    assert growth < _GROWTH_LIMIT, f"4 times the items took {growth:.1f} times the CPU time"
+    1.2 s of CPU time for 5,000 URIs, over the 1 s limit the other inputs here use.
+
+    4x the items take about 4x the time. Each size's time is this process's CPU time, the best
+    of three runs taken in turn with the other size's, as `timeit` advises and as the scrubber's
+    and Surveillance Station's guards do: a burst of load over one size's runs alone would
+    otherwise skew the ratio (pre-QA r1 on #864). 2,500 against 10,000, not 1,250 against
+    5,000: coverage slows the linear Python part but not a substring compare done in C, and at
+    the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list under coverage;
+    at these it grows 10.7x there and 13.5x on the v1 list, while the linear code stays at about
+    4x, 5.2x at most under heavy CPU contention (pre-QA r1 on #864)."""
+    small_in, large_in = build(2_500), build(10_000)
+
+    def took(text: str) -> float:
+        started = time.process_time()
+        redact(text)
+        return time.process_time() - started
+
+    took(build(250))
+    small = large = float("inf")
+    for _ in range(3):
+        small = min(small, took(small_in))
+        large = min(large, took(large_in))
+    assert large < 8 * small, (
+        f"10,000 took {large:.3f} s, 2,500 {small:.3f} s: {large / small:.1f}x"
+        " (CPU time, best of 3)"
+    )
 
 
 # --- #514 PR 1, pre-QA: userinfo next to other `@`s, false positives, key forms ---
