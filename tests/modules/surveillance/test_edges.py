@@ -1608,18 +1608,26 @@ class TestQaRound1:
 
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        def took(count: int) -> float:  # this process's CPU time, the best of three
-            best = float("inf")
-            for _ in range(3):
-                began = time.process_time()
-                mask_reply(unit * count)
-                best = min(best, time.process_time() - began)
-            return best
+        def took(text: str) -> float:  # this process's CPU time
+            began = time.process_time()
+            mask_reply(text)
+            return time.process_time() - began
 
         # Linear time: four times the text takes about four times as long; quadratic would take
         # sixteen (it took ~11 s at 30,000 units). A ratio of CPU times, not a wall-clock limit,
-        # so a slow or busy runner passes.
-        assert took(40_000) < 8 * took(10_000) + 0.05
+        # so a slow or busy runner passes. The best of three runs of each size, taken in turn
+        # with the other size's, so a burst of load over one size's runs alone can't skew it
+        # (pre-QA r2 on #864, as the scrubber's guard does since #838).
+        small_in, large_in = unit * 10_000, unit * 40_000
+        took(unit * 1_000)
+        small = large = float("inf")
+        for _ in range(3):
+            small = min(small, took(small_in))
+            large = min(large, took(large_in))
+        assert large < 8 * small + 0.05, (
+            f"40,000 took {large:.3f} s, 10,000 {small:.3f} s: {large / small:.1f}x, limit"
+            f" {8 * small + 0.05:.3f} s (CPU time, best of 3)"
+        )
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
         from mcp_synology.modules.surveillance.cameras import _row
