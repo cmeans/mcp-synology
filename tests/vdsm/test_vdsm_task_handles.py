@@ -697,15 +697,15 @@ async def test_what_a_running_copy_writes_is_refused_until_it_ends(
         for call, expected in [
             (
                 lambda: delete_files(client, paths=[dest], recycle_bin_status={}),
-                f"Delete refused: {dest!r} holds {landing!r}, where a running copy",
+                f"Delete refused: {dest!r} holds {landing!r}, which is where a running copy",
             ),
             (
                 lambda: move_files(client, paths=[dest], dest_folder=away),
-                f"Move refused: {dest!r} holds {landing!r}, where a running copy",
+                f"Move refused: {dest!r} holds {landing!r}, which is where a running copy",
             ),
             (
                 lambda: rename(client, path=landing, new_name="renamed"),
-                f"Rename refused: {landing!r} is {landing!r}, where a running copy",
+                f"Rename refused: {landing!r} is where a running copy",
             ),
         ]:
             with pytest.raises(ToolError) as refused:
