@@ -1053,6 +1053,8 @@ def landings_now(client: DsmClient) -> list[RunningTask]:
     too, by the second's record, and neither would land."""
     current = _TRACKING.get()
     own = set(current[1]) if current is not None else set()
+    # A withdrawn record has already left _LANDINGS (tracked_landings pops before it marks):
+    # the filter is the same rule as tasks_for_landing_check's, kept should that order change.
     return [
         t
         for t in _LANDINGS.get(client, {}).values()

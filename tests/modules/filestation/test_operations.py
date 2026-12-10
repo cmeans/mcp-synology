@@ -8530,6 +8530,33 @@ class TestBusyLanding:
         starts = [c["path"] for c in calls if c.get("method") == "start"]
         assert starts == ["/x/first"], starts
 
+    @respx.mock
+    @pytest.mark.parametrize("tool", ["delete", "move"])
+    async def test_a_later_busy_path_stops_the_call_before_the_first(
+        self, mock_client: DsmClient, tool: str
+    ) -> None:
+        """Pre-QA r2: the list read before the first path already shows the later path busy, so
+        nothing starts, as #587's check does for every path still to start."""
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        with pytest.raises(ToolError) as exc_info:
+            await self._call_two(tool, mock_client, ["/x/first", "/d"])
+        error = json.loads(str(exc_info.value))["error"]
+        assert "'/d' holds '/d/b', which is where a running move" in error["message"], error
+        assert [c for c in calls if c.get("method") == "start"] == [], calls
+
+    @respx.mock
+    async def test_a_copy_of_what_a_task_writes_goes_ahead(self, mock_client: DsmClient) -> None:
+        """A copy only reads its sources: copying a running task's landing isn't refused."""
+        calls: list[dict[str, str]] = []
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=_dsm_with_running(_a_task_landing("/a/b", "/d"), calls)
+        )
+        await copy_files(mock_client, paths=["/d/b"], dest_folder="/e")
+        assert [c["path"] for c in calls if c.get("method") == "start"] == ["/d/b"], calls
+
     @staticmethod
     async def _call_two(tool: str, client: DsmClient, paths: list[str]) -> str:
         if tool == "delete":

@@ -1292,12 +1292,10 @@ async def test_a_list_read_that_fails_logs_its_type(
     """Pre-QA r4 on #687: an httpx timeout's text is empty, so the WARNING that the duplicate-
     task guard is down names the error's type."""
     tool = TOOLS[0]
-    # A delete's check reads through tasks_for_landing_check since #861; a copy's or move's did.
+    # Every batch tool's checks read through tasks_for_landing_check (a delete's since #861).
     prefix = (
         "BackgroundTask list failed, leaving DSM's tasks out of the running-task checks (this "
         "server's own calls are still checked)"
-        if tool.name.startswith("delete")
-        else "BackgroundTask list failed, skipping the running-task check"
     )
 
     class SlowList(FakeDsm):
