@@ -197,3 +197,7 @@ def test_the_note_names_the_state_file_when_a_replace_fails() -> None:
     assert v.state_write_problem(OSError(13, "Permission denied", "/s/.local")) == (
         "/s/.local: Permission denied"
     )
+    # A path holding the line's own separator is quoted (pre-QA r2).
+    assert v.state_write_problem(OSError(13, "Permission denied", "/home/a: b/.local")) == (
+        "'/home/a: b/.local': Permission denied"
+    )
