@@ -855,8 +855,8 @@ class TestResolvePaths:
         assert [m for m, _ in deep.calls] == ["list_share"]
 
     async def test_an_existing_parent_with_such_a_name_is_used(self) -> None:
-        """A bin (or an odd name) that already exists is taken as it is; no request is made
-        for an ordinary part."""
+        """An odd name that already exists is taken as it is (a bin is refused since #870); no
+        request is made for an ordinary part."""
         client = _FakeClient({"/video/odd "})
         got = await resolve_paths(
             client,
