@@ -768,9 +768,6 @@ class TestResolvePaths:
     @pytest.mark.parametrize(
         ("tool", "param", "path", "problem"),
         [
-            ("create_folder", "paths", "/video/#recycle/sub", "is '#recycle'"),
-            ("create_folder", "paths", "/homes/bob/#recycle/sub", "is '#recycle'"),
-            ("upload_file", "dest_folder", "/video/#recycle", "is '#recycle'"),
             # The invisible-character rules too (pre-QA r4: untested before).
             ("create_folder", "paths", "/video/\u200b/sub", "has no visible character"),
         ],
@@ -858,18 +855,18 @@ class TestResolvePaths:
         assert [m for m, _ in deep.calls] == ["list_share"]
 
     async def test_an_existing_parent_with_such_a_name_is_used(self) -> None:
-        """A bin (or an odd name) that already exists is taken as it is; no request is made
-        for an ordinary part."""
-        client = _FakeClient({"/video/#recycle"})
+        """An odd name that already exists is taken as it is (a bin is refused since #870); no
+        request is made for an ordinary part."""
+        client = _FakeClient({"/video/odd "})
         got = await resolve_paths(
             client,
             set(),
             "create_folder",
             "paths",
-            ["/video/#recycle/sub"],
+            ["/video/odd /sub"],
             creates_parents=True,  # type: ignore[arg-type]
         )
-        assert got == ["/video/#recycle/sub"]
+        assert got == ["/video/odd /sub"]
         plain = _FakeClient()
         await resolve_paths(
             plain,
@@ -880,6 +877,103 @@ class TestResolvePaths:
             creates_parents=True,  # type: ignore[arg-type]
         )
         assert [m for m, _ in plain.calls] == ["list_share"]
+
+    @pytest.mark.parametrize(
+        ("tool", "param", "path", "operation", "past"),
+        [
+            ("copy_files", "dest_folder", "/video/#recycle", "Copy files", "copied"),
+            ("move_files", "dest_folder", "/video/#recycle/sub", "Move files", "moved"),
+            ("upload_file", "dest_folder", "/homes/bob/#recycle", "Upload", "uploaded"),
+            ("restore_from_recycle_bin", "dest_folder", "/video/#recycle/x", "Restore", "restored"),
+        ],
+    )
+    @pytest.mark.parametrize("creates_parents", [False, True])
+    async def test_a_destination_in_a_bin_is_refused(
+        self, tool: str, param: str, path: str, operation: str, past: str, creates_parents: bool
+    ) -> None:
+        """#870: what lands in a bin drops out of listings and goes with its next empty, while
+        the reply said it was done."""
+        client = _FakeClient()
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                client,  # type: ignore[arg-type]
+                set(),
+                tool,
+                param,
+                [path],
+                creates_parents=creates_parents,
+            )
+        error = _error(exc)
+        assert error["message"] == (
+            f"{operation} refused: dest_folder {path!r} is inside a recycle bin. Nothing was "
+            f"{past}."
+        )
+        assert error["param"] == "dest_folder"
+        instead = (
+            ", or leave it out to restore each item where it was deleted from"
+            if tool == "restore_from_recycle_bin"
+            else ""
+        )
+        assert error["suggestion"] == (
+            f"Give a dest_folder outside the bin{instead}. A recycle bin is the #recycle folder "
+            "at the top of a shared folder or of a user's home folder (/homes/<user>/#recycle)."
+        )
+        assert [m for m, _ in client.calls] == ["list_share"]
+
+    async def test_a_default_upload_dir_in_a_bin_keeps_the_callers_advice(self) -> None:
+        """Pre-QA r1: the model can't change the config, so the upload handler's advice (pass
+        dest_folder) stays, with what a bin is."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                _FakeClient(),  # type: ignore[arg-type]
+                set(),
+                "upload_file",
+                "dest_folder",
+                ["/video/#recycle"],
+                error_param="default_upload_dir",
+                suggestion="Fix default_upload_dir, or pass dest_folder.",
+            )
+        error = _error(exc)
+        assert error["message"] == (
+            "Upload refused: default_upload_dir '/video/#recycle' is inside a recycle bin. "
+            "Nothing was uploaded."
+        )
+        assert error["param"] == "default_upload_dir"
+        assert error["suggestion"].startswith("Fix default_upload_dir, or pass dest_folder. A ")
+
+    @pytest.mark.parametrize(
+        "path", ["/video/#recycle/sub", "/homes/bob/#recycle/sub", "/video/#recycle/a/b"]
+    )
+    @pytest.mark.parametrize("creates_parents", [False, True])
+    async def test_a_new_folder_in_a_bin_is_refused(self, path: str, creates_parents: bool) -> None:
+        """#870: a folder created in a bin goes with its next empty."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                _FakeClient(),  # type: ignore[arg-type]
+                set(),
+                "create_folder",
+                "paths",
+                [path],
+                creates_parents=creates_parents,
+            )
+        assert _error(exc)["message"] == (
+            f"Create folder refused: {path!r} is inside a recycle bin. Nothing was created."
+        )
+
+    @pytest.mark.parametrize(
+        "path", ["/video/a/#recycle", "/video/#recycled", "/homes/bob/x/#recycle"]
+    )
+    async def test_a_folder_named_like_a_bin_elsewhere_is_no_bin(self, path: str) -> None:
+        """Only a share's top-level #recycle and one in /homes/<user> are bins: a folder of that
+        name deeper down is an ordinary destination."""
+        got = await resolve_paths(
+            _FakeClient(),  # type: ignore[arg-type]
+            set(),
+            "move_files",
+            "dest_folder",
+            [path],
+        )
+        assert got == [path]
 
     async def test_a_padded_parent_of_a_new_folder(self) -> None:
         with pytest.raises(ToolError) as exc:
@@ -990,7 +1084,8 @@ SPELLINGS: dict[str, dict[str, str]] = {
     "/video/#recycle": _row(
         READ="/video/#recycle",
         WRITE=INVALID,
-        DEST="/video/#recycle",
+        # What lands in a bin drops out of listings and goes with its next empty (#870).
+        DEST=INVALID,
         # Missing here, so creating it would plant a bin (pre-QA r2 on #510).
         DEST_CREATES=INVALID,
         NEW=INVALID,
@@ -1007,7 +1102,7 @@ SPELLINGS: dict[str, dict[str, str]] = {
     "/homes/alice/#recycle": _row(
         READ="/homes/alice/#recycle",
         WRITE=INVALID,
-        DEST="/homes/alice/#recycle",
+        DEST=INVALID,
         DEST_CREATES=INVALID,
         NEW=INVALID,
         SHARE=INVALID,
@@ -1062,9 +1157,6 @@ _OTHER: dict[str, dict[str, Any]] = {
 _OVERRIDES: dict[tuple[str, str, str], str | None] = {
     ("upload_file", "dest_folder", ""): INVALID,
     ("restore_from_recycle_bin", "dest_folder", ""): None,
-    # A restore into a bin would say "Restored" with the item still in a bin (pre-QA on #515).
-    ("restore_from_recycle_bin", "dest_folder", "/video/#recycle"): INVALID,
-    ("restore_from_recycle_bin", "dest_folder", "/homes/alice/#recycle"): INVALID,
 }
 # Tools that create missing parent folders by default (upload's create_parents,
 # create_folder's force_parent).
