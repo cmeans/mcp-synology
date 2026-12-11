@@ -221,18 +221,27 @@ def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:
 def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.TransportError) -> None:
     """A certificate the connection doesn't trust is a setting to fix, not a network blip:
     not retryable, with what to check (#577)."""
-    from mcp_synology.core.tls import CertificateChanged, failure_advice, tls_failure
+    from mcp_synology.core.tls import (
+        CertificateChanged,
+        failure_advice,
+        tls_failure,
+        untrusted_signer,
+    )
 
     if (failure := tls_failure(exc)) is None:
         return
+    what = (
+        "the NAS's certificate changed"
+        if isinstance(failure, CertificateChanged)
+        else "the NAS's certificate isn't signed by the CA this config trusts"
+    )
     error_response(
         ErrorCode.UNAVAILABLE,
         failure_advice(where, failure, port=port),
         retryable=False,
         suggestion=(
-            "Tell the user: the NAS's certificate changed, and only they can say whether "
-            "that's expected. Don't retry."
-            if isinstance(failure, CertificateChanged)
+            f"Tell the user: {what}, and only they can say whether that's expected. Don't retry."
+            if untrusted_signer(failure)
             else f"Tell the user. {CHECK_COMMAND} shows the same error."
         ),
     )

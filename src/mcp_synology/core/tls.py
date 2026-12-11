@@ -216,7 +216,22 @@ def tls_failure(exc: BaseException) -> ssl.SSLCertVerificationError | None:
 # OpenSSL's verify codes (X509_V_ERR_*) that mean "self-signed": DSM's own certificate.
 _SELF_SIGNED = frozenset({18, 19})
 _EXPIRED = 10
-_WRONG_NAME = 62
+# Hostname mismatch (62) and IP address mismatch (64).
+_WRONG_NAME = frozenset({62, 64})
+# No trusted CA signed it: unable to get the issuer's certificate (2, 20), a signature that
+# doesn't verify (7, 21), self-signed (18, 19). Any other code (not yet valid, wrong
+# purpose, Python 3.13+'s strict checks, …) is about a certificate a trusted CA may well
+# have signed (pre-QA r8 on #887).
+_NOT_SIGNED = frozenset({2, 7, 18, 19, 20, 21})
+
+
+def untrusted_signer(failure: ssl.SSLCertVerificationError) -> bool:
+    """Whether the failure says something other than the NAS may have answered: a pinned
+    certificate changed, or one the CA file's CAs didn't sign. Only the user can say whether
+    that's expected."""
+    return isinstance(failure, CertificateChanged) or (
+        isinstance(failure, NotSignedByCaFile) and failure.verify_code in _NOT_SIGNED
+    )
 
 
 def failure_advice(
@@ -265,14 +280,16 @@ def failure_advice(
             "connection.tls_fingerprint (in place of any connection.tls_ca_file)"
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
-    if isinstance(failure, NotSignedByCaFile) and code not in (_EXPIRED, _WRONG_NAME):
+    ca_file = isinstance(failure, NotSignedByCaFile)
+    if ca_file and code in _NOT_SIGNED:
         # The user's own CA didn't sign it: not "DSM's own", and tls_ca_file is already set.
         return (
             f"{failed} It isn't signed by a CA in connection.tls_ca_file, which this config "
-            "verifies against. If the NAS's certificate was replaced, set "
-            "connection.tls_ca_file to the CA that signed the new one, or, to trust exactly "
-            f"this certificate, {pin}. If you don't expect a new certificate, something may "
-            "be pretending to be the NAS: don't."
+            "verifies against: the file may not hold the CA that signed the NAS's "
+            "certificate, or the NAS's certificate was replaced. Set connection.tls_ca_file "
+            f"to the CA that signed it, or, to trust exactly this certificate, {pin}. If you "
+            "don't expect a new certificate, something may be pretending to be the NAS: "
+            "don't."
         )
     if code in _SELF_SIGNED:
         return (
@@ -280,13 +297,24 @@ def failure_advice(
             "connection.tls_ca_file to the CA that signed it, or install a trusted "
             "certificate in DSM."
         )
-    if code == _WRONG_NAME:
+    if code in _WRONG_NAME:
         cause = (
             "The certificate doesn't name the host this config connects to: set "
             "connection.host to a name it holds"
         )
+    elif code == _EXPIRED and ca_file:
+        cause = (
+            "A certificate in its chain has expired, the NAS's or the CA's in "
+            "connection.tls_ca_file: renew it with your CA and install it in DSM (Control "
+            "Panel > Security), or replace the CA file"
+        )
     elif code == _EXPIRED:
         cause = "The certificate has expired: renew it in DSM (Control Panel > Security)"
+    elif ca_file:
+        cause = (
+            "Check the certificate in DSM (Control Panel > Security) and the CA in "
+            "connection.tls_ca_file"
+        )
     else:
         cause = (
             "Check the certificate in DSM (Control Panel > Security), or set "

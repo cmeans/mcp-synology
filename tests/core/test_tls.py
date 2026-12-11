@@ -274,13 +274,23 @@ class TestPinnedConnections:
         ):
             context.wrap_socket(raw, server_hostname="127.0.0.1")
         assert raised.value.verify_code in (18, 19)
+        assert raised.value.verify_message
         assert raised.value.strerror == str(raised.value)  # anyio reads it
+        assert isinstance(raised.value.__cause__, ssl.SSLCertVerificationError)
+        assert not isinstance(raised.value.__cause__, tls.NotSignedByCaFile)
 
     async def test_a_ca_file_still_checks_the_host_name(self, nas: Nas) -> None:
         """DSM's own certificate names only `synology`: its CA can't verify an address."""
         with pytest.raises(httpx.ConnectError) as raised:
             await _get(nas, tls_ca_file=str(nas.cert_file))
-        assert tls.tls_failure(raised.value) is not None
+        failure = tls.tls_failure(raised.value)
+        assert isinstance(failure, tls.NotSignedByCaFile)
+        # Its CA did sign it: an IP address mismatch (64), not an untrusted signer.
+        assert failure.verify_code == 64
+        assert not tls.untrusted_signer(failure)
+        advice = tls.failure_advice("127.0.0.1", failure)
+        assert "doesn't name the host this config connects to" in advice
+        assert "isn't signed by a CA" not in advice
 
 
 class TestProbe:
@@ -586,18 +596,31 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "said"),
         [
-            (18, "It isn't signed by a CA in connection.tls_ca_file"),
-            (20, "It isn't signed by a CA in connection.tls_ca_file"),
-            (10, "The certificate has expired"),
+            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (2, 7, 18, 19)),
+            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (20, 21)),
+            (10, "the CA's in connection.tls_ca_file: renew it with your CA"),
             (62, "doesn't name the host this config connects to"),
+            (64, "doesn't name the host this config connects to"),
+            # Not yet valid, wrong purpose, Python 3.13+'s missing Authority Key Identifier:
+            # its CA may well have signed it.
+            *((c, "and the CA in connection.tls_ca_file") for c in (9, 26, 85)),
         ],
     )
     def test_ca_file_advice_by_code(self, code: int, said: str) -> None:
         failure = tls.NotSignedByCaFile(_verify_error(code, "x"))
         advice = tls.failure_advice("nas", failure, presented="ab" * 32)
         assert said in advice
-        assert "set connection.tls_ca_file to the CA that signed it" not in advice
         assert "DSM's own certificate" not in advice
+        assert "renew it in DSM" not in advice
+        signer = code in (2, 7, 18, 19, 20, 21)
+        assert tls.untrusted_signer(failure) is signer
+        assert ("isn't signed by a CA" in advice) is signer
+        assert ("something may be pretending to be the NAS" in advice) is signer
+
+    def test_an_ip_address_mismatch_is_a_name_mismatch(self) -> None:
+        """OpenSSL reports a host given as an address as 64, not 62."""
+        advice = tls.failure_advice("10.0.0.5", _verify_error(64, "IP address mismatch"))
+        assert "doesn't name the host this config connects to" in advice
 
     def test_the_pinned_certificate_gets_past_tls(self, tmp_path: Path, nas: Nas) -> None:
         config = _config(tmp_path, nas.port, f", tls_fingerprint: '{tls.shown(nas.fingerprint)}'")
@@ -670,6 +693,22 @@ class TestServe:
             text = str(raised.value)
             assert "isn't signed by a CA in connection.tls_ca_file" in text
             assert '"retryable": false' in text
+            assert "isn't signed by the CA this config trusts" in text
+            assert "Don't retry" in text
+
+    def test_a_ca_file_name_mismatch_in_a_reply_is_no_alarm(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server import _transport_error_response
+
+        failure = tls.NotSignedByCaFile(_verify_error(64, "IP address mismatch"))
+        exc = httpx.ConnectError(str(failure))
+        exc.__cause__ = failure
+        with pytest.raises(ToolError) as raised:
+            _transport_error_response(exc)
+        text = str(raised.value)
+        assert "doesn't name the host" in text
+        assert "Don't retry" not in text
 
     def test_the_reply_names_the_host_not_the_url(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
