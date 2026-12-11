@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.tls import Probe
 
 
 @click.command()
@@ -59,10 +60,10 @@ def _report_update() -> None:
         say(notice, fg="yellow")
 
 
-def _presented_fingerprint(host: str, port: int) -> str | None:
-    """The fingerprint of the certificate the NAS presents, read with a second handshake
-    (#577), or None when it can't be read. Unit tests replace this (tests/conftest.py), so
-    no test reaches the network."""
+def _presented_certificate(host: str, port: int) -> Probe | None:
+    """The certificate the NAS presents, read with a second handshake (#577): its fingerprint
+    and whether httpx's CAs verify it; None when it can't be read. Unit tests replace this
+    (tests/conftest.py), so no test reaches the network."""
     from mcp_synology.core.tls import probe_certificate
 
     # Blocking I/O inside asyncio.run, whose SIGINT handler only cancels the main task:
@@ -74,7 +75,7 @@ def _presented_fingerprint(host: str, port: int) -> str | None:
         return None
     finally:
         signal.signal(signal.SIGINT, previous)
-    return None if probe.verified else probe.fingerprint
+    return probe
 
 
 def connection_failure_message(base_url: str, host: str, exc: BaseException) -> str:
@@ -86,15 +87,32 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
     """
     text = redact_urls(str(exc))
     reason = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
-    from mcp_synology.core.tls import CertificateChanged, failure_advice, tls_failure
+    from mcp_synology.core.tls import (
+        CertificateChanged,
+        NotSignedByCaFile,
+        failure_advice,
+        tls_failure,
+    )
 
     if (failure := tls_failure(exc)) is not None:
         url = httpx.URL(base_url)
         port = url.port or (443 if url.scheme == "https" else 80)  # None for the default
         presented = None
+        trusted_elsewhere = False
         if not isinstance(failure, CertificateChanged):
-            presented = _presented_fingerprint(host, port)
-        return failure_advice(host, failure, port=port, presented=presented, in_check=True)
+            probe = _presented_certificate(host, port)
+            # One httpx's CAs verify: a CA-file user still needs its fingerprint to compare.
+            if probe is not None and (not probe.verified or isinstance(failure, NotSignedByCaFile)):
+                presented = probe.fingerprint
+                trusted_elsewhere = probe.verified
+        return failure_advice(
+            host,
+            failure,
+            port=port,
+            presented=presented,
+            in_check=True,
+            trusted_elsewhere=trusted_elsewhere,
+        )
     # Connected, then no answer in time or the connection dropped: the NAS is there but
     # busy, so the host, port and https settings aren't the problem (#254).
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):

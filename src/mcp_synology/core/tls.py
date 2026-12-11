@@ -221,12 +221,6 @@ _SELF_SIGNED = frozenset({18, 19})
 _EXPIRED = 10
 # Hostname mismatch (62) and IP address mismatch (64).
 _WRONG_NAME = frozenset({62, 64})
-# No CA in the file signed it, as far as the code says: no trusted issuer found (20), a
-# signature that doesn't verify (7, 21), self-signed (18, 19). Only a hint for the advice:
-# an attacker without the CA's key can make OpenSSL stop at another check first (a name, a
-# purpose, Python 3.13+'s strict checks), and a NAS that doesn't send its intermediate gives
-# 20 too, so no code proves who signed it (pre-QA r8 to r10 on #887).
-_NOT_SIGNED = frozenset({7, 18, 19, 20, 21})
 # A certificate in the chain that isn't allowed to sign: path length exceeded (25), an
 # invalid CA certificate (79, which OpenSSL 3 also gives for a CA without CA:TRUE).
 _PATH_TOO_LONG = 25
@@ -248,8 +242,11 @@ def failure_advice(
     port: int | None = None,
     presented: str | None = None,
     in_check: bool = False,
+    trusted_elsewhere: bool = False,
 ) -> str:
     """What a certificate failure means and what to do, one paragraph (check, setup, serve).
+    ``trusted_elsewhere``: under a CA file, the CAs httpx trusts verify the certificate for
+    this host (``check`` reads it).
     ``host`` is None where the caller doesn't know it (an error after connecting);
     ``presented`` is the fingerprint of the certificate that failed, when the caller read it
     (``check`` and ``setup -c`` do); ``in_check`` is True in ``check`` itself, which then
@@ -288,7 +285,13 @@ def failure_advice(
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
     if isinstance(failure, NotSignedByCaFile):
-        advice = _ca_file_advice(code, presented=presented, in_check=in_check, command=command)
+        advice = _ca_file_advice(
+            code,
+            presented=presented,
+            in_check=in_check,
+            command=command,
+            trusted_elsewhere=trusted_elsewhere,
+        )
         return f"{failed} {advice}"
     if code in _SELF_SIGNED:
         return (
@@ -321,11 +324,19 @@ _DSM_CERTIFICATES = "DSM (Control Panel > Security > Certificate)"
 
 
 def _ca_file_advice(
-    code: int | None, *, presented: str | None, in_check: bool, command: str
+    code: int | None,
+    *,
+    presented: str | None,
+    in_check: bool,
+    command: str,
+    trusted_elsewhere: bool = False,
 ) -> str:
     """A certificate the CAs in tls_ca_file refused. The warning and the way to tell whether
     it's the NAS's come first; its verify code then only suggests the likely cause if it is:
-    never whether it is (see _NOT_SIGNED). Pre-QA r10 and r11 on #887."""
+    never whether it is: an attacker without the CA's key can make OpenSSL stop at whichever
+    check it likes first (a name, a purpose, Python 3.13+'s strict checks), and a NAS that
+    doesn't send its intermediate gives the same 20 as a stranger's certificate. Pre-QA r8
+    to r12 on #887."""
     warning = (
         "The CAs in connection.tls_ca_file, which this config verifies against, refused it, "
         "and something may be pretending to be the NAS: change nothing until you know it's "
@@ -338,6 +349,11 @@ def _ca_file_advice(
             "connection.tls_fingerprint to it (in place of connection.tls_ca_file) trusts "
             "exactly it."
         )
+        if trusted_elsewhere:
+            tell += (
+                " The CAs httpx trusts verify it for this host, so removing "
+                "connection.tls_ca_file would work too."
+            )
     elif in_check:
         tell = (
             f"The NAS's own fingerprint, read over SSH (`{command}`) and set as "
@@ -349,18 +365,7 @@ def _ca_file_advice(
             f"{CHECK_COMMAND} shows its fingerprint, to compare with the NAS's own, over SSH "
             f"(`{command}`)."
         )
-    if code == 18:  # The certificate signed itself.
-        hint = (
-            f"it's self-signed: put the certificate itself in connection.tls_ca_file, or "
-            f"install one your CA signed in {_DSM_CERTIFICATES}"
-        )
-    elif code in _NOT_SIGNED:
-        hint = (
-            "the file may not hold the CA that signed it, or DSM doesn't send the "
-            f"intermediate CA that did: import the certificate with its intermediate in "
-            f"{_DSM_CERTIFICATES}, or put that intermediate in connection.tls_ca_file"
-        )
-    elif code in _WRONG_NAME:
+    if code in _WRONG_NAME:
         hint = (
             "it doesn't name the host this config connects to: set connection.host to a name "
             "or address it holds"
@@ -384,7 +389,16 @@ def _ca_file_advice(
             "the CA in connection.tls_ca_file, make a new CA with CA:TRUE"
         )
     else:
-        hint = f"check the certificate in {_DSM_CERTIFICATES} and the CA in connection.tls_ca_file"
+        # Self-signed, another CA's, a chain DSM sends without its intermediate, or a
+        # replaced certificate: nothing in the code tells these apart (DSM's own names only
+        # `synology`, so putting it in the file wouldn't do either).
+        hint = (
+            f"check the certificate in {_DSM_CERTIFICATES} and the CA in "
+            "connection.tls_ca_file: the file may not hold the CA that signed it, DSM may "
+            "not send the intermediate CA that did (import the certificate with it), or the "
+            "certificate was replaced. Trusting it by its fingerprint works whatever signed "
+            "it"
+        )
     return f"{warning} {tell} If it is the NAS's certificate, {hint}."
 
 

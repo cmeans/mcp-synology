@@ -33,7 +33,7 @@ _setup_cli = importlib.import_module("mcp_synology.cli.setup")
 # Taken before tests/conftest.py replaces them for every test (no network in unit tests).
 _SETUP_PROBE = _setup_cli._probe_certificate
 _check_cli = importlib.import_module("mcp_synology.cli.check")
-_CHECK_PROBE = _check_cli._presented_fingerprint
+_CHECK_PROBE = _check_cli._presented_certificate
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -585,7 +585,7 @@ class TestCheck:
         self, tmp_path: Path, nas: Nas, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """What `verify_ssl: false`'s warning sends the user to: check shows what to pin."""
-        monkeypatch.setattr(_check_cli, "_presented_fingerprint", _CHECK_PROBE)
+        monkeypatch.setattr(_check_cli, "_presented_certificate", _CHECK_PROBE)
         config = _config(tmp_path, nas.port, "")
         result = CliRunner().invoke(main, ["check", "-c", str(config)])
         assert result.exit_code == 1, result.output
@@ -614,7 +614,26 @@ class TestCheck:
         self, nas_for_ip: Nas, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
-        assert _CHECK_PROBE("127.0.0.1", nas_for_ip.port) is None
+        probe = _CHECK_PROBE("127.0.0.1", nas_for_ip.port)
+        assert probe is not None
+        assert probe.verified
+        # Not shown to a default-CA user (it failed with those CAs a moment ago) …
+        from mcp_synology.cli.check import connection_failure_message
+
+        monkeypatch.setattr(_check_cli, "_presented_certificate", _CHECK_PROBE)
+        exc = httpx.ConnectError("x")
+        exc.__cause__ = _verify_error(20, "unable to get local issuer certificate")
+        message = connection_failure_message(
+            f"https://127.0.0.1:{nas_for_ip.port}", "127.0.0.1", exc
+        )
+        assert tls.shown(nas_for_ip.fingerprint) not in message
+        # … but to a CA-file user, with the note that httpx's CAs would do (pre-QA r12).
+        exc.__cause__ = tls.NotSignedByCaFile(exc.__cause__)
+        message = connection_failure_message(
+            f"https://127.0.0.1:{nas_for_ip.port}", "127.0.0.1", exc
+        )
+        assert tls.shown(nas_for_ip.fingerprint) in message
+        assert "removing connection.tls_ca_file would work too" in message
 
     def test_check_doesnt_send_the_user_to_check(self) -> None:
         from mcp_synology.cli.check import connection_failure_message
@@ -632,7 +651,9 @@ class TestCheck:
 
         asked: list[int] = []
         monkeypatch.setattr(
-            _check_cli, "_presented_fingerprint", lambda _h, port: asked.append(port) or "ab" * 32
+            _check_cli,
+            "_presented_certificate",
+            lambda _h, port: asked.append(port) or tls.Probe(False, "ab" * 32),
         )
         exc = httpx.ConnectError("x")
         exc.__cause__ = _verify_error(18, "self-signed certificate")
@@ -683,6 +704,10 @@ class TestCheck:
         assert "something may be pretending to be the NAS: change nothing" in out
         # The warning and the way to tell come before what to change.
         assert out.index("pretending") < out.index("If it is the NAS's certificate")
+        command = tls.nas_fingerprint_command(nas.port)
+        assert out.index(command) < out.index("If it is the NAS's certificate")
+        # check couldn't read the certificate here (tests reach no network): how to pin.
+        assert "trusts only the NAS's certificate" in out
         assert "DSM's own certificate is self-signed" not in out
         assert "Or set connection.tls_ca_file" not in out
         assert tls.nas_fingerprint_command(nas.port) in out
@@ -690,14 +715,16 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "hint"),
         [
-            (18, "put the certificate itself in connection.tls_ca_file"),
-            *((c, "the file may not hold the CA that signed it") for c in (7, 19, 20, 21)),
+            # Self-signed (DSM's own names only `synology`), another CA's, no intermediate
+            # sent, replaced: one hint, true for each.
+            *((c, "Trusting it by its fingerprint works whatever signed it") for c in (2, 7)),
+            *((c, "the file may not hold the CA that signed it") for c in (18, 19, 20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
             (62, "set connection.host to a name or address it holds"),
             (64, "set connection.host to a name or address it holds"),
             (25, "put the intermediate that issued the NAS's certificate in"),
             (79, "make a new CA with CA:TRUE"),
-            *((c, "check the certificate in DSM") for c in (2, 9, 26, 85, 92)),
+            *((c, "check the certificate in DSM") for c in (9, 26, 85, 92)),
         ],
     )
     def test_ca_file_advice_by_code(self, code: int, hint: str) -> None:
@@ -710,6 +737,14 @@ class TestCheck:
         assert "If it is the NAS's certificate, " in advice
         assert hint in advice
         assert "DSM (Control Panel > Security)" not in advice  # its Certificate page
+        assert "put the certificate itself" not in advice
+        # How to tell, with the fingerprint read: compare, then pin.
+        assert f"Its SHA-256 fingerprint is {tls.shown('ab' * 32)}" in advice
+        assert "If they match, it's the NAS's" in advice
+        # serve's variant sends the user to check, with the NAS-side command.
+        served = tls.failure_advice("nas", failure, port=5001)
+        assert "shows its fingerprint, to compare with the NAS's own" in served
+        assert tls.nas_fingerprint_command(5001) in served
         assert "something may be pretending to be the NAS: change nothing" in advice
         assert tls.shown("ab" * 32) in advice
         assert "DSM's own certificate" not in advice
@@ -760,6 +795,7 @@ class TestServe:
         assert '"retryable": false' in text
         assert "presented a different certificate" in text
         assert "restart your MCP client" in text
+        assert "the certificate presented at the NAS's address isn't the one this config" in text
         # The NAS-side command names the port the config uses, read from the request.
         assert "localhost:5555" in text
 

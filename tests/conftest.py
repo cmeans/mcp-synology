@@ -122,7 +122,7 @@ def _fake_home(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPath
     mp.setattr("mcp_synology.cli.version.urlopen", _no_network)
     # Nor does setup's certificate check (#577): a test that walks through it patches it.
     mp.setattr("mcp_synology.cli.setup._probe_certificate", _no_network)
-    mp.setattr("mcp_synology.cli.check._presented_fingerprint", lambda *_: None)
+    mp.setattr("mcp_synology.cli.check._presented_certificate", lambda *_: None)
 
 
 BASE_URL = "http://nas:5000"
