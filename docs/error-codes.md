@@ -803,6 +803,21 @@ restarting, so retry shortly (#254). A file transfer (`upload_file`,
 `download_file`) whose connection dropped or never opened, a proxy's non-2xx
 answer to its CONNECT included, is described under [`timeout`](#timeout) (#784).
 
+A certificate the connection doesn't trust is `unavailable` with
+`retryable=false` (#577): a setting to fix, not a network blip. If the message
+says the NAS "presented a different certificate from the one this config trusts",
+`connection.tls_fingerprint` pins another certificate than the one the NAS now
+shows; both fingerprints are in the message. DSM replaces its own certificate every
+year: compare the new one with the NAS's own (the message gives the command), put
+it in `tls_fingerprint` if they match, and restart the MCP client. If you didn't
+expect a change, don't. If the message says "TLS certificate verification failed",
+the certificate doesn't verify at all: `mcp-synology check --config <file>` shows
+its fingerprint and what to set ([docs/https.md](https.md)). With
+`connection.tls_ca_file` set, the message says your CAs refused it and that something
+may be pretending to be the NAS: compare the fingerprint with the NAS's own before
+changing anything. Some tools that catch
+connection errors themselves still report this as a lost connection (#886).
+
 The HTTP-status case (e.g. `502 Bad Gateway` from DSM's web server while a
 package such as Download Station is still starting) is reported with the
 status in the message, along with the DSM API and method (for example

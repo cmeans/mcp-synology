@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import httpx
 
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
 from mcp_synology.core.installer import cli_command
+
+if TYPE_CHECKING:
+    import ssl
 
 # The CLI commands advice names. A config `setup` writes is `<instance_id>.yaml`, which
 # `setup` and `check` don't find on their own (#481), so advice names the file. Only with
@@ -123,22 +126,40 @@ class SynologyError(Exception):
 
 
 def detached_copy(error: _E) -> _E | None:
-    """A copy of ``error`` without its traceback, cause or context, built without calling
+    """A copy of ``error`` without its traceback or context, built without calling
     ``__init__``, or None when the type can't be rebuilt that way (pydantic's
     ``ValidationError``). A failed login kept to answer other waiters would otherwise keep
     the login's frames, and the password in them, alive (QA round 2 on #461). An httpx
     error's request is replaced by one with the same method and URL and no body: the login
-    POST's body holds the password."""
+    POST's body holds the password. Its only cause is a copy, made the same way, of a
+    certificate failure in ``error``'s chain (#577), so the waiters get the same advice;
+    otherwise it has none."""
     try:
         copy = type(error).__new__(type(error), *error.args)
         copy.args = error.args
         copy.__dict__.update(error.__dict__)
+        if isinstance(error, OSError) and isinstance(copy, OSError):
+            # OSError.__new__ parses (errno, strerror) only for a type that doesn't
+            # override __init__ (CertificateChanged does): set them as the original has them.
+            copy.errno, copy.strerror = error.errno, error.strerror
     except Exception:  # noqa: BLE001 - an exception type with its own constructor rules
         return None
     request = copy.__dict__.get("_request")
     if isinstance(request, httpx.Request):
         copy.__dict__["_request"] = httpx.Request(request.method, request.url)
+    # A certificate failure behind a transport error stays reachable (#577): a waiter on a
+    # re-login that met a changed certificate gets the same advice as the call that met it.
+    # The ssl error holds no secret; its own copy carries no frames.
+    if (failure := _certificate_failure(error)) is not None:
+        copy.__cause__ = detached_copy(failure)
     return copy
+
+
+def _certificate_failure(error: BaseException) -> ssl.SSLCertVerificationError | None:
+    from mcp_synology.core.tls import tls_failure
+
+    found = tls_failure(error)
+    return None if found is error else found
 
 
 class AuthenticationError(SynologyError):

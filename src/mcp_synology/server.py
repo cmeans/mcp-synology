@@ -40,7 +40,7 @@ from mcp_synology.core.config import (
     load_config,
 )
 from mcp_synology.core.display import shown_local
-from mcp_synology.core.errors import CLI, ErrorCode, SynologyError, detached_copy
+from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode, SynologyError, detached_copy
 from mcp_synology.core.formatting import error_response, forges, path_list, synology_error_response
 from mcp_synology.core.local_paths import has_control_character
 from mcp_synology.core.redaction import MASK, redact_secrets, redact_urls
@@ -157,6 +157,7 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
     and then didn't answer in time, or dropped it, is there but busy (e.g. a large
     delete), and a pool timeout never sent anything. Any URL in the text is redacted.
     """
+    _refuse_certificate(base_url, exc)
     text = redact_urls(str(exc))
     detail = f" ({type(exc).__name__}: {text})" if text else f" ({type(exc).__name__})"
     busy = (
@@ -202,8 +203,55 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
     )
 
 
+def _refuse_certificate(where: str | None, exc: httpx.TransportError) -> None:
+    """See below; ``where`` is the base URL, or None after connecting, when the port is read
+    from the failed request, if it has one."""
+    host = httpx.URL(where).host if where else None
+    _refuse_certificate_at(host or None, _port_of(where, exc), exc)
+
+
+def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:
+    try:
+        url = httpx.URL(where) if where else exc.request.url
+    except RuntimeError:  # an error raised outside a request carries none
+        return None
+    return url.port or (443 if url.scheme == "https" else 80)  # None for the scheme's default
+
+
+def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.TransportError) -> None:
+    """A certificate the connection doesn't trust is a setting to fix, not a network blip:
+    not retryable, with what to check (#577)."""
+    from mcp_synology.core.tls import (
+        CertificateChanged,
+        failure_advice,
+        tls_failure,
+        untrusted_signer,
+    )
+
+    if (failure := tls_failure(exc)) is None:
+        return
+    what = (
+        "the certificate presented at the NAS's address isn't the one this config pins"
+        if isinstance(failure, CertificateChanged)
+        else "the certificate presented at the NAS's address didn't verify against "
+        "connection.tls_ca_file"
+    )
+    error_response(
+        ErrorCode.UNAVAILABLE,
+        failure_advice(where, failure, port=port),
+        retryable=False,
+        suggestion=(
+            f"Tell the user: {what}, and only they can say whether that's expected. Don't retry."
+            if untrusted_signer(failure)
+            else f"Tell the user. {CHECK_COMMAND} shows the same error."
+        ),
+    )
+
+
 def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     """Raise a structured error for a network failure after the client connected (#237)."""
+    # A new connection after DSM renewed its certificate (#577).
+    _refuse_certificate(None, exc)
     timed_out = isinstance(exc, httpx.TimeoutException)
     text = redact_urls(str(exc))
     detail = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
@@ -1079,6 +1127,8 @@ class SharedClientManager:
         client = DsmClient(
             base_url=base_url,
             verify_ssl=conn.verify_ssl,
+            tls_fingerprint=conn.tls_fingerprint,
+            tls_ca_file=conn.tls_ca_file,
             timeout=conn.timeout,
         )
         await client.__aenter__()
@@ -1900,6 +1950,16 @@ def _is_same_file(path: Path, other: str | Path | None) -> bool:
         return False
 
 
+def _ca_file_problem(config: AppConfig) -> str | None:
+    """Why `connection.tls_ca_file` can't be used, or None (#577; `core.tls.ca_file_problem`)."""
+    conn = config.connection
+    if conn is None or not conn.tls_ca_file:
+        return None
+    from mcp_synology.core.tls import ca_file_problem
+
+    return ca_file_problem(os.path.expanduser(conn.tls_ca_file))
+
+
 def _log_file_problem(config: AppConfig) -> str | None:
     """Why `logging.file` can't be opened, or None, after creating its folder (#498).
 
@@ -1994,6 +2054,10 @@ def validate_config(path: str | Path | None = None) -> AppConfig:
     errors.extend(_local_root_problems(config, settings))
     if log_problem := _log_file_problem(config):
         errors.append({"loc": ("logging", "file"), "msg": log_problem, "type": "value_error"})
+    if ca_problem := _ca_file_problem(config):
+        errors.append(
+            {"loc": ("connection", "tls_ca_file"), "msg": ca_problem, "type": "value_error"}
+        )
     if errors:
         error = ValueError(format_config_errors(errors))
         if config._source_path is not None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
-import ssl
 import sys
 from typing import TYPE_CHECKING
 
@@ -22,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.tls import Probe
 
 
 @click.command()
@@ -60,6 +60,24 @@ def _report_update() -> None:
         say(notice, fg="yellow")
 
 
+def _presented_certificate(host: str, port: int) -> Probe | None:
+    """The certificate the NAS presents, read with a second handshake (#577): its fingerprint
+    and whether httpx's CAs verify it; None when it can't be read. Unit tests replace this
+    (tests/conftest.py), so no test reaches the network."""
+    from mcp_synology.core.tls import probe_certificate
+
+    # Blocking I/O inside asyncio.run, whose SIGINT handler only cancels the main task:
+    # Ctrl-C would wait for the probe (as for _asked_to_send's prompt).
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        probe = probe_certificate(host, port, timeout=10)
+    except OSError:
+        return None
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    return probe
+
+
 def connection_failure_message(base_url: str, host: str, exc: BaseException) -> str:
     """One clean line for a NAS that can't be reached, instead of an httpx traceback (#191).
 
@@ -69,17 +87,32 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
     """
     text = redact_urls(str(exc))
     reason = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
-    cause: BaseException | None = exc
-    seen: set[int] = set()
-    while cause is not None and id(cause) not in seen:  # chains can loop
-        seen.add(id(cause))
-        if isinstance(cause, ssl.SSLCertVerificationError):
-            return (
-                f"TLS certificate verification failed for {host}: {cause}. If this NAS uses "
-                "Synology's default self-signed certificate, set connection.verify_ssl: false "
-                "or install a trusted certificate."
-            )
-        cause = cause.__cause__ or cause.__context__
+    from mcp_synology.core.tls import (
+        CertificateChanged,
+        NotSignedByCaFile,
+        failure_advice,
+        tls_failure,
+    )
+
+    if (failure := tls_failure(exc)) is not None:
+        url = httpx.URL(base_url)
+        port = url.port or (443 if url.scheme == "https" else 80)  # None for the default
+        presented = None
+        trusted_elsewhere = False
+        if not isinstance(failure, CertificateChanged):
+            probe = _presented_certificate(host, port)
+            # One httpx's CAs verify: a CA-file user still needs its fingerprint to compare.
+            if probe is not None and (not probe.verified or isinstance(failure, NotSignedByCaFile)):
+                presented = probe.fingerprint
+                trusted_elsewhere = probe.verified
+        return failure_advice(
+            host,
+            failure,
+            port=port,
+            presented=presented,
+            in_check=True,
+            trusted_elsewhere=trusted_elsewhere,
+        )
     # Connected, then no answer in time or the connection dropped: the NAS is there but
     # busy, so the host, port and https settings aren't the problem (#254).
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):
@@ -201,6 +234,8 @@ async def _check_login(config: object) -> None:
         async with DsmClient(
             base_url=base_url,
             verify_ssl=config.connection.verify_ssl,
+            tls_fingerprint=config.connection.tls_fingerprint,
+            tls_ca_file=config.connection.tls_ca_file,
             timeout=config.connection.timeout,
         ) as client:
             from mcp_synology.core.errors import (

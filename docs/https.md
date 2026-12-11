@@ -10,23 +10,50 @@ while HTTPS is off.
 connection:
   host: 192.168.1.100
   https: true        # port defaults to 5001
-  verify_ssl: false  # see below
+  tls_fingerprint: "AB:12:...:9F"  # see below; setup writes it
 ```
 
 Run `mcp-synology check --config <file>` afterwards, then restart your MCP client.
 
 ## The certificate
 
-DSM ships with a **self-signed certificate**, which no machine trusts. There are two ways
-to deal with it.
+DSM ships with a **self-signed certificate**, which no machine trusts, and which names
+only `synology`, not your NAS's address. There are three ways to deal with it.
 
-**Keep the self-signed certificate (`verify_ssl: false`).** The connection is encrypted,
-so nobody watching the network can read the password or the session. What's lost is the
+**Trust exactly that certificate (`tls_fingerprint`, what `setup` does by default).**
+`mcp-synology setup` connects, finds that the certificate doesn't verify, and shows its
+SHA-256 fingerprint. To be sure it's your NAS's and not a machine pretending to be it,
+compare it with what the NAS gives over SSH:
+
+```
+openssl s_client -connect localhost:5001 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+(5001 is DSM's default HTTPS port: use yours if you changed it in DSM.) Answer yes to
+"Trust this certificate?" and the config gets `tls_fingerprint`. For a config you already
+have (one with `verify_ssl: false`, say), remove `verify_ssl: false` and run
+`mcp-synology check --config <file>`: it fails on the certificate and shows the same
+fingerprint, to compare and put in `tls_fingerprint` yourself. From then
+on the connection is refused, before anything is sent, if the NAS presents any other
+certificate.
+
+DSM replaces its own certificate every year, about two weeks before it expires (a weekly
+DSM job makes a new certificate with a new key). After that, `check` and the tools stop
+with both fingerprints, the trusted one and the new one. Compare the new one with the
+command above and, if they match, put it in `tls_fingerprint` and restart your MCP
+client (a running server keeps the config it started with). If
+you didn't expect a change, don't: something may be pretending to be the NAS. Installing
+another certificate in DSM changes it too.
+
+**Turn verification off (`verify_ssl: false`).** The connection is still encrypted, so
+nobody watching the network can read the password or the session. What's lost is the
 check that you're talking to *your* NAS: a machine that can intercept traffic and pretend
-to be the NAS would get the password. On a home network this is usually an acceptable
-trade; the server logs a warning while verification is off.
+to be the NAS gets the password, and the 2FA device token too when one is stored (every
+login sends it, and it skips the 2FA code until you revoke it in DSM). The server logs a
+warning while verification is off.
 
-**Use a certificate your machines trust (`verify_ssl: true`).** For example:
+**Use a certificate your machines trust (`verify_ssl: true`, the default).** No yearly
+fingerprint change to check. For example:
 
 1. Set up a hostname for the NAS, such as Synology's own DDNS (**Control Panel →
    External Access → DDNS**, a `*.synology.me` name).
@@ -47,6 +74,11 @@ needs it.
 **Never port-forward 5001 (or 5000) from the internet to the NAS** to make any of this
 work. mcp-synology runs on your machine and only needs to reach the NAS on your own network
 (or over a VPN such as Tailscale).
+
+A certificate from your own CA works too: set `tls_ca_file` to a PEM file of that CA
+(its root, or the intermediate that issued the NAS's certificate), and keep `host` to a
+name the certificate holds. DSM's own Synology CA won't do, since
+its certificate names only `synology` and DSM replaces the CA along with it.
 
 ## Checking it
 

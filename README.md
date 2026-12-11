@@ -169,7 +169,7 @@ Or from the CLI:
 SYNOLOGY_HOST=192.168.1.100 SYNOLOGY_HTTPS=true uvx mcp-synology check
 ```
 
-`SYNOLOGY_HTTPS=true` (port 5001 by default) keeps the password off the network in cleartext; leave it out only on a network you trust. DSM's default certificate is self-signed, which env-only mode can't accept (`verify_ssl` has no variable), so use a config file or a certificate the machine trusts.
+`SYNOLOGY_HTTPS=true` (port 5001 by default) keeps the password off the network in cleartext; leave it out only on a network you trust. DSM's default certificate is self-signed, which env-only mode can't accept (`verify_ssl` and `tls_fingerprint` have no variable), so use a config file or a certificate the machine trusts.
 
 Without a config file, mcp-synology always runs **File Station, read-only**. No environment variable enables another module or the write tools; for those, use a config file (the same variables then override its values, and overriding its host, port, HTTPS or instance ID prints a warning on stderr naming the variable, at any log level). The variables:
 
@@ -492,7 +492,7 @@ schema_version: 1
 connection:
   host: 192.168.1.100
   https: true
-  verify_ssl: false        # DSM's default self-signed certificate
+  tls_fingerprint: "AB:12:...:9F"  # DSM's own self-signed certificate; setup writes it
 auth:
   username: your_user      # the password stays in the keyring (setup puts it there)
 modules:
@@ -520,11 +520,13 @@ connection:
   host: 192.168.1.100    # or a hostname; bare: no https://, user name or :port ("[fd00::1]" for IPv6, quoted, with instance_id set)
   https: true            # default false: credentials then cross the network in cleartext
   port: 5001             # default 5000, or 5001 with https: true
-  verify_ssl: false      # default true; false for DSM's default self-signed certificate
+  verify_ssl: true       # default true: trusted CAs (certifi's, or SSL_CERT_FILE) and the host name
+  tls_fingerprint: "AB:12:...:9F"  # or trust exactly this certificate (DSM's own; setup writes it)
+  tls_ca_file: ~/my-ca.pem    # or verify against your own CA (one of the two, not both)
   timeout: 30            # seconds per request, 1 to 600 (default 30)
 ```
 
-Use `https: true` unless the NAS is on a network you trust: with plain HTTP, the login and every request travel unencrypted, and the server logs a warning saying so. `setup` writes `https: true` unless you decline. [docs/https.md](docs/https.md) covers DSM's self-signed certificate and how to get a trusted one. If DSM uses its own self-signed certificate, set `verify_ssl: false` (the server warns that verification is off), or install a certificate the machine trusts and keep it `true`. A misspelled key in `connection`, `auth` or `logging` (`htps`, `verfy_ssl`) stops the server with an error naming it, rather than being ignored and leaving HTTPS off. When the key may be part of a password (any unknown key under `auth`, or one with no value), the error names the real key it's close to instead, or lists the valid keys.
+Use `https: true` unless the NAS is on a network you trust: with plain HTTP, the login and every request travel unencrypted, and the server logs a warning saying so. `setup` writes `https: true` unless you decline. [docs/https.md](docs/https.md) covers DSM's self-signed certificate and how to get a trusted one. If DSM uses its own self-signed certificate, `setup` shows it, with its SHA-256 fingerprint and the command that shows the NAS's own to compare, and by default trusts exactly that certificate (`tls_fingerprint`). DSM replaces its own certificate every year, about two weeks before it expires; the connection then stops, naming both fingerprints, until you check the new one and update `tls_fingerprint`. `verify_ssl: false` trusts any certificate, so a machine pretending to be the NAS would get the password (and the 2FA device token, when one is stored); the server warns while it's off. A misspelled key in `connection`, `auth` or `logging` (`htps`, `verfy_ssl`) stops the server with an error naming it, rather than being ignored and leaving HTTPS off. When the key may be part of a password (any unknown key under `auth`, or one with no value), the error names the real key it's close to instead, or lists the valid keys.
 
 ### Local paths
 

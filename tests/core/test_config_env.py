@@ -919,7 +919,7 @@ def test_https_turned_off_by_a_variable_is_never_silent(
     ("settings", "start"),
     [
         ({"https": False}, "HTTPS is disabled."),
-        ({"https": True, "verify_ssl": False}, "SSL certificate verification is disabled."),
+        ({"https": True, "verify_ssl": False}, "SSL certificate verification is disabled:"),
     ],
 )
 def test_transport_warnings_show_at_any_level(

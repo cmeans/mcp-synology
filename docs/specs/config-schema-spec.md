@@ -78,9 +78,16 @@ connection:
 
   # Verify SSL certificate when using HTTPS.
   # Default: true
-  # Set to false for self-signed certificates (common on home NAS).
-  # ⚠ Only disable on trusted networks.
+  # false trusts any certificate: a machine pretending to be the NAS would get the password.
   verify_ssl: true
+
+  # Trust exactly one certificate, by its SHA-256 fingerprint: for DSM's own self-signed
+  # certificate (setup shows it and writes this). DSM renews it yearly; the connection then
+  # stops, naming both fingerprints, until this is updated.
+  # tls_fingerprint: "AB:12:...:9F"
+
+  # Or verify against your own CA (a PEM file; relative to this file's folder).
+  # tls_ca_file: ~/my-ca.pem
 
   # Connection timeout in seconds for individual API requests. It's per chunk, so a reply that
   # trickles can take longer.
@@ -254,7 +261,9 @@ logging:
 | `host` | `str` | Conditional | — | IP address or hostname, bare: no scheme, user name, port or path, and an IPv6 address in square brackets, as in a URL, and quoted (`"[fd00::1]"`: unquoted, YAML reads it as a list, which gets its own error saying to quote it). Required unless `SYNOLOGY_HOST` env var is set. See **Validation Rules**. |
 | `port` | `int` | No | `5001` if `https`, else `5000` | DSM web interface port, 1–65535. |
 | `https` | `bool` | No | `false` | Use HTTPS. |
-| `verify_ssl` | `bool` | No | `true` | Verify SSL certificate (only relevant if `https: true`). |
+| `verify_ssl` | `bool` | No | `true` | Verify the certificate against the CAs httpx trusts (certifi's bundle, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), host name included (only relevant if `https: true`). `false` trusts any certificate. |
+| `tls_fingerprint` | `str` | No | — | Trust exactly the certificate whose SHA-256 (of its DER bytes) this is, and skip the CA and host-name checks (#577): DSM's own certificate is self-signed and names only `synology`. 64 hex digits, colons and case free (`setup` writes `AB:12:…`); stored as lowercase hex. Needs `https: true`; not with `verify_ssl: false` or `tls_ca_file`. A certificate with another fingerprint is refused right after the TLS handshake, before any request, naming both. An invalid value isn't shown in the error. |
+| `tls_ca_file` | `str` | No | — | A PEM file of CA certificates to verify against instead of the CAs httpx trusts, host name included (#577). Relative: from the config file's folder (#553). Must be a regular file holding a certificate. Needs `https: true`; not with `verify_ssl: false` or `tls_fingerprint`. Only the file's certificates are trusted, not httpx's CAs as well, and each is trusted as it is (`VERIFY_X509_PARTIAL_CHAIN`, Python 3.13+'s default, set on 3.11 and 3.12 too): a root, the intermediate that issued the NAS's certificate, or the NAS's own certificate. OpenSSL builds the chain up from the NAS's certificate, through the ones the NAS sends, and stops at the first certificate in the file it reaches as an issuer, wherever it is in the file (one that isn't a CA then fails, 79): no CA above that one is checked (a root's path length, its expiry), even one in the file too. The NAS's own certificate in the file is trusted as it is only when no CA in the file is reached. A certificate they don't verify is refused as `NotSignedByCaFile`. Its advice never calls it DSM's own, always warns first that something may be pretending to be the NAS and gives the fingerprint (or the command that shows it) to compare, and then suggests the likely cause by OpenSSL's verify code only as "If it is the NAS's certificate" (the hint that the file may not hold the signing CA or DSM may not send its intermediate only for codes about the signer: 2, 7, 18–21), ending with trusting it by its fingerprint, which works whatever signed it and whatever names it holds: a code can't tell an attacker's certificate from a misconfiguration (an attacker without the CA's key can make OpenSSL stop at a name, purpose or path length check first, and a NAS that doesn't send its intermediate gives the same 20 as a stranger's certificate). DSM's own Synology CA won't do: its certificate names only `synology`, and DSM replaces the CA with it every year. |
 | `timeout` | `int` | No | `30` | Connection timeout in seconds. |
 
 ### `auth` Object
@@ -358,7 +367,7 @@ At startup, the config is validated with Pydantic. Validation failures produce c
 
 - `auth.password` is present in the config file → warn about a plaintext password, recommend keyring. A password from `SYNOLOGY_PASSWORD` gets an env-var variant of the warning instead. `auth.username` alone isn't a secret and gets no warning: a config username with the password in the keyring is the recommended setup (#167)
 - `connection.https` is `false` → warning that credentials are sent in cleartext (acceptable on a trusted LAN, risky otherwise), linking `docs/https.md` (#374; it was info-level). `mcp-synology setup` writes `https: true` unless the user declines
-- `connection.verify_ssl` is `false` → warn that SSL verification is disabled
+- `connection.verify_ssl` is `false` → warn that SSL verification is disabled, and that removing it and running `check` shows the certificate's fingerprint, to check and put in `tls_fingerprint`
 - A proxy from the environment or the system applies to `connection.host` (`HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, not excluded by `NO_PROXY`) → warn that requests, the login included, go through it, never naming its value but giving the `NO_PROXY` entry that sends this host direct. Interactive `setup`, which builds its config without `load_config`, warns before asking for the password (#558; maintainer, 2026-11-05: a warning, since turning off httpx's `trust_env` would drop legitimate proxies and `SSL_CERT_FILE`)
 - The password, cleartext, SSL-verification and proxy warnings above are shown at any log level (#533): logged as WARNING through the handlers in place while the config loads (stderr, and replayed into `logging.file` once it's open, #511 PR 3) even when `SYNOLOGY_LOG_LEVEL=error` would filter them (`core/config.py` `_warn_always`). At `error`, `SYNOLOGY_HTTPS=off` used to turn HTTPS off with no output at all
 - A `SYNOLOGY_*` variable changes a value the config file sets for `connection.host`, `connection.port`, `connection.https` or `instance_id` (including the `instance_id` the file's host derives when the file sets none) → a WARNING at any log level, naming the variable and the setting, never the value: `SYNOLOGY_HOST overrides connection.host from the config file. Unset SYNOLOGY_HOST if that isn't intended.` (#533), or, for a derived ID, `SYNOLOGY_INSTANCE_ID overrides the instance_id the config file's host gives. …`. These say which NAS the credentials go to, how, and which keyring entry holds them; it used to be DEBUG only, so `SYNOLOGY_HOST` sent the file's keyring credentials to another host without a word. A variable equal to the file's value in a spelling the config treats as the same (a boolean or port as pydantic reads it, `https: 'on'`, `port: "5001"`; an instance ID in any case; a host name as httpx sends it, in any case, and an international name as its `xn--` form; a bracketed IPv6 address in any case, unless it has a zone, which names an interface and is compared as written), a setting the file doesn't set, and env-only mode get no warning. A variable must itself be a bare host (Hard Errors, above, never a comparison), so anything else in a host is on the file's side, and differs: `nas` over `admin@nas` or `nas:5001`, and `[::1]` over `::1` or `[::1]/dsm`, all warn, and the variable's host replaces the one the file's rule would refuse. Two spellings of one address the comparison doesn't recognize warn too, `[::1]` over `[0:0:0:0:0:0:0:1]`: a false alarm is the safe side
@@ -473,7 +482,7 @@ connection:
   host: nas.local
   port: 5001
   https: true
-  verify_ssl: false  # Self-signed cert
+  tls_fingerprint: "AB:12:...:9F"  # DSM's own self-signed certificate (setup writes it)
 
 modules:
   filestation:
@@ -499,9 +508,10 @@ schema_version: 1
 # provides the host, port defaults from SYNOLOGY_HTTPS, etc. Set
 # SYNOLOGY_HTTPS=true unless the network is trusted: without it the password
 # crosses the network in cleartext. DSM's default certificate is self-signed:
-# install one the container trusts (docs/https.md), or set it off here:
+# install one the container trusts (docs/https.md), or trust DSM's own here
+# (its fingerprint, from the command docs/https.md gives):
 # connection:
-#   verify_ssl: false
+#   tls_fingerprint: "AB:12:...:9F"
 
 modules:
   filestation:

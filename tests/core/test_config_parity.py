@@ -81,6 +81,37 @@ BAD_CONFIGS: dict[str, tuple[str, str]] = {
         "logging.file",
     ),
     "no_module": (GOOD_HEAD, "modules"),
+    # Which certificate HTTPS trusts (#577).
+    "bad_fingerprint": (
+        f"schema_version: 1\nconnection: {{host: nas, https: true, tls_fingerprint: '{SECRET}'}}\n"
+        "modules: {filestation: }\n",
+        "isn't a SHA-256 fingerprint",
+    ),
+    "fingerprint_without_https": (
+        f"schema_version: 1\nconnection: {{host: nas, tls_fingerprint: '{'ab' * 32}'}}\n"
+        "modules: {filestation: }\n",
+        "but https isn't",
+    ),
+    "fingerprint_and_no_verification": (
+        "schema_version: 1\nconnection: {host: nas, https: true, verify_ssl: false, "
+        f"tls_fingerprint: '{'ab' * 32}'}}\nmodules: {{filestation: }}\n",
+        "remove verify_ssl: false",
+    ),
+    "fingerprint_and_ca_file": (
+        "schema_version: 1\nconnection: {host: nas, https: true, tls_ca_file: /ca.pem, "
+        f"tls_fingerprint: '{'ab' * 32}'}}\nmodules: {{filestation: }}\n",
+        "are both set",
+    ),
+    "empty_ca_file": (
+        "schema_version: 1\nconnection: {host: nas, https: true, tls_ca_file: ''}\n"
+        "modules: {filestation: }\n",
+        "connection.tls_ca_file",
+    ),
+    "missing_ca_file": (
+        "schema_version: 1\nconnection: {host: nas, https: true, "
+        "tls_ca_file: /nonexistent-577/ca.pem}\nmodules: {filestation: }\n",
+        "isn't a file",
+    ),
     "filestation_timeout": (
         f"{GOOD_HEAD}modules: {{filestation: {{settings: {{async_timeout: 5}}}}}}\n",
         "modules.filestation.settings.async_timeout",
