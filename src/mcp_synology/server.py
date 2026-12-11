@@ -231,9 +231,10 @@ def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.Trans
     if (failure := tls_failure(exc)) is None:
         return
     what = (
-        "the NAS's certificate changed"
+        "the certificate presented at the NAS's address isn't the one this config pins"
         if isinstance(failure, CertificateChanged)
-        else "the CA this config trusts didn't verify the NAS's certificate"
+        else "the certificate presented at the NAS's address didn't verify against "
+        "connection.tls_ca_file"
     )
     error_response(
         ErrorCode.UNAVAILABLE,

@@ -229,7 +229,8 @@ _WRONG_NAME = frozenset({62, 64})
 _NOT_SIGNED = frozenset({7, 18, 19, 20, 21})
 # A certificate in the chain that isn't allowed to sign: path length exceeded (25), an
 # invalid CA certificate (79, which OpenSSL 3 also gives for a CA without CA:TRUE).
-_NOT_A_SIGNER = frozenset({25, 79})
+_PATH_TOO_LONG = 25
+_NOT_A_SIGNER = frozenset({_PATH_TOO_LONG, 79})
 
 
 def untrusted_signer(failure: ssl.SSLCertVerificationError) -> bool:
@@ -287,7 +288,8 @@ def failure_advice(
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
     if isinstance(failure, NotSignedByCaFile):
-        return f"{failed} {_ca_file_advice(code)} {_COMPARE_FIRST}, {pin}."
+        advice = _ca_file_advice(code, presented=presented, in_check=in_check, command=command)
+        return f"{failed} {advice}"
     if code in _SELF_SIGNED:
         return (
             f"{failed} DSM's own certificate is self-signed: to trust it, {pin}. Or set "
@@ -300,36 +302,63 @@ def failure_advice(
             "connection.host to a name or address it holds"
         )
     elif code == _EXPIRED:
-        cause = "The certificate has expired: renew it in DSM (Control Panel > Security)"
+        cause = f"The certificate has expired: renew it in {_DSM_CERTIFICATES}"
     elif code in _NOT_A_SIGNER:
         cause = (
             "A certificate in its chain isn't allowed to sign certificates (a CA certificate "
             "without CA:TRUE, or a chain longer than a CA allows): reissue it with the CA, "
-            "and install it in DSM (Control Panel > Security)"
+            f"and install it in {_DSM_CERTIFICATES}"
         )
     else:
         cause = (
-            "Check the certificate in DSM (Control Panel > Security), or set "
+            f"Check the certificate in {_DSM_CERTIFICATES}, or set "
             "connection.tls_ca_file to the CA that signed it"
         )
     return f"{failed} {cause}. To trust exactly this certificate instead, {pin}."
 
 
-_COMPARE_FIRST = (
-    "If you don't expect this, something may be pretending to be the NAS: change nothing. "
-    "To tell, or to trust exactly this certificate instead"
-)
+_DSM_CERTIFICATES = "DSM (Control Panel > Security > Certificate)"
 
 
-def _ca_file_advice(code: int | None) -> str:
-    """A certificate the CAs in tls_ca_file didn't verify. Its verify code only suggests the
-    likely cause if it's the NAS's own certificate: never whether it is (see _NOT_SIGNED)."""
-    if code in _NOT_SIGNED:
+def _ca_file_advice(
+    code: int | None, *, presented: str | None, in_check: bool, command: str
+) -> str:
+    """A certificate the CAs in tls_ca_file refused. The warning and the way to tell whether
+    it's the NAS's come first; its verify code then only suggests the likely cause if it is:
+    never whether it is (see _NOT_SIGNED). Pre-QA r10 and r11 on #887."""
+    warning = (
+        "The CAs in connection.tls_ca_file, which this config verifies against, refused it, "
+        "and something may be pretending to be the NAS: change nothing until you know it's "
+        "the NAS's."
+    )
+    if presented is not None:
+        tell = (
+            f"Its SHA-256 fingerprint is {shown(presented)}: compare it with the NAS's own, "
+            f"over SSH (`{command}`). If they match, it's the NAS's, and setting "
+            "connection.tls_fingerprint to it (in place of connection.tls_ca_file) trusts "
+            "exactly it."
+        )
+    elif in_check:
+        tell = (
+            f"The NAS's own fingerprint, read over SSH (`{command}`) and set as "
+            "connection.tls_fingerprint (in place of connection.tls_ca_file), trusts only the "
+            "NAS's certificate."
+        )
+    else:
+        tell = (
+            f"{CHECK_COMMAND} shows its fingerprint, to compare with the NAS's own, over SSH "
+            f"(`{command}`)."
+        )
+    if code == 18:  # The certificate signed itself.
         hint = (
-            "the file may not hold the CA that signed it, DSM may not send the intermediate "
-            "CA that did (import the certificate with its intermediate in DSM, Control Panel "
-            "> Security, or put that intermediate in connection.tls_ca_file), or the "
-            "certificate was replaced"
+            f"it's self-signed: put the certificate itself in connection.tls_ca_file, or "
+            f"install one your CA signed in {_DSM_CERTIFICATES}"
+        )
+    elif code in _NOT_SIGNED:
+        hint = (
+            "the file may not hold the CA that signed it, or DSM doesn't send the "
+            f"intermediate CA that did: import the certificate with its intermediate in "
+            f"{_DSM_CERTIFICATES}, or put that intermediate in connection.tls_ca_file"
         )
     elif code in _WRONG_NAME:
         hint = (
@@ -339,24 +368,24 @@ def _ca_file_advice(code: int | None) -> str:
     elif code == _EXPIRED:
         hint = (
             "a certificate in its chain has expired (the NAS's, an intermediate it sends, or "
-            "the CA in connection.tls_ca_file): renew it with your CA and install it in DSM "
-            "(Control Panel > Security), or replace the CA file"
+            f"the CA in connection.tls_ca_file): renew it with your CA and install it in "
+            f"{_DSM_CERTIFICATES}, or replace the CA file"
+        )
+    elif code == _PATH_TOO_LONG:
+        hint = (
+            "a CA in its chain allows fewer CAs below it than the chain has: put the "
+            "intermediate that issued the NAS's certificate in connection.tls_ca_file, or "
+            "reissue the CA without that limit"
         )
     elif code in _NOT_A_SIGNER:
         hint = (
-            "a certificate in its chain isn't allowed to sign certificates: reissue it with "
-            "your CA and install it in DSM (Control Panel > Security), or, if it's the CA in "
-            "connection.tls_ca_file, make a new CA with CA:TRUE"
+            "a certificate in its chain isn't a CA but signed one: reissue the NAS's "
+            f"certificate from a real CA and install it in {_DSM_CERTIFICATES}, or, if it's "
+            "the CA in connection.tls_ca_file, make a new CA with CA:TRUE"
         )
     else:
-        hint = (
-            "check the certificate in DSM (Control Panel > Security) and the CA in "
-            "connection.tls_ca_file"
-        )
-    return (
-        "The CAs in connection.tls_ca_file, which this config verifies against, didn't "
-        f"verify it. If it's your NAS's certificate, {hint}."
-    )
+        hint = f"check the certificate in {_DSM_CERTIFICATES} and the CA in connection.tls_ca_file"
+    return f"{warning} {tell} If it is the NAS's certificate, {hint}."
 
 
 @dataclass(frozen=True)

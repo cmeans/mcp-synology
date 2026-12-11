@@ -659,6 +659,9 @@ class TestCheck:
             (10, "The certificate has expired", "self-signed"),
             (62, "doesn't name the host this config connects to", "self-signed"),
             (20, "set connection.tls_ca_file to the CA that signed it", "self-signed"),
+            (25, "isn't allowed to sign certificates", "self-signed"),
+            (79, "isn't allowed to sign certificates", "self-signed"),
+            (64, "doesn't name the host this config connects to", "self-signed"),
         ],
     )
     def test_worded_by_what_failed(self, code: int, said: str, not_said: str) -> None:
@@ -678,6 +681,8 @@ class TestCheck:
         out = " ".join(result.output.split())
         assert "The CAs in connection.tls_ca_file, which this config verifies against" in out
         assert "something may be pretending to be the NAS: change nothing" in out
+        # The warning and the way to tell come before what to change.
+        assert out.index("pretending") < out.index("If it is the NAS's certificate")
         assert "DSM's own certificate is self-signed" not in out
         assert "Or set connection.tls_ca_file" not in out
         assert tls.nas_fingerprint_command(nas.port) in out
@@ -685,11 +690,13 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "hint"),
         [
-            *((c, "the file may not hold the CA that signed it") for c in (7, 18, 19, 20, 21)),
+            (18, "put the certificate itself in connection.tls_ca_file"),
+            *((c, "the file may not hold the CA that signed it") for c in (7, 19, 20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
             (62, "set connection.host to a name or address it holds"),
             (64, "set connection.host to a name or address it holds"),
-            *((c, "make a new CA with CA:TRUE") for c in (25, 79)),
+            (25, "put the intermediate that issued the NAS's certificate in"),
+            (79, "make a new CA with CA:TRUE"),
             *((c, "check the certificate in DSM") for c in (2, 9, 26, 85, 92)),
         ],
     )
@@ -699,9 +706,10 @@ class TestCheck:
         suggests the cause if it's the NAS's own certificate."""
         failure = tls.NotSignedByCaFile(_verify_error(code, "x"))
         advice = tls.failure_advice("nas", failure, presented="ab" * 32)
-        assert "The CAs in connection.tls_ca_file, which this config verifies against" in advice
-        assert "If it's your NAS's certificate, " in advice
+        assert "The CAs in connection.tls_ca_file, which this config verifies against, " in advice
+        assert "If it is the NAS's certificate, " in advice
         assert hint in advice
+        assert "DSM (Control Panel > Security)" not in advice  # its Certificate page
         assert "something may be pretending to be the NAS: change nothing" in advice
         assert tls.shown("ab" * 32) in advice
         assert "DSM's own certificate" not in advice
@@ -784,7 +792,7 @@ class TestServe:
             text = str(raised.value)
             assert "The CAs in connection.tls_ca_file" in text
             assert '"retryable": false' in text
-            assert "the CA this config trusts didn't verify the NAS's certificate" in text
+            assert "presented at the NAS's address didn't verify against" in text
             assert "Don't retry" in text
 
     def test_a_ca_file_name_mismatch_in_a_reply_warns_too(self) -> None:

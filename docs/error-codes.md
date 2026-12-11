@@ -812,7 +812,10 @@ year: compare the new one with the NAS's own (the message gives the command), pu
 it in `tls_fingerprint` if they match, and restart the MCP client. If you didn't
 expect a change, don't. If the message says "TLS certificate verification failed",
 the certificate doesn't verify at all: `mcp-synology check --config <file>` shows
-its fingerprint and what to set ([docs/https.md](https.md)). Some tools that catch
+its fingerprint and what to set ([docs/https.md](https.md)). With
+`connection.tls_ca_file` set, the message says your CAs refused it and that something
+may be pretending to be the NAS: compare the fingerprint with the NAS's own before
+changing anything. Some tools that catch
 connection errors themselves still report this as a lost connection (#886).
 
 The HTTP-status case (e.g. `502 Bad Gateway` from DSM's web server while a
