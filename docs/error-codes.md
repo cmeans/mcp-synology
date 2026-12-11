@@ -794,10 +794,12 @@ Otherwise:
    tools and a multi-path `create_folder` don't count those yet: #442). A write that sets a value (`edit_download`, `set_download_config`,
    `set_schedule`, `edit_person`, a `photo_share_link` update) is marked the same way,
    to be safe, though sending it again sets the same value. The writes that are safe to
-   repeat stay retryable, without the advice to check first: `create_folder` with
-   `force_parent`, a restore re-creating its original folders, a `file_task` or
-   `photo_task` stop, `photo_task`'s clearing of finished tasks, and `photo_share_link`
-   after it newly shares an album (its advice is to send `action=update` again).
+   repeat stay retryable, without "DSM may still have applied the request; check before
+   retrying": `create_folder` with `force_parent` (its own advice, for a request DSM
+   didn't answer, is to check with `list_files` first), a restore re-creating its original
+   folders, a `file_task` or `photo_task` stop, `photo_task`'s clearing of finished tasks,
+   and `photo_share_link` after it newly shares an album (its advice is to send
+   `action=update` again).
 
 ## unavailable
 
@@ -858,7 +860,8 @@ answer's gzip body couldn't be decoded; nothing was saved.", or "ended inside it
 stream", #857); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
 since the upload was sent and answered and DSM may have stored it. It's `retryable=true`
 for a call that only reads; for one that changes something it isn't, since DSM may still
-have applied it (#452), as for a `download_recording` once the export may have started and
+have applied it (#452), except the writes that are safe to repeat (listed under
+[`timeout`](#timeout)), as for a `download_recording` once the export may have started and
 a `move_camera` move that was sent. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a

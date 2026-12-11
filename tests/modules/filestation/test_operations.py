@@ -527,13 +527,19 @@ class TestCreateFolderPartWay:
 
     @respx.mock
     @pytest.mark.parametrize(
-        "exc", [httpx.PoolTimeout("busy"), httpx.ProxyError("no"), httpx.UnsupportedProtocol("x")]
+        "exc",
+        [
+            httpx.PoolTimeout("busy"),
+            httpx.ProxyError("no"),
+            httpx.UnsupportedProtocol("x"),
+            httpx.LocalProtocolError("x"),
+        ],
     )
     async def test_nothing_sent_for_a_single_path_is_the_servers_error(
         self, mock_client: DsmClient, exc: Exception
     ) -> None:
-        """Not "it may have been created": nothing was sent, which the server's own error
-        says, retryable (pre-QA r3 on #452)."""
+        """Not "it may have been created": nothing was sent, so it's the server's own error,
+        retryable (pre-QA r3 on #452)."""
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm({"a": exc}))
         with pytest.raises(type(exc)):
             await create_folder(mock_client, paths=["/video/a"])

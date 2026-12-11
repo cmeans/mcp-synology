@@ -198,8 +198,9 @@ def _not_sent_error(operation: str, outcome: ItemOutcome) -> NoReturn:
     )
 
 
-# Errors that sent nothing beyond the refused connections `never_sent` counts: the server's
-# own error says so, retryable (#452; #442 makes these one test).
+# Errors that sent nothing beyond the refused connections `never_sent` counts: they go to the
+# server's own error, retryable, not "it may have been created" (#452; #442 makes these one
+# test, and its wording doesn't yet say nothing was sent).
 _ALSO_NOT_SENT = (
     httpx.PoolTimeout,
     httpx.ProxyError,

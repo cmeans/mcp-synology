@@ -689,6 +689,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
             with pytest.raises(SynologyError) as exc:
                 await client.upload("/video", local, "a.txt")
         self._check(exc.value, "SYNO.FileStation.Upload/upload", retryable=False)
+        assert exc.value.may_have_applied is True  # one flag for both ways (#452)
 
     @respx.mock
     async def test_form_post_create_may_have_applied(self) -> None:
@@ -700,6 +701,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
                     "SYNO.DownloadStation.Task", "create", version=1, params={"uri": "x"}
                 )
         self._check(exc.value, "SYNO.DownloadStation.Task/create", retryable=False)
+        assert exc.value.may_have_applied is True  # one flag for both ways (#452)
 
     @respx.mock
     @pytest.mark.parametrize("content_type", ["application/json"])
