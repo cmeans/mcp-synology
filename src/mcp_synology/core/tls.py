@@ -148,7 +148,11 @@ def ca_file_problem(ca_file: str) -> str | None:
 
 def _in_chain(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
     """The first ``kind`` in ``exc``'s chain, its args included (httpcore re-raises an ssl
-    error's args in its own ConnectError), or None. Chains can loop."""
+    error's args in its own ConnectError), or None. Chains can loop.
+
+    Only ``__cause__`` (httpx and httpcore chain with ``raise … from``), never
+    ``__context__``: a probe run while a certificate failure is being handled (``check``)
+    would otherwise find that outer failure in every one of its own errors."""
     cause: BaseException | None = exc
     seen: set[int] = set()
     while cause is not None and id(cause) not in seen:
@@ -158,7 +162,7 @@ def _in_chain(exc: BaseException, kind: type[BaseException]) -> BaseException | 
         for arg in getattr(cause, "args", ()):
             if isinstance(arg, kind):
                 return arg
-        cause = cause.__cause__ or cause.__context__
+        cause = cause.__cause__
     return None
 
 

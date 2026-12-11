@@ -65,10 +65,15 @@ def _presented_fingerprint(host: str, port: int) -> str | None:
     no test reaches the network."""
     from mcp_synology.core.tls import probe_certificate
 
+    # Blocking I/O inside asyncio.run, whose SIGINT handler only cancels the main task:
+    # Ctrl-C would wait for the probe (as for _asked_to_send's prompt).
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         probe = probe_certificate(host, port, timeout=10)
     except OSError:
         return None
+    finally:
+        signal.signal(signal.SIGINT, previous)
     return None if probe.verified else probe.fingerprint
 
 
@@ -84,9 +89,10 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
     from mcp_synology.core.tls import CertificateChanged, failure_advice, tls_failure
 
     if (failure := tls_failure(exc)) is not None:
-        port = httpx.URL(base_url).port
+        url = httpx.URL(base_url)
+        port = url.port or (443 if url.scheme == "https" else 80)  # None for the default
         presented = None
-        if not isinstance(failure, CertificateChanged) and port is not None:
+        if not isinstance(failure, CertificateChanged):
             presented = _presented_fingerprint(host, port)
         return failure_advice(host, failure, port=port, presented=presented, in_check=True)
     # Connected, then no answer in time or the connection dropped: the NAS is there but

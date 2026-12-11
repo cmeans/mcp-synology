@@ -49,7 +49,9 @@ class Nas:
     fingerprint: str
 
 
-def _make_cert(folder: Path, name: str, *, ip: bool) -> tuple[Path, Path, bytes]:
+def _make_cert(
+    folder: Path, name: str, *, ip: bool, issuer: str | None = None
+) -> tuple[Path, Path, bytes]:
     pytest.importorskip("cryptography")
     import ipaddress
 
@@ -64,7 +66,9 @@ def _make_cert(folder: Path, name: str, *, ip: bool) -> tuple[Path, Path, bytes]
     builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
-        .issuer_name(subject)
+        .issuer_name(
+            x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer)]) if issuer else subject
+        )
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
@@ -106,8 +110,10 @@ class _Server6(http.server.ThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
-def _serve(tmp_path: Path, name: str, *, ip: bool, ipv6: bool = False) -> Iterator[Nas]:
-    cert_file, key_file, der = _make_cert(tmp_path, name, ip=ip)
+def _serve(
+    tmp_path: Path, name: str, *, ip: bool, ipv6: bool = False, issuer: str | None = None
+) -> Iterator[Nas]:
+    cert_file, key_file, der = _make_cert(tmp_path, name, ip=ip, issuer=issuer)
     server = (
         _Server6(("::1", 0), _Handler)
         if ipv6
@@ -249,6 +255,44 @@ class TestProbe:
         probe = tls.probe_certificate("[::1]", nas6.port, timeout=5)
         assert probe.fingerprint == nas6.fingerprint
 
+    def test_an_unknown_ca_isnt_called_self_signed(self, tmp_path: Path) -> None:
+        """Signed by a CA nobody trusts (not by itself): no DSM self-signed wording."""
+        served = _serve(tmp_path, "nas", ip=False, issuer="Some Private CA")
+        nas = next(served)
+        try:
+            probe = tls.probe_certificate("127.0.0.1", nas.port, timeout=5)
+        finally:
+            served.close()
+        assert not probe.verified
+        assert not probe.self_signed
+        assert not probe.other_name
+        assert probe.fingerprint == nas.fingerprint
+
+    def test_inside_a_certificate_failure_being_handled(self, nas: Nas) -> None:
+        """check probes while the real connection's failure is handled: a probe that can't
+        connect is a connection error, not that outer certificate failure (round 3)."""
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+        attempts: list[object] = []
+        real = httpx.Client
+
+        def counting(*args: Any, **kwargs: Any) -> httpx.Client:
+            attempts.append(kwargs.get("verify"))
+            return real(*args, **kwargs)
+
+        try:
+            with httpx.Client(verify=True) as client:
+                client.get(f"https://127.0.0.1:{nas.port}/")
+        except httpx.ConnectError:
+            with (
+                patch("mcp_synology.core.tls.httpx.Client", side_effect=counting),
+                pytest.raises(OSError) as raised,
+            ):
+                tls.probe_certificate("127.0.0.1", closed, timeout=5)
+        assert not isinstance(raised.value, ssl.SSLCertVerificationError)
+        assert len(attempts) == 1
+
     def test_through_the_proxy_httpx_uses(self, nas: Nas, monkeypatch: pytest.MonkeyPatch) -> None:
         """The probe goes where the client goes: through HTTPS_PROXY, not around it, so it
         can't show a certificate the client never gets."""
@@ -378,6 +422,31 @@ class TestCheck:
         monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
         assert _CHECK_PROBE("127.0.0.1", nas_for_ip.port) is None
 
+    def test_check_doesnt_send_the_user_to_check(self) -> None:
+        from mcp_synology.cli.check import connection_failure_message
+
+        failure = _verify_error(18, "self-signed certificate")
+        exc = httpx.ConnectError("x")
+        exc.__cause__ = failure
+        message = connection_failure_message("https://nas:5001", "nas", exc)
+        assert "check --config" not in message
+        assert "localhost:5001" in message
+
+    def test_the_https_default_port(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """httpx gives no port for https's own 443: the probe and the command still use it."""
+        from mcp_synology.cli.check import connection_failure_message
+
+        asked: list[int] = []
+        monkeypatch.setattr(
+            _check_cli, "_presented_fingerprint", lambda _h, port: asked.append(port) or "ab" * 32
+        )
+        exc = httpx.ConnectError("x")
+        exc.__cause__ = _verify_error(18, "self-signed certificate")
+        message = connection_failure_message("https://nas:443", "nas", exc)
+        assert asked == [443]
+        assert "localhost:443" in message
+        assert tls.shown("ab" * 32) in message
+
     def test_a_fingerprint_it_cant_read(self) -> None:
         failure = _verify_error(18, "self-signed certificate")
         assert "check --config <your config file>' shows its fingerprint" in (
@@ -445,6 +514,18 @@ class TestServe:
         assert "restart your MCP client" in text
         # The NAS-side command names the port the config uses, read from the request.
         assert "localhost:5555" in text
+
+    def test_the_https_default_port(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server import _unreachable_error
+
+        changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
+        exc = httpx.ConnectError(str(changed))
+        exc.__cause__ = changed
+        with pytest.raises(ToolError) as raised:
+            _unreachable_error("https://nas:443", 30, exc)
+        assert "localhost:443" in str(raised.value)
 
     def test_the_first_connection_names_the_configs_port(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError

@@ -214,7 +214,7 @@ def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:
         url = httpx.URL(where) if where else exc.request.url
     except RuntimeError:  # an error raised outside a request carries none
         return None
-    return url.port
+    return url.port or (443 if url.scheme == "https" else 80)  # None for the scheme's default
 
 
 def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.TransportError) -> None:
