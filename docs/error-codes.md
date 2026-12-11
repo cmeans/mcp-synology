@@ -787,12 +787,16 @@ Otherwise:
    change, a download task, a camera move; the start of a copy, move, restore or delete,
    one path or several) is marked `retryable=false` when its answer was lost after it was
    sent, because DSM may already have done it: check whether it applied before trying
-   again (#452). One whose connection couldn't be opened, or found none free, never
-   reached DSM, so it's retryable (for a batch, when nothing before it was done, #665).
-   The writes that are safe to repeat stay retryable, without the advice to check
-   first: `create_folder` with `force_parent`, a restore re-creating its original
-   folders, a `file_task` or `photo_task` stop, `photo_task`'s clearing of finished
-   tasks, and `photo_album`'s share update.
+   again (#452). One whose connection couldn't be opened never reached DSM, so it's
+   retryable (for a batch, when nothing before it was done, #665); outside the batch
+   tools, so is one that found no connection free, a proxy refused, or httpx refused to
+   send. A write that sets a value (`edit_download`, `set_download_config`,
+   `set_schedule`, `edit_person`, a `photo_share_link` update) is marked the same way,
+   to be safe, though sending it again sets the same value. The writes that are safe to
+   repeat stay retryable, without the advice to check first: `create_folder` with
+   `force_parent`, a restore re-creating its original folders, a `file_task` or
+   `photo_task` stop, `photo_task`'s clearing of finished tasks, and `photo_share_link`
+   after it newly shares an album (its advice is to send `action=update` again).
 
 ## unavailable
 

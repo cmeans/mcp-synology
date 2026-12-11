@@ -2914,6 +2914,15 @@ class TestMayRepeat:
             "SYNO.SurveillanceStation.Camera.Status/OneTime",
             "SYNO.SurveillanceStation.Recording/GetRangeExportProgress",
             "SYNO.SurveillanceStation.License/Load",
+            # Each entry of the read list, by a call the server sends (pre-QA r2).
+            "SYNO.Foto.Browse.Item/count",
+            "SYNO.Core.System/info",
+            "SYNO.Foto.UserInfo/me",
+            "SYNO.API.Info/query",
+            "SYNO.FileStation.CopyMove/status",
+            "SYNO.Foto.Browse.Person/show",
+            "SYNO.SurveillanceStation.Camera.Event/MotionEnum",
+            "SYNO.Core.Storage.Spare/potential_spares_dump",
         ],
     )
     def test_reads(self, call: str) -> None:

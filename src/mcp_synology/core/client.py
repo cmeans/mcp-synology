@@ -45,6 +45,7 @@ from mcp_synology.core.errors import (
 )
 from mcp_synology.core.formatting import (
     CollidingKeysError,
+    check_first,
     escape_controls,
     escape_nas_text,
     needs_escaping,
@@ -248,12 +249,15 @@ def _undecodable(
         "couldn't be decoded. Try again shortly; if it keeps happening, check what's in "
         f"front of the NAS, and run {CHECK_COMMAND} {NO_FILE_NOTE}."
     )
-    return DsmReplyError(
+    error = DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (its body couldn't be decoded: "
         f"{type(e).__name__}).",
         retryable=not may_have_applied,
-        suggestion=f"{_MAY_HAVE_APPLIED} {advice}" if may_have_applied else advice,
+        suggestion=check_first(advice) if may_have_applied else advice,
     )
+    # Not retryable already; the flag says why, as `_may_have_applied` does (#452).
+    error.may_have_applied = may_have_applied
+    return error
 
 
 def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = False) -> Any:
@@ -267,11 +271,13 @@ def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = Fal
     if isinstance(body, dict):
         return body
     ctype = _shown_media_type(resp.headers.get("content-type", "").split(";")[0].strip().lower())
-    raise DsmReplyError(
+    error = DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (Content-Type {ctype}).",
         retryable=not may_have_applied,
-        suggestion=f"{_MAY_HAVE_APPLIED} {_NOT_A_REPLY}" if may_have_applied else _NOT_A_REPLY,
+        suggestion=check_first(_NOT_A_REPLY) if may_have_applied else _NOT_A_REPLY,
     )
+    error.may_have_applied = may_have_applied  # #452, as in `_undecodable`
+    raise error
 
 
 def _loads(content: bytes, label: str) -> Any:

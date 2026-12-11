@@ -175,6 +175,27 @@ class TestSetSchedule:
         assert not v1.called
 
     @respx.mock
+    async def test_a_lost_answer_isnt_called_not_applied(self, mock_client: DsmClient) -> None:
+        """A proxy's 502 on a write may have been applied (#452): the reply doesn't say it
+        wasn't, at either step (pre-QA r2: "nothing was applied" beside "check whether it
+        applied")."""
+        get_route(SCHED_DS2, "set", version=1).respond(502, text="Bad Gateway")
+        with pytest.raises(ToolError) as exc:
+            await set_schedule(mock_client, enabled=True, schedule_plan="1" * 168)
+        envelope = _envelope(exc.value)
+        assert "it may or may not have been applied" in envelope["message"]
+        assert "nothing was applied" not in envelope["message"]
+        assert envelope["retryable"] is False
+
+        get_route(SCHED_DS2, "set", version=1).respond(json=ok())
+        get_route(SCHED_V1, "setconfig", version=1).respond(502, text="Bad Gateway")
+        with pytest.raises(ToolError) as exc:
+            await set_schedule(mock_client, enabled=True, schedule_plan="1" * 168)
+        message = _envelope(exc.value)["message"]
+        assert "Applied: schedule_plan. May or may not have been applied: enabled" in message
+        assert "Not applied" not in message
+
+    @respx.mock
     async def test_v1_failure_after_ds2_reports_partial_apply(self, mock_client: DsmClient) -> None:
         get_route(SCHED_DS2, "set", version=1).respond(json=ok())
         get_route(SCHED_V1, "setconfig", version=1).respond(json=err(100))

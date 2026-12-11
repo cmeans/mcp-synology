@@ -143,7 +143,12 @@ async def create_folder(
             # may have been created. With nothing else to name, the error is as it was.
             if not (folders or rest):
                 if isinstance(e, httpx.TransportError):
+                    if force_parent:
+                        # Safe to repeat (#452): say so here, not the server's "check first".
+                        raise _no_answer_error(e, p, given, force_parent) from None
                     raise
+                if force_parent:
+                    e.may_have_applied = False  # safe to repeat: an existing folder isn't an error
                 synology_error_response("Create folder", e)
             raise _create_partial(
                 _no_answer_error(e, p, given, force_parent), p, given, folders, rest, force_parent

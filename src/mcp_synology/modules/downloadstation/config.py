@@ -305,7 +305,14 @@ async def set_schedule(
         try:
             await client.request(_SCHEDULER_DS2, "set", version=1, params=ds2_fields)
         except SynologyError as e:
-            synology_error_response("Set download schedule (nothing was applied)", e)
+            # A lost answer may have been applied (#452): don't claim it wasn't.
+            unsure = e.retryable and e.may_have_applied
+            synology_error_response(
+                "Set download schedule (it may or may not have been applied)"
+                if unsure
+                else "Set download schedule (nothing was applied)",
+                e,
+            )
 
     if v1_fields:
         try:
@@ -317,9 +324,11 @@ async def set_schedule(
             )
         except SynologyError as e:
             if ds2_names:
+                unsure = e.retryable and e.may_have_applied  # #452, as above
                 synology_error_response(
                     f"Set download schedule partially failed. Applied: {', '.join(ds2_names)}. "
-                    f"Not applied: {', '.join(v1_names)}",
+                    + ("May or may not have been applied" if unsure else "Not applied")
+                    + f": {', '.join(v1_names)}",
                     e,
                 )
             synology_error_response("Set download schedule", e)
