@@ -32,7 +32,7 @@ from mcp_synology.core.auth import (
     credentials_fingerprint,
     resolve_credentials,
 )
-from mcp_synology.core.client import DsmClient, dsm_call_of, transfer_timeout_of
+from mcp_synology.core.client import DsmClient, dsm_call_of, may_repeat, transfer_timeout_of
 from mcp_synology.core.config import (
     _shown_path,
     config_file_note,
@@ -256,6 +256,11 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     text = redact_urls(str(exc))
     detail = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
     call = dsm_call_of(exc)
+    # Retryable only when repeating can't do anything twice (#452): nothing was sent (no
+    # connection was made or free), or the call only reads. A write DSM may already have
+    # done; an unnamed call may be one.
+    sent = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
+    repeatable = not sent or (call is not None and may_repeat(call))
     if timed_out:
         what = f"DSM didn't answer {call} in time" if call else "DSM didn't answer in time"
     else:
@@ -267,14 +272,20 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     error_response(
         ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
         f"{what} ({detail}).",
-        retryable=True,
+        retryable=repeatable,
         suggestion=(
             _transfer_advice(call or "", exc, transfer_wait)
             if (transfer_wait := transfer_timeout_of(exc)) is not None
             else (
-                "DSM may be busy (e.g. with a very large delete or copy). Try again shortly; "
-                "if this was a change, check whether it applied first. connection.timeout in "
-                "the config gives DSM longer to answer."
+                "DSM may be busy (e.g. with a very large delete or copy). Try again shortly. "
+                "connection.timeout in the config gives DSM longer to answer."
+            )
+            if repeatable
+            else (
+                "DSM may already have made this change: check whether it applied before "
+                "trying again, since repeating it could do it twice. DSM may be busy (e.g. "
+                "with a very large delete or copy); connection.timeout in the config gives "
+                "DSM longer to answer."
             )
         ),
     )

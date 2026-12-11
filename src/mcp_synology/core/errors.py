@@ -106,6 +106,10 @@ class SynologyError(Exception):
 
     error_code: ErrorCode = ErrorCode.DSM_ERROR
     retryable: bool = False
+    # A write's answer failed after it was sent, so DSM may already have done it: reported
+    # as not retryable (`synology_error_response`), whatever ``retryable`` says about the
+    # failure itself (#452; `client._may_have_applied`).
+    may_have_applied: bool = False
     # The File Station code DSM gave as the cause of a wrapper code (1100 for a 414, #749):
     # see `filestation_cause`.
     cause: int | None = None

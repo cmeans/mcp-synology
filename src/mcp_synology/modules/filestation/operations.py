@@ -238,7 +238,9 @@ def _no_answer_error(
             sentence(str(details["message"])), f"{shown(p)} may have been created."
         )
         details["param"], details["value"] = "paths", given
-        details["retryable"] = bool(details.get("retryable")) and force_parent
+        # Repeating is safe with force_parent (an existing folder isn't an error), so the
+        # failure's own flag decides, not #452's "a write DSM may have done".
+        details["retryable"] = e.retryable and force_parent
         # It may exist now: check before asking for it again, as the transport branch says
         # (pre-QA r3 on #713; the batch tools' `_not_retryable`).
         if not CHECKS_WITH_LIST_FILES.search(str(details.get("suggestion") or "")):
@@ -2702,6 +2704,10 @@ def _recreate_failed(
             message, path_list("Already re-created before this failure", [shown(p) for p in made])
         )
     details["message"] = then(message, "Nothing was restored.")
+    if lost and isinstance(e, SynologyError):
+        # Running it again is safe (below), so the failure's own flag decides, not #452's
+        # "a write DSM may have done".
+        details["retryable"] = e.retryable
     if lost and _RERUN_IS_SAFE not in str(details.get("suggestion") or ""):
         _add_advice(details, _RERUN_IS_SAFE)
     return rewrapped_error(body)

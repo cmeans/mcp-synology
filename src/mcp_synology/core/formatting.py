@@ -481,7 +481,8 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     error_response(
         exc.error_code,
         msg,
-        retryable=exc.retryable,
+        # A write DSM may have done isn't sent again blindly (#452).
+        retryable=exc.retryable and not exc.may_have_applied,
         suggestion=exc.suggestion,
         help_url=exc.help_url,
     )
