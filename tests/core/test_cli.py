@@ -857,6 +857,7 @@ def self_signed_tls_port(tmp_path: Path) -> Iterator[int]:
         )
     )
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert_file, key_file)
 
     listener = socket.socket()

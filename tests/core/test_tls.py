@@ -399,9 +399,18 @@ class TestProbe:
         ):
             bad.wrap_socket(raw, server_hostname="127.0.0.1")
 
-    def test_tls_1_2_at_least(self, tmp_path: Path) -> None:
-        """Both contexts the server builds refuse TLS 1.0 and 1.1 (CodeQL on #887); DSM 7
-        offers TLS 1.2 in every one of its compatibility settings."""
+    def test_tls_1_2_at_least(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Both contexts the server builds refuse TLS 1.0 and 1.1 themselves, whatever
+        Python's default (CodeQL on #887). Every DSM 7 TLS/SSL profile offers TLS 1.2 or 1.3
+        (Modern: 1.3 only)."""
+        made = ssl.create_default_context
+
+        def lax(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+            context = made(*args, **kwargs)
+            context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+            return context
+
+        monkeypatch.setattr("mcp_synology.core.tls.ssl.create_default_context", lax)
         ca = tmp_path / "ca.pem"
         cert_file, _, _ = _make_cert(tmp_path, "nas.local", ip=False)
         ca.write_bytes(cert_file.read_bytes())
