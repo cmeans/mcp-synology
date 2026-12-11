@@ -2963,3 +2963,13 @@ class TestMayRepeat:
         from mcp_synology.core.client import may_repeat
 
         assert not may_repeat(call)
+
+    def test_known_calls(self) -> None:
+        """Every call the suite sends, as `tests/conftest.py` `_known_dsm_calls` requires,
+        classified as its table says (pre-QA r3 on #452)."""
+        from mcp_synology.core.client import may_repeat
+        from tests.core.dsm_calls import READS, WRITES
+
+        assert not READS & WRITES
+        assert [c for c in sorted(READS) if not may_repeat(c)] == []
+        assert [c for c in sorted(WRITES) if may_repeat(c)] == []

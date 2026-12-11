@@ -143,10 +143,10 @@ async def create_folder(
             # may have been created. With nothing else to name, the error is as it was.
             if not (folders or rest):
                 if isinstance(e, httpx.TransportError):
-                    if force_parent:
+                    if force_parent and not isinstance(e, _ALSO_NOT_SENT):
                         # Safe to repeat (#452): say so here, not the server's "check first".
                         raise _no_answer_error(e, p, given, force_parent) from None
-                    raise
+                    raise  # nothing sent, or a write it may have done: the server's error
                 if force_parent:
                     e.may_have_applied = False  # safe to repeat: an existing folder isn't an error
                 synology_error_response("Create folder", e)
@@ -196,6 +196,16 @@ def _not_sent_error(operation: str, outcome: ItemOutcome) -> NoReturn:
         value=p,
         suggestion="Check that the NAS is reachable, then try again.",
     )
+
+
+# Errors that sent nothing beyond the refused connections `never_sent` counts: the server's
+# own error says so, retryable (#452; #442 makes these one test).
+_ALSO_NOT_SENT = (
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
 
 
 def _no_answer_error(

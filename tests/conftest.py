@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import signal
 import subprocess
@@ -83,6 +84,49 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         m.name for m in item.iter_markers()
     }:
         pytest.fail("vdsm and integration tests can't run under pytest-xdist; drop -n.")
+
+
+# Made-up APIs some tests send to check the client's own handling, never the server's.
+_TEST_ONLY_APIS = frozenset({"SYNO.NonExistent", "SYNO.Nope"})
+
+
+@pytest.fixture(autouse=True)
+def _known_dsm_calls(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail a unit test that sends a DSM call `tests/core/dsm_calls.py` doesn't list (#452).
+
+    Whether a call that failed may be sent again (`retryable`) is decided by its method's
+    name (`client.may_repeat`), so a new write whose name reads like a read would be called
+    retryable and no test would notice. Listed, each call is checked against `may_repeat`
+    (`test_client.py` `TestMayRepeat.test_known_calls`); a new one fails here until it's
+    put in READS or WRITES. vdsm and integration tests send whatever a real DSM needs.
+    """
+    if {"vdsm", "integration"} & {m.name for m in request.node.iter_markers()}:
+        yield
+        return
+    from tests.core.dsm_calls import READS, WRITES
+
+    unknown: set[str] = set()
+    mp = request.getfixturevalue("monkeypatch")
+    for name in ("request", "request_form_post", "upload_multipart", "download_binary"):
+        original = getattr(DsmClient, name)
+
+        def wrap(original: Any = original) -> Any:
+            @functools.wraps(original)  # tests that read the source still see it
+            async def checked(self: DsmClient, api: str, method: str, *a: Any, **k: Any) -> Any:
+                call = f"{api}/{method}"
+                if api not in _TEST_ONLY_APIS and call not in READS and call not in WRITES:
+                    unknown.add(call)
+                return await original(self, api, method, *a, **k)
+
+            return checked
+
+        mp.setattr(DsmClient, name, wrap())
+    yield
+    if unknown:
+        pytest.fail(
+            f"DSM calls not in tests/core/dsm_calls.py: {sorted(unknown)}. Add each to READS "
+            "if it changes nothing on the NAS, else to WRITES (#452)."
+        )
 
 
 @pytest.fixture(autouse=True)

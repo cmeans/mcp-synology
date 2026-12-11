@@ -526,6 +526,19 @@ class TestCreateFolderPartWay:
         assert "may still have applied" not in error["suggestion"]
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "exc", [httpx.PoolTimeout("busy"), httpx.ProxyError("no"), httpx.UnsupportedProtocol("x")]
+    )
+    async def test_nothing_sent_for_a_single_path_is_the_servers_error(
+        self, mock_client: DsmClient, exc: Exception
+    ) -> None:
+        """Not "it may have been created": nothing was sent, which the server's own error
+        says, retryable (pre-QA r3 on #452)."""
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm({"a": exc}))
+        with pytest.raises(type(exc)):
+            await create_folder(mock_client, paths=["/video/a"])
+
+    @respx.mock
     @pytest.mark.parametrize("force_parent", [True, False])
     async def test_a_proxy_error_for_a_single_path_is_as_it_was(
         self, mock_client: DsmClient, force_parent: bool
