@@ -373,12 +373,13 @@ class TestPinnedConnections:
             await _get(nas, tls_ca_file=str(nas.cert_file))
         failure = tls.tls_failure(raised.value)
         assert isinstance(failure, tls.NotSignedByCaFile)
-        # Its CA did sign it: an IP address mismatch (64), not an untrusted signer.
+        # Its CA did sign it: an IP address mismatch (64). Still a warning: a code can't
+        # tell that from an attacker's certificate.
         assert failure.verify_code == 64
-        assert not tls.untrusted_signer(failure)
+        assert tls.untrusted_signer(failure)
         advice = tls.failure_advice("127.0.0.1", failure)
-        assert "doesn't name the host this config connects to" in advice
-        assert "isn't signed by a CA" not in advice
+        assert "it doesn't name the host this config connects to" in advice
+        assert "something may be pretending to be the NAS" in advice
 
 
 class TestProbe:
@@ -675,37 +676,37 @@ class TestCheck:
         result = CliRunner().invoke(main, ["check", "-c", str(config)])
         assert result.exit_code == 1, result.output
         out = " ".join(result.output.split())
-        assert "It isn't signed by a CA in connection.tls_ca_file" in out
-        assert "something may be pretending to be the NAS: don't" in out
+        assert "The CAs in connection.tls_ca_file, which this config verifies against" in out
+        assert "something may be pretending to be the NAS: change nothing" in out
         assert "DSM's own certificate is self-signed" not in out
         assert "Or set connection.tls_ca_file" not in out
         assert tls.nas_fingerprint_command(nas.port) in out
 
     @pytest.mark.parametrize(
-        ("code", "said"),
+        ("code", "hint"),
         [
-            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (7, 18, 19)),
-            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (20, 21)),
+            *((c, "the file may not hold the CA that signed it") for c in (7, 18, 19, 20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
-            *((c, "isn't allowed to sign certificates") for c in (25, 79)),
-            (62, "doesn't name the host this config connects to"),
-            (64, "doesn't name the host this config connects to"),
-            # Not yet valid, wrong purpose, Python 3.13+'s missing Authority Key Identifier:
-            # its CA may well have signed it.
-            # 2: OpenSSL reached a trusted certificate whose own issuer is missing.
-            *((c, "and the CA in connection.tls_ca_file") for c in (2, 9, 26, 85)),
+            (62, "set connection.host to a name or address it holds"),
+            (64, "set connection.host to a name or address it holds"),
+            *((c, "make a new CA with CA:TRUE") for c in (25, 79)),
+            *((c, "check the certificate in DSM") for c in (2, 9, 26, 85, 92)),
         ],
     )
-    def test_ca_file_advice_by_code(self, code: int, said: str) -> None:
+    def test_ca_file_advice_by_code(self, code: int, hint: str) -> None:
+        """Every refusal under a CA file warns and sends the user to compare: no verify code
+        proves who signed it (an attacker can pick one; pre-QA r10 on #887). The code only
+        suggests the cause if it's the NAS's own certificate."""
         failure = tls.NotSignedByCaFile(_verify_error(code, "x"))
         advice = tls.failure_advice("nas", failure, presented="ab" * 32)
-        assert said in advice
+        assert "The CAs in connection.tls_ca_file, which this config verifies against" in advice
+        assert "If it's your NAS's certificate, " in advice
+        assert hint in advice
+        assert "something may be pretending to be the NAS: change nothing" in advice
+        assert tls.shown("ab" * 32) in advice
         assert "DSM's own certificate" not in advice
         assert "renew it in DSM" not in advice
-        signer = code in (7, 18, 19, 20, 21)
-        assert tls.untrusted_signer(failure) is signer
-        assert ("isn't signed by a CA" in advice) is signer
-        assert ("something may be pretending to be the NAS" in advice) is signer
+        assert tls.untrusted_signer(failure)
 
     def test_an_ip_address_mismatch_is_a_name_mismatch(self) -> None:
         """OpenSSL reports a host given as an address as 64, not 62."""
@@ -781,12 +782,12 @@ class TestServe:
             with pytest.raises(ToolError) as raised:
                 _transport_error_response(raised_exc)
             text = str(raised.value)
-            assert "isn't signed by a CA in connection.tls_ca_file" in text
+            assert "The CAs in connection.tls_ca_file" in text
             assert '"retryable": false' in text
-            assert "isn't signed by the CA this config trusts" in text
+            assert "the CA this config trusts didn't verify the NAS's certificate" in text
             assert "Don't retry" in text
 
-    def test_a_ca_file_name_mismatch_in_a_reply_is_no_alarm(self) -> None:
+    def test_a_ca_file_name_mismatch_in_a_reply_warns_too(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
         from mcp_synology.server import _transport_error_response
@@ -798,7 +799,7 @@ class TestServe:
             _transport_error_response(exc)
         text = str(raised.value)
         assert "doesn't name the host" in text
-        assert "Don't retry" not in text
+        assert "Don't retry" in text
 
     def test_the_reply_names_the_host_not_the_url(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError

@@ -221,11 +221,11 @@ _SELF_SIGNED = frozenset({18, 19})
 _EXPIRED = 10
 # Hostname mismatch (62) and IP address mismatch (64).
 _WRONG_NAME = frozenset({62, 64})
-# No trusted CA signed it: no trusted issuer found (20), a signature that doesn't verify
-# (7, 21), self-signed (18, 19). Not 2: OpenSSL gives it when it reached a trusted
-# certificate whose own issuer is missing. Any other code (not yet valid, wrong purpose,
-# Python 3.13+'s strict checks, …) is about a certificate a trusted CA may have signed
-# (pre-QA r8 and r9 on #887).
+# No CA in the file signed it, as far as the code says: no trusted issuer found (20), a
+# signature that doesn't verify (7, 21), self-signed (18, 19). Only a hint for the advice:
+# an attacker without the CA's key can make OpenSSL stop at another check first (a name, a
+# purpose, Python 3.13+'s strict checks), and a NAS that doesn't send its intermediate gives
+# 20 too, so no code proves who signed it (pre-QA r8 to r10 on #887).
 _NOT_SIGNED = frozenset({7, 18, 19, 20, 21})
 # A certificate in the chain that isn't allowed to sign: path length exceeded (25), an
 # invalid CA certificate (79, which OpenSSL 3 also gives for a CA without CA:TRUE).
@@ -233,12 +233,11 @@ _NOT_A_SIGNER = frozenset({25, 79})
 
 
 def untrusted_signer(failure: ssl.SSLCertVerificationError) -> bool:
-    """Whether the failure says something other than the NAS may have answered: a pinned
-    certificate changed, or one the CA file's CAs didn't sign. Only the user can say whether
-    that's expected."""
-    return isinstance(failure, CertificateChanged) or (
-        isinstance(failure, NotSignedByCaFile) and failure.verify_code in _NOT_SIGNED
-    )
+    """Whether something other than the NAS may have answered, as far as this config can
+    tell: a pinned certificate changed, or the CA file's CAs didn't verify the certificate
+    (for any reason: its verify code can't tell an attacker from a misconfiguration). Only
+    the user can say whether that's expected."""
+    return isinstance(failure, CertificateChanged | NotSignedByCaFile)
 
 
 def failure_advice(
@@ -287,17 +286,8 @@ def failure_advice(
             "connection.tls_fingerprint (in place of any connection.tls_ca_file)"
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
-    ca_file = isinstance(failure, NotSignedByCaFile)
-    if ca_file and code in _NOT_SIGNED:
-        # The user's own CA didn't sign it: not "DSM's own", and tls_ca_file is already set.
-        return (
-            f"{failed} It isn't signed by a CA in connection.tls_ca_file, which this config "
-            "verifies against: the file may not hold the CA that signed the NAS's "
-            "certificate, or the NAS's certificate was replaced. Set connection.tls_ca_file "
-            f"to the CA that signed it, or, to trust exactly this certificate, {pin}. If you "
-            "don't expect a new certificate, something may be pretending to be the NAS: "
-            "don't."
-        )
+    if isinstance(failure, NotSignedByCaFile):
+        return f"{failed} {_ca_file_advice(code)} {_COMPARE_FIRST}, {pin}."
     if code in _SELF_SIGNED:
         return (
             f"{failed} DSM's own certificate is self-signed: to trust it, {pin}. Or set "
@@ -309,12 +299,6 @@ def failure_advice(
             "The certificate doesn't name the host this config connects to: set "
             "connection.host to a name or address it holds"
         )
-    elif code == _EXPIRED and ca_file:
-        cause = (
-            "A certificate in its chain has expired (the NAS's, an intermediate it sends, "
-            "or the CA in connection.tls_ca_file): renew it with your CA and install it in "
-            "DSM (Control Panel > Security), or replace the CA file"
-        )
     elif code == _EXPIRED:
         cause = "The certificate has expired: renew it in DSM (Control Panel > Security)"
     elif code in _NOT_A_SIGNER:
@@ -323,17 +307,56 @@ def failure_advice(
             "without CA:TRUE, or a chain longer than a CA allows): reissue it with the CA, "
             "and install it in DSM (Control Panel > Security)"
         )
-    elif ca_file:
-        cause = (
-            "Check the certificate in DSM (Control Panel > Security) and the CA in "
-            "connection.tls_ca_file"
-        )
     else:
         cause = (
             "Check the certificate in DSM (Control Panel > Security), or set "
             "connection.tls_ca_file to the CA that signed it"
         )
     return f"{failed} {cause}. To trust exactly this certificate instead, {pin}."
+
+
+_COMPARE_FIRST = (
+    "If you don't expect this, something may be pretending to be the NAS: change nothing. "
+    "To tell, or to trust exactly this certificate instead"
+)
+
+
+def _ca_file_advice(code: int | None) -> str:
+    """A certificate the CAs in tls_ca_file didn't verify. Its verify code only suggests the
+    likely cause if it's the NAS's own certificate: never whether it is (see _NOT_SIGNED)."""
+    if code in _NOT_SIGNED:
+        hint = (
+            "the file may not hold the CA that signed it, DSM may not send the intermediate "
+            "CA that did (import the certificate with its intermediate in DSM, Control Panel "
+            "> Security, or put that intermediate in connection.tls_ca_file), or the "
+            "certificate was replaced"
+        )
+    elif code in _WRONG_NAME:
+        hint = (
+            "it doesn't name the host this config connects to: set connection.host to a name "
+            "or address it holds"
+        )
+    elif code == _EXPIRED:
+        hint = (
+            "a certificate in its chain has expired (the NAS's, an intermediate it sends, or "
+            "the CA in connection.tls_ca_file): renew it with your CA and install it in DSM "
+            "(Control Panel > Security), or replace the CA file"
+        )
+    elif code in _NOT_A_SIGNER:
+        hint = (
+            "a certificate in its chain isn't allowed to sign certificates: reissue it with "
+            "your CA and install it in DSM (Control Panel > Security), or, if it's the CA in "
+            "connection.tls_ca_file, make a new CA with CA:TRUE"
+        )
+    else:
+        hint = (
+            "check the certificate in DSM (Control Panel > Security) and the CA in "
+            "connection.tls_ca_file"
+        )
+    return (
+        "The CAs in connection.tls_ca_file, which this config verifies against, didn't "
+        f"verify it. If it's your NAS's certificate, {hint}."
+    )
 
 
 @dataclass(frozen=True)
