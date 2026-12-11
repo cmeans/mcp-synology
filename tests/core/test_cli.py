@@ -530,6 +530,7 @@ class TestSetupInteractive:
         out = " ".join(result.output.split())
         assert "a CA this machine trusts signed it, but not for nas.local" in out
         assert "run setup again with that name" in out
+        assert "openssl s_client -connect localhost:5001 " in out
         assert "self-signed" not in out
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 

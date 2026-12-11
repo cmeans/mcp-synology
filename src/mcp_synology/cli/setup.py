@@ -403,6 +403,8 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
             "  Connecting by a name the certificate holds keeps standard verification: run "
             "setup again with that name.\n"
             f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
+            "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
+            f"    {nas_fingerprint_command(port)}\n"
             "  Trusting it pins exactly this certificate, and the connection stops each time "
             "it's renewed,\n  with both fingerprints, for you to check and update "
             "connection.tls_fingerprint."
