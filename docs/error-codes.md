@@ -781,13 +781,25 @@ Otherwise:
    `try/finally`, but tasks from earlier crashed runs may persist. A handed-off
    delete, copy, move or restore is left running on purpose; stop it with
    `file_task` instead.
-6. `timeout` is marked `retryable=true`, but only retry after addressing the
-   root cause. Blind retry on an overloaded NAS makes the situation worse.
-   The exceptions are marked `retryable=false`, because DSM may already have
-   started the work: a `create_download` timeout, and the start of a copy, move,
-   restore or delete, one path or several (#452), unless its connection couldn't be
-   opened: that start never reached DSM, so it's retryable when nothing before it was
-   done (#665).
+6. `timeout` is marked `retryable=true` for a call that only reads, but only retry
+   after addressing the root cause. Blind retry on an overloaded NAS makes the situation
+   worse. A call that changes something (a create, rename, edit, upload, album or tag
+   change, a download task, a camera move; the start of a copy, move, restore or delete,
+   one path or several) is marked `retryable=false` when its answer was lost after it was
+   sent, because DSM may already have done it: check whether it applied before trying
+   again (#452). One whose connection couldn't be opened never reached DSM, so it's
+   retryable (for a batch, when nothing before it was done, #665), except a
+   `create_download`, which is never retried blindly; in the server's own error, so is
+   one that found no connection free, a proxy refused, or httpx refused to send (the batch
+   tools and a multi-path `create_folder` don't count those yet: #442). A write that sets a value (`edit_download`, `set_download_config`,
+   `set_schedule`, `edit_person`, a `photo_share_link` update) is marked the same way,
+   to be safe, though sending it again sets the same value. The writes that are safe to
+   repeat stay retryable, without "DSM may still have applied the request; check before
+   retrying": `create_folder` with `force_parent` (its own advice, for a request DSM
+   didn't answer, is to check with `list_files` first), a restore re-creating its original
+   folders, a `file_task` or `photo_task` stop, `photo_task`'s clearing of finished tasks,
+   and `photo_share_link` after it newly shares an album (its advice is to send
+   `action=update` again).
 
 ## unavailable
 
@@ -827,9 +839,11 @@ package such as Download Station is still starting) is reported with the
 status in the message, along with the DSM API and method (for example
 `SYNO.FileStation.List/list_share: DSM answered HTTP 500.`); the request URL is
 never included, since it carries the password or session ID. A 5xx on any
-other call is `retryable=true`, and a 4xx is `retryable=false`. As with
-`timeout`, a `create_download` that fails this way may still have been applied,
-so it is marked `retryable=false`; check `list_downloads` before retrying. So is
+other call that only reads is `retryable=true`, and a 4xx is `retryable=false`. As with
+`timeout`, a call that changes something and gets a 5xx may still have been applied, so
+it's marked `retryable=false`, with a suggestion to check first (#452), except the
+writes that are safe to repeat, listed under [`timeout`](#timeout); for a
+`create_download`, check `list_downloads` before retrying. So is
 any failure of `download_recording` once Surveillance Station may have started
 preparing the export, and of a `move_camera` move that was sent (under
 [`timeout`](#timeout)).
@@ -844,9 +858,11 @@ body, say) is the same case, "the answer wasn't a DSM reply (its body couldn't b
 DecodingError)." (#844); a download's file body names its encoding instead ("the
 answer's gzip body couldn't be decoded; nothing was saved.", or "ended inside its compressed
 stream", #857); after an upload (`upload_file`, `upload_photos`) it isn't retryable,
-since the upload was sent and answered and DSM may have stored it. It's `retryable=true`, except for a
-`create_download`, which may still have been applied, a `download_recording`
-once the export may have started, and a `move_camera` move that was sent. Check what's in front of
+since the upload was sent and answered and DSM may have stored it. It's `retryable=true`
+for a call that only reads; for one that changes something it isn't, since DSM may still
+have applied it (#452), except the writes that are safe to repeat (listed under
+[`timeout`](#timeout)), as for a `download_recording` once the export may have started and
+a `move_camera` move that was sent. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
@@ -873,7 +889,7 @@ it stopped isn't known, #643), "… The stop wasn't accepted." (the status read 
 refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
 status decides the reply, #630, unless the status read before it got a 500, 502, 503 or 504),
-with `retryable` set as above: a 4xx isn't retryable. A stop's status or stop request whose
+with `retryable` set as for a read, since a stop is safe to repeat: a 5xx is retryable, a 4xx isn't. A stop's status or stop request whose
 session had expired and whose re-login then failed ends "… logging in again failed (<cause>).
 Nothing was stopped.", with the login error's own advice and `retryable`; it's `timeout` when
 the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused give

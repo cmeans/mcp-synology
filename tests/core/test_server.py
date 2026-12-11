@@ -2118,9 +2118,49 @@ class TestToolErrorDetail:
         err = self._structured(text)
         assert err["code"] == "timeout"
         assert err["message"] == "DSM didn't answer in time (ReadTimeout)."
-        assert err["retryable"] is True
+        # No call named: it may have been a write, so not blindly retryable (#452).
+        assert err["retryable"] is False
+        assert "check whether it applied" in err["suggestion"]
         assert "connection.timeout" in err["suggestion"]
         assert self._tool_log(caplog).levelno == logging.INFO  # anticipated, not a crash
+
+    @staticmethod
+    def _on(call: str, exc: httpx.TransportError) -> httpx.TransportError:
+        from mcp_synology.core.client import _DSM_CALL_ATTR
+
+        setattr(exc, _DSM_CALL_ATTR, call)
+        return exc
+
+    @pytest.mark.parametrize(
+        ("call", "exc", "retryable"),
+        [
+            # A read is safe to send again.
+            ("SYNO.FileStation.List/list", httpx.ReadTimeout(""), True),
+            ("SYNO.SurveillanceStation.Camera/GetInfo", httpx.ReadError(""), True),
+            ("SYNO.Storage.CGI.Storage/load_info", httpx.RemoteProtocolError(""), True),
+            # A write DSM may have done before its answer was lost isn't (#452).
+            ("SYNO.FileStation.Rename/rename", httpx.ReadTimeout(""), False),
+            ("SYNO.Foto.Browse.NormalAlbum/create", httpx.ReadError(""), False),
+            ("SYNO.DownloadStation2.Task/create", httpx.WriteTimeout(""), False),
+            ("SYNO.SurveillanceStation.PTZ/Move", httpx.RemoteProtocolError(""), False),
+            # Nothing was sent: no connection was made or free, a proxy refused it, or
+            # httpx refused to send it (Surveillance Station's NOT_SENT).
+            ("SYNO.FileStation.Rename/rename", httpx.ConnectError(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.ConnectTimeout(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.PoolTimeout(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.ProxyError(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.UnsupportedProtocol(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.LocalProtocolError(""), True),
+        ],
+    )
+    async def test_a_lost_answer_is_retryable_only_when_repeating_is_safe(
+        self, call: str, exc: httpx.TransportError, retryable: bool
+    ) -> None:
+        """#452: a network error on a write said `retryable: true`, so a model could send
+        a create DSM had already done a second time."""
+        err = self._structured(await self._call(self._on(call, exc)))
+        assert err["retryable"] is retryable
+        assert ("check whether it applied" in err["suggestion"]) is not retryable
 
     @staticmethod
     def _transfer_error(

@@ -431,7 +431,10 @@ class TestCreateFolderPartWay:
             await create_folder(
                 mock_client, paths=["/video/b", "/video/c"], force_parent=force_parent
             )
-        assert json.loads(str(exc_info.value))["error"]["retryable"] is force_parent
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["retryable"] is force_parent
+        # Safe to repeat with force_parent: no "check before retrying" (#452).
+        assert ("may still have applied" in error["suggestion"]) is not force_parent
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -491,23 +494,71 @@ class TestCreateFolderPartWay:
         )
 
     @respx.mock
-    async def test_no_answer_for_a_single_path_is_as_it_was(self, mock_client: DsmClient) -> None:
+    async def test_no_answer_for_a_single_path_without_force_parent_is_as_it_was(
+        self, mock_client: DsmClient
+    ) -> None:
+        """The server reports it (not retryable for a write, #452)."""
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
-            side_effect=self._dsm({"a": httpx.ConnectError("refused")})
+            side_effect=self._dsm({"a": httpx.ReadTimeout("slow")})
         )
-        with pytest.raises(httpx.ConnectError):
+        with pytest.raises(httpx.ReadTimeout):
+            await create_folder(mock_client, paths=["/video/a"], force_parent=False)
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("exc", "says"),
+        [
+            (httpx.ConnectError("refused"), "it wasn't created."),
+            (httpx.ReadTimeout("slow"), "it may have been created."),
+        ],
+    )
+    async def test_no_answer_for_a_single_path_with_force_parent_is_retryable(
+        self, mock_client: DsmClient, exc: Exception, says: str
+    ) -> None:
+        """Safe to repeat with force_parent, one path too (pre-QA r2 on #452: the server's
+        reply called it a write that could happen twice)."""
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm({"a": exc}))
+        with pytest.raises(ToolError) as exc_info:
+            await create_folder(mock_client, paths=["/video/a"])
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["message"].endswith(says), error
+        assert error["retryable"] is True
+        assert "may still have applied" not in error["suggestion"]
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            httpx.PoolTimeout("busy"),
+            httpx.ProxyError("no"),
+            httpx.UnsupportedProtocol("x"),
+            httpx.LocalProtocolError("x"),
+        ],
+    )
+    async def test_nothing_sent_for_a_single_path_is_the_servers_error(
+        self, mock_client: DsmClient, exc: Exception
+    ) -> None:
+        """Not "it may have been created": nothing was sent, so it's the server's own error,
+        retryable (pre-QA r3 on #452)."""
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm({"a": exc}))
+        with pytest.raises(type(exc)):
             await create_folder(mock_client, paths=["/video/a"])
 
     @respx.mock
+    @pytest.mark.parametrize("force_parent", [True, False])
     async def test_a_proxy_error_for_a_single_path_is_as_it_was(
-        self, mock_client: DsmClient
+        self, mock_client: DsmClient, force_parent: bool
     ) -> None:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm({"a": "502"}))
         with pytest.raises(ToolError) as exc_info:
-            await create_folder(mock_client, paths=["/video/a"])
-        message = json.loads(str(exc_info.value))["error"]["message"]
+            await create_folder(mock_client, paths=["/video/a"], force_parent=force_parent)
+        error = json.loads(str(exc_info.value))["error"]
+        message = error["message"]
         assert message.startswith("Create folder failed"), message
         assert "may have been created" not in message and "Failed on" not in message
+        # Retryable only when repeating is safe (#452).
+        assert error["retryable"] is force_parent
+        assert ("may still have applied" in error["suggestion"]) is not force_parent
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -3916,6 +3967,7 @@ class TestRestoreRecreatesMissingFolders:
             assert (error["code"], error["retryable"]) == (code, retryable), error
         lost = failure != 418
         assert ("Running it again is safe" in error["suggestion"]) is lost, error
+        assert "may still have applied" not in error["suggestion"], error  # #452: safe to rerun
         if isinstance(failure, httpx.ReadTimeout):
             # Once (pre-QA r4 on #745: the duplicate guard was unpinned).
             assert error["suggestion"] == (

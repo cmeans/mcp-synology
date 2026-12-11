@@ -143,7 +143,12 @@ async def create_folder(
             # may have been created. With nothing else to name, the error is as it was.
             if not (folders or rest):
                 if isinstance(e, httpx.TransportError):
-                    raise
+                    if force_parent and not isinstance(e, _ALSO_NOT_SENT):
+                        # Safe to repeat (#452): say so here, not the server's "check first".
+                        raise _no_answer_error(e, p, given, force_parent) from None
+                    raise  # nothing sent, or a write it may have done: the server's error
+                if force_parent:
+                    e.may_have_applied = False  # safe to repeat: an existing folder isn't an error
                 synology_error_response("Create folder", e)
             raise _create_partial(
                 _no_answer_error(e, p, given, force_parent), p, given, folders, rest, force_parent
@@ -193,6 +198,17 @@ def _not_sent_error(operation: str, outcome: ItemOutcome) -> NoReturn:
     )
 
 
+# Errors that sent nothing beyond the refused connections `never_sent` counts: they go to the
+# server's own error, retryable, not "it may have been created" (#452; #442 makes these one
+# test, and its wording doesn't yet say nothing was sent).
+_ALSO_NOT_SENT = (
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+
+
 def _no_answer_error(
     e: httpx.TransportError | DsmHttpError | DsmReplyError,
     p: str,
@@ -228,6 +244,9 @@ def _no_answer_error(
                 value=given,
                 suggestion="Check with list_files before running it again.",
             )
+        if force_parent:
+            # Safe to repeat: an existing folder isn't an error (#452).
+            e.may_have_applied = False
         synology_error_response("Create folder", e)
     except ToolError as error:
         if isinstance(e, httpx.TransportError):
@@ -2678,6 +2697,8 @@ def _recreate_failed(
                     else "Check that the NAS is reachable, then try again."
                 ),
             )
+        # Running it again is safe (below), not "check first" (#452).
+        e.may_have_applied = False
         synology_error_response("Restore files", e)
     except ToolError as error:
         body = json.loads(str(error))

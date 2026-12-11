@@ -28,6 +28,7 @@ import httpx
 
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
+    MAY_HAVE_APPLIED,
     NO_FILE_NOTE,
     DsmHttpError,
     DsmReplyError,
@@ -44,6 +45,7 @@ from mcp_synology.core.errors import (
 )
 from mcp_synology.core.formatting import (
     CollidingKeysError,
+    check_first,
     escape_controls,
     escape_nas_text,
     needs_escaping,
@@ -101,7 +103,7 @@ def _log_safe(
 ProgressCallback = Callable[[int, int | None], Coroutine[Any, Any, None]]
 
 
-_MAY_HAVE_APPLIED = "DSM may still have applied the request; check before retrying."
+_MAY_HAVE_APPLIED = MAY_HAVE_APPLIED
 
 # What DSM sends a file as (#292, #642): File Station application/octet-stream for every file
 # and a folder's ZIP, Photos application/force-download or the image's own type (verified on
@@ -247,12 +249,15 @@ def _undecodable(
         "couldn't be decoded. Try again shortly; if it keeps happening, check what's in "
         f"front of the NAS, and run {CHECK_COMMAND} {NO_FILE_NOTE}."
     )
-    return DsmReplyError(
+    error = DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (its body couldn't be decoded: "
         f"{type(e).__name__}).",
         retryable=not may_have_applied,
-        suggestion=f"{_MAY_HAVE_APPLIED} {advice}" if may_have_applied else advice,
+        suggestion=check_first(advice) if may_have_applied else advice,
     )
+    # Not retryable already; the flag says why, as `_may_have_applied` does (#452).
+    error.may_have_applied = may_have_applied
+    return error
 
 
 def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = False) -> Any:
@@ -266,11 +271,13 @@ def _read_json(resp: httpx.Response, label: str, *, may_have_applied: bool = Fal
     if isinstance(body, dict):
         return body
     ctype = _shown_media_type(resp.headers.get("content-type", "").split(";")[0].strip().lower())
-    raise DsmReplyError(
+    error = DsmReplyError(
         f"{label}: the answer wasn't a DSM reply (Content-Type {ctype}).",
         retryable=not may_have_applied,
-        suggestion=f"{_MAY_HAVE_APPLIED} {_NOT_A_REPLY}" if may_have_applied else _NOT_A_REPLY,
+        suggestion=check_first(_NOT_A_REPLY) if may_have_applied else _NOT_A_REPLY,
     )
+    error.may_have_applied = may_have_applied  # #452, as in `_undecodable`
+    raise error
 
 
 def _loads(content: bytes, label: str) -> Any:
@@ -387,6 +394,64 @@ _STALE_CONNECTION = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteErro
 def _is_read(method: str) -> bool:
     """True for a DSM method that only reads (safe to send again)."""
     return method in _READ_METHODS or method.startswith(_READ_PREFIXES)
+
+
+# Methods that only read, for the retry flag of a call that failed (#452), by name, case
+# ignored: Surveillance Station's are CamelCase (`GetInfo`, `List`), Storage's `load_info`,
+# `*_get`. Wider than `_is_read`, which only decides whether a connection may be reused and
+# a request resent on its own; a method missing here only loses `retryable`, never repeats
+# a write.
+_REPEATABLE_PREFIXES = ("get", "list", "count", "load", "is_")
+_REPEATABLE_METHODS = frozenset(
+    {
+        "info",
+        "me",
+        "query",
+        "status",
+        "show",
+        "onetime",
+        "motionenum",
+        "download",
+        "peek_item_count",
+        "potential_spares_dump",
+    }
+)
+
+
+# APIs none of whose methods change anything a user keeps: a login, and Search's and
+# DirSize's own task (start, stop, clean), which only read the files.
+_REPEATABLE_APIS = frozenset(
+    {"SYNO.API.Auth", "SYNO.FileStation.Search", "SYNO.FileStation.DirSize"}
+)
+
+
+def may_repeat(call: str) -> bool:
+    """Whether the ``API/method`` ``call`` changes nothing on the NAS, so a failed one can be
+    sent again as it is (``retryable``, #452). A login or logout counts, and so does a
+    Search or DirSize task's start, stop or clean: none changes the user's data. Anything
+    else may have been applied before its answer failed, a write DSM did whose reply a
+    proxy or the network lost: repeating it could create a second task, copy or album."""
+    api, _, method = call.rpartition("/")
+    if api in _REPEATABLE_APIS:
+        return True
+    name = method.casefold()
+    return (
+        name in _REPEATABLE_METHODS
+        or name.startswith(_REPEATABLE_PREFIXES)
+        or name.endswith("_get")
+    )
+
+
+def _may_have_applied(error: SynologyError) -> SynologyError:
+    """Mark a retryable failure of a write's answer (a proxy's 5xx, a page that isn't DSM's,
+    a body that won't decode) as one DSM may already have carried out (#452): a tool that
+    reports it as it is (`synology_error_response`) then says it isn't retryable and to check
+    first. Only the flag is set: a module that knows its write is safe to repeat (an existing
+    folder isn't an error with ``force_parent``; clearing finished tasks again; a stop) reads
+    ``retryable`` and ``suggestion`` as the failure gave them, or clears the flag."""
+    if error.retryable:
+        error.may_have_applied = True
+    return error
 
 
 def dsm_call_of(exc: BaseException) -> str | None:
@@ -964,6 +1029,8 @@ class DsmClient:
                 )
             return client.get(url, params=req_params, headers=headers, timeout=req_timeout)
 
+        # A write DSM may have done before its answer failed isn't retryable (#452).
+        changes = not may_repeat(f"{api}/{method}")
         try:
             if _is_read(method):
                 resp = await self._send_read(f"{api}/{method}", send)
@@ -975,14 +1042,20 @@ class DsmClient:
             setattr(e, _DSM_CALL_ATTR, f"{api}/{method}")
             raise
         except httpx.DecodingError as e:
-            raise _undecodable(f"{api}/{method}", e) from e
+            error = _undecodable(f"{api}/{method}", e)
+            raise (_may_have_applied(error) if changes else error) from e
         if resp.status_code == 414:
             raise RequestTooLongError(
                 f"{api}/{method}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
                 suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
             )
-        _check_status(resp, f"{api}/{method}")
-        body = _read_json(resp, f"{api}/{method}")
+        try:
+            _check_status(resp, f"{api}/{method}")
+            body = _read_json(resp, f"{api}/{method}")
+        except (DsmHttpError, DsmReplyError) as e:
+            if changes:
+                _may_have_applied(e)
+            raise
 
         if body.get("success"):
             data: dict[str, Any] = body.get("data", {})
@@ -1215,8 +1288,13 @@ class DsmClient:
         finally:
             fh.close()
 
-        _check_status(resp, f"{api}/{method}")
-        body = _read_json(resp, f"{api}/{method}")
+        try:
+            _check_status(resp, f"{api}/{method}")
+            body = _read_json(resp, f"{api}/{method}")
+        except (DsmHttpError, DsmReplyError) as e:
+            # The upload was sent: DSM may have stored it before a proxy's error (#452).
+            _may_have_applied(e)
+            raise
 
         if body.get("success"):
             logger.debug("DSM response: %s/%s — success", api, method)

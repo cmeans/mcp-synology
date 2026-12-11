@@ -464,6 +464,17 @@ async def report_progress(
     )
 
 
+def check_first(suggestion: str | None) -> str:
+    """``suggestion`` for a write DSM may already have done (#452): check first, then try
+    again only if it wasn't applied. The one wording for both ways an error says so."""
+    from mcp_synology.core.errors import MAY_HAVE_APPLIED
+
+    later = (suggestion or "").replace(
+        "Try again shortly", "If it wasn't applied, try again shortly"
+    )
+    return f"{MAY_HAVE_APPLIED} {later}".strip()
+
+
 def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     """Convert a caught SynologyError into a structured error response.
 
@@ -478,11 +489,17 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     if exc.code is not None:
         msg = f"{operation} failed (DSM error {exc.code}): {exc}"
 
+    suggestion = exc.suggestion
+    retryable = exc.retryable
+    if retryable and exc.may_have_applied:
+        # A write DSM may have done isn't sent again blindly (#452): check it first.
+        retryable = False
+        suggestion = check_first(suggestion)
     error_response(
         exc.error_code,
         msg,
-        retryable=exc.retryable,
-        suggestion=exc.suggestion,
+        retryable=retryable,
+        suggestion=suggestion,
         help_url=exc.help_url,
     )
 

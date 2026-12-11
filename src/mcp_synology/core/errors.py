@@ -100,12 +100,21 @@ HELP_URLS: dict[str, str] = {
 
 _E = TypeVar("_E", bound=BaseException)
 
+# The advice for a write whose answer was lost after it was sent (#452).
+MAY_HAVE_APPLIED = "DSM may still have applied the request; check before retrying."
+
 
 class SynologyError(Exception):
     """Base exception for all Synology DSM errors."""
 
     error_code: ErrorCode = ErrorCode.DSM_ERROR
     retryable: bool = False
+    # A write's answer failed after it was sent, so DSM may already have done it: reported
+    # as not retryable, with MAY_HAVE_APPLIED's advice (`synology_error_response`), whatever
+    # ``retryable`` says about the failure itself (#452; `client._may_have_applied`). A module
+    # that knows its write is safe to repeat clears it, or reads ``retryable`` and
+    # ``suggestion``, which stay as the failure gave them.
+    may_have_applied: bool = False
     # The File Station code DSM gave as the cause of a wrapper code (1100 for a 414, #749):
     # see `filestation_cause`.
     cause: int | None = None

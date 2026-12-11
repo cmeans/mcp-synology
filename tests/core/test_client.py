@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -667,6 +667,9 @@ class TestAnUndecodableBodyIsNotADsmReply:
             with pytest.raises(SynologyError) as exc:
                 await client.request("SYNO.FileStation.List", method)
         self._check(exc.value, f"SYNO.FileStation.List/{method}")
+        # A write's undecodable answer may have been applied (#452): reported not retryable.
+        assert exc.value.may_have_applied is (method == "rename")
+        assert TestAWriteDsmMayHaveDone._reported(exc.value)["retryable"] is (method != "rename")
 
     @respx.mock
     async def test_query_api_info(self) -> None:
@@ -686,6 +689,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
             with pytest.raises(SynologyError) as exc:
                 await client.upload("/video", local, "a.txt")
         self._check(exc.value, "SYNO.FileStation.Upload/upload", retryable=False)
+        assert exc.value.may_have_applied is True  # one flag for both ways (#452)
 
     @respx.mock
     async def test_form_post_create_may_have_applied(self) -> None:
@@ -697,6 +701,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
                     "SYNO.DownloadStation.Task", "create", version=1, params={"uri": "x"}
                 )
         self._check(exc.value, "SYNO.DownloadStation.Task/create", retryable=False)
+        assert exc.value.may_have_applied is True  # one flag for both ways (#452)
 
     @respx.mock
     @pytest.mark.parametrize("content_type", ["application/json"])
@@ -2807,3 +2812,166 @@ def test_log_safe_keeps_a_uri_list_with_an_at_in_a_name() -> None:
 
     uris = '["https://mirror.example","magnet:?xt=urn:btih:abc&dn=Show@Group"]'
     assert "mirror.example" in _log_safe({"url": uris})["url"]
+
+
+class TestAWriteDsmMayHaveDone:
+    """#452: a write whose answer was lost after it was sent (a proxy's 5xx, a page that
+    isn't DSM's, an upload's) is reported as not retryable, saying to check first: sent
+    again, it could create a second folder, task or album. A read stays retryable."""
+
+    @staticmethod
+    def _reported(error: SynologyError) -> dict[str, Any]:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.core.formatting import synology_error_response
+
+        with pytest.raises(ToolError) as raised:
+            synology_error_response("Op", error)
+        body: dict[str, Any] = json.loads(str(raised.value))["error"]
+        return body
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            httpx.Response(502, text="Bad Gateway"),
+            httpx.Response(200, text="<html>proxy</html>", headers={"content-type": "text/html"}),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("api", "method", "repeatable"),
+        [
+            ("SYNO.FileStation.List", "list_share", True),
+            ("SYNO.FileStation.Rename", "rename", False),
+            ("SYNO.FileStation.CreateFolder", "create", False),
+        ],
+    )
+    async def test_request(
+        self, reply: httpx.Response, api: str, method: str, repeatable: bool
+    ) -> None:
+        client = make_client(make_api_cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=reply)
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.request(api, method)
+        assert exc.value.retryable is True  # the failure itself; the module may know better
+        assert exc.value.may_have_applied is not repeatable
+        # The flag alone: a module that knows its write is safe to repeat reads the
+        # failure's own suggestion, with no "check before retrying" (pre-QA r1 on #452).
+        assert "may still have applied" not in (exc.value.suggestion or "")
+        reported = self._reported(exc.value)
+        assert reported["retryable"] is repeatable
+        assert ("may still have applied" in reported["suggestion"]) is not repeatable
+        # Not "check first" and then "try again shortly" as if it hadn't applied.
+        assert ("Try again shortly" in reported["suggestion"]) is repeatable
+
+    @respx.mock
+    async def test_upload(self, tmp_path: Path) -> None:
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(502, text="Bad Gateway")
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.upload("/video", local, "a.txt")
+        assert exc.value.may_have_applied is True
+        assert self._reported(exc.value)["retryable"] is False
+
+    @respx.mock
+    async def test_a_4xx_is_unchanged(self) -> None:
+        """Not retryable already; nothing added."""
+        client = make_client(make_api_cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(403, text="Forbidden")
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await client.request("SYNO.FileStation.Rename", "rename")
+        assert exc.value.retryable is False
+        assert exc.value.may_have_applied is False
+        assert "may still have applied" not in (exc.value.suggestion or "")
+
+
+class TestMayRepeat:
+    """#452's read list: every method the server sends that changes something is a write."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            "SYNO.API.Auth/login",
+            "SYNO.API.Auth/logout",
+            "SYNO.FileStation.List/list",
+            "SYNO.FileStation.List/getinfo",
+            "SYNO.FileStation.Search/start",
+            "SYNO.FileStation.DirSize/clean",
+            "SYNO.FileStation.Download/download",
+            "SYNO.DownloadStation.Info/getconfig",
+            "SYNO.Foto.Browse.Item/get_exif",
+            "SYNO.Foto.Browse.Item/peek_item_count",
+            "SYNO.Foto.BackgroundTask.Info/get_status",
+            "SYNO.Core.Storage.Disk/get_smart_info",
+            "SYNO.Storage.CGI.Storage/load_info",
+            "SYNO.Core.Storage.Volume/ssd_trim_get",
+            "SYNO.Core.Storage.Pool/is_data_scrubbing",
+            "SYNO.SurveillanceStation.Camera/GetInfo",
+            "SYNO.SurveillanceStation.Camera/List",
+            "SYNO.SurveillanceStation.Camera.Status/OneTime",
+            "SYNO.SurveillanceStation.Recording/GetRangeExportProgress",
+            "SYNO.SurveillanceStation.License/Load",
+            # Each entry of the read list, by a call the server sends (pre-QA r2).
+            "SYNO.Foto.Browse.Item/count",
+            "SYNO.Core.System/info",
+            "SYNO.Foto.UserInfo/me",
+            "SYNO.API.Info/query",
+            "SYNO.FileStation.CopyMove/status",
+            "SYNO.Foto.Browse.Person/show",
+            "SYNO.SurveillanceStation.Camera.Event/MotionEnum",
+            "SYNO.Core.Storage.Spare/potential_spares_dump",
+        ],
+    )
+    def test_reads(self, call: str) -> None:
+        from mcp_synology.core.client import may_repeat
+
+        assert may_repeat(call)
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            "SYNO.FileStation.CreateFolder/create",
+            "SYNO.FileStation.Rename/rename",
+            "SYNO.FileStation.CopyMove/start",
+            "SYNO.FileStation.Delete/start",
+            "SYNO.FileStation.CopyMove/stop",
+            "SYNO.FileStation.Upload/upload",
+            "SYNO.DownloadStation2.Task/create",
+            "SYNO.DownloadStation.Task/edit",
+            "SYNO.DownloadStation.Task/pause",
+            "SYNO.DownloadStation.Info/setserverconfig",
+            "SYNO.DownloadStation.Schedule/setconfig",
+            "SYNO.DownloadStation2.Settings.Scheduler/set",
+            "SYNO.Foto.Browse.NormalAlbum/create",
+            "SYNO.Foto.Browse.NormalAlbum/add_item",
+            "SYNO.Foto.Browse.Item/set_favorite",
+            "SYNO.Foto.Browse.Person/merge",
+            "SYNO.Foto.Sharing.Passphrase/set_shared",
+            "SYNO.Foto.Upload.Item/upload_to_folder",
+            "SYNO.Foto.BackgroundTask.File/copy",
+            "SYNO.Foto.BackgroundTask.Info/abort_task",
+            "SYNO.SurveillanceStation.PTZ/Move",
+            "SYNO.SurveillanceStation.PTZ/GoPreset",
+            "SYNO.SurveillanceStation.Recording/RangeExport",
+            "SYNO.SurveillanceStation.Recording/OnRangeExportDone",
+        ],
+    )
+    def test_writes(self, call: str) -> None:
+        from mcp_synology.core.client import may_repeat
+
+        assert not may_repeat(call)
+
+    def test_known_calls(self) -> None:
+        """Every call the suite sends, as `tests/conftest.py` `_known_dsm_calls` requires,
+        classified as its table says (pre-QA r3 on #452)."""
+        from mcp_synology.core.client import may_repeat
+        from tests.core.dsm_calls import READS, WRITES
+
+        assert not READS & WRITES
+        assert [c for c in sorted(READS) if not may_repeat(c)] == []
+        assert [c for c in sorted(WRITES) if may_repeat(c)] == []
