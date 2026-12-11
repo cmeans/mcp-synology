@@ -641,7 +641,8 @@ async def _resolve_destination(
             # Set in DSM, or before #880: every new task would land in the bin.
             error_response(
                 ErrorCode.INVALID_PARAMETER,
-                f"Create download refused: your default destination ({default}) is inside a "
+                f"Create download refused: your default destination ({shown(str(default))}) "
+                "is inside a "
                 "recycle bin. No download was created.",
                 retryable=False,
                 param="destination",

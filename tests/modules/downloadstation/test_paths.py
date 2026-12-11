@@ -21,6 +21,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 import mcp_synology.modules.downloadstation as ds_pkg
+from mcp_synology.core.display import shown
 from mcp_synology.modules import RegisterContext
 from mcp_synology.modules.downloadstation.config import set_download_config
 from mcp_synology.modules.downloadstation.helpers import DESTINATION_PARAMS
@@ -221,7 +222,8 @@ async def test_a_default_destination_in_a_bin_is_refused(
     error = _error(exc)
     assert error["param"] == "destination"
     assert error["retryable"] is False
-    assert f"your default destination ({default}) is inside a recycle bin." in error["message"]
+    shown_default = shown(default)
+    assert f"default destination ({shown_default}) is inside a recycle bin." in error["message"]
     assert "No download was created." in error["message"]
     assert "set another default with set_download_config" in error["suggestion"]
 
