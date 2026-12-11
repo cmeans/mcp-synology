@@ -1752,7 +1752,7 @@ class TestSetup:
         (configs / "nas.yaml").write_text("x\n", encoding="utf-8")
         monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", configs)
         result = CliRunner().invoke(main, ["setup"], input="nas.home\ny\n5001\nread\n\nn\nn\n")
-        assert "already exists. Overwrite?" in result.output
+        assert "already exists (it names no host). Overwrite?" in result.output
         assert "DSM username" not in result.output
         assert store.values == {}
 

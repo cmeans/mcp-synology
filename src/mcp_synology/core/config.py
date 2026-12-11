@@ -282,7 +282,33 @@ class ConnectionConfig(BaseModel, extra="forbid"):
     port: int | None = Field(default=None, ge=1, le=65535)
     https: bool = False
     verify_ssl: bool = True
+    # Trust exactly this certificate (its SHA-256), or the CAs in this file (#577,
+    # `core/tls.py`).
+    tls_fingerprint: str | None = None
+    tls_ca_file: str | None = None
     timeout: int = Field(default=30, ge=1, le=600)
+
+    @field_validator("tls_fingerprint", mode="before")
+    @classmethod
+    def _fingerprint_as_text(cls, value: object) -> object:
+        _unquoted_text_problem(value)
+        return value
+
+    @field_validator("tls_fingerprint")
+    @classmethod
+    def _fingerprint(cls, value: str | None) -> str | None:
+        from mcp_synology.core.tls import fingerprint_problem, normalized
+
+        if value is None:
+            return None
+        if problem := fingerprint_problem(value):
+            raise ValueError(problem)
+        return normalized(value)
+
+    @field_validator("tls_ca_file")
+    @classmethod
+    def _ca_file_not_empty(cls, value: str | None) -> str | None:
+        return _no_empty_path("tls_ca_file", value)
 
     @field_validator("port", "timeout", mode="before")
     @classmethod
@@ -533,6 +559,24 @@ class AppConfig(BaseModel, extra="forbid"):
                 f"No module is enabled (listed with enabled: false: {listed}). "
                 "Enable at least one, e.g. filestation: {enabled: true}."
             )
+
+        if (conn := self.connection) is not None and (conn.tls_fingerprint or conn.tls_ca_file):
+            # One way to trust the NAS's certificate, over HTTPS (#577).
+            given = (
+                "connection.tls_fingerprint" if conn.tls_fingerprint else "connection.tls_ca_file"
+            )
+            if conn.tls_fingerprint and conn.tls_ca_file:
+                problems.append(
+                    "connection.tls_fingerprint and connection.tls_ca_file are both set: "
+                    "keep one (the fingerprint trusts one certificate, the CA file what it signs)."
+                )
+            elif not conn.https:
+                problems.append(f"{given} is set, but https isn't: set https: true.")
+            elif not conn.verify_ssl:
+                problems.append(
+                    f"{given} is set, and so is verify_ssl: false, which would trust any "
+                    "certificate: remove verify_ssl: false."
+                )
 
         derived = self.instance_id is None
         if self.connection is not None:
@@ -1172,8 +1216,9 @@ def _emit_warnings(config: AppConfig) -> None:
             )
         if conn.https and not conn.verify_ssl:
             _warn_always(
-                "SSL certificate verification is disabled. "
-                "Only use this on trusted networks with self-signed certificates.",
+                "SSL certificate verification is disabled: a machine pretending to be the NAS "
+                "would get the password. To trust the NAS's own certificate instead, run "
+                f"{SETUP_COMMAND} (it sets connection.tls_fingerprint).",
             )
         warn_if_proxied(conn)
 
@@ -1230,6 +1275,10 @@ def _may_show(err: Any, loc_parts: list[str]) -> bool:
         return False
     # The host can hold a password (`admin:…@nas`, #476); its own error says what's wrong.
     if loc_parts[:2] == ["connection", "host"]:
+        return False
+    # Nor a fingerprint that isn't one: anything may be pasted there, and its error says what
+    # one looks like (#577).
+    if loc_parts[:2] == ["connection", "tls_fingerprint"]:
         return False
     # Nor the instance ID, whatever its type (`instance_id: 123`): anything may be pasted
     # there (#511 PR 2, decision 4; pre-QA on #532).
@@ -1820,6 +1869,10 @@ def _resolve_paths_against_the_file(
 
     if config.instructions_file:
         config.instructions_file = resolved("instructions_file", config.instructions_file)
+    if config.connection is not None and config.connection.tls_ca_file:
+        config.connection.tls_ca_file = resolved(
+            "connection.tls_ca_file", config.connection.tls_ca_file
+        )
     if config.logging.file:
         config.logging.file = resolved("logging.file", config.logging.file)
     filestation = config.modules.get("filestation")

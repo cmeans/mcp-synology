@@ -20,6 +20,7 @@ from click.testing import CliRunner
 
 from mcp_synology import __version__
 from mcp_synology.cli import main
+from mcp_synology.core.tls import Probe
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -435,43 +436,86 @@ class TestSetupInteractive:
 
         assert "Aborted" in result.output
 
-    def test_interactive_setup_with_https(self, tmp_path: Path) -> None:
-        """HTTPS prompts for verify_ssl."""
-        runner = CliRunner()
+    FINGERPRINT = "ab" * 32
+
+    def _https_setup(self, tmp_path: Path, answers: str, probe: Any) -> tuple[Any, dict[str, Any]]:
+        """Interactive setup over HTTPS: host, https (y), port, permission, alias, then
+        ``answers`` (the certificate's questions), username, password (#577)."""
         config_dir = tmp_path / "config"
-
-        clean_env: dict[str, str] = {
-            k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
-        }
-
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
-
-        # Prompts: host, https(y), verify_ssl(n), permission(write), alias(""),
-        # username, password
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
+        probe_mock = probe if callable(probe) and not isinstance(probe, Probe) else None
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
             patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.asyncio.run",
+                return_value={"success": True, "keyring_ok": True},
+            ),
+            patch(
+                "mcp_synology.cli.setup._probe_certificate",
+                side_effect=probe_mock,
+                return_value=None if probe_mock else probe,
+            ) as probed,
             patch.dict(os.environ, clean_env, clear=True),
         ):
-            result = runner.invoke(
+            result = CliRunner().invoke(
                 main,
                 ["setup"],
-                # host, https(y), port (default), permission(write), alias(MyNAS),
-                # verify_ssl(n), username, password
-                input="nas.local\ny\n\nwrite\nMyNAS\nn\nadmin\npassword\n",
+                input=f"nas.local\ny\n\nwrite\nMyNAS\n{answers}admin\npassword\n",
             )
-
         assert result.exit_code == 0, result.output
-        config_path = config_dir / "nas.yaml"
-        assert config_path.exists()
+        probed.assert_called_once_with("nas.local", 5001)
         import yaml
 
-        data = yaml.safe_load(config_path.read_text())
-        assert data["connection"]["https"] is True
-        assert data["connection"]["verify_ssl"] is False
-        assert data["alias"] == "MyNAS"
+        return result, yaml.safe_load((config_dir / "nas.yaml").read_text())["connection"]
+
+    def test_a_certificate_that_verifies_keeps_verification_on(self, tmp_path: Path) -> None:
+        result, connection = self._https_setup(tmp_path, "", Probe(True, self.FINGERPRINT))
+        assert connection == {"host": "nas.local", "https": True}
+        assert "verification stays on" in result.output
+        assert "Trust this certificate?" not in result.output
+
+    def test_a_self_signed_certificate_is_shown_and_pinned_by_default(self, tmp_path: Path) -> None:
+        """Enter at "Trust this certificate?" pins it: the fingerprint as openssl writes it,
+        and the SSH command that shows the NAS's own (#577)."""
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        result, connection = self._https_setup(tmp_path, "\n", probe)
+        shown = ":".join(["AB"] * 32)
+        assert connection == {"host": "nas.local", "https": True, "tls_fingerprint": shown}
+        assert "It doesn't verify (self-signed certificate)" in result.output
+        assert f"    {shown}\n" in result.output
+        assert "sudo openssl x509 -noout -fingerprint -sha256" in result.output
+        assert "Trust this certificate? [Y/n]" in result.output
+        assert "verify_ssl" not in connection
+
+    def test_a_ca_file_instead(self, tmp_path: Path) -> None:
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        _, connection = self._https_setup(tmp_path, "n\nca/my-ca.pem\n", probe)
+        assert connection["tls_ca_file"] == os.path.abspath("ca/my-ca.pem")
+        assert "tls_fingerprint" not in connection
+
+    def test_verification_off_only_when_confirmed(self, tmp_path: Path) -> None:
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        result, connection = self._https_setup(tmp_path, "n\n\ny\n", probe)
+        assert connection["verify_ssl"] is False
+        assert "would get your password. [y/N]" in result.output
+
+    def test_declining_both_asks_again(self, tmp_path: Path) -> None:
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        result, connection = self._https_setup(tmp_path, "n\n\nn\ny\n", probe)
+        assert result.output.count("Trust this certificate?") == 2
+        assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
+
+    def test_no_connection_keeps_verification_on(self, tmp_path: Path) -> None:
+        def refused(*_: Any) -> Probe:
+            raise ConnectionRefusedError(111, "Connection refused")
+
+        result, connection = self._https_setup(tmp_path, "", refused)
+        assert connection == {"host": "nas.local", "https": True}
+        assert "Couldn't read its certificate (ConnectionRefusedError: Connection refused)" in (
+            result.output
+        )
 
     @pytest.mark.parametrize(("answer", "https"), [("", True), ("n", False)])
     def test_interactive_setup_defaults_to_https(
@@ -490,9 +534,13 @@ class TestSetupInteractive:
                 "mcp_synology.cli.setup.asyncio.run",
                 return_value={"success": True, "keyring_ok": True},
             ),
+            patch(
+                "mcp_synology.cli.setup._probe_certificate",
+                return_value=Probe(False, "ab" * 32, "self-signed certificate"),
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
-            # host, https(answer), permission, alias(""), [verify_ssl(default)], user, pass
+            # host, https(answer), permission, alias(""), [trust it (default)], user, pass
             verify = "\n" if https else ""
             result = runner.invoke(
                 main,
@@ -815,7 +863,8 @@ class TestCheckConnectionFailures:
         assert result.exit_code == 1, result.output
         assert "Error: TLS certificate verification failed for 127.0.0.1" in result.output
         assert "CERTIFICATE_VERIFY_FAILED" in result.output
-        assert "verify_ssl: false" in result.output
+        assert "connection.tls_fingerprint" in result.output  # setup pins it (#577)
+        assert "verify_ssl: false" not in result.output
         assert "Traceback" not in result.output
 
     @respx.mock

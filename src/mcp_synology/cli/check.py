@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
-import ssl
 import sys
 from typing import TYPE_CHECKING
 
@@ -69,17 +68,10 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
     """
     text = redact_urls(str(exc))
     reason = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
-    cause: BaseException | None = exc
-    seen: set[int] = set()
-    while cause is not None and id(cause) not in seen:  # chains can loop
-        seen.add(id(cause))
-        if isinstance(cause, ssl.SSLCertVerificationError):
-            return (
-                f"TLS certificate verification failed for {host}: {cause}. If this NAS uses "
-                "Synology's default self-signed certificate, set connection.verify_ssl: false "
-                "or install a trusted certificate."
-            )
-        cause = cause.__cause__ or cause.__context__
+    from mcp_synology.core.tls import failure_advice, tls_failure
+
+    if (failure := tls_failure(exc)) is not None:
+        return failure_advice(host, failure)
     # Connected, then no answer in time or the connection dropped: the NAS is there but
     # busy, so the host, port and https settings aren't the problem (#254).
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):
@@ -201,6 +193,8 @@ async def _check_login(config: object) -> None:
         async with DsmClient(
             base_url=base_url,
             verify_ssl=config.connection.verify_ssl,
+            tls_fingerprint=config.connection.tls_fingerprint,
+            tls_ca_file=config.connection.tls_ca_file,
             timeout=config.connection.timeout,
         ) as client:
             from mcp_synology.core.errors import (

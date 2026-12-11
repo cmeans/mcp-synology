@@ -6,9 +6,10 @@
 schema_version: 1
 
 # DSM's default certificate is self-signed, so with HTTPS either install one the container
-# trusts (docs/https.md) or turn verification off here (the server warns that it's off):
+# trusts, or trust DSM's own by its fingerprint here (docs/https.md gives the command that
+# shows it on the NAS):
 # connection:
-#   verify_ssl: false
+#   tls_fingerprint: "AB:12:...:9F"
 
 modules:
   filestation:

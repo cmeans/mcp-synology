@@ -530,9 +530,15 @@ class DsmClient:
         base_url: str,
         verify_ssl: bool = True,
         timeout: int = 30,
+        *,
+        tls_fingerprint: str | None = None,
+        tls_ca_file: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._verify_ssl = verify_ssl
+        # Which certificate the connection trusts (#577, `core/tls.py`).
+        self._tls_fingerprint = tls_fingerprint
+        self._tls_ca_file = tls_ca_file
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
         self._http_once: httpx.AsyncClient | None = None
@@ -550,9 +556,11 @@ class DsmClient:
         self._login_attempts = 0
         self._login_failure: Exception | None = None
         logger.debug(
-            "DsmClient created: base_url=%s, verify_ssl=%s, timeout=%d",
+            "DsmClient created: base_url=%s, verify_ssl=%s, pinned=%s, ca_file=%s, timeout=%d",
             self._base_url,
             verify_ssl,
+            tls_fingerprint is not None,
+            tls_ca_file is not None,
             timeout,
         )
 
@@ -671,10 +679,17 @@ class DsmClient:
         logging.getLogger("httpcore").setLevel(logging.WARNING)
         # One cookie jar for both clients, so a cookie DSM sets on either is sent on both.
         jar = CookieJar()
-        self._http = httpx.AsyncClient(verify=self._verify_ssl, timeout=self._timeout, cookies=jar)
+        from mcp_synology.core.tls import ssl_context
+
+        verify = ssl_context(
+            verify_ssl=self._verify_ssl,
+            fingerprint=self._tls_fingerprint,
+            ca_file=os.path.expanduser(self._tls_ca_file) if self._tls_ca_file else None,
+        )
+        self._http = httpx.AsyncClient(verify=verify, timeout=self._timeout, cookies=jar)
         # Never reuses a connection: writes, downloads and a read's resend (#222).
         self._http_once = httpx.AsyncClient(
-            verify=self._verify_ssl,
+            verify=verify,
             timeout=self._timeout,
             cookies=jar,
             limits=httpx.Limits(max_connections=100, max_keepalive_connections=0),

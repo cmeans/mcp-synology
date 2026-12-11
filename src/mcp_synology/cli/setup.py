@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.tls import Probe
 
 logger = logging.getLogger(__name__)
 
@@ -245,12 +246,7 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         conn["port"] = port
     if use_https:
         conn["https"] = True
-        say(
-            "  DSM's own certificate is self-signed, so verification fails unless you've "
-            "installed a trusted one.\n  Without verification the connection is still "
-            "encrypted, but not protected against a machine impersonating the NAS."
-        )
-        conn["verify_ssl"] = click.confirm("Verify SSL certificate?", default=False)
+        _choose_certificate_trust(host, port, conn)
 
     config_dict: dict[str, Any] = {
         "schema_version": 1,
@@ -289,7 +285,7 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         return
     config_path = _CONFIG_DIR / f"{instance_id}.yaml"
     if config_path.exists() and not click.confirm(
-        f"\n{config_path} already exists. Overwrite?", default=False
+        f"\n{config_path} already exists{_points_at(config_path)}. Overwrite?", default=False
     ):
         say("Aborted.")
         return
@@ -375,6 +371,88 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         if keyring_ok
         else {"SYNOLOGY_USERNAME": username, "SYNOLOGY_PASSWORD": "<your password>"},
     )
+
+
+def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> None:
+    """Which certificate an HTTPS config trusts (#577): verification stays on when the NAS's
+    certificate verifies; otherwise the certificate is shown and, by default, pinned
+    (`connection.tls_fingerprint`), with a CA file or no verification as the other answers.
+    Only the TLS handshake is sent: nothing of the credentials, asked for later."""
+    from mcp_synology.core.tls import NAS_FINGERPRINT_COMMAND, shown
+
+    say("  Checking the NAS's certificate...")
+    try:
+        probe = _probe_certificate(host, port)
+    except OSError as e:
+        reason = e.strerror or str(e) or type(e).__name__
+        say(
+            f"  Couldn't read its certificate ({type(e).__name__}: {reason}). Verification "
+            "stays on; the login test below shows what's wrong.",
+            fg="yellow",
+        )
+        return
+    if probe.verified:
+        say("  It verifies with this machine's trusted certificates: verification stays on.")
+        return
+    say(
+        f"  It doesn't verify ({probe.reason}): expected for DSM's own certificate, which is "
+        "self-signed.\n"
+        f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
+        "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
+        f"    {NAS_FINGERPRINT_COMMAND}\n"
+        "  Trusting it pins exactly this certificate. DSM replaces its own certificate every "
+        "year; the connection then\n  stops with both fingerprints, for you to check and "
+        "update connection.tls_fingerprint."
+    )
+    while True:
+        if click.confirm("Trust this certificate?", default=True):
+            conn["tls_fingerprint"] = shown(probe.fingerprint)
+            return
+        ca_file = click.prompt(
+            "CA certificate file to verify it with (leave blank for none)",
+            default="",
+            show_default=False,
+        ).strip()
+        if ca_file:
+            # Absolute: the config is written elsewhere, and a relative path is read from its
+            # folder (#553).
+            conn["tls_ca_file"] = os.path.abspath(os.path.expanduser(ca_file))
+            return
+        if click.confirm(
+            "Turn certificate verification off? A machine pretending to be the NAS would get "
+            "your password.",
+            default=False,
+        ):
+            conn["verify_ssl"] = False
+            return
+
+
+def _probe_certificate(host: str, port: int) -> Probe:
+    """The NAS's certificate, as `core.tls.probe_certificate` reads it. Unit tests replace
+    this (tests/conftest.py), so no test reaches the network."""
+    from mcp_synology.core.tls import probe_certificate
+
+    return probe_certificate(host, port, timeout=10)
+
+
+def _points_at(config_path: Path) -> str:
+    """Which NAS an existing config file points at, for the Overwrite question (#577)."""
+    from mcp_synology.core.config import parse_config_text
+
+    try:
+        data = parse_config_text(config_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - any unreadable file is just "couldn't be read"
+        return " (it couldn't be read)"
+    connection = data.get("connection") if isinstance(data, dict) else None
+    if not isinstance(connection, dict):
+        return " (it names no host)"
+    host = connection.get("host")
+    if not isinstance(host, str) or not host:
+        return " (it names no host)"
+    port = connection.get("port")
+    if not isinstance(port, int) or isinstance(port, bool):
+        port = 5001 if connection.get("https") is True else 5000
+    return f" and points at {host}:{port}"
 
 
 def _setup_with_config(config_path_str: str, verbose: bool) -> None:
@@ -942,6 +1020,8 @@ async def _connect_and_login(
         async with DsmClient(
             base_url=base_url,
             verify_ssl=config.connection.verify_ssl,
+            tls_fingerprint=config.connection.tls_fingerprint,
+            tls_ca_file=config.connection.tls_ca_file,
             timeout=config.connection.timeout,
         ) as client:
             await client.query_api_info()
@@ -995,6 +1075,8 @@ async def _setup_login(
         async with DsmClient(
             base_url=base_url,
             verify_ssl=config.connection.verify_ssl,
+            tls_fingerprint=config.connection.tls_fingerprint,
+            tls_ca_file=config.connection.tls_ca_file,
             timeout=config.connection.timeout,
         ) as client:
             await client.query_api_info()
