@@ -11,7 +11,7 @@ from mcp_synology.core.formatting import (
     format_size,
     weekly_plan_grid,
 )
-from mcp_synology.modules.filestation.paths import check_parts
+from mcp_synology.modules.filestation.paths import BIN_IS, bin_index, check_parts
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -109,6 +109,13 @@ DESTINATION_PARAMS: dict[str, str] = {
 
 _DESTINATION_ADVICE = "Write the path out in full from the shared folder, e.g. 'video/Torrents'."
 
+# What a destination inside a recycle bin leaves undone, per operation (#880).
+_NOT_DONE = {
+    "Create download": "No download was created.",
+    "Edit download": "No download was changed.",
+    "Set download config": "The settings weren't changed.",
+}
+
 # Every Download Station tool that takes task IDs, and the parameter that holds them: each
 # checks them with `refuse_bad_task_ids` before any request (#872).
 TASK_ID_PARAMS: dict[str, str] = {
@@ -179,6 +186,11 @@ def normalize_destination(destination: str, *, operation: str, param: str = "des
     task to another folder. (``Task.edit`` and ``Info.setserverconfig`` reach it too: the
     client sends their spaces as ``%20``, `_reads_plus_literally`.) ``param`` names the
     caller's argument in errors.
+
+    A destination inside a recycle bin, or a bin itself, is refused as File Station's are
+    (#870, #880, `bin_index`): what lands there doesn't show where it was meant to go and
+    can go when the bin is emptied, and a default destination there would send every later
+    download into it.
     """
     relative = check_parts(destination, param, _DESTINATION_ADVICE)[1:]
     if not relative:
@@ -189,6 +201,16 @@ def normalize_destination(destination: str, *, operation: str, param: str = "des
             param=param,
             value=destination,
             suggestion="Pass a share-relative path such as 'video/Torrents'.",
+        )
+    if bin_index(relative.split("/")) is not None:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} refused: {param} {destination!r} is inside a recycle bin. "
+            f"{_NOT_DONE.get(operation, 'Nothing was changed.')}",
+            retryable=False,
+            param=param,
+            value=destination,
+            suggestion=f"Give a {param} outside the bin. {BIN_IS}",
         )
     return relative
 

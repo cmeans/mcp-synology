@@ -447,6 +447,10 @@ Common causes:
   inside a recycle bin, or a bin itself (`/video/#recycle`, `/homes/<user>/#recycle`), and a
   `create_folder` path inside one (#870): what lands there sits in the bin, not where it was
   meant to go, and can go when the bin is emptied. Give a folder outside the bin.
+- A Download Station `destination` or `default_destination` inside a recycle bin, or a bin
+  itself (`video/#recycle`, `home/#recycle`), and a `create_download` with no `destination`
+  when the stored default destination is in one (#880). Give a folder outside the bin, or
+  set another default with `set_download_config`.
 - A restore that would put an item back inside a recycle bin while saying "Restored"
   (#515): with no `dest_folder`, an item whose original folder is itself in a bin
   (`#recycle/#recycle/x`). Give a `dest_folder` outside the bin.
