@@ -378,7 +378,8 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
     certificate verifies; otherwise the certificate is shown and, by default, pinned
     (`connection.tls_fingerprint`), with a CA file or no verification as the other answers.
     Only the TLS handshake is sent: nothing of the credentials, asked for later."""
-    from mcp_synology.core.tls import NAS_FINGERPRINT_COMMAND, shown
+    from mcp_synology.core.display import shown_local
+    from mcp_synology.core.tls import ca_file_problem, nas_fingerprint_command, shown
 
     say("  Checking the NAS's certificate...")
     try:
@@ -394,16 +395,29 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
     if probe.verified:
         say("  It verifies with this machine's trusted certificates: verification stays on.")
         return
-    say(
-        f"  It doesn't verify ({probe.reason}): expected for DSM's own certificate, which is "
-        "self-signed.\n"
-        f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
-        "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
-        f"    {NAS_FINGERPRINT_COMMAND}\n"
-        "  Trusting it pins exactly this certificate. DSM replaces its own certificate every "
-        "year; the connection then\n  stops with both fingerprints, for you to check and "
-        "update connection.tls_fingerprint."
-    )
+    if probe.other_name:
+        # Signed by a CA this machine trusts, for another name: the name is what's wrong.
+        say(
+            f"  It doesn't verify ({probe.reason}): a CA this machine trusts signed it, but "
+            f"not for {host}.\n"
+            "  Connecting by a name the certificate holds keeps standard verification: run "
+            "setup again with that name.\n"
+            f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
+            "  Trusting it pins exactly this certificate, and the connection stops each time "
+            "it's renewed,\n  with both fingerprints, for you to check and update "
+            "connection.tls_fingerprint."
+        )
+    else:
+        say(
+            f"  It doesn't verify ({probe.reason}): expected for DSM's own certificate, which "
+            "is self-signed.\n"
+            f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
+            "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
+            f"    {nas_fingerprint_command(port)}\n"
+            "  Trusting it pins exactly this certificate. DSM replaces its own certificate "
+            "every year; the connection then\n  stops with both fingerprints, for you to "
+            "check and update connection.tls_fingerprint."
+        )
     while True:
         if click.confirm("Trust this certificate?", default=True):
             conn["tls_fingerprint"] = shown(probe.fingerprint)
@@ -416,7 +430,11 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
         if ca_file:
             # Absolute: the config is written elsewhere, and a relative path is read from its
             # folder (#553).
-            conn["tls_ca_file"] = os.path.abspath(os.path.expanduser(ca_file))
+            path = os.path.abspath(os.path.expanduser(ca_file))
+            if problem := ca_file_problem(path):
+                say(f"  {shown_local(path)} {problem}", fg="yellow")
+                continue
+            conn["tls_ca_file"] = path
             return
         if click.confirm(
             "Turn certificate verification off? A machine pretending to be the NAS would get "
@@ -435,12 +453,29 @@ def _probe_certificate(host: str, port: int) -> Probe:
     return probe_certificate(host, port, timeout=10)
 
 
+# An existing config bigger than this isn't read for the Overwrite question.
+_POINTS_AT_LIMIT = 1024 * 1024
+
+
 def _points_at(config_path: Path) -> str:
-    """Which NAS an existing config file points at, for the Overwrite question (#577)."""
-    from mcp_synology.core.config import parse_config_text
+    """Which NAS an existing config file points at, for the Overwrite question (#577).
+
+    Only a regular file, read up to ``_POINTS_AT_LIMIT``: a named pipe would wait, a device
+    could read forever. The host is shown only when it's a valid one (`host_problems`): a
+    prompt is neither redacted nor escaped, and a host holding a login or a control
+    character isn't valid."""
+    import stat
+
+    from mcp_synology.core.config import host_problems, parse_config_text
 
     try:
-        data = parse_config_text(config_path.read_text(encoding="utf-8"))
+        with config_path.open("rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return " (it isn't a regular file)"
+            raw = f.read(_POINTS_AT_LIMIT + 1)
+        if len(raw) > _POINTS_AT_LIMIT:
+            return " (it's too big to read)"
+        data = parse_config_text(raw.decode("utf-8"))
     except Exception:  # noqa: BLE001 - any unreadable file is just "couldn't be read"
         return " (it couldn't be read)"
     connection = data.get("connection") if isinstance(data, dict) else None
@@ -449,6 +484,8 @@ def _points_at(config_path: Path) -> str:
     host = connection.get("host")
     if not isinstance(host, str) or not host:
         return " (it names no host)"
+    if host_problems(host):
+        return " (it names a host that isn't valid)"
     port = connection.get("port")
     if not isinstance(port, int) or isinstance(port, bool):
         port = 5001 if connection.get("https") is True else 5000

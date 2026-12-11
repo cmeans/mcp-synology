@@ -37,7 +37,7 @@ from pydantic import (
     model_validator,
 )
 
-from mcp_synology.core.errors import SETUP_COMMAND, SETUP_NEW_CONFIG
+from mcp_synology.core.errors import CHECK_COMMAND, SETUP_COMMAND, SETUP_NEW_CONFIG
 from mcp_synology.core.local_paths import (
     CONTROL_CHARACTER_ADVICE,
     check_local_path_entries,
@@ -571,7 +571,13 @@ class AppConfig(BaseModel, extra="forbid"):
                     "keep one (the fingerprint trusts one certificate, the CA file what it signs)."
                 )
             elif not conn.https:
-                problems.append(f"{given} is set, but https isn't: set https: true.")
+                if (os.environ.get("SYNOLOGY_HTTPS") or "").strip():
+                    problems.append(
+                        f"{given} is set, but SYNOLOGY_HTTPS turns https off: unset it, or "
+                        "set it to true."
+                    )
+                else:
+                    problems.append(f"{given} is set, but https isn't: set https: true.")
             elif not conn.verify_ssl:
                 problems.append(
                     f"{given} is set, and so is verify_ssl: false, which would trust any "
@@ -1217,8 +1223,9 @@ def _emit_warnings(config: AppConfig) -> None:
         if conn.https and not conn.verify_ssl:
             _warn_always(
                 "SSL certificate verification is disabled: a machine pretending to be the NAS "
-                "would get the password. To trust the NAS's own certificate instead, run "
-                f"{SETUP_COMMAND} (it sets connection.tls_fingerprint).",
+                "would get the password. To trust only the NAS's own certificate instead, "
+                f"remove verify_ssl: false and run {CHECK_COMMAND}: it shows the certificate's "
+                "fingerprint, to check and put in connection.tls_fingerprint.",
             )
         warn_if_proxied(conn)
 

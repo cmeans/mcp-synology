@@ -485,15 +485,43 @@ class TestSetupInteractive:
         assert connection == {"host": "nas.local", "https": True, "tls_fingerprint": shown}
         assert "It doesn't verify (self-signed certificate)" in result.output
         assert f"    {shown}\n" in result.output
-        assert "sudo openssl x509 -noout -fingerprint -sha256" in result.output
+        assert "openssl s_client -connect localhost:5001 " in result.output
         assert "Trust this certificate? [Y/n]" in result.output
         assert "verify_ssl" not in connection
 
     def test_a_ca_file_instead(self, tmp_path: Path) -> None:
+        import certifi
+
         probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
-        _, connection = self._https_setup(tmp_path, "n\nca/my-ca.pem\n", probe)
-        assert connection["tls_ca_file"] == os.path.abspath("ca/my-ca.pem")
+        _, connection = self._https_setup(tmp_path, f"n\n{certifi.where()}\n", probe)
+        assert connection["tls_ca_file"] == os.path.abspath(certifi.where())
         assert "tls_fingerprint" not in connection
+
+    @pytest.mark.parametrize(
+        ("content", "said"),
+        [(None, "isn't a file"), ("not a certificate\n", "has no CA certificate")],
+    )
+    def test_a_ca_file_that_cant_be_used_is_asked_again(
+        self, tmp_path: Path, content: str | None, said: str
+    ) -> None:
+        ca = tmp_path / "ca.pem"
+        if content is not None:
+            ca.write_text(content)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        result, connection = self._https_setup(tmp_path, f"n\n{ca}\ny\n", probe)
+        assert said in result.output
+        assert "not a certificate" not in result.output.replace(said, "")
+        assert result.output.count("Trust this certificate?") == 2
+        assert "tls_ca_file" not in connection
+
+    def test_trusted_but_for_another_name(self, tmp_path: Path) -> None:
+        probe = Probe(False, self.FINGERPRINT, "Hostname mismatch", other_name=True)
+        result, connection = self._https_setup(tmp_path, "y\n", probe)
+        out = " ".join(result.output.split())
+        assert "a CA this machine trusts signed it, but not for nas.local" in out
+        assert "run setup again with that name" in out
+        assert "self-signed" not in out
+        assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
     def test_verification_off_only_when_confirmed(self, tmp_path: Path) -> None:
         probe = Probe(False, self.FINGERPRINT, "self-signed certificate")

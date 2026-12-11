@@ -11,6 +11,7 @@ import datetime
 import http.server
 import importlib
 import os
+import socket
 import ssl
 import threading
 from dataclasses import dataclass
@@ -29,8 +30,10 @@ from mcp_synology.core.config import AppConfig
 
 # The module, not the click command of the same name that mcp_synology.cli exports.
 _setup_cli = importlib.import_module("mcp_synology.cli.setup")
-# Taken before tests/conftest.py replaces it for every test (no network in unit tests).
+# Taken before tests/conftest.py replaces them for every test (no network in unit tests).
 _SETUP_PROBE = _setup_cli._probe_certificate
+_check_cli = importlib.import_module("mcp_synology.cli.check")
+_CHECK_PROBE = _check_cli._presented_fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -99,9 +102,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def _serve(tmp_path: Path, name: str, *, ip: bool) -> Iterator[Nas]:
+class _Server6(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def _serve(tmp_path: Path, name: str, *, ip: bool, ipv6: bool = False) -> Iterator[Nas]:
     cert_file, key_file, der = _make_cert(tmp_path, name, ip=ip)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server = (
+        _Server6(("::1", 0), _Handler)
+        if ipv6
+        else http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert_file, key_file)
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -134,6 +145,17 @@ async def _get(nas: Nas, **settings: Any) -> int:
         return response.status_code
 
 
+@pytest.fixture
+def nas6(tmp_path: Path) -> Iterator[Nas]:
+    """DSM's kind, on ::1 (skipped where IPv6 loopback isn't available)."""
+    try:
+        with socket.socket(socket.AF_INET6) as s:
+            s.bind(("::1", 0))
+    except OSError:
+        pytest.skip("no IPv6 loopback")
+    yield from _serve(tmp_path, "synology", ip=False, ipv6=True)
+
+
 class TestFingerprints:
     def test_forms_it_takes(self) -> None:
         plain = "ab" * 32
@@ -161,6 +183,11 @@ class TestPinnedConnections:
         assert isinstance(failure, tls.CertificateChanged)
         assert failure.expected == other
         assert failure.presented == nas.fingerprint
+        # Not SSLError's tuple repr: every message quotes it.
+        assert str(failure) == (
+            f"the certificate's SHA-256 is {tls.shown(nas.fingerprint)}, "
+            f"not the trusted {tls.shown(other)}"
+        )
 
     async def test_without_a_pin_the_self_signed_certificate_fails(self, nas: Nas) -> None:
         with pytest.raises(httpx.ConnectError) as raised:
@@ -171,6 +198,14 @@ class TestPinnedConnections:
 
     async def test_a_ca_file_verifies_what_it_signed(self, nas_for_ip: Nas) -> None:
         assert await _get(nas_for_ip, tls_ca_file=str(nas_for_ip.cert_file)) == 200
+
+    async def test_a_ca_file_under_home(
+        self, nas_for_ip: Nas, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The config keeps `~` (README's own example): the client expands it."""
+        monkeypatch.setenv("HOME", str(tmp_path))
+        (tmp_path / "my-ca.pem").write_bytes(nas_for_ip.cert_file.read_bytes())
+        assert await _get(nas_for_ip, tls_ca_file="~/my-ca.pem") == 200
 
     async def test_a_ca_file_still_checks_the_host_name(self, nas: Nas) -> None:
         """DSM's own certificate names only `synology`: its CA can't verify an address."""
@@ -192,6 +227,28 @@ class TestProbe:
         monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
         probe = tls.probe_certificate("127.0.0.1", nas_for_ip.port, timeout=5)
         assert probe == tls.Probe(True, nas_for_ip.fingerprint)
+
+    def test_trusted_but_for_another_name(
+        self, nas_for_ip: Nas, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A CA-signed certificate reached by a name it doesn't hold: the name is wrong."""
+        monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
+        probe = tls.probe_certificate("localhost", nas_for_ip.port, timeout=5)
+        assert not probe.verified
+        assert probe.other_name
+        assert probe.fingerprint == nas_for_ip.fingerprint
+
+    def test_a_bracketed_ipv6_address(self, nas6: Nas) -> None:
+        probe = tls.probe_certificate("[::1]", nas6.port, timeout=5)
+        assert probe.fingerprint == nas6.fingerprint
+
+    def test_the_host_as_httpx_sends_it(self) -> None:
+        """IDNA 2008, as httpx encodes it, not the socket module's IDNA 2003."""
+        with patch("mcp_synology.core.tls.socket.create_connection") as connect:
+            connect.side_effect = ConnectionRefusedError(111, "refused")
+            with pytest.raises(OSError):
+                tls.probe_certificate("straße.local", 5001, timeout=5)
+        connect.assert_called_once_with(("xn--strae-oqa.local", 5001), timeout=5)
 
     def test_setup_probes_with_a_timeout(self) -> None:
         with patch("mcp_synology.core.tls.probe_certificate") as probe:
@@ -248,8 +305,28 @@ class TestCheck:
         assert tls.shown(nas.fingerprint) in out
         assert tls.shown(trusted) in out
         assert "DSM replaces its own certificate every year" in out
-        assert tls.NAS_FINGERPRINT_COMMAND in out
+        assert tls.nas_fingerprint_command(nas.port) in out
         assert "Traceback" not in result.output
+        assert "('" not in out  # not SSLError's tuple repr
+
+    def test_an_unpinned_certificate_shows_its_fingerprint(
+        self, tmp_path: Path, nas: Nas, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What `verify_ssl: false`'s warning sends the user to: check shows what to pin."""
+        monkeypatch.setattr(_check_cli, "_presented_fingerprint", _CHECK_PROBE)
+        config = _config(tmp_path, nas.port, "")
+        result = CliRunner().invoke(main, ["check", "-c", str(config)])
+        assert result.exit_code == 1, result.output
+        out = " ".join(result.output.split())
+        assert f"Its SHA-256 fingerprint is {tls.shown(nas.fingerprint)}" in out
+        assert tls.nas_fingerprint_command(nas.port) in out
+        assert "set connection.tls_fingerprint to it" in out
+
+    def test_a_fingerprint_it_cant_read_says_check_shows_it(self) -> None:
+        failure = ssl.SSLCertVerificationError("self-signed certificate")
+        assert "check --config <your config file>' shows its fingerprint" in (
+            tls.failure_advice("nas", failure)
+        )
 
     def test_the_pinned_certificate_gets_past_tls(self, tmp_path: Path, nas: Nas) -> None:
         config = _config(tmp_path, nas.port, f", tls_fingerprint: '{tls.shown(nas.fingerprint)}'")
@@ -274,6 +351,44 @@ class TestServe:
         assert tls.shown("ab" * 32) in text
         assert "Don't retry" in text
 
+    def test_after_connecting_too(self) -> None:
+        """A new connection after DSM renewed its certificate (pooled or not)."""
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server import _transport_error_response
+
+        changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
+        exc = httpx.ConnectError(str(changed))
+        exc.__cause__ = changed
+        with pytest.raises(ToolError) as raised:
+            _transport_error_response(exc)
+        text = str(raised.value)
+        assert '"retryable": false' in text
+        assert "presented a different certificate" in text
+
+    async def test_serve_connects_with_the_pin(self, nas: Nas) -> None:
+        """The server's own client takes the config's pin (and its CA file)."""
+        from mcp_synology.server import SharedClientManager
+
+        config = AppConfig(
+            schema_version=1,
+            connection={
+                "host": "127.0.0.1",
+                "port": nas.port,
+                "https": True,
+                "tls_fingerprint": "cd" * 32,
+            },
+            auth={"username": "x", "password": "y"},
+            modules={"filestation": {}},
+        )
+        with patch("mcp_synology.server.DsmClient", wraps=DsmClient) as made:
+            manager = SharedClientManager(config)
+            with pytest.raises(BaseException):  # noqa: B017, PT011 - any refusal; kwargs below
+                await manager.get_client()
+            await manager.aclose()
+        assert made.call_args.kwargs["tls_fingerprint"] == "cd" * 32
+        assert made.call_args.kwargs["tls_ca_file"] is None
+
 
 class TestConfig:
     def _load(self, connection: dict[str, Any]) -> AppConfig:
@@ -283,6 +398,29 @@ class TestConfig:
         config = self._load({"host": "nas", "https": True, "tls_fingerprint": tls.shown("ab" * 32)})
         assert config.connection is not None
         assert config.connection.tls_fingerprint == "ab" * 32
+
+    @pytest.mark.parametrize(
+        ("env", "said"),
+        [
+            ({"SYNOLOGY_HTTPS": "false"}, "but SYNOLOGY_HTTPS turns https off"),
+            ({}, "but https isn't: set https: true"),
+        ],
+    )
+    def test_a_fingerprint_without_https_names_what_turned_it_off(
+        self, tmp_path: Path, env: dict[str, str], said: str
+    ) -> None:
+        from mcp_synology.core.config import load_config
+
+        path = tmp_path / "c.yaml"
+        https = "true" if env else "false"
+        path.write_text(
+            f"schema_version: 1\nconnection: {{host: nas, https: {https}, "
+            f"tls_fingerprint: '{'ab' * 32}'}}\nmodules: {{filestation: }}\n"
+        )
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
+        with patch.dict(os.environ, {**clean, **env}, clear=True), pytest.raises(Exception) as e:
+            load_config(path)
+        assert said in str(e.value)
 
     def test_a_relative_ca_file_is_read_from_the_config_folder(self, tmp_path: Path) -> None:
         from mcp_synology.core.config import load_config
@@ -343,12 +481,31 @@ class TestPointsAt:
             ("connection: {port: 5001}\n", " (it names no host)"),
             ("x\n", " (it names no host)"),
             ("connection: {host: [\n", " (it couldn't be read)"),
+            # A prompt isn't redacted or escaped: only a valid host is shown.
+            ("connection: {host: 'admin:hunter2@nas'}\n", " (it names a host that isn't valid)"),
+            ('connection: {host: "nas\\x1b]0;x\\x07"}\n', " (it names a host that isn't valid)"),
         ],
     )
     def test_what_the_overwrite_question_says(self, tmp_path: Path, text: str, said: str) -> None:
         path = tmp_path / "nas.yaml"
         path.write_text(text)
         assert _points_at(path) == said
+
+    def test_only_a_regular_file_of_a_sane_size_is_read(self, tmp_path: Path) -> None:
+        big = tmp_path / "big.yaml"
+        big.write_text("connection: {host: nas}\n" + "#" * (2 * 1024 * 1024))
+        assert _points_at(big) == " (it's too big to read)"
+        if hasattr(os, "mkfifo"):
+            fifo = tmp_path / "fifo.yaml"
+            os.mkfifo(fifo)
+            # Opening a FIFO for reading waits for a writer: open it non-blocking first.
+            fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+            writer = os.open(fifo, os.O_WRONLY)
+            try:
+                assert _points_at(fifo) == " (it isn't a regular file)"
+            finally:
+                os.close(writer)
+                os.close(fd)
 
     def test_the_question_names_it(self, tmp_path: Path) -> None:
         configs = tmp_path / "configs"

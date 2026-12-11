@@ -59,6 +59,19 @@ def _report_update() -> None:
         say(notice, fg="yellow")
 
 
+def _presented_fingerprint(host: str, port: int) -> str | None:
+    """The fingerprint of the certificate the NAS presents, read with a second handshake
+    (#577), or None when it can't be read. Unit tests replace this (tests/conftest.py), so
+    no test reaches the network."""
+    from mcp_synology.core.tls import probe_certificate
+
+    try:
+        probe = probe_certificate(host, port, timeout=10)
+    except OSError:
+        return None
+    return None if probe.verified else probe.fingerprint
+
+
 def connection_failure_message(base_url: str, host: str, exc: BaseException) -> str:
     """One clean line for a NAS that can't be reached, instead of an httpx traceback (#191).
 
@@ -68,10 +81,14 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
     """
     text = redact_urls(str(exc))
     reason = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
-    from mcp_synology.core.tls import failure_advice, tls_failure
+    from mcp_synology.core.tls import CertificateChanged, failure_advice, tls_failure
 
     if (failure := tls_failure(exc)) is not None:
-        return failure_advice(host, failure)
+        port = httpx.URL(base_url).port
+        presented = None
+        if not isinstance(failure, CertificateChanged) and port is not None:
+            presented = _presented_fingerprint(host, port)
+        return failure_advice(host, failure, port=port, presented=presented)
     # Connected, then no answer in time or the connection dropped: the NAS is there but
     # busy, so the host, port and https settings aren't the problem (#254).
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):

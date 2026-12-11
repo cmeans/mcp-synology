@@ -1926,27 +1926,13 @@ def _is_same_file(path: Path, other: str | Path | None) -> bool:
 
 
 def _ca_file_problem(config: AppConfig) -> str | None:
-    """Why `connection.tls_ca_file` can't be used, or None (#577). Only a regular file is
-    read: a named pipe would wait for a writer, a device could read forever. The file's text
-    is never quoted."""
+    """Why `connection.tls_ca_file` can't be used, or None (#577; `core.tls.ca_file_problem`)."""
     conn = config.connection
     if conn is None or not conn.tls_ca_file:
         return None
-    import ssl
+    from mcp_synology.core.tls import ca_file_problem
 
-    path = Path(os.path.expanduser(conn.tls_ca_file))
-    try:
-        if not path.is_file():
-            return "isn't a file: give a PEM file of the CA certificates to trust."
-        ssl.create_default_context(cafile=str(path))
-    except ssl.SSLError:
-        return (
-            "has no CA certificate this machine can read "
-            "(it takes PEM: -----BEGIN CERTIFICATE-----)."
-        )
-    except OSError as e:
-        return f"can't be read ({e.strerror or type(e).__name__})."
-    return None
+    return ca_file_problem(os.path.expanduser(conn.tls_ca_file))
 
 
 def _log_file_problem(config: AppConfig) -> str | None:

@@ -520,7 +520,7 @@ connection:
   host: 192.168.1.100    # or a hostname; bare: no https://, user name or :port ("[fd00::1]" for IPv6, quoted, with instance_id set)
   https: true            # default false: credentials then cross the network in cleartext
   port: 5001             # default 5000, or 5001 with https: true
-  verify_ssl: true       # default true: the system's trusted certificates and the host name
+  verify_ssl: true       # default true: trusted CAs (certifi's, or SSL_CERT_FILE) and the host name
   tls_fingerprint: "AB:12:...:9F"  # or trust exactly this certificate (DSM's own; setup writes it)
   tls_ca_file: ~/my-ca.pem    # or verify against your own CA (one of the two, not both)
   timeout: 30            # seconds per request, 1 to 600 (default 30)

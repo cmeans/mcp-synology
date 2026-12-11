@@ -26,17 +26,21 @@ SHA-256 fingerprint. To be sure it's your NAS's and not a machine pretending to 
 compare it with what the NAS gives over SSH:
 
 ```
-sudo openssl x509 -noout -fingerprint -sha256 -in /usr/syno/etc/certificate/system/default/cert.pem
+openssl s_client -connect localhost:5001 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
 
-Answer yes to "Trust this certificate?" and the config gets `tls_fingerprint`. From then
+(5001 is DSM's default HTTPS port: use yours if you changed it in DSM.) Answer yes to
+"Trust this certificate?" and the config gets `tls_fingerprint`. For a config you already
+have (one with `verify_ssl: false`, say), remove `verify_ssl: false` and run
+`mcp-synology check --config <file>`: it fails on the certificate and shows the same
+fingerprint, to compare and put in `tls_fingerprint` yourself. From then
 on the connection is refused, before anything is sent, if the NAS presents any other
 certificate.
 
 DSM replaces its own certificate every year, about two weeks before it expires (a weekly
 DSM job makes a new certificate with a new key). After that, `check` and the tools stop
 with both fingerprints, the trusted one and the new one. Compare the new one with the
-command above and, if they match, put it in `tls_fingerprint` (or run `setup` again). If
+command above and, if they match, put it in `tls_fingerprint`. If
 you didn't expect a change, don't: something may be pretending to be the NAS. Installing
 another certificate in DSM changes it too.
 
