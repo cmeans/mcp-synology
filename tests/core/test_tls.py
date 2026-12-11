@@ -634,6 +634,17 @@ class TestCheck:
         )
         assert tls.shown(nas_for_ip.fingerprint) in message
         assert "removing connection.tls_ca_file would work too" in message
+        # Not said when httpx's CAs don't verify it either.
+        monkeypatch.setattr(
+            _check_cli,
+            "_presented_certificate",
+            lambda *_: tls.Probe(False, nas_for_ip.fingerprint),
+        )
+        message = connection_failure_message(
+            f"https://127.0.0.1:{nas_for_ip.port}", "127.0.0.1", exc
+        )
+        assert tls.shown(nas_for_ip.fingerprint) in message
+        assert "would work too" not in message
 
     def test_check_doesnt_send_the_user_to_check(self) -> None:
         from mcp_synology.cli.check import connection_failure_message
@@ -717,14 +728,14 @@ class TestCheck:
         [
             # Self-signed (DSM's own names only `synology`), another CA's, no intermediate
             # sent, replaced: one hint, true for each.
-            *((c, "Trusting it by its fingerprint works whatever signed it") for c in (2, 7)),
-            *((c, "the file may not hold the CA that signed it") for c in (18, 19, 20, 21)),
+            *((c, "the file may not hold the CA that signed it") for c in (2, 7, 18, 19)),
+            *((c, "the file may not hold the CA that signed it") for c in (20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
             (62, "set connection.host to a name or address it holds"),
             (64, "set connection.host to a name or address it holds"),
             (25, "put the intermediate that issued the NAS's certificate in"),
             (79, "make a new CA with CA:TRUE"),
-            *((c, "check the certificate in DSM") for c in (9, 26, 85, 92)),
+            *((c, "for what OpenSSL names above") for c in (9, 26, 85, 92)),
         ],
     )
     def test_ca_file_advice_by_code(self, code: int, hint: str) -> None:
@@ -738,6 +749,14 @@ class TestCheck:
         assert hint in advice
         assert "DSM (Control Panel > Security)" not in advice  # its Certificate page
         assert "put the certificate itself" not in advice
+        # A hint about the signer only where the code is about the signer (pre-QA r13).
+        signer = code in (2, 7, 18, 19, 20, 21)
+        assert ("may not hold the CA that signed it" in advice) is signer
+        # Every hint ends with the fix that works for any certificate, DSM's own included.
+        assert advice.endswith(
+            "; or trust it by its fingerprint, which works whatever signed it and whatever "
+            "names it holds."
+        )
         # How to tell, with the fingerprint read: compare, then pin.
         assert f"Its SHA-256 fingerprint is {tls.shown('ab' * 32)}" in advice
         assert "If they match, it's the NAS's" in advice

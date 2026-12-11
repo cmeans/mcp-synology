@@ -221,6 +221,10 @@ _SELF_SIGNED = frozenset({18, 19})
 _EXPIRED = 10
 # Hostname mismatch (62) and IP address mismatch (64).
 _WRONG_NAME = frozenset({62, 64})
+# Codes about who signed it (no trusted issuer found, a signature that doesn't verify,
+# self-signed): only these get the hint about the CA file and DSM's intermediate. A hint,
+# never a verdict: see _ca_file_advice.
+_SIGNER_CODES = frozenset({2, 7, 18, 19, 20, 21})
 # A certificate in the chain that isn't allowed to sign: path length exceeded (25), an
 # invalid CA certificate (79, which OpenSSL 3 also gives for a CA without CA:TRUE).
 _PATH_TOO_LONG = 25
@@ -388,18 +392,26 @@ def _ca_file_advice(
             f"certificate from a real CA and install it in {_DSM_CERTIFICATES}, or, if it's "
             "the CA in connection.tls_ca_file, make a new CA with CA:TRUE"
         )
-    else:
+    elif code in _SIGNER_CODES:
         # Self-signed, another CA's, a chain DSM sends without its intermediate, or a
-        # replaced certificate: nothing in the code tells these apart (DSM's own names only
-        # `synology`, so putting it in the file wouldn't do either).
+        # replaced certificate: nothing in the code tells these apart.
         hint = (
             f"check the certificate in {_DSM_CERTIFICATES} and the CA in "
             "connection.tls_ca_file: the file may not hold the CA that signed it, DSM may "
             "not send the intermediate CA that did (import the certificate with it), or the "
-            "certificate was replaced. Trusting it by its fingerprint works whatever signed "
-            "it"
+            "certificate was replaced"
         )
-    return f"{warning} {tell} If it is the NAS's certificate, {hint}."
+    else:  # Not yet valid, its purpose, Python 3.13+'s strict checks, …
+        hint = (
+            f"check the certificate in {_DSM_CERTIFICATES} and the CA in "
+            "connection.tls_ca_file for what OpenSSL names above"
+        )
+    # The one fix that works for any of them, DSM's own certificate (which names only
+    # `synology`) included (pre-QA r12 and r13 on #887).
+    return (
+        f"{warning} {tell} If it is the NAS's certificate, {hint}; or trust it by its "
+        "fingerprint, which works whatever signed it and whatever names it holds."
+    )
 
 
 @dataclass(frozen=True)
