@@ -379,7 +379,8 @@ def _ca_file_advice(
         hint = (
             "a certificate in its chain has expired (the NAS's, an intermediate it sends, or "
             f"the CA in connection.tls_ca_file): renew it with your CA and install it in "
-            f"{_DSM_CERTIFICATES}, or replace the CA file"
+            f"{_DSM_CERTIFICATES}, or replace the CA file (or, if it hasn't, this machine's "
+            "clock is wrong)"
         )
     elif code == _PATH_TOO_LONG:
         hint = (
@@ -406,8 +407,7 @@ def _ca_file_advice(
         hint = (
             f"check the certificate in {_DSM_CERTIFICATES} and the CA in "
             'connection.tls_ca_file for the reason given after "certificate verify '
-            'failed:" (for a certificate not yet valid or expired, also the clock on this '
-            "machine and on the NAS)"
+            "failed:\" (for a certificate not yet valid, also this machine's clock)"
         )
     # The one fix that works for any of them, DSM's own certificate (which names only
     # `synology`) included (pre-QA r12 and r13 on #887).

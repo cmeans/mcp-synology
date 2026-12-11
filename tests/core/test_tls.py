@@ -730,6 +730,8 @@ class TestCheck:
             # sent, replaced: one hint, true for each.
             *((c, "the file may not hold the CA that signed it") for c in (2, 7, 18, 19, 20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
+            (10, "(or, if it hasn't, this machine's clock is wrong)"),
+            (9, "(for a certificate not yet valid, also this machine's clock)"),
             (62, "set connection.host to a name or address it holds"),
             (64, "set connection.host to a name or address it holds"),
             (25, "put the intermediate that issued the NAS's certificate in"),
