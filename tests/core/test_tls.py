@@ -250,6 +250,32 @@ class TestPinnedConnections:
         (tmp_path / "my-ca.pem").write_bytes(nas_for_ip.cert_file.read_bytes())
         assert await _get(nas_for_ip, tls_ca_file="~/my-ca.pem") == 200
 
+    async def test_a_ca_file_trusts_only_its_own_cas(
+        self, nas_for_ip: Nas, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A certificate the default CAs trust (here through SSL_CERT_FILE, which OpenSSL's
+        default store reads) is refused when tls_ca_file's CA didn't sign it."""
+        monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
+        assert await _get(nas_for_ip) == 200  # the default CAs trust it
+        (tmp_path / "other").mkdir()
+        other, _, _ = _make_cert(tmp_path / "other", "other-ca", ip=True)
+        with pytest.raises(httpx.ConnectError) as raised:
+            await _get(nas_for_ip, tls_ca_file=str(other))
+        assert isinstance(tls.tls_failure(raised.value), tls.NotSignedByCaFile)
+
+    def test_a_ca_file_refusal_on_a_plain_socket(self, nas_for_ip: Nas, tmp_path: Path) -> None:
+        (tmp_path / "other").mkdir()
+        other, _, _ = _make_cert(tmp_path / "other", "other-ca", ip=True)
+        context = tls.ssl_context(verify_ssl=True, ca_file=str(other))
+        assert isinstance(context, ssl.SSLContext)
+        with (
+            socket.create_connection(("127.0.0.1", nas_for_ip.port), timeout=5) as raw,
+            pytest.raises(tls.NotSignedByCaFile) as raised,
+        ):
+            context.wrap_socket(raw, server_hostname="127.0.0.1")
+        assert raised.value.verify_code in (18, 19)
+        assert raised.value.strerror == str(raised.value)  # anyio reads it
+
     async def test_a_ca_file_still_checks_the_host_name(self, nas: Nas) -> None:
         """DSM's own certificate names only `synology`: its CA can't verify an address."""
         with pytest.raises(httpx.ConnectError) as raised:
@@ -542,6 +568,37 @@ class TestCheck:
         assert not_said not in advice
         assert tls.shown("ab" * 32) in advice
 
+    def test_a_certificate_the_ca_file_didnt_sign(self, tmp_path: Path, nas: Nas) -> None:
+        """Not called DSM's own, no advice to set tls_ca_file (it's set), and the warning a
+        changed pin gets (QA r1 on #887)."""
+        (tmp_path / "ca").mkdir()
+        ca, _, _ = _make_cert(tmp_path / "ca", "my-ca", ip=False)
+        config = _config(tmp_path, nas.port, f", tls_ca_file: '{ca}'")
+        result = CliRunner().invoke(main, ["check", "-c", str(config)])
+        assert result.exit_code == 1, result.output
+        out = " ".join(result.output.split())
+        assert "It isn't signed by a CA in connection.tls_ca_file" in out
+        assert "something may be pretending to be the NAS: don't" in out
+        assert "DSM's own certificate is self-signed" not in out
+        assert "Or set connection.tls_ca_file" not in out
+        assert tls.nas_fingerprint_command(nas.port) in out
+
+    @pytest.mark.parametrize(
+        ("code", "said"),
+        [
+            (18, "It isn't signed by a CA in connection.tls_ca_file"),
+            (20, "It isn't signed by a CA in connection.tls_ca_file"),
+            (10, "The certificate has expired"),
+            (62, "doesn't name the host this config connects to"),
+        ],
+    )
+    def test_ca_file_advice_by_code(self, code: int, said: str) -> None:
+        failure = tls.NotSignedByCaFile(_verify_error(code, "x"))
+        advice = tls.failure_advice("nas", failure, presented="ab" * 32)
+        assert said in advice
+        assert "set connection.tls_ca_file to the CA that signed it" not in advice
+        assert "DSM's own certificate" not in advice
+
     def test_the_pinned_certificate_gets_past_tls(self, tmp_path: Path, nas: Nas) -> None:
         config = _config(tmp_path, nas.port, f", tls_fingerprint: '{tls.shown(nas.fingerprint)}'")
         result = CliRunner().invoke(main, ["check", "-c", str(config)])
@@ -595,6 +652,24 @@ class TestServe:
         with pytest.raises(ToolError) as raised:
             _unreachable_error("https://nas:443", 30, exc)
         assert "localhost:443" in str(raised.value)
+
+    def test_a_ca_file_refusal_in_a_reply(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.core.errors import detached_copy
+        from mcp_synology.server import _transport_error_response
+
+        failure = tls.NotSignedByCaFile(_verify_error(18, "self-signed certificate"))
+        exc = httpx.ConnectError(str(failure))
+        exc.__cause__ = failure
+        # A re-login waiter's copy keeps it too.
+        for raised_exc in (exc, detached_copy(exc)):
+            assert raised_exc is not None
+            with pytest.raises(ToolError) as raised:
+                _transport_error_response(raised_exc)
+            text = str(raised.value)
+            assert "isn't signed by a CA in connection.tls_ca_file" in text
+            assert '"retryable": false' in text
 
     def test_the_reply_names_the_host_not_the_url(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError

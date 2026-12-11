@@ -91,6 +91,23 @@ class CertificateChanged(ssl.SSLCertVerificationError):
         return self.message
 
 
+class NotSignedByCaFile(ssl.SSLCertVerificationError):
+    """A certificate the CAs in ``tls_ca_file`` didn't verify. The user chose their own CA,
+    so the advice isn't the one for a certificate the default CAs refused (QA r1 on #887).
+    Raised by the CA-file context's handshake in place of OpenSSL's own error, which is its
+    cause; it keeps that error's verify code and text."""
+
+    def __init__(self, failure: ssl.SSLCertVerificationError) -> None:
+        self.verify_code = failure.verify_code
+        self.verify_message = failure.verify_message
+        self.message = str(failure)
+        # (errno, strerror): anyio reads strerror, as for CertificateChanged.
+        super().__init__(1, self.message)
+
+    def __str__(self) -> str:
+        return self.message
+
+
 def _check_pin(expected: str, der: bytes | None) -> None:
     presented = fingerprint_of(der or b"")
     if presented != expected:
@@ -129,8 +146,26 @@ def ssl_context(
         context.sslsocket_class = PinnedSocket
         return context
     if ca_file is not None:
+
+        class CaFileObject(ssl.SSLObject):
+            def do_handshake(self) -> None:
+                try:
+                    super().do_handshake()
+                except ssl.SSLCertVerificationError as failure:
+                    raise NotSignedByCaFile(failure) from failure
+
+        class CaFileSocket(ssl.SSLSocket):
+            def do_handshake(self, block: bool = False) -> None:
+                try:
+                    super().do_handshake(block)
+                except ssl.SSLCertVerificationError as failure:
+                    raise NotSignedByCaFile(failure) from failure
+
+        # Only the file's CAs: with a cafile, create_default_context loads no others.
         context = ssl.create_default_context(cafile=ca_file)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.sslobject_class = CaFileObject
+        context.sslsocket_class = CaFileSocket
         return context
     return verify_ssl
 
@@ -230,6 +265,15 @@ def failure_advice(
             "connection.tls_fingerprint (in place of any connection.tls_ca_file)"
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
+    if isinstance(failure, NotSignedByCaFile) and code not in (_EXPIRED, _WRONG_NAME):
+        # The user's own CA didn't sign it: not "DSM's own", and tls_ca_file is already set.
+        return (
+            f"{failed} It isn't signed by a CA in connection.tls_ca_file, which this config "
+            "verifies against. If the NAS's certificate was replaced, set "
+            "connection.tls_ca_file to the CA that signed the new one, or, to trust exactly "
+            f"this certificate, {pin}. If you don't expect a new certificate, something may "
+            "be pretending to be the NAS: don't."
+        )
     if code in _SELF_SIGNED:
         return (
             f"{failed} DSM's own certificate is self-signed: to trust it, {pin}. Or set "
