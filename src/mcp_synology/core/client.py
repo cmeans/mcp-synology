@@ -28,6 +28,7 @@ import httpx
 
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
+    MAY_HAVE_APPLIED,
     NO_FILE_NOTE,
     DsmHttpError,
     DsmReplyError,
@@ -101,7 +102,7 @@ def _log_safe(
 ProgressCallback = Callable[[int, int | None], Coroutine[Any, Any, None]]
 
 
-_MAY_HAVE_APPLIED = "DSM may still have applied the request; check before retrying."
+_MAY_HAVE_APPLIED = MAY_HAVE_APPLIED
 
 # What DSM sends a file as (#292, #642): File Station application/octet-stream for every file
 # and a folder's ZIP, Photos application/force-download or the image's own type (verified on
@@ -439,11 +440,11 @@ def _may_have_applied(error: SynologyError) -> SynologyError:
     """Mark a retryable failure of a write's answer (a proxy's 5xx, a page that isn't DSM's,
     a body that won't decode) as one DSM may already have carried out (#452): a tool that
     reports it as it is (`synology_error_response`) then says it isn't retryable and to check
-    first. A module that knows its write is safe to repeat (an existing folder isn't an error
-    with ``force_parent``; clearing finished tasks again) still reads ``retryable``."""
-    if error.retryable and not error.may_have_applied:
+    first. Only the flag is set: a module that knows its write is safe to repeat (an existing
+    folder isn't an error with ``force_parent``; clearing finished tasks again; a stop) reads
+    ``retryable`` and ``suggestion`` as the failure gave them, or clears the flag."""
+    if error.retryable:
         error.may_have_applied = True
-        error.suggestion = f"{_MAY_HAVE_APPLIED} {error.suggestion or ''}".strip()
     return error
 
 

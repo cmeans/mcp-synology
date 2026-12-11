@@ -257,9 +257,18 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     detail = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
     call = dsm_call_of(exc)
     # Retryable only when repeating can't do anything twice (#452): nothing was sent (no
-    # connection was made or free), or the call only reads. A write DSM may already have
-    # done; an unnamed call may be one.
-    sent = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
+    # connection was made or free, a proxy refused it, or httpx refused to send it: the
+    # never-sent errors Surveillance Station's NOT_SENT names; #442 makes them one test),
+    # or the call only reads. A write DSM may already have done; an unnamed call may be one.
+    sent = not isinstance(
+        exc,
+        httpx.ConnectError
+        | httpx.ConnectTimeout
+        | httpx.PoolTimeout
+        | httpx.ProxyError
+        | httpx.UnsupportedProtocol
+        | httpx.LocalProtocolError,
+    )
     repeatable = not sent or (call is not None and may_repeat(call))
     if timed_out:
         what = f"DSM didn't answer {call} in time" if call else "DSM didn't answer in time"

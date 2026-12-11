@@ -2143,10 +2143,14 @@ class TestToolErrorDetail:
             ("SYNO.Foto.Browse.NormalAlbum/create", httpx.ReadError(""), False),
             ("SYNO.DownloadStation2.Task/create", httpx.WriteTimeout(""), False),
             ("SYNO.SurveillanceStation.PTZ/Move", httpx.RemoteProtocolError(""), False),
-            # Nothing was sent: no connection was made or free.
+            # Nothing was sent: no connection was made or free, a proxy refused it, or
+            # httpx refused to send it (Surveillance Station's NOT_SENT).
             ("SYNO.FileStation.Rename/rename", httpx.ConnectError(""), True),
             ("SYNO.FileStation.Rename/rename", httpx.ConnectTimeout(""), True),
             ("SYNO.FileStation.Rename/rename", httpx.PoolTimeout(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.ProxyError(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.UnsupportedProtocol(""), True),
+            ("SYNO.FileStation.Rename/rename", httpx.LocalProtocolError(""), True),
         ],
     )
     async def test_a_lost_answer_is_retryable_only_when_repeating_is_safe(

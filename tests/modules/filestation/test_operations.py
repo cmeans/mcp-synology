@@ -431,7 +431,10 @@ class TestCreateFolderPartWay:
             await create_folder(
                 mock_client, paths=["/video/b", "/video/c"], force_parent=force_parent
             )
-        assert json.loads(str(exc_info.value))["error"]["retryable"] is force_parent
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["retryable"] is force_parent
+        # Safe to repeat with force_parent: no "check before retrying" (#452).
+        assert ("may still have applied" in error["suggestion"]) is not force_parent
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -3916,6 +3919,7 @@ class TestRestoreRecreatesMissingFolders:
             assert (error["code"], error["retryable"]) == (code, retryable), error
         lost = failure != 418
         assert ("Running it again is safe" in error["suggestion"]) is lost, error
+        assert "may still have applied" not in error["suggestion"], error  # #452: safe to rerun
         if isinstance(failure, httpx.ReadTimeout):
             # Once (pre-QA r4 on #745: the duplicate guard was unpinned).
             assert error["suggestion"] == (

@@ -785,8 +785,10 @@ Otherwise:
    sent, because DSM may already have done it: check whether it applied before trying
    again (#452). One whose connection couldn't be opened, or found none free, never
    reached DSM, so it's retryable (for a batch, when nothing before it was done, #665).
-   The few writes that are safe to repeat say so: `create_folder` with `force_parent`,
-   and a restore re-creating its original folders.
+   The writes that are safe to repeat stay retryable, without the advice to check
+   first: `create_folder` with `force_parent`, a restore re-creating its original
+   folders, a `file_task` or `photo_task` stop, `photo_task`'s clearing of finished
+   tasks, and `photo_album`'s share update.
 
 ## unavailable
 
@@ -828,7 +830,8 @@ status in the message, along with the DSM API and method (for example
 never included, since it carries the password or session ID. A 5xx on any
 other call that only reads is `retryable=true`, and a 4xx is `retryable=false`. As with
 `timeout`, a call that changes something and gets a 5xx may still have been applied, so
-it's marked `retryable=false`, with a suggestion to check first (#452); for a
+it's marked `retryable=false`, with a suggestion to check first (#452), except the
+writes that are safe to repeat, listed under [`timeout`](#timeout); for a
 `create_download`, check `list_downloads` before retrying. So is
 any failure of `download_recording` once Surveillance Station may have started
 preparing the export, and of a `move_camera` move that was sent (under
@@ -874,7 +877,7 @@ it stopped isn't known, #643), "… The stop wasn't accepted." (the status read 
 refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
 status decides the reply, #630, unless the status read before it got a 500, 502, 503 or 504),
-with `retryable` set as above: a 4xx isn't retryable. A stop's status or stop request whose
+with `retryable` set as for a read, since a stop is safe to repeat: a 5xx is retryable, a 4xx isn't. A stop's status or stop request whose
 session had expired and whose re-login then failed ends "… logging in again failed (<cause>).
 Nothing was stopped.", with the login error's own advice and `retryable`; it's `timeout` when
 the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused give

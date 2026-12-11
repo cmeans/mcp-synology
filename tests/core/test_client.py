@@ -667,6 +667,9 @@ class TestAnUndecodableBodyIsNotADsmReply:
             with pytest.raises(SynologyError) as exc:
                 await client.request("SYNO.FileStation.List", method)
         self._check(exc.value, f"SYNO.FileStation.List/{method}")
+        # A write's undecodable answer may have been applied (#452): reported not retryable.
+        assert exc.value.may_have_applied is (method == "rename")
+        assert TestAWriteDsmMayHaveDone._reported(exc.value)["retryable"] is (method != "rename")
 
     @respx.mock
     async def test_query_api_info(self) -> None:
@@ -2851,9 +2854,14 @@ class TestAWriteDsmMayHaveDone:
                 await client.request(api, method)
         assert exc.value.retryable is True  # the failure itself; the module may know better
         assert exc.value.may_have_applied is not repeatable
+        # The flag alone: a module that knows its write is safe to repeat reads the
+        # failure's own suggestion, with no "check before retrying" (pre-QA r1 on #452).
+        assert "may still have applied" not in (exc.value.suggestion or "")
         reported = self._reported(exc.value)
         assert reported["retryable"] is repeatable
         assert ("may still have applied" in reported["suggestion"]) is not repeatable
+        # Not "check first" and then "try again shortly" as if it hadn't applied.
+        assert ("Try again shortly" in reported["suggestion"]) is repeatable
 
     @respx.mock
     async def test_upload(self, tmp_path: Path) -> None:

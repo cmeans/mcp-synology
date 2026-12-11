@@ -478,12 +478,20 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     if exc.code is not None:
         msg = f"{operation} failed (DSM error {exc.code}): {exc}"
 
+    from mcp_synology.core.errors import MAY_HAVE_APPLIED
+
+    suggestion = exc.suggestion
+    retryable = exc.retryable
+    if retryable and exc.may_have_applied:
+        # A write DSM may have done isn't sent again blindly (#452): check it first.
+        retryable = False
+        later = (suggestion or "").replace("Try again shortly", "If it didn't, try again shortly")
+        suggestion = f"{MAY_HAVE_APPLIED} {later}".strip()
     error_response(
         exc.error_code,
         msg,
-        # A write DSM may have done isn't sent again blindly (#452).
-        retryable=exc.retryable and not exc.may_have_applied,
-        suggestion=exc.suggestion,
+        retryable=retryable,
+        suggestion=suggestion,
         help_url=exc.help_url,
     )
 
