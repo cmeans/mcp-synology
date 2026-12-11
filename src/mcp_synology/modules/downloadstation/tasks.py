@@ -42,6 +42,7 @@ from mcp_synology.modules.downloadstation.helpers import (
     task_size_unknown,
 )
 from mcp_synology.modules.downloadstation.sources import refuse_local_sources
+from mcp_synology.modules.filestation.paths import BIN_IS, bin_index
 
 logger = logging.getLogger(__name__)
 
@@ -635,6 +636,17 @@ async def _resolve_destination(
                 suggestion="Pass `destination`, written plainly, without the backslash escapes "
                 "shown here (they'd become part of the name); or rename that folder in DSM, or "
                 "set another default with set_download_config.",
+            )
+        if destination is None and bin_index(str(default).strip("/").split("/")) is not None:
+            # Set in DSM, or before #880: every new task would land in the bin.
+            error_response(
+                ErrorCode.INVALID_PARAMETER,
+                f"Create download refused: your default destination ({default}) is inside a "
+                "recycle bin. No download was created.",
+                retryable=False,
+                param="destination",
+                suggestion="Pass a `destination` outside the bin, or set another default "
+                f"with set_download_config. {BIN_IS}",
             )
         return (destination if destination is not None else str(default)), ""
 
