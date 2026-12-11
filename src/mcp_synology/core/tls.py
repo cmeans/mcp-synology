@@ -44,11 +44,13 @@ def nas_fingerprint_command(port: int | None) -> str:
 
 
 _SEPARATORS = re.compile(r"[\s:]")
+# What openssl prints before the digits (`sha256 Fingerprint=AB:…`, `SHA256 Fingerprint=`).
+_PREFIX = re.compile(r"^\s*(?:sha-?256\s*)?fingerprint\s*=", re.IGNORECASE)
 
 
 def fingerprint_problem(value: str) -> str | None:
     """Why ``value`` isn't a SHA-256 fingerprint, or None. Never quotes it."""
-    if not _HEX.fullmatch(_SEPARATORS.sub("", value).lower()):
+    if not _HEX.fullmatch(normalized(value)):
         return (
             "isn't a SHA-256 fingerprint: 64 hexadecimal digits, with or without colons "
             "between pairs (as setup writes it)."
@@ -57,8 +59,8 @@ def fingerprint_problem(value: str) -> str | None:
 
 
 def normalized(value: str) -> str:
-    """A fingerprint as 64 lowercase hex digits."""
-    return _SEPARATORS.sub("", value).lower()
+    """A fingerprint as 64 lowercase hex digits, openssl's own line taken as it prints it."""
+    return _SEPARATORS.sub("", _PREFIX.sub("", value)).lower()
 
 
 def shown(fingerprint: str) -> str:
@@ -81,7 +83,8 @@ class CertificateChanged(ssl.SSLCertVerificationError):
         self.message = (
             f"the certificate's SHA-256 is {shown(presented)}, not the trusted {shown(expected)}"
         )
-        super().__init__(self.message)
+        # (errno, strerror): anyio reads strerror, and None there breaks its own checks.
+        super().__init__(1, self.message)
 
     def __str__(self) -> str:
         # SSLError's own __str__ shows its args as a tuple when strerror isn't set.
@@ -210,17 +213,18 @@ def failure_advice(
     if presented is not None:
         pin = (
             f"its SHA-256 fingerprint is {shown(presented)}: compare it with the NAS's own, "
-            f"over SSH (`{command}`), and if they match set connection.tls_fingerprint to it"
+            f"over SSH (`{command}`), and if they match set connection.tls_fingerprint to it "
+            "(in place of any connection.tls_ca_file)"
         )
     elif in_check:
         pin = (
             f"read its fingerprint on the NAS, over SSH (`{command}`), and put it in "
-            "connection.tls_fingerprint"
+            "connection.tls_fingerprint (in place of any connection.tls_ca_file)"
         )
     else:
         pin = (
             f"{CHECK_COMMAND} shows its fingerprint, to compare with the NAS's own and put in "
-            "connection.tls_fingerprint"
+            "connection.tls_fingerprint (in place of any connection.tls_ca_file)"
         )
     failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
     if code in _SELF_SIGNED:

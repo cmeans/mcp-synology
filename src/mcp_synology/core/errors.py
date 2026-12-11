@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import httpx
 
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
 from mcp_synology.core.installer import cli_command
+
+if TYPE_CHECKING:
+    import ssl
 
 # The CLI commands advice names. A config `setup` writes is `<instance_id>.yaml`, which
 # `setup` and `check` don't find on their own (#481), so advice names the file. Only with
@@ -138,7 +141,19 @@ def detached_copy(error: _E) -> _E | None:
     request = copy.__dict__.get("_request")
     if isinstance(request, httpx.Request):
         copy.__dict__["_request"] = httpx.Request(request.method, request.url)
+    # A certificate failure behind a transport error stays reachable (#577): a waiter on a
+    # re-login that met a changed certificate gets the same advice as the call that met it.
+    # The ssl error holds no secret; its own copy carries no frames.
+    if (failure := _certificate_failure(error)) is not None:
+        copy.__cause__ = detached_copy(failure)
     return copy
+
+
+def _certificate_failure(error: BaseException) -> ssl.SSLCertVerificationError | None:
+    from mcp_synology.core.tls import tls_failure
+
+    found = tls_failure(error)
+    return None if found is error else found
 
 
 class AuthenticationError(SynologyError):

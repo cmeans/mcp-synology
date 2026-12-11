@@ -496,9 +496,16 @@ def _points_at(config_path: Path) -> str:
         return " (it names no host)"
     if host_problems(host):
         return " (it names a host that isn't valid)"
-    port = connection.get("port")
-    if not isinstance(port, int) or isinstance(port, bool):
-        port = 5001 if connection.get("https") is True else 5000
+    # Port and https as the config reads them (`port: "5443"`, `https: on`).
+    from mcp_synology.core.config import ConnectionConfig
+
+    try:
+        read = ConnectionConfig.model_validate(
+            {k: connection[k] for k in ("host", "port", "https") if k in connection}
+        )
+    except Exception:  # noqa: BLE001 - a value the config would refuse: no port to name
+        return f" and points at {host}"
+    port = read.port or (5001 if read.https else 5000)
     return f" and points at {host}:{port}"
 
 

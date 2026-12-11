@@ -177,6 +177,18 @@ class TestFingerprints:
         assert tls.fingerprint_problem(plain) is None
         assert tls.shown(plain) == ":".join(["AB"] * 32)
 
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "sha256 Fingerprint=" + ":".join(["AB"] * 32),  # OpenSSL 3
+            "SHA256 Fingerprint=" + ":".join(["AB"] * 32),  # OpenSSL 1.1
+        ],
+    )
+    def test_openssls_own_line(self, line: str) -> None:
+        """What the NAS-side command prints, pasted as it is."""
+        assert tls.fingerprint_problem(line) is None
+        assert tls.normalized(line) == "ab" * 32
+
     @pytest.mark.parametrize("value", ["", "ab" * 31, "ab" * 33, "zz" * 32, "sha256:" + "ab" * 32])
     def test_what_isnt_one(self, value: str) -> None:
         problem = tls.fingerprint_problem(value)
@@ -201,6 +213,22 @@ class TestPinnedConnections:
             f"the certificate's SHA-256 is {tls.shown(nas.fingerprint)}, "
             f"not the trusted {tls.shown(other)}"
         )
+        assert failure.strerror == str(failure)  # anyio reads strerror
+
+    async def test_a_relogin_waiter_gets_the_same_advice(self, nas: Nas) -> None:
+        """A failed login is kept for the calls waiting on it as a detached copy (#461):
+        the certificate failure stays its cause, so they're told the same."""
+        from mcp_synology.core.errors import detached_copy
+
+        with pytest.raises(httpx.ConnectError) as raised:
+            await _get(nas, tls_fingerprint="cd" * 32)
+        copy = detached_copy(raised.value)
+        assert copy is not None
+        assert copy.__traceback__ is None
+        failure = tls.tls_failure(copy)
+        assert isinstance(failure, tls.CertificateChanged)
+        assert failure.presented == nas.fingerprint
+        assert failure.__traceback__ is None
 
     async def test_without_a_pin_the_self_signed_certificate_fails(self, nas: Nas) -> None:
         with pytest.raises(httpx.ConnectError) as raised:
@@ -416,6 +444,22 @@ class TestCheck:
         assert tls.nas_fingerprint_command(nas.port) in out
         assert "set connection.tls_fingerprint to it" in out
 
+    def test_a_probe_that_fails_shows_no_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import signal
+
+        handlers: list[object] = []
+
+        def refused(*_: Any, **__: Any) -> tls.Probe:
+            handlers.append(signal.getsignal(signal.SIGINT))
+            raise ConnectionRefusedError(111, "refused")
+
+        before = signal.getsignal(signal.SIGINT)
+        monkeypatch.setattr("mcp_synology.core.tls.probe_certificate", refused)
+        assert _CHECK_PROBE("nas", 5001) is None
+        # Ctrl-C reaches a blocking probe inside asyncio.run, then the handler goes back.
+        assert handlers == [signal.default_int_handler]
+        assert signal.getsignal(signal.SIGINT) is before
+
     def test_a_certificate_that_verifies_shows_no_fingerprint(
         self, nas_for_ip: Nas, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -526,6 +570,20 @@ class TestServe:
         with pytest.raises(ToolError) as raised:
             _unreachable_error("https://nas:443", 30, exc)
         assert "localhost:443" in str(raised.value)
+
+    def test_the_reply_names_the_host_not_the_url(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server import _unreachable_error
+
+        changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
+        exc = httpx.ConnectError(str(changed))
+        exc.__cause__ = changed
+        with pytest.raises(ToolError) as raised:
+            _unreachable_error("https://nas.local:5001", 30, exc)
+        text = str(raised.value)
+        assert "The NAS at nas.local presented" in text
+        assert "https://nas.local" not in text
 
     def test_the_first_connection_names_the_configs_port(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
@@ -652,6 +710,10 @@ class TestPointsAt:
             ("connection: {host: nas.home, port: 5005}\n", " and points at nas.home:5005"),
             ("connection: {host: nas.home, https: true}\n", " and points at nas.home:5001"),
             ("connection: {host: nas.home}\n", " and points at nas.home:5000"),
+            # As the config reads them: a quoted port, https as `on`.
+            ("connection: {host: nas.home, port: '5443'}\n", " and points at nas.home:5443"),
+            ("connection: {host: nas.home, https: 'on'}\n", " and points at nas.home:5001"),
+            ("connection: {host: nas.home, port: 0}\n", " and points at nas.home"),
             ("connection: {port: 5001}\n", " (it names no host)"),
             ("x\n", " (it names no host)"),
             ("connection: {host: [\n", " (it couldn't be read)"),

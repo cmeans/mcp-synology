@@ -206,7 +206,8 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
 def _refuse_certificate(where: str | None, exc: httpx.TransportError) -> None:
     """See below; ``where`` is the base URL, or None after connecting, when the port is read
     from the failed request, if it has one."""
-    _refuse_certificate_at(where, _port_of(where, exc), exc)
+    host = httpx.URL(where).host if where else None
+    _refuse_certificate_at(host or None, _port_of(where, exc), exc)
 
 
 def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:

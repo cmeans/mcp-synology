@@ -263,7 +263,7 @@ logging:
 | `https` | `bool` | No | `false` | Use HTTPS. |
 | `verify_ssl` | `bool` | No | `true` | Verify the certificate against the CAs httpx trusts (certifi's bundle, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), host name included (only relevant if `https: true`). `false` trusts any certificate. |
 | `tls_fingerprint` | `str` | No | — | Trust exactly the certificate whose SHA-256 (of its DER bytes) this is, and skip the CA and host-name checks (#577): DSM's own certificate is self-signed and names only `synology`. 64 hex digits, colons and case free (`setup` writes `AB:12:…`); stored as lowercase hex. Needs `https: true`; not with `verify_ssl: false` or `tls_ca_file`. A certificate with another fingerprint is refused right after the TLS handshake, before any request, naming both. An invalid value isn't shown in the error. |
-| `tls_ca_file` | `str` | No | — | A PEM file of CA certificates to verify against instead of the system's, host name included (#577). Relative: from the config file's folder (#553). Must be a regular file holding a certificate. Needs `https: true`; not with `verify_ssl: false` or `tls_fingerprint`. DSM's own Synology CA won't do: its certificate names only `synology`, and DSM replaces the CA with it every year. |
+| `tls_ca_file` | `str` | No | — | A PEM file of CA certificates to verify against instead of the CAs httpx trusts, host name included (#577). Relative: from the config file's folder (#553). Must be a regular file holding a certificate. Needs `https: true`; not with `verify_ssl: false` or `tls_fingerprint`. DSM's own Synology CA won't do: its certificate names only `synology`, and DSM replaces the CA with it every year. |
 | `timeout` | `int` | No | `30` | Connection timeout in seconds. |
 
 ### `auth` Object
