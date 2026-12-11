@@ -728,14 +728,16 @@ class TestCheck:
         [
             # Self-signed (DSM's own names only `synology`), another CA's, no intermediate
             # sent, replaced: one hint, true for each.
-            *((c, "the file may not hold the CA that signed it") for c in (2, 7, 18, 19)),
-            *((c, "the file may not hold the CA that signed it") for c in (20, 21)),
+            *((c, "the file may not hold the CA that signed it") for c in (2, 7, 18, 19, 20, 21)),
             (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
             (62, "set connection.host to a name or address it holds"),
             (64, "set connection.host to a name or address it holds"),
             (25, "put the intermediate that issued the NAS's certificate in"),
             (79, "make a new CA with CA:TRUE"),
-            *((c, "for what OpenSSL names above") for c in (9, 26, 85, 92)),
+            *(
+                (c, 'for the reason given after "certificate verify failed:"')
+                for c in (9, 26, 85, 92)
+            ),
         ],
     )
     def test_ca_file_advice_by_code(self, code: int, hint: str) -> None:
@@ -752,17 +754,22 @@ class TestCheck:
         # A hint about the signer only where the code is about the signer (pre-QA r13).
         signer = code in (2, 7, 18, 19, 20, 21)
         assert ("may not hold the CA that signed it" in advice) is signer
-        # Every hint ends with the fix that works for any certificate, DSM's own included.
-        assert advice.endswith(
+        # Every hint ends with the fix that works for any certificate, DSM's own included,
+        # in check (fingerprint read or not) and in a tool's reply (pre-QA r14).
+        ending = (
             "; or trust it by its fingerprint, which works whatever signed it and whatever "
             "names it holds."
         )
+        assert advice.endswith(ending)
+        assert tls.failure_advice("nas", failure, port=5001, in_check=True).endswith(ending)
+        assert tls.failure_advice("nas", failure, port=5001).endswith(ending)
         # How to tell, with the fingerprint read: compare, then pin.
         assert f"Its SHA-256 fingerprint is {tls.shown('ab' * 32)}" in advice
         assert "If they match, it's the NAS's" in advice
         # serve's variant sends the user to check, with the NAS-side command.
         served = tls.failure_advice("nas", failure, port=5001)
         assert "shows its fingerprint, to compare with the NAS's own" in served
+        assert "and put in connection.tls_fingerprint (in place of" in served
         assert tls.nas_fingerprint_command(5001) in served
         assert "something may be pretending to be the NAS: change nothing" in advice
         assert tls.shown("ab" * 32) in advice

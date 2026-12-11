@@ -367,7 +367,8 @@ def _ca_file_advice(
     else:
         tell = (
             f"{CHECK_COMMAND} shows its fingerprint, to compare with the NAS's own, over SSH "
-            f"(`{command}`)."
+            f"(`{command}`), and put in connection.tls_fingerprint (in place of "
+            "connection.tls_ca_file)."
         )
     if code in _WRONG_NAME:
         hint = (
@@ -404,7 +405,9 @@ def _ca_file_advice(
     else:  # Not yet valid, its purpose, Python 3.13+'s strict checks, …
         hint = (
             f"check the certificate in {_DSM_CERTIFICATES} and the CA in "
-            "connection.tls_ca_file for what OpenSSL names above"
+            'connection.tls_ca_file for the reason given after "certificate verify '
+            'failed:" (for a certificate not yet valid or expired, also the clock on this '
+            "machine and on the NAS)"
         )
     # The one fix that works for any of them, DSM's own certificate (which names only
     # `synology`) included (pre-QA r12 and r13 on #887).
