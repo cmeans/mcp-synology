@@ -407,6 +407,16 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
             "it's renewed,\n  with both fingerprints, for you to check and update "
             "connection.tls_fingerprint."
         )
+    elif not probe.self_signed:
+        say(
+            f"  It doesn't verify ({probe.reason}).\n"
+            f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
+            "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
+            f"    {nas_fingerprint_command(port)}\n"
+            "  Trusting it pins exactly this certificate, and the connection stops whenever "
+            "it changes,\n  with both fingerprints, for you to check and update "
+            "connection.tls_fingerprint."
+        )
     else:
         say(
             f"  It doesn't verify ({probe.reason}): expected for DSM's own certificate, which "

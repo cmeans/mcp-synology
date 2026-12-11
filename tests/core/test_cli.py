@@ -479,7 +479,7 @@ class TestSetupInteractive:
     def test_a_self_signed_certificate_is_shown_and_pinned_by_default(self, tmp_path: Path) -> None:
         """Enter at "Trust this certificate?" pins it: the fingerprint as openssl writes it,
         and the SSH command that shows the NAS's own (#577)."""
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
         result, connection = self._https_setup(tmp_path, "\n", probe)
         shown = ":".join(["AB"] * 32)
         assert connection == {"host": "nas.local", "https": True, "tls_fingerprint": shown}
@@ -492,7 +492,7 @@ class TestSetupInteractive:
     def test_a_ca_file_instead(self, tmp_path: Path) -> None:
         import certifi
 
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
         _, connection = self._https_setup(tmp_path, f"n\n{certifi.where()}\n", probe)
         assert connection["tls_ca_file"] == os.path.abspath(certifi.where())
         assert "tls_fingerprint" not in connection
@@ -507,12 +507,22 @@ class TestSetupInteractive:
         ca = tmp_path / "ca.pem"
         if content is not None:
             ca.write_text(content)
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
         result, connection = self._https_setup(tmp_path, f"n\n{ca}\ny\n", probe)
         assert said in result.output
         assert "not a certificate" not in result.output.replace(said, "")
         assert result.output.count("Trust this certificate?") == 2
         assert "tls_ca_file" not in connection
+
+    def test_neither_self_signed_nor_another_name(self, tmp_path: Path) -> None:
+        """An expired certificate, say: not called DSM's own."""
+        probe = Probe(False, self.FINGERPRINT, "certificate has expired")
+        result, connection = self._https_setup(tmp_path, "y\n", probe)
+        out = " ".join(result.output.split())
+        assert "It doesn't verify (certificate has expired)." in out
+        assert "self-signed" not in out
+        assert "DSM replaces its own certificate every year" not in out
+        assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
     def test_trusted_but_for_another_name(self, tmp_path: Path) -> None:
         probe = Probe(False, self.FINGERPRINT, "Hostname mismatch", other_name=True)
@@ -524,13 +534,13 @@ class TestSetupInteractive:
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
     def test_verification_off_only_when_confirmed(self, tmp_path: Path) -> None:
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
         result, connection = self._https_setup(tmp_path, "n\n\ny\n", probe)
         assert connection["verify_ssl"] is False
         assert "would get your password. [y/N]" in result.output
 
     def test_declining_both_asks_again(self, tmp_path: Path) -> None:
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate")
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
         result, connection = self._https_setup(tmp_path, "n\n\nn\ny\n", probe)
         assert result.output.count("Trust this certificate?") == 2
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
@@ -564,7 +574,7 @@ class TestSetupInteractive:
             ),
             patch(
                 "mcp_synology.cli.setup._probe_certificate",
-                return_value=Probe(False, "ab" * 32, "self-signed certificate"),
+                return_value=Probe(False, "ab" * 32, "self-signed certificate", self_signed=True),
             ),
             patch.dict(os.environ, clean_env, clear=True),
         ):

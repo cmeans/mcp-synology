@@ -40,7 +40,7 @@ from mcp_synology.core.config import (
     load_config,
 )
 from mcp_synology.core.display import shown_local
-from mcp_synology.core.errors import CLI, ErrorCode, SynologyError, detached_copy
+from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode, SynologyError, detached_copy
 from mcp_synology.core.formatting import error_response, forges, path_list, synology_error_response
 from mcp_synology.core.local_paths import has_control_character
 from mcp_synology.core.redaction import MASK, redact_secrets, redact_urls
@@ -204,6 +204,20 @@ def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError)
 
 
 def _refuse_certificate(where: str | None, exc: httpx.TransportError) -> None:
+    """See below; ``where`` is the base URL, or None after connecting, when the port is read
+    from the failed request, if it has one."""
+    _refuse_certificate_at(where, _port_of(where, exc), exc)
+
+
+def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:
+    try:
+        url = httpx.URL(where) if where else exc.request.url
+    except RuntimeError:  # an error raised outside a request carries none
+        return None
+    return url.port
+
+
+def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.TransportError) -> None:
     """A certificate the connection doesn't trust is a setting to fix, not a network blip:
     not retryable, with what to check (#577)."""
     from mcp_synology.core.tls import CertificateChanged, failure_advice, tls_failure
@@ -212,13 +226,13 @@ def _refuse_certificate(where: str | None, exc: httpx.TransportError) -> None:
         return
     error_response(
         ErrorCode.UNAVAILABLE,
-        failure_advice(where, failure),
+        failure_advice(where, failure, port=port),
         retryable=False,
         suggestion=(
             "Tell the user: the NAS's certificate changed, and only they can say whether "
             "that's expected. Don't retry."
             if isinstance(failure, CertificateChanged)
-            else f"Tell the user. `{CLI} check --config <file>` shows the same error."
+            else f"Tell the user. {CHECK_COMMAND} shows the same error."
         ),
     )
 

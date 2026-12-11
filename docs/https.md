@@ -40,7 +40,8 @@ certificate.
 DSM replaces its own certificate every year, about two weeks before it expires (a weekly
 DSM job makes a new certificate with a new key). After that, `check` and the tools stop
 with both fingerprints, the trusted one and the new one. Compare the new one with the
-command above and, if they match, put it in `tls_fingerprint`. If
+command above and, if they match, put it in `tls_fingerprint` and restart your MCP
+client (a running server keeps the config it started with). If
 you didn't expect a change, don't: something may be pretending to be the NAS. Installing
 another certificate in DSM changes it too.
 

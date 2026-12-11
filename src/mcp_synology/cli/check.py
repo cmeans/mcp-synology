@@ -88,7 +88,7 @@ def connection_failure_message(base_url: str, host: str, exc: BaseException) -> 
         presented = None
         if not isinstance(failure, CertificateChanged) and port is not None:
             presented = _presented_fingerprint(host, port)
-        return failure_advice(host, failure, port=port, presented=presented)
+        return failure_advice(host, failure, port=port, presented=presented, in_check=True)
     # Connected, then no answer in time or the connection dropped: the NAS is there but
     # busy, so the host, port and https settings aren't the problem (#254).
     if isinstance(exc, httpx.ReadTimeout | httpx.WriteTimeout):

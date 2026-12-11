@@ -573,8 +573,8 @@ class AppConfig(BaseModel, extra="forbid"):
             elif not conn.https:
                 if (os.environ.get("SYNOLOGY_HTTPS") or "").strip():
                     problems.append(
-                        f"{given} is set, but SYNOLOGY_HTTPS turns https off: unset it, or "
-                        "set it to true."
+                        f"{given} is set, but SYNOLOGY_HTTPS turns https off: set it to true "
+                        "(or unset it, if the config file sets https: true)."
                     )
                 else:
                     problems.append(f"{given} is set, but https isn't: set https: true.")

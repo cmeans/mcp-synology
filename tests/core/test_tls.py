@@ -156,6 +156,13 @@ def nas6(tmp_path: Path) -> Iterator[Nas]:
     yield from _serve(tmp_path, "synology", ip=False, ipv6=True)
 
 
+def _verify_error(code: int, message: str) -> ssl.SSLCertVerificationError:
+    failure = ssl.SSLCertVerificationError(1, message)
+    failure.verify_code = code
+    failure.verify_message = message
+    return failure
+
+
 class TestFingerprints:
     def test_forms_it_takes(self) -> None:
         plain = "ab" * 32
@@ -217,7 +224,7 @@ class TestPinnedConnections:
 class TestProbe:
     def test_a_self_signed_certificate(self, nas: Nas) -> None:
         probe = tls.probe_certificate("127.0.0.1", nas.port, timeout=5)
-        assert probe == tls.Probe(False, nas.fingerprint, probe.reason)
+        assert probe == tls.Probe(False, nas.fingerprint, probe.reason, self_signed=True)
         assert probe.reason
 
     def test_a_certificate_this_machine_trusts(
@@ -242,13 +249,56 @@ class TestProbe:
         probe = tls.probe_certificate("[::1]", nas6.port, timeout=5)
         assert probe.fingerprint == nas6.fingerprint
 
-    def test_the_host_as_httpx_sends_it(self) -> None:
-        """IDNA 2008, as httpx encodes it, not the socket module's IDNA 2003."""
-        with patch("mcp_synology.core.tls.socket.create_connection") as connect:
-            connect.side_effect = ConnectionRefusedError(111, "refused")
-            with pytest.raises(OSError):
-                tls.probe_certificate("straße.local", 5001, timeout=5)
-        connect.assert_called_once_with(("xn--strae-oqa.local", 5001), timeout=5)
+    def test_through_the_proxy_httpx_uses(self, nas: Nas, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The probe goes where the client goes: through HTTPS_PROXY, not around it, so it
+        can't show a certificate the client never gets."""
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+        monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{closed}")
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+        with pytest.raises(OSError):
+            tls.probe_certificate("127.0.0.1", nas.port, timeout=5)
+
+    def test_trusts_what_httpx_trusts(self, nas: Nas) -> None:
+        """certifi's CAs (or SSL_CERT_FILE), as the client's verify=True, not the system's."""
+        with patch(
+            "mcp_synology.core.tls.httpx.create_ssl_context", wraps=httpx.create_ssl_context
+        ) as made:
+            tls.probe_certificate("127.0.0.1", nas.port, timeout=5)
+        assert made.call_args_list[0].args == ()
+        assert made.call_args_list[0].kwargs == {}
+
+    def test_nothing_is_sent_past_the_handshake(self, tmp_path: Path) -> None:
+        """Each connection stops right after the handshake: the server sees no request."""
+        cert_file, key_file, _ = _make_cert(tmp_path, "synology", ip=False)
+        seen: list[bytes] = []
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_file, key_file)
+
+        def serve() -> None:
+            for _ in range(3):  # verified, then chain only, then unverified
+                conn, _addr = listener.accept()
+                try:
+                    with context.wrap_socket(conn, server_side=True) as tls_conn:
+                        tls_conn.settimeout(2)
+                        seen.append(tls_conn.recv(1024))
+                except (OSError, ssl.SSLError):
+                    pass
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            probe = tls.probe_certificate("127.0.0.1", listener.getsockname()[1], timeout=5)
+        finally:
+            thread.join(10)
+            listener.close()
+        assert probe.self_signed
+        assert all(not data for data in seen), seen
 
     def test_setup_probes_with_a_timeout(self) -> None:
         with patch("mcp_synology.core.tls.probe_certificate") as probe:
@@ -318,15 +368,41 @@ class TestCheck:
         result = CliRunner().invoke(main, ["check", "-c", str(config)])
         assert result.exit_code == 1, result.output
         out = " ".join(result.output.split())
-        assert f"Its SHA-256 fingerprint is {tls.shown(nas.fingerprint)}" in out
+        assert f"its SHA-256 fingerprint is {tls.shown(nas.fingerprint)}" in out
         assert tls.nas_fingerprint_command(nas.port) in out
         assert "set connection.tls_fingerprint to it" in out
 
-    def test_a_fingerprint_it_cant_read_says_check_shows_it(self) -> None:
-        failure = ssl.SSLCertVerificationError("self-signed certificate")
+    def test_a_certificate_that_verifies_shows_no_fingerprint(
+        self, nas_for_ip: Nas, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SSL_CERT_FILE", str(nas_for_ip.cert_file))
+        assert _CHECK_PROBE("127.0.0.1", nas_for_ip.port) is None
+
+    def test_a_fingerprint_it_cant_read(self) -> None:
+        failure = _verify_error(18, "self-signed certificate")
         assert "check --config <your config file>' shows its fingerprint" in (
             tls.failure_advice("nas", failure)
         )
+        # check itself doesn't send the user to check.
+        in_check = tls.failure_advice("nas", failure, in_check=True)
+        assert "check --config" not in in_check
+        assert "read its fingerprint on the NAS, over SSH" in in_check
+
+    @pytest.mark.parametrize(
+        ("code", "said", "not_said"),
+        [
+            (18, "DSM's own certificate is self-signed", "has expired"),
+            (19, "DSM's own certificate is self-signed", "has expired"),
+            (10, "The certificate has expired", "self-signed"),
+            (62, "doesn't name the host this config connects to", "self-signed"),
+            (20, "set connection.tls_ca_file to the CA that signed it", "self-signed"),
+        ],
+    )
+    def test_worded_by_what_failed(self, code: int, said: str, not_said: str) -> None:
+        advice = tls.failure_advice("nas", _verify_error(code, "x"), presented="ab" * 32)
+        assert said in advice
+        assert not_said not in advice
+        assert tls.shown("ab" * 32) in advice
 
     def test_the_pinned_certificate_gets_past_tls(self, tmp_path: Path, nas: Nas) -> None:
         config = _config(tmp_path, nas.port, f", tls_fingerprint: '{tls.shown(nas.fingerprint)}'")
@@ -360,11 +436,27 @@ class TestServe:
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
         exc.__cause__ = changed
+        exc.request = httpx.Request("GET", "https://nas:5555/webapi/entry.cgi")
         with pytest.raises(ToolError) as raised:
             _transport_error_response(exc)
         text = str(raised.value)
         assert '"retryable": false' in text
         assert "presented a different certificate" in text
+        assert "restart your MCP client" in text
+        # The NAS-side command names the port the config uses, read from the request.
+        assert "localhost:5555" in text
+
+    def test_the_first_connection_names_the_configs_port(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server import _unreachable_error
+
+        changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
+        exc = httpx.ConnectError(str(changed))
+        exc.__cause__ = changed
+        with pytest.raises(ToolError) as raised:
+            _unreachable_error("https://nas:5443", 30, exc)
+        assert "localhost:5443" in str(raised.value)
 
     async def test_serve_connects_with_the_pin(self, nas: Nas) -> None:
         """The server's own client takes the config's pin (and its CA file)."""
@@ -439,6 +531,7 @@ class TestConfig:
         ("content", "problem"),
         [("not a certificate\n", "has no CA certificate"), (None, "isn't a file")],
     )
+    @pytest.mark.timeout(10)  # a FIFO opened for reading would wait for a writer
     def test_a_ca_file_that_cant_be_used(
         self, tmp_path: Path, content: str | None, problem: str
     ) -> None:
@@ -491,6 +584,7 @@ class TestPointsAt:
         path.write_text(text)
         assert _points_at(path) == said
 
+    @pytest.mark.timeout(10)  # a FIFO opened for reading would wait for a writer
     def test_only_a_regular_file_of_a_sane_size_is_read(self, tmp_path: Path) -> None:
         big = tmp_path / "big.yaml"
         big.write_text("connection: {host: nas}\n" + "#" * (2 * 1024 * 1024))

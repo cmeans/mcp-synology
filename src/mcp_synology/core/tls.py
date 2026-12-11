@@ -22,7 +22,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import socket
 import ssl
 from dataclasses import dataclass
 
@@ -147,20 +146,32 @@ def ca_file_problem(ca_file: str) -> str | None:
     return None
 
 
-def tls_failure(exc: BaseException) -> ssl.SSLCertVerificationError | None:
-    """The certificate failure in ``exc``'s chain (httpx wraps it twice), or None."""
+def _in_chain(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
+    """The first ``kind`` in ``exc``'s chain, its args included (httpcore re-raises an ssl
+    error's args in its own ConnectError), or None. Chains can loop."""
     cause: BaseException | None = exc
     seen: set[int] = set()
-    while cause is not None and id(cause) not in seen:  # chains can loop
+    while cause is not None and id(cause) not in seen:
         seen.add(id(cause))
-        if isinstance(cause, ssl.SSLCertVerificationError):
+        if isinstance(cause, kind):
             return cause
-        # httpcore re-raises the ssl error's args in its own ConnectError.
         for arg in getattr(cause, "args", ()):
-            if isinstance(arg, ssl.SSLCertVerificationError):
+            if isinstance(arg, kind):
                 return arg
         cause = cause.__cause__ or cause.__context__
     return None
+
+
+def tls_failure(exc: BaseException) -> ssl.SSLCertVerificationError | None:
+    """The certificate failure in ``exc``'s chain (httpx wraps it twice), or None."""
+    found = _in_chain(exc, ssl.SSLCertVerificationError)
+    return found if isinstance(found, ssl.SSLCertVerificationError) else None
+
+
+# OpenSSL's verify codes (X509_V_ERR_*) that mean "self-signed": DSM's own certificate.
+_SELF_SIGNED = frozenset({18, 19})
+_EXPIRED = 10
+_WRONG_NAME = 62
 
 
 def failure_advice(
@@ -169,11 +180,16 @@ def failure_advice(
     *,
     port: int | None = None,
     presented: str | None = None,
+    in_check: bool = False,
 ) -> str:
     """What a certificate failure means and what to do, one paragraph (check, setup, serve).
     ``host`` is None where the caller doesn't know it (an error after connecting);
     ``presented`` is the fingerprint of the certificate that failed, when the caller read it
-    (``check`` and ``setup -c`` do)."""
+    (``check`` and ``setup -c`` do); ``in_check`` is True in ``check`` itself, which then
+    doesn't send the user to ``check`` for it.
+
+    Worded by OpenSSL's verify code: only a self-signed certificate is called DSM's own.
+    """
     nas = f"The NAS at {host}" if host else "The NAS"
     command = nas_fingerprint_command(port)
     if isinstance(failure, CertificateChanged):
@@ -183,24 +199,45 @@ def failure_advice(
             "every year, about two weeks before it expires, and installing a certificate in "
             "DSM changes it too. If you expect that, compare the new fingerprint with the "
             f"NAS's own, over SSH (`{command}`), and if they match put it in "
-            "connection.tls_fingerprint. If you don't expect it, something may be pretending "
-            "to be the NAS: don't."
+            "connection.tls_fingerprint, then restart your MCP client. If you don't expect it, "
+            "something may be pretending to be the NAS: don't."
         )
+    code = failure.verify_code
     if presented is not None:
-        trust = (
-            f"Its SHA-256 fingerprint is {shown(presented)}: compare it with the NAS's own, over "
-            f"SSH (`{command}`), and if they match set connection.tls_fingerprint to it"
+        pin = (
+            f"its SHA-256 fingerprint is {shown(presented)}: compare it with the NAS's own, "
+            f"over SSH (`{command}`), and if they match set connection.tls_fingerprint to it"
+        )
+    elif in_check:
+        pin = (
+            f"read its fingerprint on the NAS, over SSH (`{command}`), and put it in "
+            "connection.tls_fingerprint"
         )
     else:
-        trust = (
+        pin = (
             f"{CHECK_COMMAND} shows its fingerprint, to compare with the NAS's own and put in "
             "connection.tls_fingerprint"
         )
-    return (
-        f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}. "
-        f"DSM's own certificate is self-signed. {trust}; or set connection.tls_ca_file to your "
-        "own CA, or install a trusted certificate in DSM."
-    )
+    failed = f"TLS certificate verification failed{f' for {host}' if host else ''}: {failure}."
+    if code in _SELF_SIGNED:
+        return (
+            f"{failed} DSM's own certificate is self-signed: to trust it, {pin}. Or set "
+            "connection.tls_ca_file to the CA that signed it, or install a trusted "
+            "certificate in DSM."
+        )
+    if code == _WRONG_NAME:
+        cause = (
+            "The certificate doesn't name the host this config connects to: set "
+            "connection.host to a name it holds"
+        )
+    elif code == _EXPIRED:
+        cause = "The certificate has expired: renew it in DSM (Control Panel > Security)"
+    else:
+        cause = (
+            "Check the certificate in DSM (Control Panel > Security), or set "
+            "connection.tls_ca_file to the CA that signed it"
+        )
+    return f"{failed} {cause}. To trust exactly this certificate instead, {pin}."
 
 
 @dataclass(frozen=True)
@@ -213,39 +250,78 @@ class Probe:
     fingerprint: str
     reason: str = ""
     other_name: bool = False
+    self_signed: bool = False
+
+
+class _Presented(ssl.SSLError):
+    """Raised right after a handshake that passed its context's checks, carrying the
+    certificate's fingerprint, so a probe sends nothing past the handshake."""
+
+    def __init__(self, fingerprint: str) -> None:
+        super().__init__(fingerprint)
+        self.fingerprint = fingerprint
+
+    def __str__(self) -> str:
+        return "certificate read"
+
+
+def _reading(context: ssl.SSLContext) -> ssl.SSLContext:
+    """``context``, made to stop every connection right after its handshake (and its own
+    checks), with the certificate's fingerprint in a ``_Presented``."""
+
+    def stop(der: bytes | None) -> None:
+        raise _Presented(fingerprint_of(der or b""))
+
+    class ReadingObject(ssl.SSLObject):
+        def do_handshake(self) -> None:
+            super().do_handshake()
+            stop(self.getpeercert(binary_form=True))
+
+    class ReadingSocket(ssl.SSLSocket):
+        def do_handshake(self, block: bool = False) -> None:
+            super().do_handshake(block)
+            stop(self.getpeercert(binary_form=True))
+
+    context.sslobject_class = ReadingObject
+    context.sslsocket_class = ReadingSocket
+    return context
 
 
 def probe_certificate(host: str, port: int, timeout: float) -> Probe:
-    """Connect to ``host:port`` and read its certificate, for ``setup`` and ``check`` to show.
+    """Read the NAS's certificate as the client would get it, for ``setup`` and ``check``.
 
-    First verified as the client would (httpx's own context: the same CAs, ``SSL_CERT_FILE``
-    included); when that fails on the certificate, again without the host-name check, to tell
-    a certificate a trusted CA signed for another name from one no CA signed; then, if
-    needed, unverified, to read the certificate that failed. The host is encoded as httpx
-    sends it (IDNA 2008, brackets off an IPv6 address), so the certificate read is the one
-    the client gets. Sends nothing but the handshake. Raises ``OSError`` (``ssl.SSLError``
-    included) when no TLS connection could be made.
+    Through httpx itself, so the same proxy (``HTTPS_PROXY``), name lookup, host encoding
+    and trusted CAs (certifi's, or ``SSL_CERT_FILE``) as the real connection: first
+    verified; when that fails on the certificate, again without the host-name check, to
+    tell a certificate a trusted CA signed for another name from one no CA signed; then,
+    if needed, unverified, to read the certificate that failed. Each connection stops right
+    after the TLS handshake: no request is sent. Raises ``OSError`` when no TLS connection
+    could be made.
     """
-    server_name = httpx.URL(f"https://{host}/").raw_host.decode("ascii")
+    url = f"https://{host}:{port}/"
 
-    def handshake(context: ssl.SSLContext) -> str:
-        with (
-            socket.create_connection((server_name, port), timeout=timeout) as raw,
-            context.wrap_socket(raw, server_hostname=server_name) as tls,
-        ):
-            return fingerprint_of(tls.getpeercert(binary_form=True) or b"")
+    def read(context: ssl.SSLContext) -> str:
+        try:
+            with httpx.Client(verify=_reading(context), timeout=timeout) as client:
+                client.get(url)
+        except httpx.TransportError as e:
+            if isinstance(got := _in_chain(e, _Presented), _Presented):
+                return got.fingerprint
+            if (failure := _in_chain(e, ssl.SSLCertVerificationError)) is not None:
+                raise failure from None
+            raise OSError(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
+        raise OSError("the NAS answered before the handshake ended")  # pragma: no cover
 
     try:
-        return Probe(True, handshake(httpx.create_ssl_context()))
+        return Probe(True, read(httpx.create_ssl_context()))
     except ssl.SSLCertVerificationError as e:
         reason = e.verify_message or e.reason or str(e)
+        self_signed = e.verify_code in _SELF_SIGNED
     chain_only = httpx.create_ssl_context()
     chain_only.check_hostname = False
     try:
-        return Probe(False, handshake(chain_only), reason, other_name=True)
+        return Probe(False, read(chain_only), reason, other_name=True)
     except ssl.SSLCertVerificationError:
         pass
-    unverified = ssl.create_default_context()
-    unverified.check_hostname = False
-    unverified.verify_mode = ssl.CERT_NONE
-    return Probe(False, handshake(unverified), reason)
+    unverified = httpx.create_ssl_context(verify=False)
+    return Probe(False, read(unverified), reason, self_signed=self_signed)
