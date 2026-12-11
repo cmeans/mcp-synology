@@ -98,6 +98,55 @@ async def test_a_nul_is_refused_before_any_request(
     assert "NUL" in error["message"]
 
 
+_NOT_DONE = {
+    "create_download": "No download was created.",
+    "edit_download": "No download was changed.",
+    "set_download_config": "The settings weren't changed.",
+}
+
+
+@pytest.mark.parametrize(("tool", "param"), list(CALLS))
+@pytest.mark.parametrize(
+    "value",
+    [
+        "video/#recycle",
+        "video/#recycle/sub",
+        "/video/#recycle/",
+        "home/#recycle/x",  # the caller's own home bin, as a user sees it
+        "homes/bob/#recycle",  # a user's home bin, as an administrator sees it
+        "Homes/bob/#recycle/x",
+    ],
+)
+@respx.mock  # no routes: a request would fail the test
+async def test_a_recycle_bin_is_refused_before_any_request(
+    tool: str, param: str, value: str, mock_client: DsmClient
+) -> None:
+    """What lands in a bin doesn't show where it was meant to go and can go when the bin is
+    emptied; a default destination there would send every later download into it (#880,
+    File Station's #870)."""
+    with pytest.raises(ToolError) as exc:
+        await CALLS[tool, param](mock_client, value)
+    error = _error(exc)
+    assert (error["code"], error["param"], error["value"]) == ("invalid_parameter", param, value)
+    assert f"{param} {value!r} is inside a recycle bin. {_NOT_DONE[tool]}" in error["message"]
+    assert error["retryable"] is False
+    assert f"Give a {param} outside the bin." in error["suggestion"]
+    assert "#recycle folder at the top of a shared folder" in error["suggestion"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    # DSM matches #recycle exactly (#494), and only at a share's or a home's top.
+    ["video/#RECYCLE", "video/x/#recycle", "video/#recycled", "homes/#recycle2/x"],
+)
+@respx.mock
+async def test_a_folder_that_isnt_a_bin_is_sent(value: str, mock_client: DsmClient) -> None:
+    route = get_route("SYNO.DownloadStation.Task", "edit").respond(json=captured("task_edit_v2"))
+    with contextlib.suppress(ToolError):
+        await CALLS["edit_download", "destination"](mock_client, value)
+    assert route.calls.last.request.url.params["destination"] == value
+
+
 @pytest.mark.parametrize(
     ("tool", "api", "method"),
     [
