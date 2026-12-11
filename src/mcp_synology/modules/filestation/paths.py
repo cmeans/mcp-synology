@@ -182,7 +182,7 @@ _INTO_BIN = {
         ", or leave it out to restore each item where it was deleted from",
     ),
 }
-_BIN_IS = (
+BIN_IS = (
     "A recycle bin is the #recycle folder at the top of a shared folder or of a user's home "
     "folder (/homes/<user>/#recycle)."
 )
@@ -835,9 +835,9 @@ async def resolve_paths(
                 named,
                 raw,
                 # A caller's own advice wins (an upload's default_upload_dir: pre-QA r1).
-                f"{suggestion} {_BIN_IS}"
+                f"{suggestion} {BIN_IS}"
                 if suggestion
-                else f"Give a {named} outside the bin{instead}. {_BIN_IS}",
+                else f"Give a {named} outside the bin{instead}. {BIN_IS}",
             )
         elif role is PathRole.NEW_FOLDER:
             parent, _, name = path.rpartition("/")
@@ -846,7 +846,7 @@ async def resolve_paths(
                     f"Create folder refused: {raw!r} is inside a recycle bin. Nothing was created.",
                     named,
                     raw,
-                    f"Create it outside the bin. {_BIN_IS}",
+                    f"Create it outside the bin. {BIN_IS}",
                 )
             if not parent:
                 _refuse(
