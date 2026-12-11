@@ -93,6 +93,70 @@ def _make_cert(
     return cert_file, key_file, cert.public_bytes(serialization.Encoding.DER)
 
 
+def _make_chain(folder: Path) -> tuple[Path, Path, Path, Path]:
+    """A root CA, an intermediate it signed and a leaf for 127.0.0.1 the intermediate
+    signed: root, intermediate, leaf and the leaf's key, as PEM files."""
+    pytest.importorskip("cryptography")
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    now = datetime.datetime.now(datetime.UTC)
+    made: dict[str, tuple[x509.Certificate, ec.EllipticCurvePrivateKey]] = {}
+
+    def issue(name: str, signer: str | None, *, ca: bool, path_length: int | None) -> None:
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+        issuer_cert, issuer_key = made[signer] if signer else (None, key)
+        builder = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer_cert.subject if issuer_cert else subject)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(hours=1))
+            .add_extension(x509.BasicConstraints(ca=ca, path_length=path_length), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
+                critical=False,
+            )
+        )
+        if ca:
+            builder = builder.add_extension(
+                x509.KeyUsage(False, False, False, False, False, True, True, False, False),
+                critical=True,
+            )
+        else:
+            builder = builder.add_extension(
+                x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+                critical=False,
+            )
+        made[name] = (builder.sign(issuer_key, hashes.SHA256()), key)
+
+    issue("root", None, ca=True, path_length=1)
+    issue("intermediate", "root", ca=True, path_length=0)
+    issue("leaf", "intermediate", ca=False, path_length=None)
+    paths = []
+    for name in ("root", "intermediate", "leaf"):
+        path = folder / f"{name}.pem"
+        path.write_bytes(made[name][0].public_bytes(serialization.Encoding.PEM))
+        paths.append(path)
+    key_file = folder / "leaf.key"
+    key_file.write_bytes(
+        made["leaf"][1].private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return paths[0], paths[1], paths[2], key_file
+
+
 class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         body = b'{"success": true, "data": {}}'
@@ -278,6 +342,30 @@ class TestPinnedConnections:
         assert raised.value.strerror == str(raised.value)  # anyio reads it
         assert isinstance(raised.value.__cause__, ssl.SSLCertVerificationError)
         assert not isinstance(raised.value.__cause__, tls.NotSignedByCaFile)
+
+    @pytest.mark.parametrize("in_file", ["root", "intermediate"])
+    async def test_a_ca_file_with_an_intermediate_ca(self, tmp_path: Path, in_file: str) -> None:
+        """A private CA's issuing intermediate in the file verifies on every Python, not
+        only on 3.13+, where VERIFY_X509_PARTIAL_CHAIN is the default (pre-QA r9 on #887).
+        The NAS sends its leaf and the intermediate, as a CA's bundle is installed."""
+        root, intermediate, leaf, key = _make_chain(tmp_path)
+        chain = tmp_path / "chain.pem"
+        chain.write_bytes(leaf.read_bytes() + intermediate.read_bytes())
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(chain, key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            nas = Nas(server.server_address[1], leaf, "")
+            ca = root if in_file == "root" else intermediate
+            assert await _get(nas, tls_ca_file=str(ca)) == 200
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
     async def test_a_ca_file_still_checks_the_host_name(self, nas: Nas) -> None:
         """DSM's own certificate names only `synology`: its CA can't verify an address."""
@@ -596,14 +684,16 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "said"),
         [
-            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (2, 7, 18, 19)),
+            *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (7, 18, 19)),
             *((c, "It isn't signed by a CA in connection.tls_ca_file") for c in (20, 21)),
-            (10, "the CA's in connection.tls_ca_file: renew it with your CA"),
+            (10, "or the CA in connection.tls_ca_file): renew it with your CA"),
+            *((c, "isn't allowed to sign certificates") for c in (25, 79)),
             (62, "doesn't name the host this config connects to"),
             (64, "doesn't name the host this config connects to"),
             # Not yet valid, wrong purpose, Python 3.13+'s missing Authority Key Identifier:
             # its CA may well have signed it.
-            *((c, "and the CA in connection.tls_ca_file") for c in (9, 26, 85)),
+            # 2: OpenSSL reached a trusted certificate whose own issuer is missing.
+            *((c, "and the CA in connection.tls_ca_file") for c in (2, 9, 26, 85)),
         ],
     )
     def test_ca_file_advice_by_code(self, code: int, said: str) -> None:
@@ -612,7 +702,7 @@ class TestCheck:
         assert said in advice
         assert "DSM's own certificate" not in advice
         assert "renew it in DSM" not in advice
-        signer = code in (2, 7, 18, 19, 20, 21)
+        signer = code in (7, 18, 19, 20, 21)
         assert tls.untrusted_signer(failure) is signer
         assert ("isn't signed by a CA" in advice) is signer
         assert ("something may be pretending to be the NAS" in advice) is signer

@@ -164,6 +164,9 @@ def ssl_context(
         # Only the file's CAs: with a cafile, create_default_context loads no others.
         context = ssl.create_default_context(cafile=ca_file)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
+        # A file holding an intermediate CA, not its root, is trusted as it is: Python 3.13+
+        # sets this by default; 3.11 and 3.12 would refuse it (code 2, pre-QA r9 on #887).
+        context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
         context.sslobject_class = CaFileObject
         context.sslsocket_class = CaFileSocket
         return context
@@ -218,11 +221,15 @@ _SELF_SIGNED = frozenset({18, 19})
 _EXPIRED = 10
 # Hostname mismatch (62) and IP address mismatch (64).
 _WRONG_NAME = frozenset({62, 64})
-# No trusted CA signed it: unable to get the issuer's certificate (2, 20), a signature that
-# doesn't verify (7, 21), self-signed (18, 19). Any other code (not yet valid, wrong
-# purpose, Python 3.13+'s strict checks, …) is about a certificate a trusted CA may well
-# have signed (pre-QA r8 on #887).
-_NOT_SIGNED = frozenset({2, 7, 18, 19, 20, 21})
+# No trusted CA signed it: no trusted issuer found (20), a signature that doesn't verify
+# (7, 21), self-signed (18, 19). Not 2: OpenSSL gives it when it reached a trusted
+# certificate whose own issuer is missing. Any other code (not yet valid, wrong purpose,
+# Python 3.13+'s strict checks, …) is about a certificate a trusted CA may have signed
+# (pre-QA r8 and r9 on #887).
+_NOT_SIGNED = frozenset({7, 18, 19, 20, 21})
+# A certificate in the chain that isn't allowed to sign: path length exceeded (25), an
+# invalid CA certificate (79, which OpenSSL 3 also gives for a CA without CA:TRUE).
+_NOT_A_SIGNER = frozenset({25, 79})
 
 
 def untrusted_signer(failure: ssl.SSLCertVerificationError) -> bool:
@@ -300,16 +307,22 @@ def failure_advice(
     if code in _WRONG_NAME:
         cause = (
             "The certificate doesn't name the host this config connects to: set "
-            "connection.host to a name it holds"
+            "connection.host to a name or address it holds"
         )
     elif code == _EXPIRED and ca_file:
         cause = (
-            "A certificate in its chain has expired, the NAS's or the CA's in "
-            "connection.tls_ca_file: renew it with your CA and install it in DSM (Control "
-            "Panel > Security), or replace the CA file"
+            "A certificate in its chain has expired (the NAS's, an intermediate it sends, "
+            "or the CA in connection.tls_ca_file): renew it with your CA and install it in "
+            "DSM (Control Panel > Security), or replace the CA file"
         )
     elif code == _EXPIRED:
         cause = "The certificate has expired: renew it in DSM (Control Panel > Security)"
+    elif code in _NOT_A_SIGNER:
+        cause = (
+            "A certificate in its chain isn't allowed to sign certificates (a CA certificate "
+            "without CA:TRUE, or a chain longer than a CA allows): reissue it with the CA, "
+            "and install it in DSM (Control Panel > Security)"
+        )
     elif ca_file:
         cause = (
             "Check the certificate in DSM (Control Panel > Security) and the CA in "
