@@ -122,13 +122,16 @@ def ssl_context(
                 _check_pin(expected, self.getpeercert(binary_form=True))
 
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         context.sslobject_class = PinnedObject
         context.sslsocket_class = PinnedSocket
         return context
     if ca_file is not None:
-        return ssl.create_default_context(cafile=ca_file)
+        context = ssl.create_default_context(cafile=ca_file)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
     return verify_ssl
 
 

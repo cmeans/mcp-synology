@@ -120,6 +120,7 @@ def _serve(
         else http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert_file, key_file)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -351,6 +352,7 @@ class TestProbe:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert_file, key_file)
 
         def serve() -> None:
@@ -396,6 +398,19 @@ class TestProbe:
             pytest.raises(tls.CertificateChanged),
         ):
             bad.wrap_socket(raw, server_hostname="127.0.0.1")
+
+    def test_tls_1_2_at_least(self, tmp_path: Path) -> None:
+        """Both contexts the server builds refuse TLS 1.0 and 1.1 (CodeQL on #887); DSM 7
+        offers TLS 1.2 in every one of its compatibility settings."""
+        ca = tmp_path / "ca.pem"
+        cert_file, _, _ = _make_cert(tmp_path, "nas.local", ip=False)
+        ca.write_bytes(cert_file.read_bytes())
+        for context in (
+            tls.ssl_context(verify_ssl=True, fingerprint="ab" * 32),
+            tls.ssl_context(verify_ssl=True, ca_file=str(ca)),
+        ):
+            assert isinstance(context, ssl.SSLContext)
+            assert context.minimum_version == ssl.TLSVersion.TLSv1_2
 
     def test_nothing_listening(self) -> None:
         import socket
