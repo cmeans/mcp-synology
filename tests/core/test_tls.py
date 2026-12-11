@@ -229,6 +229,7 @@ class TestPinnedConnections:
         assert isinstance(failure, tls.CertificateChanged)
         assert failure.presented == nas.fingerprint
         assert failure.__traceback__ is None
+        assert failure.strerror == str(failure)  # kept by the copy too (anyio reads it)
 
     async def test_without_a_pin_the_self_signed_certificate_fails(self, nas: Nas) -> None:
         with pytest.raises(httpx.ConnectError) as raised:
