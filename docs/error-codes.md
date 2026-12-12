@@ -682,7 +682,8 @@ Common causes:
   `get_camera_image` is answered the same way, each wait bounded at 30 s, which
   isn't a setting; nothing is saved. `download_recording` reports its own: once
   Surveillance Station may have started preparing the export, a failure isn't
-  retryable, since a new call starts another export while one may still be running.
+  retryable, since a new call starts another export while the first may still be running
+  or, once finished, still be on the NAS (whether a finished export is cleared isn't known).
   No answer, an HTTP error, a DSM error or the export still not ready 45 s
   into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
   answer whose name is already taken (`already_exists`); each, apart from a 105

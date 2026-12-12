@@ -92,10 +92,10 @@ LOOKUP_PAGES = 4
 EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
-# After the start every failure is never retryable (spec, step 3): a new call starts a new
-# export. So no suggestion there opens with "Try again", which reads as a retry signal
-# against `retryable: false` (#894); each says what a new call does, then that one more
-# try is reasonable.
+# After the start a failure isn't retryable (spec, step 3), apart from an export Surveillance
+# Station reports failed: a new call starts a new export. So no suggestion there opens with
+# "Try again", which reads as a retry signal against `retryable: false` (#894); each says
+# what a new call does, then that one more try is reasonable.
 _NEW_EXPORT = "A new call starts a new export on the NAS; one more try is reasonable"
 _NEW_LOGIN = "A new call logs in and starts a new export; one more try is reasonable"
 # For a DSM error after the start: the NAS did answer (pre-QA r5).
@@ -180,9 +180,10 @@ def _after_export(
     retryable: bool = False,
 ) -> NoReturn:
     """A failure once an export may have started, logged at WARNING. Not retryable (spec,
-    step 3): a new call starts another export, and one may still be running. ``retryable``
-    only where Surveillance Station itself reports the export failed: none is left running,
-    so a new call repeats nothing. ``finished``: the export reached 100, and whether
+    step 3): a new call starts another export while the first may still be running or, once
+    finished, still be on the NAS (whether a finished one is cleared isn't captured).
+    ``retryable`` only where Surveillance Station itself reports the export failed: none is
+    left running, so a new call repeats nothing. ``finished``: the export reached 100, and whether
     Surveillance Station clears a finished export isn't captured, so the reply doesn't say
     it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
