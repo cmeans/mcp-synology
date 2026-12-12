@@ -391,6 +391,12 @@ class TestExportErrors:
         )
         assert error["retryable"] is False
         assert "the export failed on the NAS" in error["message"]
+        # #894: what a new call does, not "Try again" beside retryable: false.
+        assert error["suggestion"] == (
+            "A new call starts a new export on the NAS; one more try is reasonable. If that "
+            "fails too, the recording may be damaged: list_recordings and Surveillance Station "
+            "show it."
+        )
         assert list(tmp_path.iterdir()) == []
 
     async def test_a_progress_error_isnt_retryable(self, tmp_path: Path) -> None:
@@ -1269,9 +1275,9 @@ class TestQaRound1:
     async def test_a_failed_relogin_keeps_the_logins_own_advice(
         self, tmp_path: Path, case: str, why: str, busy: bool
     ) -> None:
-        """#851: the login error's own advice first, then what a new call does, never a
-        second "Try again"; still never retryable, since a new call starts a new export
-        (spec, step 3)."""
+        """#851: the login error's own advice first, then what a new call does; still never
+        retryable, since a new call starts a new export (spec, step 3). #894: no "Try again"
+        beside that, the login advice's own included."""
         from mcp_synology.core.client import _check_status, _read_json
         from mcp_synology.core.errors import error_from_code
 
@@ -1305,15 +1311,153 @@ class TestQaRound1:
             **by_camera(),
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
-        if own:
+        if own and "Try again shortly; if it keeps happening," in own:
+            # #894 pre-QA r3: the opening dropped, the new call and one more try first.
+            rest = own.replace(
+                "Try again shortly; if it keeps happening,", "If it keeps happening,"
+            )
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable. " + rest
+            )
+        elif own:
             expected = f"{own} A new call logs in and starts a new export."
         elif busy:
-            expected = "Try again shortly: a new call logs in and starts a new export."
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable once "
+                "the NAS answers."
+            )
         else:
-            expected = "Try again once that's fixed: a new call logs in and starts a new export."
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable once "
+                "that's fixed."
+            )
         assert error["suggestion"] == expected, error["suggestion"]
-        assert error["suggestion"].count("Try again") <= 1
+        assert "try again" not in error["suggestion"].lower()
         assert error["retryable"] is False
+
+    @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
+    @pytest.mark.parametrize("case", ["keyring", "otp", "host", "undecodable"])
+    async def test_login_advice_kept_or_stripped(
+        self, tmp_path: Path, case: str, method: str
+    ) -> None:
+        """#894 pre-QA r1/r2: the keyring's "Try again shortly. If it keeps happening, …"
+        loses its retry signal; advice that asks for a fix first ("Try again with a fresh
+        code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
+        through. Built from auth.py's constants, so a change to them fails here."""
+        from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
+        from mcp_synology.core.client import _undecodable
+        from mcp_synology.core.errors import (
+            AuthenticationError,
+            CredentialHostError,
+            error_from_code,
+        )
+
+        rest = "or no password was ever stored, run setup to store it."
+        login_error: Exception = {
+            "keyring": lambda: AuthenticationError(
+                "No password found", suggestion=f"{KEYRING_RETRY_OPENING}{rest}"
+            ),
+            "otp": lambda: error_from_code(404, "SYNO.API.Auth"),
+            "host": lambda: CredentialHostError("x", suggestion=KEYRING_HOST_ADVICE),
+            "undecodable": lambda: _undecodable("SYNO.API.Auth/login", httpx.DecodingError("x")),
+        }[case]()
+
+        async def failing_login() -> None:
+            raise login_error
+
+        error, _ = await run_error(
+            _relogin_call(failing_login),
+            setup=_expired(method),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert error["retryable"] is False
+        then = "A new call logs in and starts a new export."
+        first = "A new call logs in and starts a new export; one more try is reasonable."
+        if case == "undecodable":  # the client's own advice, its opening dropped (pre-QA r3)
+            assert error["suggestion"].startswith(
+                f"{first} DSM, or something in front of the NAS"
+            ), error["suggestion"]
+            assert "If it keeps happening, check what's in front" in error["suggestion"]
+            return
+        expected = {
+            "keyring": f"{first} If it keeps happening, {rest}",
+            "otp": f"{getattr(login_error, 'suggestion', '')} {then}",
+            "host": f"{KEYRING_HOST_ADVICE} {then}",
+        }[case]
+        assert error["suggestion"] == expected, error["suggestion"]
+        assert "Try again with a fresh code" in expected or case != "otp"
+
+    @pytest.mark.parametrize("case", ["colliding keys", "brotli"])
+    async def test_a_fetch_reply_a_retry_wont_fix_gets_no_new_call_sentence(
+        self, tmp_path: Path, case: str
+    ) -> None:
+        """#894 pre-QA r2/r3: a client error that isn't retryable (keys that collide once
+        escaped; a compression this server can't check, "and will again") keeps only its
+        own advice."""
+        reply = {
+            "colliding keys": httpx.Response(
+                200,
+                content=b'{"error":{"code":100},"a\\u0007":1,"a\\\\x07":2}',
+                headers={"Content-Type": "application/json"},
+            ),
+            "brotli": httpx.Response(
+                200,
+                content=b"not really brotli",
+                headers={"Content-Type": "application/zip", "Content-Encoding": "br"},
+            ),
+        }[case]
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "OnRangeExportDone"}, reply)
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["retryable"] is False
+        mark = {"colliding keys": "Trying again won't help", "brotli": "and will again"}[case]
+        assert mark in error["suggestion"], error
+        assert "one more try" not in error["suggestion"], error
+
+    async def test_a_truncated_gzip_fetch_suggests_one_more_try(self, tmp_path: Path) -> None:
+        """#894 pre-QA r3: the client's compressed-body advice reaches the reply without its
+        "Try again shortly" opening, after the new-call sentence (it's retryable)."""
+        import gzip
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "OnRangeExportDone"},
+                httpx.Response(
+                    200,
+                    content=gzip.compress(b"x" * 4096)[:-12],
+                    headers={"Content-Type": "application/zip", "Content-Encoding": "gzip"},
+                ),
+            )
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["retryable"] is False
+        assert error["suggestion"].startswith(
+            "A new call starts a new export on the NAS; one more try is reasonable. "
+        ), error["suggestion"]
+        assert "If it keeps happening, check what's in front" in error["suggestion"], error
+
+    @pytest.mark.parametrize(
+        "advice",
+        [
+            "X. Try again shortly; if it keeps happening, run Y.",
+            "X. Try again; if it keeps happening, run Y.",
+            "X. Try again shortly. If it keeps happening, run Y.",
+        ],
+    )
+    def test_each_retry_opening_is_dropped(self, advice: str) -> None:
+        """#894 pre-QA r1: each form of the opening the client and the keyring write."""
+        from mcp_synology.modules.surveillance.export import _no_retry_signal
+
+        assert _no_retry_signal(advice) == "X. If it keeps happening, run Y."
 
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
         async def broken_login() -> None:
@@ -1385,6 +1529,12 @@ class TestQaRound1:
             assert "reported as" not in error["message"]
         if isinstance(reply, httpx.Response):  # the client's advice for a page, kept
             assert "mcp-synology check" in error["suggestion"]
+            # #894: after what a new call does, without its "Try again shortly".
+            assert error["suggestion"].startswith(
+                "A new call starts a new export on the NAS; one more try is reasonable. "
+                "A reverse proxy or captive portal"
+            ), error["suggestion"]
+            assert "If it keeps happening, check what's in front" in error["suggestion"]
 
     async def test_disk_full_keeps_the_clients_sizes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1488,7 +1638,7 @@ class TestQaRound1:
         assert "may not be the recording" in text
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
-    async def test_a_dsm_error_after_the_start_suggests_trying_again(
+    async def test_a_dsm_error_after_the_start_suggests_one_more_try(
         self, tmp_path: Path, method: str
     ) -> None:
         """pre-QA r5: the NAS answered, so the advice isn't to wait for it."""
@@ -1500,7 +1650,10 @@ class TestQaRound1:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["suggestion"] == "Try again: a new call starts a new export."
+        assert error["suggestion"] == (
+            "A new call starts a new export on the NAS; one more try is reasonable."
+        )
+        assert error["retryable"] is False
 
     @pytest.mark.timeout(10)
     async def test_the_deadline_after_a_lookup_suggests_camera_id(

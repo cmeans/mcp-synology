@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import stat
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn
@@ -91,8 +92,24 @@ LOOKUP_PAGES = 4
 EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
+# After the start every failure is never retryable (spec, step 3): a new call starts a new
+# export. So no suggestion there opens with "Try again", which reads as a retry signal
+# against `retryable: false` (#894); each says what a new call does, then that one more
+# try is reasonable.
+_NEW_EXPORT = "A new call starts a new export on the NAS; one more try is reasonable"
+_NEW_LOGIN = "A new call logs in and starts a new export; one more try is reasonable"
 # For a DSM error after the start: the NAS did answer (pre-QA r5).
-_AGAIN = "Try again: a new call starts a new export."
+_AGAIN = f"{_NEW_EXPORT}."
+# Advice passed through from the client or a login error ("Try again shortly; if it keeps
+# happening, run …", the keyring's "Try again shortly. If it keeps happening, …") loses its
+# opening retry signal; the rest stays. Advice that asks for a fix first ("Try again with a
+# fresh code", "… unlocked and try again") isn't a bare retry signal and is kept.
+_TRY_AGAIN = re.compile(r"Try again(?: shortly)?[;.] [Ii]f it keeps happening, ")
+
+
+def _no_retry_signal(advice: str) -> str:
+    return _TRY_AGAIN.sub("If it keeps happening, ", advice)
+
 
 # The export's padding may hold a few non-zero bytes in its last 512 (spec, step 5).
 PADDING_TAIL = 512
@@ -166,11 +183,13 @@ def _after_export(
     finished export isn't captured, so the reply doesn't say it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
     clears = "" if finished else f" {_CLEARS}"
+    if suggestion is not None:
+        suggestion = _no_retry_signal(suggestion)
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
         retryable=False,
-        suggestion=suggestion or "Try again once the NAS answers: a new call starts a new export.",
+        suggestion=suggestion or f"{_NEW_EXPORT} once the NAS answers.",
     )
 
 
@@ -207,9 +226,11 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         raise cause from None  # anything else stays as it was raised
     # The login error's own advice first, as file_task's and photo_task's are (#851): a
     # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
-    # 414's (make the request smaller) doesn't fit a login. That advice already says when
-    # to try again, so only what a new call does follows it. Still never retryable: a new
-    # call starts a new export (spec, step 3).
+    # 414's (make the request smaller) doesn't fit a login. Advice that says when to try
+    # again (an Auto Block, a privilege) is followed by what a new call does; advice whose
+    # "Try again shortly" opening `_no_retry_signal` drops (a proxy's 5xx or page, the
+    # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
+    # r3). Still never retryable: a new call starts a new export (spec, step 3).
     hint = None
     if isinstance(cause, RequestTooLongError):
         hint = (
@@ -221,12 +242,15 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
     # answer at all reads as a busy NAS.
     busy = isinstance(cause, httpx.TransportError)
-    if hint:
+    stripped = _no_retry_signal(hint) if hint else None
+    if hint and stripped != hint:
+        hint, then = f"{_NEW_LOGIN}.", stripped
+    elif hint:
         then = "A new call logs in and starts a new export."
     elif busy:
-        then = "Try again shortly: a new call logs in and starts a new export."
+        then = f"{_NEW_LOGIN} once the NAS answers."
     else:
-        then = "Try again once that's fixed: a new call logs in and starts a new export."
+        then = f"{_NEW_LOGIN} once that's fixed."
     _after_export(
         job,
         f"the session expired {during}, and logging in again failed ({_why(cause)})",
@@ -723,8 +747,8 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 "Surveillance Station reports the export failed on the NAS",
                 ErrorCode.UNAVAILABLE,
                 suggestion=(
-                    "Try again: a new call starts a new export. If it fails again, the "
-                    "recording may be damaged; list_recordings and Surveillance Station show it."
+                    f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
+                    "list_recordings and Surveillance Station show it."
                 ),
             )
         if progress >= 100:
@@ -750,7 +774,7 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
                 f"the session expired {during}, and logging in again took longer than "
                 f"{REQUEST_CUTOFF:.0f} s",
                 ErrorCode.TIMEOUT,
-                suggestion="Try again: a new call logs in and starts a new export.",
+                suggestion=f"{_NEW_LOGIN}.",
             )
         _after_export(
             job,
@@ -806,7 +830,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     "Surveillance Station sent an empty file",
                     e.error_code,
-                    suggestion="Try again: a new call exports the stretch again.",
+                    suggestion="A new call exports the stretch again; one more try is reasonable.",
                     finished=True,
                 )
             if isinstance(e, DsmReplyError):
@@ -816,7 +840,11 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     f"fetching the file failed ({str(e).rstrip('.')})",
                     e.error_code,
-                    suggestion=e.suggestion,
+                    # The new-call sentence only where the client's own error is retryable:
+                    # one that isn't says a retry won't help (pre-QA r2).
+                    suggestion=" ".join(
+                        part for part in (_AGAIN if e.retryable else None, e.suggestion) if part
+                    ),
                     finished=True,
                 )
             if isinstance(e, SynologyError):
@@ -842,7 +870,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     "the session expired while fetching the file, and logging in again "
                     f"failed ({type(e).__name__})",
                     ErrorCode.UNAVAILABLE,
-                    suggestion="Try again: a new call logs in and starts a new export.",
+                    suggestion=f"{_NEW_LOGIN}.",
                     finished=True,
                 )
             full = e.errno == errno.ENOSPC

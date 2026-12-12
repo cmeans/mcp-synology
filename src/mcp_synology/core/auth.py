@@ -41,6 +41,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Wording download_recording's suggestions and its test guard depend on (#894): its tests
+# build their errors from these, so a change to these constants fails them.
+KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
+KEYRING_HOST_ADVICE = (
+    "Check that the OS keyring is unlocked and try again, or set the credentials in "
+    "SYNOLOGY_USERNAME and SYNOLOGY_PASSWORD."
+)
+
 # DSM Auth API error code for 2FA required
 _ERROR_2FA_REQUIRED = 403
 
@@ -384,10 +392,7 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
         raise CredentialHostError(
             f"Couldn't check which host the credentials in keyring entry {instance!r} are for, "
             f"so they aren't being sent to {config.connection.host!r}.",
-            suggestion=(
-                "Check that the OS keyring is unlocked and try again, or set the credentials in "
-                "SYNOLOGY_USERNAME and SYNOLOGY_PASSWORD."
-            ),
+            suggestion=KEYRING_HOST_ADVICE,
         ) from None
     if matches:
         return
@@ -607,7 +612,7 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
                     "No password found: the OS keyring gave none for this connection's "
                     "username. It may still be unlocking or starting.",
                     suggestion=(
-                        "Try again shortly. If it keeps happening, or no password was ever "
+                        f"{KEYRING_RETRY_OPENING}or no password was ever "
                         f"stored, run {_setup_command(config)} to store it, or set "
                         "SYNOLOGY_PASSWORD."
                     ),
