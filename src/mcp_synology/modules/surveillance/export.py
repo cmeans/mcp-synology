@@ -22,6 +22,7 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.errors import (
+    DsmHttpError,
     DsmReplyError,
     DsmShortBodyError,
     ErrorCode,
@@ -247,10 +248,7 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # something first.
     hint = None
     if isinstance(cause, RequestTooLongError):
-        hint = (
-            "Something in front of the NAS (a reverse proxy) refused this short request: "
-            "check its URL length limit."
-        )
+        hint = _PROXY_414
     elif isinstance(cause, SynologyError):
         hint = cause.suggestion
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
@@ -271,6 +269,28 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
         suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,
+    )
+
+
+_PROXY_414 = (
+    "Something in front of the NAS (a reverse proxy) refused this short request: "
+    "check its URL length limit."
+)
+
+
+def _http_advice(e: SynologyError) -> str | None:
+    """The suggestion after the start for an error with no DSM code (an HTTP status, a
+    proxy's refusal): None (the default new-call advice) when the client marks it
+    retryable (a 5xx); otherwise the client's own advice, which offers no new try, so the
+    reply isn't retryable either (a 4xx: docs/error-codes.md, pre-QA r3)."""
+    if e.retryable:
+        return None
+    # A download's 414 is a DsmHttpError, a request()'s a RequestTooLongError.
+    if isinstance(e, RequestTooLongError) or (isinstance(e, DsmHttpError) and e.status == 414):
+        return _PROXY_414
+    return (
+        e.suggestion
+        or "Check what's in front of the NAS (a reverse proxy): it refused the request."
     )
 
 
@@ -706,6 +726,7 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
             job,
             f"{failure(e)} answered the request to start the export; {may_have}",
             ErrorCode.UNAVAILABLE,
+            suggestion=_http_advice(e),
         )
     except httpx.TransportError as e:
         if isinstance(e, NOT_SENT):
@@ -798,7 +819,12 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
     except SynologyError as e:
         if e.code == 105:  # as RangeExport's (QA r1 on #842)
             await _refuse_105(client, job, "a progress read")
-        _after_export(job, f"a progress read got {failure(e)}", e.error_code, suggestion=_AGAIN)
+        _after_export(
+            job,
+            f"a progress read got {failure(e)}",
+            e.error_code,
+            suggestion=_AGAIN if e.code is not None or e.retryable else _http_advice(e),
+        )
     except httpx.TransportError as e:
         _after_export(
             job,
@@ -868,7 +894,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     f"fetching the file got {failure(e)}",
                     e.error_code,
-                    suggestion=_AGAIN if e.code is not None else None,
+                    suggestion=_AGAIN if e.code is not None else _http_advice(e),
                     finished=True,
                 )
             _after_export(

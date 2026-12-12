@@ -413,6 +413,33 @@ class TestExportErrors:
         assert "a progress read got DSM error 400" in error["message"]
         assert "clears an unfinished export itself" in error["message"]
 
+    @pytest.mark.parametrize("status", [401, 403, 404, 414, 500, 502])
+    @pytest.mark.parametrize(
+        "method", ["RangeExport", "GetRangeExportProgress", "OnRangeExportDone"]
+    )
+    async def test_an_http_status_after_the_start_keeps_the_clients_verdict(
+        self, tmp_path: Path, method: str, status: int
+    ) -> None:
+        """pre-QA r3: a 4xx (a proxy's refusal) answers the same way again, so it isn't
+        retryable and offers no new try (docs/error-codes.md: a 4xx is retryable=false); a
+        5xx is, with the new-call advice."""
+
+        def setup(replay: Replay) -> None:
+            if method != "RangeExport":
+                export_ok()(replay)
+            replay.answer({"api": REC, "method": method}, status)
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert f"HTTP {status}" in error["message"], error
+        retryable = status >= 500
+        assert error["retryable"] is retryable, error
+        assert ("one more try" in error["suggestion"]) is retryable, error
+        if status == 414:
+            assert "check its URL length limit" in error["suggestion"], error
+        assert list(tmp_path.iterdir()) == []
+
     async def test_a_fetch_error_saves_nothing(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
             export_ok()(replay)
@@ -649,8 +676,8 @@ class TestTimeLimits:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """pre-QA r1: a fast re-login, then the resent RangeExport hangs past the cut-off.
-        DSM may have it, so it isn't retryable (CallTrace.relogin is reset after the
-        re-login)."""
+        DSM may have started an export; a read, so one more try is retryable
+        (CallTrace.relogin is reset after the re-login)."""
         monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
         sent: list[int] = []
         real = Replay.handler
@@ -1233,8 +1260,9 @@ class TestQaRound1:
         method: str,
         during: str,
     ) -> None:
-        """Finding 4: reported as the login's failure; retryable only when it got no
-        answer (the advice offers one more try once the NAS answers)."""
+        """Finding 4: reported as the login's failure. These login errors carry no advice
+        of their own (a real client's 502 does: test_a_failed_relogin_keeps_the_logins_own_advice),
+        so only no answer offers one more try (once the NAS answers) and is retryable."""
 
         async def failing_login() -> None:
             raise login_error

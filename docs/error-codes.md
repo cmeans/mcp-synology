@@ -861,9 +861,9 @@ other call that only reads is `retryable=true`, and a 4xx is `retryable=false`. 
 `timeout`, a call that changes something and gets a 5xx may still have been applied, so
 it's marked `retryable=false`, with a suggestion to check first (#452), except the
 writes that are safe to repeat, listed under [`timeout`](#timeout); for a
-`create_download`, check `list_downloads` before retrying. So is
-any failure of `download_recording` once Surveillance Station may have started
-preparing the export, and of a `move_camera` move that was sent (under
+`create_download`, check `list_downloads` before retrying. So is a `move_camera` move
+that was sent (under [`timeout`](#timeout)). `download_recording` only reads: after the
+export starts, a 5xx is retryable and a 4xx isn't, as for any read (under
 [`timeout`](#timeout)).
 
 The not-a-DSM-reply case (#282): the answer wasn't a JSON object, typically a
