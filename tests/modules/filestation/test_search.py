@@ -673,6 +673,51 @@ class TestFolderRefusedAfterStart:
         assert "b.txt" in result
         assert calls.count("start:2") == 1, calls
 
+    @pytest.mark.parametrize(
+        "folder", ["/video/#recycle", "/video/#recycle/sub", "/homes/u/#recycle/sub"]
+    )
+    @pytest.mark.parametrize("first", [600, "start-600"])
+    @respx.mock
+    async def test_a_600_in_a_recycle_bin_points_to_list_recycle_bin(
+        self, mock_client: DsmClient, folder: str, first: int | str
+    ) -> None:
+        """seska's DSM 7.1.1 answers every search of a bin with 600, admin too (vdsm 7.1-7.4.1
+        search one fine): no second search, not retryable (pre-QA r3: it read as busy)."""
+        calls = self._nas([first], [_FOLDER])
+        with pytest.raises(ToolError) as exc_info:
+            await search_files(mock_client, folder_path=folder, pattern="b")
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["code"] == "not_supported", error
+        assert error["retryable"] is False
+        assert error["param"] == "folder_path"
+        assert error["message"] == (
+            f"Search files failed: DSM's search couldn't open {folder}, which is in a recycle "
+            "bin: some NAS refuse to search a bin, every time."
+        )
+        assert error["suggestion"].startswith("Use list_recycle_bin with a pattern"), error
+        assert calls.count("getinfo:ok") == 1, calls
+        assert "start:2" not in calls
+
+    @pytest.mark.parametrize("first", [None, _FOLDER])
+    @respx.mock
+    async def test_a_folder_found_once_is_remembered_after_a_second_600(
+        self, mock_client: DsmClient, first: dict[str, object] | None
+    ) -> None:
+        """After a check that found the folder, a later check that can't tell still says it
+        was there, and that DSM failed twice (pre-QA r3)."""
+        calls = self._nas([600, 600], [first, _FOLDER, None])
+        with pytest.raises(ToolError) as exc_info:
+            await search_files(mock_client, folder_path="/video/a", pattern="b")
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["code"] == "unavailable", error
+        assert error["retryable"] is True
+        assert error["message"] == (
+            "Search files failed: DSM's search couldn't open /video/a twice, and checking the "
+            "folder again got no clear answer (just before the search it was there, and this "
+            "account could read it)."
+        )
+        assert calls.count("start:2") == 1, calls
+
     @respx.mock
     async def test_a_second_check_that_stalls_ends_the_call(self, mock_client: DsmClient) -> None:
         """A proxy's 502 on the second check: named for search_files, no new search."""

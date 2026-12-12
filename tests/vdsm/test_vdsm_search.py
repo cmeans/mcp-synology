@@ -321,3 +321,28 @@ class TestVdsmSearchCantOpenItsFolder:
         assert seen.count("start") == 1, seen
         assert seen.count("check") == 2, seen
         assert "list-error:600" in seen or "start-error:600" in seen, seen
+
+
+async def test_a_recycle_bin_is_searched(
+    nas_client: Any, vdsm_container: VirtualDsmContainer, dsm_version: str
+) -> None:
+    """vdsm DSM 7.1-7.4.1 search a bin and a folder in one, for the test user and admin alike
+    (pre-QA r3 on #892's probe); seska's DSM 7.1.1 answers 600 every time, which search_files
+    reports as not supported (unit tests). Run as the non-admin test user."""
+    from mcp_synology.modules.filestation.search import search_files
+
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+    name = f"mcp892-{os.urandom(3).hex()}"
+    bin_dir = f"/volume1/writable/#recycle/{name}"
+    cmd = f"mkdir -p {bin_dir} && printf x > {bin_dir}/a.txt && chmod -R a+rwx {bin_dir}"
+    try:
+        rc, out = _ssh(vdsm_container, password, f"sh -c {shlex.quote(cmd)}", 60)
+        assert rc == 0, out
+        whole = await search_files(nas_client[0], folder_path="/writable/#recycle", pattern="a.txt")
+        assert "a.txt" in whole and name in whole, whole
+        inside = await search_files(
+            nas_client[0], folder_path=f"/writable/#recycle/{name}", pattern="a.txt"
+        )
+        assert "a.txt" in inside, inside
+    finally:
+        _ssh(vdsm_container, password, f"rm -rf {shlex.quote(bin_dir)}", 60)

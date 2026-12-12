@@ -461,10 +461,12 @@ FILESTATION_ERROR_CODES: dict[int, tuple[str, str]] = {
     ),
     421: ("Device or resource busy", "The file is in use by another process. Wait and retry."),
     599: ("No such task", "Background task not found (may have already completed)."),
+    # DSM's text, but its search gives 600 whenever it can't open the folder, readable or not
+    # (#892); search_files writes its own reply for each 600, so this is only a fallback.
     600: (
         "Search folder access denied",
-        "The user may not have permission to search this folder: check that the account can "
-        "read it.",
+        "DSM's search couldn't open this folder: check with list_files that it's there and "
+        "this account can read it, then try again.",
     ),
     # Synology's guide: "Failed to delete file(s)/folder(s)"; with a cause from `errors`
     # (#749) it read as a crash ("Unexpected server error: No such file or directory").

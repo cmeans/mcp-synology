@@ -235,6 +235,11 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
+File Station: `search_files` reports `not_supported` when DSM answers a search of a recycle
+bin, or a folder in one, with 600 (#892): some NAS refuse that every time (DSM 7.1.1 on a
+real NAS; DSM 7.1 to 7.4.1 on vdsm search a bin fine). `list_recycle_bin` with a pattern
+searches the bin instead, subfolders included; updating packages doesn't change this.
+
 Fix:
 
 1. Update the package (and DSM if the newer package needs it) in **Package Center**.
@@ -998,7 +1003,9 @@ Fix:
    reported as a permissions problem: `search_files` checks the folder again, refuses it if
    it's gone or this account can't read it, and otherwise tries one new search; if that
    fails too, or there's no time for one, or the check gets no clear answer, it answers
-   `unavailable` (above).
+   `unavailable` (above). A 600 for a recycle bin, or a folder in one, is
+   `not_supported`: some NAS refuse to search a bin every time (DSM 7.1.1 on a real NAS),
+   so use `list_recycle_bin` with a pattern, which searches the bin, subfolders included.
 6. **"DSM couldn't list … (DSM error 408), though it's a folder that exists"
    from `list_files`:** DSM refused the listing as missing, but a check right
    after found the folder (it was probably created in between). Retry; if it
