@@ -115,8 +115,9 @@ def _refuse_a_bin(normalized: str, folder_path: str) -> None:
         )
     error_response(
         ErrorCode.NOT_SUPPORTED,
-        f"Search files refused: {shown(normalized)} is in a recycle bin, which DSM's search "
-        "doesn't search (it finds nothing there, or fails). Nothing was searched.",
+        f"Search files refused: {shown(normalized)} is in a recycle bin, and search_files "
+        "doesn't search bins: DSM's search finds nothing at a bin's top, or fails. Nothing "
+        "was searched.",
         retryable=False,
         param="folder_path",
         value=folder_path,

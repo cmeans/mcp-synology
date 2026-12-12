@@ -584,9 +584,11 @@ class TestFolderRefusedAfterStart:
         assert {"stop:T1", "clean:T1", "stop:T2", "clean:T2"} <= set(calls)
 
     @respx.mock
-    @pytest.mark.parametrize(("timeout", "twice"), [(10, False), (14, False), (16, True)])
+    @pytest.mark.parametrize(
+        ("timeout", "twice"), [(10, False), (14, False), (14.5, False), (15.5, True), (16, True)]
+    )
     async def test_no_new_search_without_time_for_one(
-        self, mock_client: DsmClient, timeout: int, twice: bool
+        self, mock_client: DsmClient, timeout: float, twice: bool
     ) -> None:
         """A new search needs 15 s of the call's wait left (the 600 here comes at once)."""
         calls = self._nas([600, 600], [_FOLDER, _FOLDER, _FOLDER])
@@ -711,8 +713,9 @@ class TestFolderRefusedAfterStart:
         assert error["retryable"] is False
         assert error["param"] == "folder_path"
         assert error["message"] == (
-            f"Search files refused: {folder} is in a recycle bin, which DSM's search doesn't "
-            "search (it finds nothing there, or fails). Nothing was searched."
+            f"Search files refused: {folder} is in a recycle bin, and search_files doesn't "
+            "search bins: DSM's search finds nothing at a bin's top, or fails. Nothing was "
+            "searched."
         )
         assert error["suggestion"].startswith(advice), error
         assert error["suggestion"].endswith(BIN_IS), error
