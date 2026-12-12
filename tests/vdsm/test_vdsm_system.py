@@ -116,5 +116,5 @@ async def test_memory_fields_mean_what_the_reply_says(admin_client: Any) -> None
     reply = await get_resource_usage(client)
     assert "cache and buffers not counted" in reply, reply
     assert " MiB usable" in reply and " MiB used, " in reply and " MiB free, " in reply, reply
-    assert "cache and buffers (reclaimable)" in reply, reply
+    assert "cache and buffers (mostly reclaimable)" in reply, reply
     assert "available" not in reply, reply

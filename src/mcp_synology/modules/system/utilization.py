@@ -61,11 +61,12 @@ def _format_memory(mem: dict[str, Any]) -> list[tuple[str, str]]:
 
     Synology doesn't document these fields. Read from a real NAS (DSM 7.1.1, #893), in KiB:
     ``total_real`` is the memory Linux can use and ``memory_size`` what's installed;
-    ``avail_real`` is free memory (Linux's MemFree), not what Linux calls available
-    (MemAvailable, which adds reclaimable cache); ``real_usage`` is
+    ``avail_real`` behaves as free memory (Linux's MemFree, inferred from the arithmetic), not
+    what Linux calls available (MemAvailable, which adds reclaimable cache); ``real_usage`` is
     ``total_real - avail_real - buffer - cached`` as a percentage of ``total_real``, so it
     leaves cache and buffers out; ``swap_usage`` is the percentage of ``total_swap`` used.
     Labeling ``avail_real`` "available" read as a NAS out of memory beside a low usage (#893).
+    Cache is "mostly" reclaimable: Linux counts shared memory (tmpfs) in it, which isn't.
     """
     pairs: list[tuple[str, str]] = []
     usage_pct = mem.get("real_usage", 0)
@@ -85,13 +86,17 @@ def _format_memory(mem: dict[str, Any]) -> list[tuple[str, str]]:
             size += f" ({_mib(installed)} installed)"
         parts.append(size)
         if free is not None and cached is not None and buffer is not None:
-            parts.append(f"{_mib(max(0, usable - free - cached - buffer))} used")
+            used = usable - free - cached - buffer
+            if used >= 0:  # parts that don't add up give no used figure, not a false 0
+                parts.append(f"{_mib(used)} used")
     elif installed:
         parts.append(f"{_mib(installed)} installed")
     if parts and free is not None:
         parts.append(f"{_mib(free)} free")
     if parts and (cached or buffer):
-        parts.append(f"{_mib((cached or 0) + (buffer or 0))} cache and buffers (reclaimable)")
+        parts.append(
+            f"{_mib((cached or 0) + (buffer or 0))} cache and buffers (mostly reclaimable)"
+        )
     if parts:
         pairs.append(("Memory detail", ", ".join(parts)))
     swap_pct = mem.get("swap_usage")

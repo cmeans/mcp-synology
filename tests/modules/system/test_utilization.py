@@ -108,9 +108,8 @@ class TestGetResourceUsage:
     async def test_memory_cached_and_swap_detail(self, mock_client: DsmClient) -> None:
         """Memory payload with cached bytes and swap-in activity.
 
-        Covers the ``if cached:`` and ``if swap_used:`` branches in
-        ``_format_memory``. Both are conditional additions to the memory
-        output that only trigger when the NAS reports non-zero values.
+        A reply without ``total_real`` (or ``buffer``) shows the installed size, free memory
+        and the cache part, and a ``Swap in`` row when ``si_disk`` isn't 0.
         """
         _install_utilization_api(mock_client)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
@@ -165,11 +164,34 @@ class TestGetResourceUsage:
         assert rows["Memory usage"] == "33% (cache and buffers not counted)", result
         assert rows["Memory detail"] == (
             "15,966 MiB usable (16,384 MiB installed), 5,414 MiB used, 616 MiB free, "
-            "9,936 MiB cache and buffers (reclaimable)"
+            "9,936 MiB cache and buffers (mostly reclaimable)"
         ), result
         assert rows["Swap"] == "23% of 11,627 MiB used", result
         assert "available" not in result
         assert "Swap in" not in result
+
+    @respx.mock
+    async def test_parts_that_dont_add_up_give_no_used(self, mock_client: DsmClient) -> None:
+        """Free, cache and buffers over the usable total give no used figure, not 0."""
+        _install_utilization_api(mock_client)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={
+                "success": True,
+                "data": {
+                    "memory": {
+                        "total_real": 1024000,
+                        "avail_real": 614400,
+                        "cached": 512000,
+                        "buffer": 10240,
+                        "real_usage": 5,
+                    }
+                },
+            }
+        )
+        result = await get_resource_usage(mock_client)
+        assert _rows(result)["Memory detail"] == (
+            "1,000 MiB usable, 600 MiB free, 510 MiB cache and buffers (mostly reclaimable)"
+        ), result
 
     @respx.mock
     async def test_memory_without_buffer_shows_no_used(self, mock_client: DsmClient) -> None:
@@ -190,7 +212,7 @@ class TestGetResourceUsage:
         )
         result = await get_resource_usage(mock_client)
         assert _rows(result)["Memory detail"] == (
-            "2,048 MiB usable, 1,024 MiB free, 512 MiB cache and buffers (reclaimable)"
+            "2,048 MiB usable, 1,024 MiB free, 512 MiB cache and buffers (mostly reclaimable)"
         ), result
         assert " used" not in result
 
