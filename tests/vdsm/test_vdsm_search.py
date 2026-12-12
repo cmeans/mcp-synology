@@ -5,6 +5,8 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_search.py
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import shlex
 from datetime import UTC, datetime
@@ -17,6 +19,7 @@ from tests.vdsm.golden_image import load_golden_meta
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from tests.vdsm.container import VirtualDsmContainer
 
@@ -70,6 +73,17 @@ class TestVdsmSearchFilters:
 
         result = await search_files(nas_client[0], folder_path=dated_folder)
         assert _names(result) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
+
+    async def test_a_filetype_alone_is_searched(self, nas_client: Any, dated_folder: str) -> None:
+        """filetype=file or dir with nothing else to match on is sent as is (no "*"), which
+        DSM answers, unlike filetype=all alone: on every version, since #892 would read a 600
+        here as a busy NAS (pre-QA r4)."""
+        from mcp_synology.modules.filestation.search import search_files
+
+        files = await search_files(nas_client[0], folder_path=dated_folder, filetype="file")
+        assert _names(files) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
+        folders = await search_files(nas_client[0], folder_path=dated_folder, filetype="dir")
+        assert "0 results found" in folders, folders
 
     async def test_mtime_from_is_inclusive_and_mtime_to_exclusive(
         self, admin_client: Any, dated_folder: str
@@ -323,26 +337,77 @@ class TestVdsmSearchCantOpenItsFolder:
         assert "list-error:600" in seen or "start-error:600" in seen, seen
 
 
-async def test_a_recycle_bin_is_searched(
-    nas_client: Any, vdsm_container: VirtualDsmContainer, dsm_version: str
+async def _real_bin_search(
+    owner: Any, searcher: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bin_root: str
 ) -> None:
-    """vdsm DSM 7.1-7.4.1 search a bin and a folder in one, for the test user and admin alike
-    (pre-QA r3 on #892's probe); seska's DSM 7.1.1 answers 600 every time, which search_files
-    reports as not supported (unit tests). Run as the non-admin test user."""
-    from mcp_synology.modules.filestation.search import search_files
+    """``owner`` (the test user) deletes a folder holding a file from ``/home`` into its
+    real bin (the user home service's: the bake's shares have none); ``searcher`` sees that
+    bin at ``bin_root``. search_files refuses the bin and a folder in it before any request;
+    with the refusal off, DSM's search finds nothing at the bin's top though the file is
+    there (what the refusal is for); the refusal's advice finds it."""
+    from mcp.server.mcpserver.exceptions import ToolError
 
-    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
-    name = f"mcp892-{os.urandom(3).hex()}"
-    bin_dir = f"/volume1/writable/#recycle/{name}"
-    cmd = f"mkdir -p {bin_dir} && printf x > {bin_dir}/a.txt && chmod -R a+rwx {bin_dir}"
+    import mcp_synology.modules.filestation.search as search
+    from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin
+    from mcp_synology.modules.filestation.operations import create_folder, delete_files
+    from mcp_synology.modules.filestation.transfer import upload_file
+
+    top = f"t892-{os.urandom(4).hex()}"
+    local = tmp_path / "found892.txt"
+    local.write_text("deleted into the bin")
     try:
-        rc, out = _ssh(vdsm_container, password, f"sh -c {shlex.quote(cmd)}", 60)
-        assert rc == 0, out
-        whole = await search_files(nas_client[0], folder_path="/writable/#recycle", pattern="a.txt")
-        assert "a.txt" in whole and name in whole, whole
-        inside = await search_files(
-            nas_client[0], folder_path=f"/writable/#recycle/{name}", pattern="a.txt"
+        await create_folder(owner, paths=[f"/home/{top}/sub"])
+        await upload_file(
+            owner,
+            local_path=str(local),
+            dest_folder=f"/home/{top}/sub",
+            allowed_roots=[tmp_path],
         )
-        assert "a.txt" in inside, inside
+        out = await delete_files(owner, paths=[f"/home/{top}"], recycle_bin_status={})
+        assert "recycle bin" in out.lower(), out
+
+        for folder in (bin_root, f"{bin_root}/{top}"):
+            with pytest.raises(ToolError) as exc:
+                await search.search_files(searcher, folder_path=folder, pattern="found892")
+            error = json.loads(str(exc.value))["error"]
+            assert (error["code"], error["retryable"]) == ("not_supported", False), error
+
+        with monkeypatch.context() as m:
+            m.setattr(search, "_refuse_a_bin", lambda *_: None)
+            raw = await search.search_files(searcher, folder_path=bin_root, pattern="found892")
+        assert "0 results found" in raw, raw
+
+        if owner is searcher:
+            found = await list_recycle_bin(searcher, share="home", pattern="found892")
+            assert f"{top}/sub/found892.txt" in found, found
+        else:
+            found = await list_files(searcher, path=f"{bin_root}/{top}/sub")
+            assert "found892.txt" in found, found
     finally:
-        _ssh(vdsm_container, password, f"rm -rf {shlex.quote(bin_dir)}", 60)
+        for paths in ([f"/home/#recycle/{top}"], [f"/home/{top}"]):
+            with contextlib.suppress(ToolError):
+                await delete_files(owner, paths=paths, recycle_bin_status={})
+
+
+async def test_a_real_recycle_bin_is_refused(
+    nas_client: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#892 pre-QA r4: the test user's own bin, /home/#recycle (vdsm DSM 7.1-7.4.1: DSM's
+    search of it answers 0 results; a real NAS's DSM 7.1.1 answers 600)."""
+    client = nas_client[0]
+    await _real_bin_search(client, client, tmp_path, monkeypatch, "/home/#recycle")
+
+
+async def test_a_real_recycle_bin_is_refused_admin(
+    nas_client: Any,
+    admin_client: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dsm_version: str,
+) -> None:
+    """The same bin as admin sees it, /homes/<user>/#recycle, which admin browses with
+    list_files."""
+    user = str(load_golden_meta(dsm_version).get("test_user", "mcptest"))
+    await _real_bin_search(
+        nas_client[0], admin_client[0], tmp_path, monkeypatch, f"/homes/{user}/#recycle"
+    )

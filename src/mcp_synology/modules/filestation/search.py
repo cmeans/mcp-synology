@@ -31,7 +31,7 @@ from mcp_synology.modules.filestation.helpers import (
     parse_mtime,
     task_request,
 )
-from mcp_synology.modules.filestation.paths import BIN_IS, in_bin
+from mcp_synology.modules.filestation.paths import BIN_IS, bin_index
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -89,8 +89,43 @@ def _refuse_unsearchable(kind: FolderKind | None, normalized: str, folder_path: 
         )
 
 
+def _refuse_a_bin(normalized: str, folder_path: str) -> None:
+    """Refuse a recycle bin, or a folder in one, before searching (#892, pre-QA r4).
+
+    DSM's search doesn't search a bin: a real NAS (DSM 7.1.1) answers 600 after about 5 s,
+    admin too, and vdsm DSM 7.1-7.4.1 answer 0 results for a bin holding the file searched
+    for (`/home/#recycle` as its user, `/homes/<user>/#recycle` as admin); only a folder in
+    the bin was searched there. `list_recycle_bin` with a pattern searches a bin, subfolders
+    included; another user's home bin isn't its to list (`whole_bin_words`).
+    """
+    parts = normalized.split("/")[1:]
+    at = bin_index(parts)
+    if at is None:
+        return
+    if at == 2:
+        user = parts[1]
+        suggestion = (
+            f"Browse it with list_files, one folder at a time; {user} can search their own bin "
+            "with list_recycle_bin, share='home' and a pattern."
+        )
+    else:
+        suggestion = (
+            f"Use list_recycle_bin with share={parts[0]!r} and a pattern: it searches the bin, "
+            "subfolders included."
+        )
+    error_response(
+        ErrorCode.NOT_SUPPORTED,
+        f"Search files refused: {shown(normalized)} is in a recycle bin, which DSM's search "
+        "doesn't search (it finds nothing there, or fails). Nothing was searched.",
+        retryable=False,
+        param="folder_path",
+        value=folder_path,
+        suggestion=f"{suggestion} {BIN_IS}",
+    )
+
+
 # DSM's code when its search can't open the folder (#892), and also its answer every time for
-# a search with nothing to match on (#306) and, on some NAS, for a recycle bin (pre-QA r3).
+# a search with nothing to match on (#306) and, on a real NAS, for a recycle bin (pre-QA r4).
 _FOLDER_REFUSED = 600
 # Each such search costs DSM's ~5 s wait for its first `list` (vdsm DSM 7.1), so a second one
 # starts only with at least this much of the call's wait left.
@@ -208,6 +243,8 @@ async def search_files(
     search_version = min(2, client.negotiate_version("SYNO.FileStation.Search", max_version=2))
     logger.debug("Using Search API v%d", search_version)
 
+    _refuse_a_bin(normalized, folder_path)
+
     # The folder first (#517): DSM answers a search of a missing folder with 600 "Search folder
     # access denied" (vdsm DSM 7.1: `start` succeeds, then each `list` answers 600 after about
     # 5 s), a padded missing one and a file with a task it then loses, so a model would
@@ -266,8 +303,8 @@ async def search_files(
     # DSM's search failing, retryable. A check that can't tell (a busy NAS might answer it with
     # a DSM error; not captured) is reported the same way, never as a permissions problem
     # (pre-QA r2). DSM's 600s that come every time can't reach this: a search with nothing to
-    # match on gets "*" above (#306), and a 600 in a recycle bin, which some NAS give every
-    # time, gets its own reply below (pre-QA r3); a new one would read as retryable here.
+    # match on gets "*" above (#306), and a recycle bin is refused before the search (pre-QA
+    # r4); a new one would read as retryable here.
     found_folder = kind is not None
     start_time = time.monotonic()
     retried = False
@@ -283,20 +320,6 @@ async def search_files(
         )
         if run.error is None or run.error.code != _FOLDER_REFUSED:
             break
-        if in_bin(normalized):
-            # seska's DSM 7.1.1 answers every search of a bin with 600 (start, then the first
-            # `list` after about 5 s, admin too); vdsm DSM 7.1-7.4.1 search one fine (pre-QA
-            # r3). A new search wouldn't help, and retrying never would.
-            error_response(
-                ErrorCode.NOT_SUPPORTED,
-                f"Search files failed: DSM's search couldn't open {shown(normalized)}, which is "
-                "in a recycle bin: some NAS refuse to search a bin, every time.",
-                retryable=False,
-                param="folder_path",
-                value=folder_path,
-                suggestion="Use list_recycle_bin with a pattern: it searches the bin, "
-                f"subfolders included. {BIN_IS}",
-            )
         try:
             kind = await folder_kind(client, normalized)
         except SynologyError as e:

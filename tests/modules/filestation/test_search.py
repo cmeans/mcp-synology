@@ -10,6 +10,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.modules.filestation.paths import BIN_IS
 from mcp_synology.modules.filestation.search import search_files
 from tests.conftest import BASE_URL
 
@@ -583,18 +584,22 @@ class TestFolderRefusedAfterStart:
         assert {"stop:T1", "clean:T1", "stop:T2", "clean:T2"} <= set(calls)
 
     @respx.mock
-    async def test_no_new_search_without_time_for_one(self, mock_client: DsmClient) -> None:
-        calls = self._nas([600], [_FOLDER, _FOLDER])
+    @pytest.mark.parametrize(("timeout", "twice"), [(10, False), (14, False), (16, True)])
+    async def test_no_new_search_without_time_for_one(
+        self, mock_client: DsmClient, timeout: int, twice: bool
+    ) -> None:
+        """A new search needs 15 s of the call's wait left (the 600 here comes at once)."""
+        calls = self._nas([600, 600], [_FOLDER, _FOLDER, _FOLDER])
         with pytest.raises(ToolError) as exc_info:
-            await search_files(mock_client, folder_path="/video/a", pattern="b", timeout=10)
+            await search_files(mock_client, folder_path="/video/a", pattern="b", timeout=timeout)
         error = json.loads(str(exc_info.value))["error"]
         assert error["code"] == "unavailable", error
         assert error["retryable"] is True
         assert error["message"] == (
-            "Search files failed: DSM's search couldn't open /video/a, though the folder is "
-            "there and this account can read it."
+            f"Search files failed: DSM's search couldn't open /video/a{' twice' if twice else ''}"
+            ", though the folder is there and this account can read it."
         )
-        assert "start:2" not in calls
+        assert ("start:2" in calls) is twice, calls
 
     @respx.mock
     async def test_the_new_search_waits_only_whats_left(
@@ -674,16 +679,31 @@ class TestFolderRefusedAfterStart:
         assert calls.count("start:2") == 1, calls
 
     @pytest.mark.parametrize(
-        "folder", ["/video/#recycle", "/video/#recycle/sub", "/homes/u/#recycle/sub"]
+        ("folder", "advice"),
+        [
+            ("/video/#recycle", "Use list_recycle_bin with share='video' and a pattern"),
+            ("/video/#recycle/sub", "Use list_recycle_bin with share='video' and a pattern"),
+            ("/home/#recycle", "Use list_recycle_bin with share='home' and a pattern"),
+            ("/homes/#recycle", "Use list_recycle_bin with share='homes' and a pattern"),
+            (
+                "/homes/u/#recycle",
+                "Browse it with list_files, one folder at a time; u can search their own bin "
+                "with list_recycle_bin, share='home' and a pattern.",
+            ),
+            (
+                "/homes/u/#recycle/sub",
+                "Browse it with list_files, one folder at a time; u can search their own bin "
+                "with list_recycle_bin, share='home' and a pattern.",
+            ),
+        ],
     )
-    @pytest.mark.parametrize("first", [600, "start-600"])
     @respx.mock
-    async def test_a_600_in_a_recycle_bin_points_to_list_recycle_bin(
-        self, mock_client: DsmClient, folder: str, first: int | str
+    async def test_a_recycle_bin_is_refused_before_searching(
+        self, mock_client: DsmClient, folder: str, advice: str
     ) -> None:
-        """seska's DSM 7.1.1 answers every search of a bin with 600, admin too (vdsm 7.1-7.4.1
-        search one fine): no second search, not retryable (pre-QA r3: it read as busy)."""
-        calls = self._nas([first], [_FOLDER])
+        """DSM's search doesn't search a bin: a real NAS answers 600, vdsm 0 results (pre-QA
+        r4). Refused before any request, pointing to what lists that bin."""
+        calls = self._nas([600], [_FOLDER])
         with pytest.raises(ToolError) as exc_info:
             await search_files(mock_client, folder_path=folder, pattern="b")
         error = json.loads(str(exc_info.value))["error"]
@@ -691,12 +711,23 @@ class TestFolderRefusedAfterStart:
         assert error["retryable"] is False
         assert error["param"] == "folder_path"
         assert error["message"] == (
-            f"Search files failed: DSM's search couldn't open {folder}, which is in a recycle "
-            "bin: some NAS refuse to search a bin, every time."
+            f"Search files refused: {folder} is in a recycle bin, which DSM's search doesn't "
+            "search (it finds nothing there, or fails). Nothing was searched."
         )
-        assert error["suggestion"].startswith("Use list_recycle_bin with a pattern"), error
-        assert calls.count("getinfo:ok") == 1, calls
-        assert "start:2" not in calls
+        assert error["suggestion"].startswith(advice), error
+        assert error["suggestion"].endswith(BIN_IS), error
+        assert calls == [], calls
+
+    @pytest.mark.parametrize("folder", ["/video/a/#recycle", "/video/#RECYCLE", "/homes/u/x"])
+    @respx.mock
+    async def test_a_folder_named_like_a_bin_is_searched(
+        self, mock_client: DsmClient, folder: str
+    ) -> None:
+        """Only a real bin's place is refused (`bin_index`): DSM matches `#recycle` exactly,
+        and only at a shared folder's or a home folder's top."""
+        calls = self._nas([_RESULT], [_FOLDER])
+        await search_files(mock_client, folder_path=folder, pattern="b")
+        assert "start:1" in calls, calls
 
     @pytest.mark.parametrize("first", [None, _FOLDER])
     @respx.mock

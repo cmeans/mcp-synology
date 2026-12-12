@@ -235,10 +235,12 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
-File Station: `search_files` reports `not_supported` when DSM answers a search of a recycle
-bin, or a folder in one, with 600 (#892): some NAS refuse that every time (DSM 7.1.1 on a
-real NAS; DSM 7.1 to 7.4.1 on vdsm search a bin fine). `list_recycle_bin` with a pattern
-searches the bin instead, subfolders included; updating packages doesn't change this.
+File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
+before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
+600; DSM 7.1 to 7.4.1 on vdsm answer 0 results for a bin holding what was searched for).
+`list_recycle_bin` with a pattern searches a share's bin, or your own home bin
+(`share='home'`), subfolders included; an administrator browses another user's home bin
+(`/homes/<user>/#recycle`) with `list_files`. Updating packages doesn't change this.
 
 Fix:
 
@@ -1003,9 +1005,8 @@ Fix:
    reported as a permissions problem: `search_files` checks the folder again, refuses it if
    it's gone or this account can't read it, and otherwise tries one new search; if that
    fails too, or there's no time for one, or the check gets no clear answer, it answers
-   `unavailable` (above). A 600 for a recycle bin, or a folder in one, is
-   `not_supported`: some NAS refuse to search a bin every time (DSM 7.1.1 on a real NAS),
-   so use `list_recycle_bin` with a pattern, which searches the bin, subfolders included.
+   `unavailable` (above). A recycle bin, or a folder in one, never reaches the search:
+   it's refused as `not_supported` (see that section).
 6. **"DSM couldn't list … (DSM error 408), though it's a folder that exists"
    from `list_files`:** DSM refused the listing as missing, but a check right
    after found the folder (it was probably created in between). Retry; if it
