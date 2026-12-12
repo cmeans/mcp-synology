@@ -23,6 +23,15 @@ def _install_utilization_api(client: DsmClient) -> None:
     )
 
 
+def _rows(result: str) -> dict[str, str]:
+    """The reply's rows, key to value, without the column padding."""
+    return {
+        key.strip(): value.strip()
+        for key, sep, value in (line.partition(":") for line in result.splitlines())
+        if sep
+    }
+
+
 class TestGetResourceUsage:
     @respx.mock
     async def test_success_full_payload(self, mock_client: DsmClient) -> None:
@@ -121,9 +130,69 @@ class TestGetResourceUsage:
             }
         )
         result = await get_resource_usage(mock_client)
-        assert "1,024 MiB cached" in result
+        assert "8,192 MiB installed, 5,120 MiB free, 1,024 MiB cache and buffers" in result
         assert "Swap in" in result
         assert "25 pages/s" in result
+
+    @respx.mock
+    async def test_memory_labels_each_number_for_what_it_is(self, mock_client: DsmClient) -> None:
+        """#893: a real NAS's memory reply (DSM 7.1.1 administrator, 2026-12-12; values in
+        KiB). ``avail_real`` is free memory, not Linux's available, so it's labeled free,
+        beside cache and buffers as reclaimable; ``real_usage`` (33) is
+        ``total_real - avail_real - buffer - cached`` over ``total_real``."""
+        memory = {
+            "avail_real": 630912,
+            "avail_swap": 9116048,
+            "buffer": 26376,
+            "cached": 10148428,
+            "device": "Memory",
+            "memory_size": 16777216,
+            "real_usage": 33,
+            "si_disk": 0,
+            "so_disk": 0,
+            "swap_usage": 23,
+            "total_real": 16349856,
+            "total_swap": 11906988,
+        }
+        used = memory["total_real"] - memory["avail_real"] - memory["buffer"] - memory["cached"]
+        assert round(100 * used / memory["total_real"]) == 34  # DSM rounds down: 33
+        _install_utilization_api(mock_client)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {"memory": memory}}
+        )
+        result = await get_resource_usage(mock_client)
+        rows = _rows(result)
+        assert rows["Memory usage"] == "33% (cache and buffers not counted)", result
+        assert rows["Memory detail"] == (
+            "15,966 MiB usable (16,384 MiB installed), 5,414 MiB used, 616 MiB free, "
+            "9,936 MiB cache and buffers (reclaimable)"
+        ), result
+        assert rows["Swap"] == "23% of 11,627 MiB used", result
+        assert "available" not in result
+        assert "Swap in" not in result
+
+    @respx.mock
+    async def test_memory_without_buffer_shows_no_used(self, mock_client: DsmClient) -> None:
+        """Used is computed only when every part of it is there."""
+        _install_utilization_api(mock_client)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={
+                "success": True,
+                "data": {
+                    "memory": {
+                        "total_real": 2097152,
+                        "memory_size": 2097152,
+                        "avail_real": 1048576,
+                        "cached": 524288,
+                    }
+                },
+            }
+        )
+        result = await get_resource_usage(mock_client)
+        assert _rows(result)["Memory detail"] == (
+            "2,048 MiB usable, 1,024 MiB free, 512 MiB cache and buffers (reclaimable)"
+        ), result
+        assert " used" not in result
 
     @respx.mock
     async def test_disk_unexpected_type_falls_through_to_empty_list(

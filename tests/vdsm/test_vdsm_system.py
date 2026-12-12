@@ -94,3 +94,27 @@ async def test_resource_usage_answers_an_admin(admin_client: Any) -> None:
     from mcp_synology.modules.system.utilization import get_resource_usage
 
     assert "CPU" in await get_resource_usage(admin_client[0])
+
+
+async def test_memory_fields_mean_what_the_reply_says(admin_client: Any) -> None:
+    """#893: the memory fields were read from one real NAS (DSM 7.1.1): ``real_usage`` is
+    ``total_real - avail_real - buffer - cached`` over ``total_real``, so ``avail_real`` is
+    free memory, cache and buffers left out. The same holds here on every version, so the
+    reply labels them usable, used, free, and cache and buffers."""
+    from mcp_synology.modules.system.utilization import get_resource_usage
+
+    client = admin_client[0]
+    data = await client.request("SYNO.Core.System.Utilization", "get")
+    mem = data["memory"]
+    for key in ("total_real", "memory_size", "avail_real", "buffer", "cached", "real_usage"):
+        assert isinstance(mem.get(key), int), (key, mem)
+    used = mem["total_real"] - mem["avail_real"] - mem["buffer"] - mem["cached"]
+    # Memory moves between this reply and the tool's, and DSM rounds: within 2 points.
+    assert abs(100 * used / mem["total_real"] - mem["real_usage"]) <= 2, mem
+    assert mem["total_real"] <= mem["memory_size"], mem
+
+    reply = await get_resource_usage(client)
+    assert "cache and buffers not counted" in reply, reply
+    assert " MiB usable" in reply and " MiB used, " in reply and " MiB free, " in reply, reply
+    assert "cache and buffers (reclaimable)" in reply, reply
+    assert "available" not in reply, reply

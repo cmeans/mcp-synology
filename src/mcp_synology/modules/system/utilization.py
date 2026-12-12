@@ -52,28 +52,54 @@ def _format_cpu(cpu: dict[str, Any]) -> list[tuple[str, str]]:
     return pairs
 
 
+def _mib(kib: int) -> str:
+    return f"{kib // 1024:,} MiB"
+
+
 def _format_memory(mem: dict[str, Any]) -> list[tuple[str, str]]:
-    """Extract memory utilization pairs."""
+    """Extract memory utilization pairs.
+
+    Synology doesn't document these fields. Read from a real NAS (DSM 7.1.1, #893), in KiB:
+    ``total_real`` is the memory Linux can use and ``memory_size`` what's installed;
+    ``avail_real`` is free memory (Linux's MemFree), not what Linux calls available
+    (MemAvailable, which adds reclaimable cache); ``real_usage`` is
+    ``total_real - avail_real - buffer - cached`` as a percentage of ``total_real``, so it
+    leaves cache and buffers out; ``swap_usage`` is the percentage of ``total_swap`` used.
+    Labeling ``avail_real`` "available" read as a NAS out of memory beside a low usage (#893).
+    """
     pairs: list[tuple[str, str]] = []
     usage_pct = mem.get("real_usage", 0)
-    total = mem.get("memory_size", 0)  # in KB
-    avail = mem.get("avail_real", 0)  # in KB
-    cached = mem.get("cached", 0)  # in KB
-    swap_used = mem.get("si_disk", 0)
+    installed = mem.get("memory_size", 0)
+    usable = mem.get("total_real", 0)
+    free = mem.get("avail_real")
+    cached = mem.get("cached")
+    buffer = mem.get("buffer")
+    swap_in = mem.get("si_disk", 0)
 
     if usage_pct:
-        pairs.append(("Memory usage", f"{usage_pct}%"))
-    if total:
-        total_mb = total // 1024
-        avail_mb = avail // 1024 if avail else 0
-        detail = f"{total_mb:,} MiB total"
-        if avail_mb:
-            detail += f", {avail_mb:,} MiB available"
-        if cached:
-            detail += f", {cached // 1024:,} MiB cached"
-        pairs.append(("Memory detail", detail))
-    if swap_used:
-        pairs.append(("Swap in", f"{swap_used} pages/s"))
+        pairs.append(("Memory usage", f"{usage_pct}% (cache and buffers not counted)"))
+    parts: list[str] = []
+    if usable:
+        size = f"{_mib(usable)} usable"
+        if installed and installed != usable:
+            size += f" ({_mib(installed)} installed)"
+        parts.append(size)
+        if free is not None and cached is not None and buffer is not None:
+            parts.append(f"{_mib(max(0, usable - free - cached - buffer))} used")
+    elif installed:
+        parts.append(f"{_mib(installed)} installed")
+    if parts and free is not None:
+        parts.append(f"{_mib(free)} free")
+    if parts and (cached or buffer):
+        parts.append(f"{_mib((cached or 0) + (buffer or 0))} cache and buffers (reclaimable)")
+    if parts:
+        pairs.append(("Memory detail", ", ".join(parts)))
+    swap_pct = mem.get("swap_usage")
+    swap_total = mem.get("total_swap", 0)
+    if swap_total and swap_pct is not None:
+        pairs.append(("Swap", f"{swap_pct}% of {_mib(swap_total)} used"))
+    if swap_in:
+        pairs.append(("Swap in", f"{swap_in} pages/s"))
     return pairs
 
 
