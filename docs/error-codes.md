@@ -691,8 +691,10 @@ Common causes:
   the export's ID once the NAS gave one. Surveillance Station
   reporting the export failed (a progress below 0) is `unavailable` and retryable: one
   more try is reasonable, and if that fails too the recording may be damaged. Not
-  retryable: the 45 s limit (ask for a shorter stretch), a re-login whose error needs a
-  fix first, a `.zip` name already taken, and a local file or disk problem. A session that expired after the start,
+  retryable: the 45 s limit (ask for a shorter stretch), an HTTP 4xx (a proxy's refusal),
+  a 105, a re-login whose error needs a fix first, a `.zip` name already taken or a file
+  that appeared while saving, a fetch reply the client marks not retryable, and a local
+  file or disk problem. A session that expired after the start,
   with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable

@@ -823,7 +823,7 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
             job,
             f"a progress read got {failure(e)}",
             e.error_code,
-            suggestion=_AGAIN if e.code is not None or e.retryable else _http_advice(e),
+            suggestion=_AGAIN if e.code is not None else _http_advice(e),
         )
     except httpx.TransportError as e:
         _after_export(

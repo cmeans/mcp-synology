@@ -438,6 +438,11 @@ class TestExportErrors:
         assert ("one more try" in error["suggestion"]) is retryable, error
         if status == 414:
             assert "check its URL length limit" in error["suggestion"], error
+        if retryable:  # the same advice on all three requests (pre-QA r4)
+            assert error["suggestion"] == (
+                "A new call starts a new export on the NAS; one more try is reasonable once "
+                "the NAS answers."
+            ), error
         assert list(tmp_path.iterdir()) == []
 
     async def test_a_fetch_error_saves_nothing(self, tmp_path: Path) -> None:
