@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -178,6 +179,9 @@ async def run(
     return text, replay
 
 
+BARE_TRY_AGAIN = re.compile(r"(?<!and )\btry again\b(?! with )", re.IGNORECASE)
+
+
 async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
     """Call a tool that must fail; returns its error envelope's ``error`` and the replay."""
     from mcp.server.mcpserver.exceptions import ToolError
@@ -194,9 +198,10 @@ async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
         await run(fn, setup=keep, **kwargs)
     except ToolError as e:
         error: dict[str, Any] = json.loads(str(e))["error"]
-        # #894: a failure marked not retryable never opens its advice with a retry signal.
+        # #894: a failure marked not retryable gives no bare retry signal. "Try again with
+        # a fresh code" and "… and try again" ask for a fix first, so they pass.
         if error.get("retryable") is False:
-            assert "try again" not in error.get("suggestion", "").lower(), error
+            assert not BARE_TRY_AGAIN.search(error.get("suggestion", "")), error
         return error, seen[0]
     raise AssertionError("the tool didn't fail")
 

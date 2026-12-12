@@ -101,8 +101,10 @@ _NEW_LOGIN = "A new call logs in and starts a new export; one more try is reason
 # For a DSM error after the start: the NAS did answer (pre-QA r5).
 _AGAIN = f"{_NEW_EXPORT}."
 # Advice passed through from the client or a login error ("Try again shortly; if it keeps
-# happening, run …") loses its opening retry signal; the rest stays.
-_TRY_AGAIN = re.compile(r"Try again(?: shortly)?; if it keeps happening, ")
+# happening, run …", the keyring's "Try again shortly. If it keeps happening, …") loses its
+# opening retry signal; the rest stays. Advice that asks for a fix first ("Try again with a
+# fresh code", "… unlocked and try again") isn't a bare retry signal and is kept.
+_TRY_AGAIN = re.compile(r"Try again(?: shortly)?[;.] [Ii]f it keeps happening, ")
 
 
 def _no_retry_signal(advice: str) -> str:

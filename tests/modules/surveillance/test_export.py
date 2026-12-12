@@ -1328,6 +1328,60 @@ class TestQaRound1:
         assert "try again" not in error["suggestion"].lower()
         assert error["retryable"] is False
 
+    @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
+    @pytest.mark.parametrize("case", ["keyring", "otp"])
+    async def test_login_advice_that_asks_for_a_fix_first_is_kept(
+        self, tmp_path: Path, case: str, method: str
+    ) -> None:
+        """#894 pre-QA r1: the keyring's "Try again shortly. If it keeps happening, …" loses
+        its retry signal; the OTP's "Try again with a fresh code" asks for a fix first, so
+        it's kept, and the guard in ``run_error`` lets it through."""
+        from mcp_synology.core.errors import AuthenticationError, error_from_code
+
+        login_error: Exception = (
+            AuthenticationError(
+                "No password found",
+                suggestion=(
+                    "Try again shortly. If it keeps happening, or no password was ever "
+                    "stored, run setup to store it."
+                ),
+            )
+            if case == "keyring"
+            else error_from_code(404, "SYNO.API.Auth")
+        )
+
+        async def failing_login() -> None:
+            raise login_error
+
+        error, _ = await run_error(
+            _relogin_call(failing_login),
+            setup=_expired(method),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert error["retryable"] is False
+        if case == "keyring":
+            assert error["suggestion"] == (
+                "If it keeps happening, or no password was ever stored, run setup to store "
+                "it. A new call logs in and starts a new export."
+            ), error["suggestion"]
+        else:
+            assert "Try again with a fresh code." in error["suggestion"], error["suggestion"]
+
+    @pytest.mark.parametrize(
+        "advice",
+        [
+            "X. Try again shortly; if it keeps happening, run Y.",
+            "X. Try again; if it keeps happening, run Y.",
+            "X. Try again shortly. If it keeps happening, run Y.",
+        ],
+    )
+    def test_each_retry_opening_is_dropped(self, advice: str) -> None:
+        """#894 pre-QA r1: each form of the opening the client and the keyring write."""
+        from mcp_synology.modules.surveillance.export import _no_retry_signal
+
+        assert _no_retry_signal(advice) == "X. If it keeps happening, run Y."
+
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
         async def broken_login() -> None:
             raise RuntimeError("bug")
