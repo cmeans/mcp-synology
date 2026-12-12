@@ -1343,7 +1343,7 @@ class TestQaRound1:
         """#894 pre-QA r1/r2: the keyring's "Try again shortly. If it keeps happening, …"
         loses its retry signal; advice that asks for a fix first ("Try again with a fresh
         code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
-        through. Built from auth.py's own text, so a change there fails here."""
+        through. Built from auth.py's constants, so a change to them fails here."""
         from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
         from mcp_synology.core.client import _undecodable
         from mcp_synology.core.errors import (

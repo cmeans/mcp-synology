@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Wording download_recording's suggestions and its test guard depend on (#894): its tests
-# build their errors from these, so a change here fails them rather than slipping past.
+# build their errors from these, so a change to these constants fails them.
 KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
 KEYRING_HOST_ADVICE = (
     "Check that the OS keyring is unlocked and try again, or set the credentials in "
