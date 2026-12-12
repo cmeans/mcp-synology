@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Advice whose wording download_recording's `_no_retry_signal` reads (#894): its tests build
-# their errors from these, so a change here fails them rather than slipping past.
+# Wording download_recording's suggestions and its test guard depend on (#894): its tests
+# build their errors from these, so a change here fails them rather than slipping past.
 KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
 KEYRING_HOST_ADVICE = (
     "Check that the OS keyring is unlocked and try again, or set the credentials in "

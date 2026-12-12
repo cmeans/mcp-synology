@@ -1311,8 +1311,15 @@ class TestQaRound1:
             **by_camera(),
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
-        if own:
-            own = own.replace("Try again shortly; if it keeps happening,", "If it keeps happening,")
+        if own and "Try again shortly; if it keeps happening," in own:
+            # #894 pre-QA r3: the opening dropped, the new call and one more try first.
+            rest = own.replace(
+                "Try again shortly; if it keeps happening,", "If it keeps happening,"
+            )
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable. " + rest
+            )
+        elif own:
             expected = f"{own} A new call logs in and starts a new export."
         elif busy:
             expected = (
@@ -1329,7 +1336,7 @@ class TestQaRound1:
         assert error["retryable"] is False
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
-    @pytest.mark.parametrize("case", ["keyring", "otp", "host"])
+    @pytest.mark.parametrize("case", ["keyring", "otp", "host", "undecodable"])
     async def test_login_advice_kept_or_stripped(
         self, tmp_path: Path, case: str, method: str
     ) -> None:
@@ -1338,6 +1345,7 @@ class TestQaRound1:
         code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
         through. Built from auth.py's own text, so a change there fails here."""
         from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
+        from mcp_synology.core.client import _undecodable
         from mcp_synology.core.errors import (
             AuthenticationError,
             CredentialHostError,
@@ -1351,6 +1359,7 @@ class TestQaRound1:
             ),
             "otp": lambda: error_from_code(404, "SYNO.API.Auth"),
             "host": lambda: CredentialHostError("x", suggestion=KEYRING_HOST_ADVICE),
+            "undecodable": lambda: _undecodable("SYNO.API.Auth/login", httpx.DecodingError("x")),
         }[case]()
 
         async def failing_login() -> None:
@@ -1364,19 +1373,57 @@ class TestQaRound1:
         )
         assert error["retryable"] is False
         then = "A new call logs in and starts a new export."
+        first = "A new call logs in and starts a new export; one more try is reasonable."
+        if case == "undecodable":  # the client's own advice, its opening dropped (pre-QA r3)
+            assert error["suggestion"].startswith(
+                f"{first} DSM, or something in front of the NAS"
+            ), error["suggestion"]
+            assert "If it keeps happening, check what's in front" in error["suggestion"]
+            return
         expected = {
-            "keyring": f"If it keeps happening, {rest} {then}",
+            "keyring": f"{first} If it keeps happening, {rest}",
             "otp": f"{getattr(login_error, 'suggestion', '')} {then}",
             "host": f"{KEYRING_HOST_ADVICE} {then}",
         }[case]
         assert error["suggestion"] == expected, error["suggestion"]
         assert "Try again with a fresh code" in expected or case != "otp"
 
+    @pytest.mark.parametrize("case", ["colliding keys", "brotli"])
     async def test_a_fetch_reply_a_retry_wont_fix_gets_no_new_call_sentence(
-        self, tmp_path: Path
+        self, tmp_path: Path, case: str
     ) -> None:
-        """#894 pre-QA r2: a client error that isn't retryable (keys that collide once
-        escaped: "Trying again won't help") keeps only its own advice."""
+        """#894 pre-QA r2/r3: a client error that isn't retryable (keys that collide once
+        escaped; a compression this server can't check, "and will again") keeps only its
+        own advice."""
+        reply = {
+            "colliding keys": httpx.Response(
+                200,
+                content=b'{"error":{"code":100},"a\\u0007":1,"a\\\\x07":2}',
+                headers={"Content-Type": "application/json"},
+            ),
+            "brotli": httpx.Response(
+                200,
+                content=b"not really brotli",
+                headers={"Content-Type": "application/zip", "Content-Encoding": "br"},
+            ),
+        }[case]
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "OnRangeExportDone"}, reply)
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["retryable"] is False
+        mark = {"colliding keys": "Trying again won't help", "brotli": "and will again"}[case]
+        assert mark in error["suggestion"], error
+        assert "one more try" not in error["suggestion"], error
+
+    async def test_a_truncated_gzip_fetch_suggests_one_more_try(self, tmp_path: Path) -> None:
+        """#894 pre-QA r3: the client's compressed-body advice reaches the reply without its
+        "Try again shortly" opening, after the new-call sentence (it's retryable)."""
+        import gzip
 
         def setup(replay: Replay) -> None:
             export_ok()(replay)
@@ -1384,8 +1431,8 @@ class TestQaRound1:
                 {"api": REC, "method": "OnRangeExportDone"},
                 httpx.Response(
                     200,
-                    content=b'{"error":{"code":100},"a\\u0007":1,"a\\\\x07":2}',
-                    headers={"Content-Type": "application/json"},
+                    content=gzip.compress(b"x" * 4096)[:-12],
+                    headers={"Content-Type": "application/zip", "Content-Encoding": "gzip"},
                 ),
             )
 
@@ -1393,8 +1440,10 @@ class TestQaRound1:
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
         assert error["retryable"] is False
-        assert "Trying again won't help" in error["suggestion"], error
-        assert "one more try" not in error["suggestion"], error
+        assert error["suggestion"].startswith(
+            "A new call starts a new export on the NAS; one more try is reasonable. "
+        ), error["suggestion"]
+        assert "If it keeps happening, check what's in front" in error["suggestion"], error
 
     @pytest.mark.parametrize(
         "advice",

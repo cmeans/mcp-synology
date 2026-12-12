@@ -226,9 +226,11 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         raise cause from None  # anything else stays as it was raised
     # The login error's own advice first, as file_task's and photo_task's are (#851): a
     # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
-    # 414's (make the request smaller) doesn't fit a login. That advice already says when
-    # to try again, so only what a new call does follows it. Still never retryable: a new
-    # call starts a new export (spec, step 3).
+    # 414's (make the request smaller) doesn't fit a login. Advice that says when to try
+    # again (an Auto Block, a privilege) is followed by what a new call does; advice whose
+    # "Try again shortly" opening `_no_retry_signal` drops (a proxy's 5xx or page, the
+    # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
+    # r3). Still never retryable: a new call starts a new export (spec, step 3).
     hint = None
     if isinstance(cause, RequestTooLongError):
         hint = (
@@ -240,7 +242,10 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
     # answer at all reads as a busy NAS.
     busy = isinstance(cause, httpx.TransportError)
-    if hint:
+    stripped = _no_retry_signal(hint) if hint else None
+    if hint and stripped != hint:
+        hint, then = f"{_NEW_LOGIN}.", stripped
+    elif hint:
         then = "A new call logs in and starts a new export."
     elif busy:
         then = f"{_NEW_LOGIN} once the NAS answers."
