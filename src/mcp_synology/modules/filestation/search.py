@@ -93,6 +93,10 @@ _FOLDER_REFUSED = 600
 # Each such search costs DSM's ~5 s wait for its first `list` (vdsm DSM 7.1), so a second one
 # starts only with at least this much of the call's wait left.
 _RETRY_MIN_LEFT = 15.0
+_BUSY_SUGGESTION = (
+    "This can happen when the NAS is busy: try the search again in a minute, or browse the "
+    "folder with list_files."
+)
 
 
 @dataclass
@@ -255,12 +259,11 @@ async def search_files(
 
     # A 600 is DSM's search failing to open its folder (#892: seen on a busy NAS, on folders
     # the account reads; for a missing folder every later `list` of that task gives 600 too,
-    # vdsm DSM 7.1). When the check above found a folder the account reads, the folder is
-    # checked again: gone or unreadable now, that's the answer; still a folder, one new search
-    # starts if there's time, and a second 600, or a check that can't tell, is reported as
-    # DSM's search failing, retryable, never as a permissions problem. When the check above
-    # couldn't tell (`/`, #821), DSM's 600 stands.
-    checked_first = kind is not None
+    # vdsm DSM 7.1). The folder is checked again: gone or unreadable now, that's the answer;
+    # still a folder, one new search starts if there's time, and a second 600 is reported as
+    # DSM's search failing, retryable. A check that can't tell (a busy NAS can answer it with
+    # a DSM error) is reported the same way, never as a permissions problem (pre-QA r2).
+    found_folder = kind is not None
     start_time = time.monotonic()
     retried = False
     while True:
@@ -273,32 +276,41 @@ async def search_files(
             poll_interval=poll_interval,
             logger=logger,
         )
-        if run.error is None or run.error.code != _FOLDER_REFUSED or not checked_first:
+        if run.error is None or run.error.code != _FOLDER_REFUSED:
             break
         try:
             kind = await folder_kind(client, normalized)
         except SynologyError as e:
             synology_error_response("Search files", e)
         _refuse_unsearchable(kind, normalized, folder_path)
-        if kind is None:
+        if kind is None and found_folder:
             error_response(
                 ErrorCode.UNAVAILABLE,
                 f"Search files failed: DSM's search couldn't open {shown(normalized)}, and "
                 "checking the folder again got no clear answer (just before the search it was "
                 "there, and this account could read it).",
                 retryable=True,
-                suggestion="This happens on a busy NAS: try the search again in a minute, "
-                "or browse the folder with list_files.",
+                suggestion=_BUSY_SUGGESTION,
             )
-        if retried or timeout - (time.monotonic() - start_time) < _RETRY_MIN_LEFT:
+        if kind is None:
             error_response(
                 ErrorCode.UNAVAILABLE,
-                f"Search files failed: DSM's search couldn't open {shown(normalized)}, though "
-                "the folder is there and this account can read it"
-                + (" (twice)." if retried else "."),
+                "Search files failed: DSM's search couldn't open "
+                f"{shown_beside(normalized, ' (')} (DSM error 600), and checking the folder "
+                "got no clear answer, so why isn't known.",
                 retryable=True,
-                suggestion="This happens on a busy NAS: try the search again in a minute, "
-                "or browse the folder with list_files.",
+                suggestion="Try the search again in a minute; if it fails the same way, check "
+                "the folder with list_files.",
+            )
+        found_folder = True
+        if retried or timeout - (time.monotonic() - start_time) < _RETRY_MIN_LEFT:
+            twice = " twice" if retried else ""
+            error_response(
+                ErrorCode.UNAVAILABLE,
+                f"Search files failed: DSM's search couldn't open {shown(normalized)}{twice}, "
+                "though the folder is there and this account can read it.",
+                retryable=True,
+                suggestion=_BUSY_SUGGESTION,
             )
         logger.warning(
             "DSM's search couldn't open %s (600) though the folder is readable; starting it again",
