@@ -454,8 +454,9 @@ class TestSearch:
     async def test_search_from_root_reports_dsms_600(self, nas_client: Any) -> None:
         """#821: DSM starts a search of `/` and answers every `list` with 600 (vdsm DSM
         7.1-7.4.1, admin too). The tool's share check refuses `/` before this function is
-        reached; called directly, the 600 is reported as DSM's, never resent with the task
-        ID unquoted and read as a lost task."""
+        reached; called directly, the reply names DSM's 600 (#892: with no cause, since the
+        folder check can't tell about `/`), never resent with the task ID unquoted and read
+        as a lost task."""
         client, _, _, _ = _unpack(nas_client)
         with pytest.raises(ToolError) as exc:
             await search_files(client, folder_path="/", pattern="test")

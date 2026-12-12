@@ -5,6 +5,8 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_search.py
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import shlex
 from datetime import UTC, datetime
@@ -17,6 +19,7 @@ from tests.vdsm.golden_image import load_golden_meta
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from tests.vdsm.container import VirtualDsmContainer
 
@@ -70,6 +73,17 @@ class TestVdsmSearchFilters:
 
         result = await search_files(nas_client[0], folder_path=dated_folder)
         assert _names(result) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
+
+    async def test_a_filetype_alone_is_searched(self, nas_client: Any, dated_folder: str) -> None:
+        """filetype=file or dir with nothing else to match on is sent as is (no "*"), which
+        DSM answers, unlike filetype=all alone: on every version, since #892 would read a 600
+        here as a busy NAS (pre-QA r4)."""
+        from mcp_synology.modules.filestation.search import search_files
+
+        files = await search_files(nas_client[0], folder_path=dated_folder, filetype="file")
+        assert _names(files) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
+        folders = await search_files(nas_client[0], folder_path=dated_folder, filetype="dir")
+        assert "0 results found" in folders, folders
 
     async def test_mtime_from_is_inclusive_and_mtime_to_exclusive(
         self, admin_client: Any, dated_folder: str
@@ -219,3 +233,181 @@ class TestVdsmUnreadableFolder:
 
         result = await search_files(nas_client[0], folder_path=denied_folders, pattern="a.txt")
         assert "a.txt" in result, result
+
+
+class TestVdsmSearchCantOpenItsFolder:
+    """#892: DSM can start a search and answer its `list` with 600 after about 5 s, its answer
+    when the search can't open the folder. seska gave it for readable folders under load,
+    which vdsm doesn't reproduce; a folder missing when the search starts gets DSM's same
+    answer. So the folder is moved away first and the check before the search is told it's
+    there: DSM's real 600 then reaches the second look. Back by then, one new search runs and
+    finds the files; still gone, it's `not_found`. Run as the non-admin test user."""
+
+    @staticmethod
+    def _arrange(
+        client: Any, monkeypatch: pytest.MonkeyPatch, run: Any, *, restore: bool
+    ) -> list[str]:
+        """Report the first check as a folder, record the Search methods and errors, and with
+        ``restore`` move the folder back after the first 600 (``run`` takes a direction)."""
+        import asyncio
+
+        import mcp_synology.modules.filestation.search as search
+        from mcp_synology.core.errors import SynologyError
+        from mcp_synology.modules.filestation.helpers import FolderKind, folder_kind
+
+        seen: list[str] = []
+
+        async def first_says_folder(client_: Any, path: str) -> Any:
+            seen.append("check")
+            if seen.count("check") == 1:
+                return FolderKind("folder")
+            return await folder_kind(client_, path)
+
+        monkeypatch.setattr(search, "folder_kind", first_says_folder)
+        original = client.request
+
+        async def request(api: str, method: str, *args: Any, **kwargs: Any) -> Any:
+            if api == "SYNO.FileStation.Search":
+                seen.append(method)
+            try:
+                return await original(api, method, *args, **kwargs)
+            except SynologyError as e:
+                if api == "SYNO.FileStation.Search":
+                    seen.append(f"{method}-error:{e.code}")
+                    if restore and e.code == 600 and seen.count("restored") == 0:
+                        await asyncio.to_thread(run, "back")
+                        seen.append("restored")
+                raise
+
+        monkeypatch.setattr(client, "request", request)
+        return seen
+
+    @pytest.fixture
+    def mover(
+        self, vdsm_container: VirtualDsmContainer, dsm_version: str, dated_folder: str
+    ) -> Iterator[Any]:
+        password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+        here, away = f"/volume1{dated_folder}", f"/volume1{dated_folder}-away"
+
+        def run(direction: str) -> None:
+            src, dst = (here, away) if direction == "away" else (away, here)
+            rc, out = _ssh(vdsm_container, password, f"mv {src} {dst}", 30)
+            assert rc == 0, out
+
+        run("away")
+        yield run
+        _ssh(vdsm_container, password, f"rm -rf {away}", 60)
+
+    async def test_back_by_the_second_look_gets_a_new_search(
+        self, nas_client: Any, dated_folder: str, mover: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mcp_synology.modules.filestation.search import search_files
+
+        client = nas_client[0]
+        seen = self._arrange(client, monkeypatch, mover, restore=True)
+        result = await search_files(client, folder_path=dated_folder, pattern="*.txt")
+        assert _names(result) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
+        assert seen.count("start") == 2, seen
+        assert seen.count("check") == 2, seen
+        assert "list-error:600" in seen or "start-error:600" in seen, seen
+        # Each task DSM started is stopped and cleaned.
+        assert (
+            seen.count("stop")
+            == seen.count("clean")
+            == seen.count("start") - seen.count("start-error:600")
+        ), seen
+
+    async def test_still_gone_is_not_found(
+        self, nas_client: Any, dated_folder: str, mover: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.modules.filestation.search import search_files
+
+        client = nas_client[0]
+        seen = self._arrange(client, monkeypatch, mover, restore=False)
+        with pytest.raises(ToolError) as exc:
+            await search_files(client, folder_path=dated_folder, pattern="*.txt")
+        error = json.loads(str(exc.value))["error"]
+        assert (error["code"], error["retryable"]) == ("not_found", False), error
+        assert seen.count("start") == 1, seen
+        assert seen.count("check") == 2, seen
+        assert "list-error:600" in seen or "start-error:600" in seen, seen
+
+
+async def _real_bin_search(
+    owner: Any, searcher: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bin_root: str
+) -> None:
+    """``owner`` (the test user) deletes a folder holding a file from ``/home`` into its
+    real bin (the user home service's: the bake's shares have none); ``searcher`` sees that
+    bin at ``bin_root``. search_files refuses the bin and a folder in it before any request;
+    with the refusal off, DSM's search finds nothing at the bin's top though the file is
+    there (what the refusal is for); the refusal's advice finds it."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    import mcp_synology.modules.filestation.search as search
+    from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin
+    from mcp_synology.modules.filestation.operations import create_folder, delete_files
+    from mcp_synology.modules.filestation.transfer import upload_file
+
+    top = f"t892-{os.urandom(4).hex()}"
+    local = tmp_path / "found892.txt"
+    local.write_text("deleted into the bin")
+    try:
+        await create_folder(owner, paths=[f"/home/{top}/sub"])
+        await upload_file(
+            owner,
+            local_path=str(local),
+            dest_folder=f"/home/{top}/sub",
+            allowed_roots=[tmp_path],
+        )
+        out = await delete_files(owner, paths=[f"/home/{top}"], recycle_bin_status={})
+        assert "recycle bin" in out.lower(), out
+
+        for folder in (bin_root, f"{bin_root}/{top}"):
+            with pytest.raises(ToolError) as exc:
+                await search.search_files(searcher, folder_path=folder, pattern="found892")
+            error = json.loads(str(exc.value))["error"]
+            assert (error["code"], error["retryable"]) == ("not_supported", False), error
+
+        with monkeypatch.context() as m:
+            m.setattr(search, "_refuse_a_bin", lambda *_: None)
+            raw = await search.search_files(searcher, folder_path=bin_root, pattern="found892")
+        assert "0 results found" in raw, raw
+
+        if owner is searcher:
+            found = await list_recycle_bin(searcher, share="home", pattern="found892")
+            assert f"{top}/sub/found892.txt" in found, found
+        else:
+            found = await list_files(searcher, path=f"{bin_root}/{top}/sub")
+            assert "found892.txt" in found, found
+    finally:
+        for paths in ([f"/home/#recycle/{top}"], [f"/home/{top}"]):
+            with contextlib.suppress(ToolError):
+                await delete_files(owner, paths=paths, recycle_bin_status={})
+
+
+async def test_a_real_recycle_bin_is_refused(
+    nas_client: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#892 pre-QA r4: the test user's own bin, /home/#recycle (vdsm DSM 7.1-7.4.1: DSM's
+    search of it answers 0 results; a real NAS's DSM 7.1.1 answers 600)."""
+    client = nas_client[0]
+    await _real_bin_search(client, client, tmp_path, monkeypatch, "/home/#recycle")
+
+
+async def test_a_real_recycle_bin_is_refused_admin(
+    nas_client: Any,
+    admin_client: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dsm_version: str,
+) -> None:
+    """The same bin as admin sees it, /homes/<user>/#recycle, which admin browses with
+    list_files."""
+    user = str(load_golden_meta(dsm_version).get("test_user", "mcptest"))
+    await _real_bin_search(
+        nas_client[0], admin_client[0], tmp_path, monkeypatch, f"/homes/{user}/#recycle"
+    )

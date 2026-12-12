@@ -235,6 +235,13 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
+File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
+before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
+600; DSM 7.1 to 7.4.1 on vdsm answer 0 results for a bin holding what was searched for).
+`list_recycle_bin` with a pattern searches a share's bin, or your own home bin
+(`share='home'`), subfolders included; an administrator browses another user's home bin
+(`/homes/<user>/#recycle`) with `list_files`. Updating packages doesn't change this.
+
 Fix:
 
 1. Update the package (and DSM if the newer package needs it) in **Package Center**.
@@ -834,6 +841,13 @@ may be pretending to be the NAS: compare the fingerprint with the NAS's own befo
 changing anything. Some tools that catch
 connection errors themselves still report this as a lost connection (#886).
 
+`search_files` answers `unavailable`, retryable, when DSM's search couldn't open a folder
+(#892): DSM answered the search with 600 "Search folder access denied", and then a check of
+the folder found it there and readable and a second search failed the same way (or the
+call had no time for one), or that check got no clear answer. The 0.13.0rc3 live test saw
+DSM do this on a busy NAS, for folders the account reads. Try the search again in a minute,
+or browse the folder with `list_files`.
+
 The HTTP-status case (e.g. `502 Bad Gateway` from DSM's web server while a
 package such as Download Station is still starting) is reported with the
 status in the message, along with the DSM API and method (for example
@@ -987,8 +1001,12 @@ Fix:
    It now sends `pattern="*"` in that case and lists everything (#306). A folder
    the account can't read is refused before the search starts, as
    `permission_denied` (#703), and a path with no shared folder (`/`), which DSM
-   answers with 600 on every poll, never reaches DSM (#821). If 600 still appears,
-   check that the account can read the folder.
+   answers with 600 on every poll, never reaches DSM (#821). Since #892 a 600 isn't
+   reported as a permissions problem: `search_files` checks the folder again, refuses it if
+   it's gone or this account can't read it, and otherwise tries one new search; if that
+   fails too, or there's no time for one, or the check gets no clear answer, it answers
+   `unavailable` (above). A recycle bin, or a folder in one, never reaches the search:
+   it's refused as `not_supported` (see that section).
 6. **"DSM couldn't list … (DSM error 408), though it's a folder that exists"
    from `list_files`:** DSM refused the listing as missing, but a check right
    after found the folder (it was probably created in between). Retry; if it
