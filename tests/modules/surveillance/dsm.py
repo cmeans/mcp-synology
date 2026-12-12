@@ -179,7 +179,10 @@ async def run(
     return text, replay
 
 
-BARE_TRY_AGAIN = re.compile(r"(?<!and )\btry again\b(?! with )", re.IGNORECASE)
+# Login advice that asks for a fix first is exempt, by its exact words only.
+BARE_TRY_AGAIN = re.compile(
+    r"(?<!keyring is unlocked and )\btry again\b(?! with a fresh code)", re.IGNORECASE
+)
 
 
 async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
@@ -199,7 +202,7 @@ async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
     except ToolError as e:
         error: dict[str, Any] = json.loads(str(e))["error"]
         # #894: a failure marked not retryable gives no bare retry signal. "Try again with
-        # a fresh code" and "… and try again" ask for a fix first, so they pass.
+        # a fresh code" and "keyring is unlocked and try again" ask for a fix first.
         if error.get("retryable") is False:
             assert not BARE_TRY_AGAIN.search(error.get("suggestion", "")), error
         return error, seen[0]

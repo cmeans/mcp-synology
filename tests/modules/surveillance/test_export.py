@@ -1329,26 +1329,29 @@ class TestQaRound1:
         assert error["retryable"] is False
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
-    @pytest.mark.parametrize("case", ["keyring", "otp"])
-    async def test_login_advice_that_asks_for_a_fix_first_is_kept(
+    @pytest.mark.parametrize("case", ["keyring", "otp", "host"])
+    async def test_login_advice_kept_or_stripped(
         self, tmp_path: Path, case: str, method: str
     ) -> None:
-        """#894 pre-QA r1: the keyring's "Try again shortly. If it keeps happening, …" loses
-        its retry signal; the OTP's "Try again with a fresh code" asks for a fix first, so
-        it's kept, and the guard in ``run_error`` lets it through."""
-        from mcp_synology.core.errors import AuthenticationError, error_from_code
-
-        login_error: Exception = (
-            AuthenticationError(
-                "No password found",
-                suggestion=(
-                    "Try again shortly. If it keeps happening, or no password was ever "
-                    "stored, run setup to store it."
-                ),
-            )
-            if case == "keyring"
-            else error_from_code(404, "SYNO.API.Auth")
+        """#894 pre-QA r1/r2: the keyring's "Try again shortly. If it keeps happening, …"
+        loses its retry signal; advice that asks for a fix first ("Try again with a fresh
+        code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
+        through. Built from auth.py's own text, so a change there fails here."""
+        from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
+        from mcp_synology.core.errors import (
+            AuthenticationError,
+            CredentialHostError,
+            error_from_code,
         )
+
+        rest = "or no password was ever stored, run setup to store it."
+        login_error: Exception = {
+            "keyring": lambda: AuthenticationError(
+                "No password found", suggestion=f"{KEYRING_RETRY_OPENING}{rest}"
+            ),
+            "otp": lambda: error_from_code(404, "SYNO.API.Auth"),
+            "host": lambda: CredentialHostError("x", suggestion=KEYRING_HOST_ADVICE),
+        }[case]()
 
         async def failing_login() -> None:
             raise login_error
@@ -1360,13 +1363,38 @@ class TestQaRound1:
             **by_camera(),
         )
         assert error["retryable"] is False
-        if case == "keyring":
-            assert error["suggestion"] == (
-                "If it keeps happening, or no password was ever stored, run setup to store "
-                "it. A new call logs in and starts a new export."
-            ), error["suggestion"]
-        else:
-            assert "Try again with a fresh code." in error["suggestion"], error["suggestion"]
+        then = "A new call logs in and starts a new export."
+        expected = {
+            "keyring": f"If it keeps happening, {rest} {then}",
+            "otp": f"{getattr(login_error, 'suggestion', '')} {then}",
+            "host": f"{KEYRING_HOST_ADVICE} {then}",
+        }[case]
+        assert error["suggestion"] == expected, error["suggestion"]
+        assert "Try again with a fresh code" in expected or case != "otp"
+
+    async def test_a_fetch_reply_a_retry_wont_fix_gets_no_new_call_sentence(
+        self, tmp_path: Path
+    ) -> None:
+        """#894 pre-QA r2: a client error that isn't retryable (keys that collide once
+        escaped: "Trying again won't help") keeps only its own advice."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "OnRangeExportDone"},
+                httpx.Response(
+                    200,
+                    content=b'{"error":{"code":100},"a\\u0007":1,"a\\\\x07":2}',
+                    headers={"Content-Type": "application/json"},
+                ),
+            )
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["retryable"] is False
+        assert "Trying again won't help" in error["suggestion"], error
+        assert "one more try" not in error["suggestion"], error
 
     @pytest.mark.parametrize(
         "advice",

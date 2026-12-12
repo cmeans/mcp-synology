@@ -835,7 +835,11 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     f"fetching the file failed ({str(e).rstrip('.')})",
                     e.error_code,
-                    suggestion=" ".join(part for part in (_AGAIN, e.suggestion) if part),
+                    # The new-call sentence only where the client's own error is retryable:
+                    # one that isn't says a retry won't help (pre-QA r2).
+                    suggestion=" ".join(
+                        part for part in (_AGAIN if e.retryable else None, e.suggestion) if part
+                    ),
                     finished=True,
                 )
             if isinstance(e, SynologyError):
