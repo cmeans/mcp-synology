@@ -177,10 +177,14 @@ def _after_export(
     *,
     suggestion: str | None = None,
     finished: bool = False,
+    retryable: bool = False,
 ) -> NoReturn:
-    """A failure once an export may have started: never retryable (spec, step 3), logged at
-    WARNING. ``finished``: the export reached 100, and whether Surveillance Station clears a
-    finished export isn't captured, so the reply doesn't say it does."""
+    """A failure once an export may have started, logged at WARNING. Not retryable (spec,
+    step 3): a new call starts another export, and one may still be running. ``retryable``
+    only where Surveillance Station itself reports the export failed: none is left running,
+    so a new call repeats nothing. ``finished``: the export reached 100, and whether
+    Surveillance Station clears a finished export isn't captured, so the reply doesn't say
+    it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
     clears = "" if finished else f" {_CLEARS}"
     if suggestion is not None:
@@ -188,7 +192,7 @@ def _after_export(
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
-        retryable=False,
+        retryable=retryable,
         suggestion=suggestion or f"{_NEW_EXPORT} once the NAS answers.",
     )
 
@@ -750,6 +754,7 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                     f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
                     "list_recordings and Surveillance Station show it."
                 ),
+                retryable=True,
             )
         if progress >= 100:
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.

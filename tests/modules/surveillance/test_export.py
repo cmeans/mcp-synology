@@ -389,9 +389,12 @@ class TestExportErrors:
             allowed_roots=[tmp_path],
             **by_camera(),
         )
-        assert error["retryable"] is False
+        # The NAS reported the export failed: none is left running, so a new call repeats
+        # nothing (0.13.0rc4 live test, step 15k: every tester read false beside "one more
+        # try is reasonable" as a contradiction). Other failures after the start stay false.
+        assert error["retryable"] is True
         assert "the export failed on the NAS" in error["message"]
-        # #894: what a new call does, not "Try again" beside retryable: false.
+        # #894: what a new call does, not a bare "Try again".
         assert error["suggestion"] == (
             "A new call starts a new export on the NAS; one more try is reasonable. If that "
             "fails too, the recording may be damaged: list_recordings and Surveillance Station "
@@ -1088,6 +1091,7 @@ class TestPreQaRound3:
             **by_camera(),
         )
         assert "the export failed on the NAS" in error["message"]
+        assert error["retryable"] is True
         assert len(replay.calls("Recording", "GetRangeExportProgress")) == 1
 
     async def test_the_trim_never_follows_a_link(
