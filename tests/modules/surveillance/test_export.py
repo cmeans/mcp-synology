@@ -391,6 +391,12 @@ class TestExportErrors:
         )
         assert error["retryable"] is False
         assert "the export failed on the NAS" in error["message"]
+        # #894: what a new call does, not "Try again" beside retryable: false.
+        assert error["suggestion"] == (
+            "A new call starts a new export on the NAS; one more try is reasonable. If that "
+            "fails too, the recording may be damaged: list_recordings and Surveillance Station "
+            "show it."
+        )
         assert list(tmp_path.iterdir()) == []
 
     async def test_a_progress_error_isnt_retryable(self, tmp_path: Path) -> None:
@@ -1269,9 +1275,9 @@ class TestQaRound1:
     async def test_a_failed_relogin_keeps_the_logins_own_advice(
         self, tmp_path: Path, case: str, why: str, busy: bool
     ) -> None:
-        """#851: the login error's own advice first, then what a new call does, never a
-        second "Try again"; still never retryable, since a new call starts a new export
-        (spec, step 3)."""
+        """#851: the login error's own advice first, then what a new call does; still never
+        retryable, since a new call starts a new export (spec, step 3). #894: no "Try again"
+        beside that, the login advice's own included."""
         from mcp_synology.core.client import _check_status, _read_json
         from mcp_synology.core.errors import error_from_code
 
@@ -1306,13 +1312,20 @@ class TestQaRound1:
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
         if own:
+            own = own.replace("Try again shortly; if it keeps happening,", "If it keeps happening,")
             expected = f"{own} A new call logs in and starts a new export."
         elif busy:
-            expected = "Try again shortly: a new call logs in and starts a new export."
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable once "
+                "the NAS answers."
+            )
         else:
-            expected = "Try again once that's fixed: a new call logs in and starts a new export."
+            expected = (
+                "A new call logs in and starts a new export; one more try is reasonable once "
+                "that's fixed."
+            )
         assert error["suggestion"] == expected, error["suggestion"]
-        assert error["suggestion"].count("Try again") <= 1
+        assert "try again" not in error["suggestion"].lower()
         assert error["retryable"] is False
 
     async def test_any_other_login_failure_after_the_start_is_raised(self, tmp_path: Path) -> None:
@@ -1385,6 +1398,12 @@ class TestQaRound1:
             assert "reported as" not in error["message"]
         if isinstance(reply, httpx.Response):  # the client's advice for a page, kept
             assert "mcp-synology check" in error["suggestion"]
+            # #894: after what a new call does, without its "Try again shortly".
+            assert error["suggestion"].startswith(
+                "A new call starts a new export on the NAS; one more try is reasonable. "
+                "A reverse proxy or captive portal"
+            ), error["suggestion"]
+            assert "If it keeps happening, check what's in front" in error["suggestion"]
 
     async def test_disk_full_keeps_the_clients_sizes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1488,7 +1507,7 @@ class TestQaRound1:
         assert "may not be the recording" in text
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
-    async def test_a_dsm_error_after_the_start_suggests_trying_again(
+    async def test_a_dsm_error_after_the_start_suggests_one_more_try(
         self, tmp_path: Path, method: str
     ) -> None:
         """pre-QA r5: the NAS answered, so the advice isn't to wait for it."""
@@ -1500,7 +1519,10 @@ class TestQaRound1:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["suggestion"] == "Try again: a new call starts a new export."
+        assert error["suggestion"] == (
+            "A new call starts a new export on the NAS; one more try is reasonable."
+        )
+        assert error["retryable"] is False
 
     @pytest.mark.timeout(10)
     async def test_the_deadline_after_a_lookup_suggests_camera_id(

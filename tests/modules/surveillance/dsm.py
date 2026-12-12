@@ -194,6 +194,9 @@ async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
         await run(fn, setup=keep, **kwargs)
     except ToolError as e:
         error: dict[str, Any] = json.loads(str(e))["error"]
+        # #894: a failure marked not retryable never opens its advice with a retry signal.
+        if error.get("retryable") is False:
+            assert "try again" not in error.get("suggestion", "").lower(), error
         return error, seen[0]
     raise AssertionError("the tool didn't fail")
 

@@ -687,8 +687,9 @@ Common causes:
   answer whose name is already taken (`already_exists`); each, apart from a 105
   (`permission_denied`), says nothing was saved, naming the camera and the stretch, and
   the export's ID once the NAS gave one. Surveillance Station
-  reporting the export failed (a progress below 0) is `unavailable`: try again, and if
-  it fails again the recording may be damaged. A session that expired after the start,
+  reporting the export failed (a progress below 0) is `unavailable`, not retryable since
+  a new call starts a new export on the NAS: one more try is reasonable, and if that fails
+  too the recording may be damaged. A session that expired after the start,
   with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable
