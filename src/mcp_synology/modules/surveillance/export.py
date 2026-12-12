@@ -92,10 +92,9 @@ LOOKUP_PAGES = 4
 EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
-# After the start a failure isn't retryable (spec, step 3), apart from an export Surveillance
-# Station reports failed: a new call starts a new export. So no suggestion there opens with
-# "Try again", which reads as a retry signal against `retryable: false` (#894); each says
-# what a new call does, then that one more try is reasonable.
+# After the start, a suggestion never opens with "Try again" (#894); one that offers another
+# try says what a new call does, then that one more try is reasonable, and only such a
+# reply is retryable (`_after_export`, spec step 3).
 _NEW_EXPORT = "A new call starts a new export on the NAS; one more try is reasonable"
 _NEW_LOGIN = "A new call logs in and starts a new export; one more try is reasonable"
 # For a DSM error after the start: the NAS did answer (pre-QA r5).
@@ -177,25 +176,34 @@ def _after_export(
     *,
     suggestion: str | None = None,
     finished: bool = False,
-    retryable: bool = False,
 ) -> NoReturn:
-    """A failure once an export may have started, logged at WARNING. Not retryable (spec,
-    step 3): a new call starts another export while the first may still be running or, once
-    finished, still be on the NAS (whether a finished one is cleared isn't captured).
-    ``retryable`` only where Surveillance Station itself reports the export failed: none is
-    left running, so a new call repeats nothing. ``finished``: the export reached 100, and whether
-    Surveillance Station clears a finished export isn't captured, so the reply doesn't say
-    it does."""
+    """A failure once an export may have started, logged at WARNING. Retryable exactly when
+    its suggestion offers one more try without a fix first (`_offers_retry`; spec, step 3):
+    `download_recording` only reads, and what a new call repeats is an export on the NAS,
+    not a change to anything of the user's (error-codes.md, `timeout` note 6). The rest
+    (the 45 s limit, a login to fix, a local file in the way) say what to change first.
+    ``finished``: the export reached 100, and whether Surveillance Station clears a
+    finished export isn't captured, so the reply doesn't say it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
     clears = "" if finished else f" {_CLEARS}"
     if suggestion is not None:
         suggestion = _no_retry_signal(suggestion)
+    suggestion = suggestion or f"{_NEW_EXPORT} once the NAS answers."
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
-        retryable=retryable,
-        suggestion=suggestion or f"{_NEW_EXPORT} once the NAS answers.",
+        retryable=_offers_retry(suggestion),
+        suggestion=suggestion,
     )
+
+
+# "one more try is reasonable", but not "... once that's fixed": the flag and the advice
+# agree (0.13.0rc3 and rc4 live tests: false beside "one more try" read as a contradiction).
+_RETRY_OFFER = re.compile(r"one more try is reasonable(?! once that's fixed)")
+
+
+def _offers_retry(suggestion: str) -> bool:
+    return _RETRY_OFFER.search(suggestion) is not None
 
 
 async def _refuse_105(client: DsmClient, job: _Job | None, during: str) -> NoReturn:
@@ -235,7 +243,8 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # again (an Auto Block, a privilege) is followed by what a new call does; advice whose
     # "Try again shortly" opening `_no_retry_signal` drops (a proxy's 5xx or page, the
     # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
-    # r3). Still never retryable: a new call starts a new export (spec, step 3).
+    # r3). Retryable as its suggestion says (`_after_export`): not after advice to fix
+    # something first.
     hint = None
     if isinstance(cause, RequestTooLongError):
         hint = (
@@ -755,7 +764,6 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                     f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
                     "list_recordings and Surveillance Station show it."
                 ),
-                retryable=True,
             )
         if progress >= 100:
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.

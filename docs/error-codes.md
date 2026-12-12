@@ -681,17 +681,18 @@ Common causes:
   stalled item on its own row and stop the call.) Surveillance Station's
   `get_camera_image` is answered the same way, each wait bounded at 30 s, which
   isn't a setting; nothing is saved. `download_recording` reports its own: once
-  Surveillance Station may have started preparing the export, a failure isn't
-  retryable, since a new call starts another export while the first may still be running
-  or, once finished, still be on the NAS (whether a finished export is cleared isn't known).
+  Surveillance Station may have started preparing the export, a failure is retryable
+  exactly when its suggestion offers one more try: the tool only reads, and a new call
+  repeats only an export on the NAS (note 6 below). Its advice says what a new call does.
   No answer, an HTTP error, a DSM error or the export still not ready 45 s
   into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
   answer whose name is already taken (`already_exists`); each, apart from a 105
   (`permission_denied`), says nothing was saved, naming the camera and the stretch, and
   the export's ID once the NAS gave one. Surveillance Station
-  reporting the export failed (a progress below 0) is `unavailable` and retryable: no
-  export is left running, so a new call starts a new one and repeats nothing. One more try
-  is reasonable, and if that fails too the recording may be damaged. A session that expired after the start,
+  reporting the export failed (a progress below 0) is `unavailable` and retryable: one
+  more try is reasonable, and if that fails too the recording may be damaged. Not
+  retryable: the 45 s limit (ask for a shorter stretch), a re-login whose error needs a
+  fix first, a `.zip` name already taken, and a local file or disk problem. A session that expired after the start,
   with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable

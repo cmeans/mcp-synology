@@ -179,6 +179,10 @@ async def run(
     return text, replay
 
 
+# download_recording after the start: the flag says what the advice says (spec, step 3).
+# Written apart from export.py's own pattern, so a change to one fails here.
+OFFERS_RETRY = re.compile(r"one more try is reasonable(?! once that's fixed)")
+
 # Login advice that asks for a fix first is exempt, by its exact words only.
 BARE_TRY_AGAIN = re.compile(
     r"(?<!keyring is unlocked and )\btry again\b(?! with a fresh code)", re.IGNORECASE
@@ -205,6 +209,11 @@ async def run_error(fn: Any, **kwargs: Any) -> tuple[dict[str, Any], Replay]:
         # a fresh code" and "keyring is unlocked and try again" ask for a fix first.
         if error.get("retryable") is False:
             assert not BARE_TRY_AGAIN.search(error.get("suggestion", "")), error
+        # After the start, retryable exactly when the advice offers one more try without a
+        # fix first (0.13.0rc4 live test: false beside "one more try" read as a contradiction).
+        if "Nothing was saved of" in error.get("message", ""):
+            offered = OFFERS_RETRY.search(error.get("suggestion", "")) is not None
+            assert error.get("retryable") is offered, error
         return error, seen[0]
     raise AssertionError("the tool didn't fail")
 
