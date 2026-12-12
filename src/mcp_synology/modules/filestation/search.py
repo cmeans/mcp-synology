@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import anyio
@@ -33,6 +34,7 @@ from mcp_synology.modules.filestation.helpers import (
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
+    from mcp_synology.modules.filestation.helpers import FolderKind
     from mcp_synology.modules.filestation.paths import ResolvedPath
 
 
@@ -47,6 +49,126 @@ async def _cleanup_search_task(
             logger.warning("Search task cleanup (%s) failed for %s: %s", method, taskid, e)
         except Exception:
             logger.warning("Search task cleanup (%s) failed for %s", method, taskid, exc_info=True)
+
+
+def _refuse_unsearchable(kind: FolderKind | None, normalized: str, folder_path: str) -> None:
+    """Refuse a folder `folder_kind` found missing, unreadable or a file (#517, #703); None
+    (the check couldn't tell) and a folder pass."""
+    if kind is not None and kind.kind == "missing":
+        # A path under a file names the file, so the model needn't look for it (pre-QA r1).
+        error_response(
+            ErrorCode.NOT_FOUND,
+            f"Search files failed: {doesnt_exist_text(normalized, kind.under_file)}.",
+            retryable=False,
+            param="folder_path",
+            value=folder_path,
+            suggestion=missing_paths_suggestion([(normalized, 408)]),
+        )
+    if kind is not None and kind.kind == "denied":
+        # DSM answers an ACL-denied folder with 600 and a POSIX-denied one with a task it then
+        # loses, which read as retryable (#703); get_dir_size refuses them the same way (#336).
+        error_response(
+            ErrorCode.PERMISSION_DENIED,
+            f"Search files failed: no permission to read {shown(normalized)} on the NAS.",
+            retryable=False,
+            param="folder_path",
+            value=folder_path,
+            suggestion="Check the DSM user's permissions for that folder, or search one this "
+            "account can read.",
+        )
+    if kind is not None and kind.kind == "file":
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"Search files failed: {shown(normalized)} is a file, not a folder.",
+            retryable=False,
+            param="folder_path",
+            value=folder_path,
+            suggestion="search_files searches inside a folder: pass the folder that holds the "
+            "file, or use get_file_info for the file itself.",
+        )
+
+
+# DSM's code when a search it started can't open its folder (#892).
+_FOLDER_REFUSED = 600
+# Each such search costs DSM's ~5 s wait for its first `list` (vdsm DSM 7.1), so a second one
+# starts only with at least this much of the call's wait left.
+_RETRY_MIN_LEFT = 15.0
+
+
+@dataclass
+class _Attempt:
+    """One search task's run: what its last good `list` returned, and how it ended."""
+
+    files: list[dict[str, Any]] = field(default_factory=list)
+    total: int | None = None
+    finished: bool = False
+    lost: bool = False
+    error: SynologyError | None = None
+
+
+async def _run_search(
+    client: DsmClient,
+    start_params: dict[str, Any],
+    version: int,
+    *,
+    limit: int,
+    wait: float,
+    poll_interval: float,
+    logger: logging.Logger,
+) -> _Attempt:
+    """Start one search task, poll it for up to ``wait`` seconds, then stop and clean it.
+
+    A real `list` reply carries `total` and `files`; a bare {"finished": true} is DSM's reply
+    for a task it doesn't know (#121), so it's a lost task, never "0 results". A DSM error on
+    `list` ends the polling and comes back in ``error``; one on `start` is reported at once."""
+    try:
+        start_data = await client.request(
+            "SYNO.FileStation.Search", "start", version=version, params=start_params
+        )
+    except SynologyError as e:
+        synology_error_response("Search files", e)
+    taskid = start_data.get("taskid", "")
+
+    run = _Attempt()
+    began = time.monotonic()
+    try:
+        while (time.monotonic() - began) < wait:
+            try:
+                list_data = await task_request(
+                    client,
+                    "SYNO.FileStation.Search",
+                    "list",
+                    taskid,
+                    version=version,
+                    params={
+                        "additional": '["size","time"]',  # what the table shows (#149)
+                        "limit": str(limit),
+                        "offset": "0",
+                    },
+                )
+            except SynologyError as e:
+                run.error = e
+                break
+
+            if "total" not in list_data and "files" not in list_data:
+                run.lost = True
+                break
+            run.files = list_data.get("files", [])
+            run.total = list_data.get("total")
+            run.finished = list_data.get("finished", False)
+            if run.finished:
+                break
+
+            await asyncio.sleep(poll_interval)
+    finally:
+        # Always clean up the task to avoid orphaned processes on the NAS.
+        # Orphaned search tasks consume CPU indefinitely. Shielded: the MCP SDK cancels a
+        # call through a level-triggered anyio scope, which would cancel the stop and clean
+        # requests again at their first await and leave the task running (as tasks.py
+        # shields a Delete or CopyMove stop).
+        with anyio.CancelScope(shield=True):
+            await _cleanup_search_task(client, taskid, version, logger)
+    return run
 
 
 async def search_files(
@@ -86,38 +208,7 @@ async def search_files(
         # re-login (#448): named for search_files, not the server's fallback label (QA r1 on
         # #718)
         synology_error_response("Search files", e)
-    if kind is not None and kind.kind == "missing":
-        # A path under a file names the file, so the model needn't look for it (pre-QA r1).
-        error_response(
-            ErrorCode.NOT_FOUND,
-            f"Search files failed: {doesnt_exist_text(normalized, kind.under_file)}.",
-            retryable=False,
-            param="folder_path",
-            value=folder_path,
-            suggestion=missing_paths_suggestion([(normalized, 408)]),
-        )
-    if kind is not None and kind.kind == "denied":
-        # DSM answers an ACL-denied folder with 600 and a POSIX-denied one with a task it then
-        # loses, which read as retryable (#703); get_dir_size refuses them the same way (#336).
-        error_response(
-            ErrorCode.PERMISSION_DENIED,
-            f"Search files failed: no permission to read {shown(normalized)} on the NAS.",
-            retryable=False,
-            param="folder_path",
-            value=folder_path,
-            suggestion="Check the DSM user's permissions for that folder, or search one this "
-            "account can read.",
-        )
-    if kind is not None and kind.kind == "file":
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"Search files failed: {shown(normalized)} is a file, not a folder.",
-            retryable=False,
-            param="folder_path",
-            value=folder_path,
-            suggestion="search_files searches inside a folder: pass the folder that holds the "
-            "file, or use get_file_info for the file itself.",
-        )
+    _refuse_unsearchable(kind, normalized, folder_path)
 
     # Start search
     start_params: dict[str, Any] = {
@@ -158,68 +249,52 @@ async def search_files(
     ):
         start_params["pattern"] = dsm_str("*")
 
-    try:
-        start_data = await client.request(
-            "SYNO.FileStation.Search",
-            "start",
-            version=search_version,
-            params=start_params,
-        )
-    except SynologyError as e:
-        synology_error_response("Search files", e)
-
-    taskid = start_data.get("taskid", "")
-
-    # Poll for results. DSM search is async: start kicks it off, list checks
-    # progress. A real list reply carries `total` and `files`; a bare
-    # {"finished": true} is DSM's reply for a task it doesn't know (#121), so
-    # it's a lost task, never "0 results".
+    # A search DSM started and then answers with 600 couldn't open its folder (#892: seen on a
+    # busy NAS, on folders the account reads; every later `list` of that task gives 600 too,
+    # vdsm DSM 7.1). The folder is checked again: gone or unreadable now, that's the answer;
+    # still a folder, one new search starts if there's time, and a second 600 is reported as
+    # DSM's search failing, retryable, never as a permissions problem. A check that can't tell
+    # (`/`, #821) leaves DSM's answer.
     start_time = time.monotonic()
-    all_files: list[dict[str, Any]] = []
-    finished = False
-    lost_task = False
-    poll_error: SynologyError | None = None
+    retried = False
+    while True:
+        run = await _run_search(
+            client,
+            start_params,
+            search_version,
+            limit=limit,
+            wait=timeout - (time.monotonic() - start_time),
+            poll_interval=poll_interval,
+            logger=logger,
+        )
+        if run.error is None or run.error.code != _FOLDER_REFUSED:
+            break
+        try:
+            kind = await folder_kind(client, normalized)
+        except SynologyError as e:
+            synology_error_response("Search files", e)
+        _refuse_unsearchable(kind, normalized, folder_path)
+        if kind is None:
+            break
+        if retried or timeout - (time.monotonic() - start_time) < _RETRY_MIN_LEFT:
+            error_response(
+                ErrorCode.UNAVAILABLE,
+                f"Search files failed: DSM's search couldn't open {shown(normalized)}, though "
+                "the folder is there and this account can read it"
+                + (" (twice)." if retried else "."),
+                retryable=True,
+                suggestion="This happens on a busy NAS: try the search again in a minute, "
+                "or browse the folder with list_files.",
+            )
+        logger.warning(
+            "DSM's search couldn't open %s (600) though the folder is readable; starting it again",
+            normalized,
+        )
+        retried = True
 
-    try:
-        while (time.monotonic() - start_time) < timeout:
-            try:
-                list_data = await task_request(
-                    client,
-                    "SYNO.FileStation.Search",
-                    "list",
-                    taskid,
-                    version=search_version,
-                    params={
-                        "additional": '["size","time"]',  # what the table shows (#149)
-                        "limit": str(limit),
-                        "offset": "0",
-                    },
-                )
-            except SynologyError as e:
-                poll_error = e
-                break
-
-            if "total" not in list_data and "files" not in list_data:
-                lost_task = True
-                break
-            all_files = list_data.get("files", [])
-            finished = list_data.get("finished", False)
-            if finished:
-                break
-
-            await asyncio.sleep(poll_interval)
-    finally:
-        # Always clean up the task to avoid orphaned processes on the NAS.
-        # Orphaned search tasks consume CPU indefinitely. Shielded: the MCP SDK cancels a
-        # call through a level-triggered anyio scope, which would cancel the stop and clean
-        # requests again at their first await and leave the task running (as tasks.py
-        # shields a Delete or CopyMove stop).
-        with anyio.CancelScope(shield=True):
-            await _cleanup_search_task(client, taskid, search_version, logger)
-
-    if poll_error:
-        synology_error_response("Search files", poll_error)
-    if lost_task:
+    if run.error is not None:
+        synology_error_response("Search files", run.error)
+    if run.lost:
         error_response(
             ErrorCode.UNAVAILABLE,
             f"Search files failed: DSM lost the search task for {shown(normalized)} "
@@ -227,6 +302,8 @@ async def search_files(
             retryable=True,
             suggestion="Retry the search, or browse the likely folder with list_files.",
         )
+    all_files = run.files
+    finished = run.finished
 
     # Apply client-side exclude_pattern
     excluded_count = 0
@@ -272,7 +349,7 @@ async def search_files(
         rows.append([icon, name, parent, size, modified])
 
     result = format_table(headers=headers, rows=rows, title=title)
-    total = list_data.get("total", len(all_files))
+    total = run.total if run.total is not None else len(all_files)
     result += f"\n\n{len(all_files):,} results found"
     if total > limit:
         result += f" (showing {limit:,} of {total:,} — increase limit to see more)"
