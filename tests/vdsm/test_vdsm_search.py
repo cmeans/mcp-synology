@@ -221,40 +221,49 @@ class TestVdsmUnreadableFolder:
         assert "a.txt" in result, result
 
 
-class TestVdsmFolderGoneAfterStart:
-    """#892: DSM answers a search's `list` with 600 after about 5 s when the search can't open
-    its folder, and every later `list` of that task too. seska met it on readable folders
-    under load, which vdsm doesn't reproduce; moving the folder away right after `start`
-    gives DSM's same answer. The folder is then checked again: still gone, it's `not_found`;
-    back by then, one new search runs and finds the files. Run as the non-admin test user."""
+class TestVdsmSearchCantOpenItsFolder:
+    """#892: DSM can start a search and answer its `list` with 600 after about 5 s, its answer
+    when the search can't open the folder. seska gave it for readable folders under load,
+    which vdsm doesn't reproduce; a folder missing when the search starts gets DSM's same
+    answer. So the folder is moved away first and the check before the search is told it's
+    there: DSM's real 600 then reaches the second look. Back by then, one new search runs and
+    finds the files; still gone, it's `not_found`. Run as the non-admin test user."""
 
     @staticmethod
-    def _move_after_start(
+    def _arrange(
         client: Any, monkeypatch: pytest.MonkeyPatch, run: Any, *, restore: bool
     ) -> list[str]:
-        """After the first `start`, move the folder away (``run`` takes a shell command); with
-        ``restore``, move it back after the first `list` error."""
+        """Report the first check as a folder, record the Search methods and errors, and with
+        ``restore`` move the folder back after the first 600 (``run`` takes a direction)."""
         import asyncio
 
+        import mcp_synology.modules.filestation.search as search
         from mcp_synology.core.errors import SynologyError
+        from mcp_synology.modules.filestation.helpers import FolderKind, folder_kind
 
         seen: list[str] = []
+
+        async def first_says_folder(client_: Any, path: str) -> Any:
+            seen.append("check")
+            if seen.count("check") == 1:
+                return FolderKind("folder")
+            return await folder_kind(client_, path)
+
+        monkeypatch.setattr(search, "folder_kind", first_says_folder)
         original = client.request
 
         async def request(api: str, method: str, *args: Any, **kwargs: Any) -> Any:
             if api == "SYNO.FileStation.Search":
                 seen.append(method)
             try:
-                data = await original(api, method, *args, **kwargs)
+                return await original(api, method, *args, **kwargs)
             except SynologyError as e:
-                if api == "SYNO.FileStation.Search" and method == "list":
-                    seen.append(f"list-error:{e.code}")
-                    if restore and seen.count("list-error:600") == 1:
+                if api == "SYNO.FileStation.Search":
+                    seen.append(f"{method}-error:{e.code}")
+                    if restore and e.code == 600 and seen.count("restored") == 0:
                         await asyncio.to_thread(run, "back")
+                        seen.append("restored")
                 raise
-            if api == "SYNO.FileStation.Search" and method == "start" and seen.count("start") == 1:
-                await asyncio.to_thread(run, "away")
-            return data
 
         monkeypatch.setattr(client, "request", request)
         return seen
@@ -262,7 +271,7 @@ class TestVdsmFolderGoneAfterStart:
     @pytest.fixture
     def mover(
         self, vdsm_container: VirtualDsmContainer, dsm_version: str, dated_folder: str
-    ) -> Any:
+    ) -> Iterator[Any]:
         password = str(load_golden_meta(dsm_version).get("admin_password", ""))
         here, away = f"/volume1{dated_folder}", f"/volume1{dated_folder}-away"
 
@@ -271,21 +280,28 @@ class TestVdsmFolderGoneAfterStart:
             rc, out = _ssh(vdsm_container, password, f"mv {src} {dst}", 30)
             assert rc == 0, out
 
+        run("away")
         yield run
         _ssh(vdsm_container, password, f"rm -rf {away}", 60)
 
-    async def test_back_by_the_check_gets_a_new_search(
+    async def test_back_by_the_second_look_gets_a_new_search(
         self, nas_client: Any, dated_folder: str, mover: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from mcp_synology.modules.filestation.search import search_files
 
         client = nas_client[0]
-        seen = self._move_after_start(client, monkeypatch, mover, restore=True)
+        seen = self._arrange(client, monkeypatch, mover, restore=True)
         result = await search_files(client, folder_path=dated_folder, pattern="*.txt")
         assert _names(result) == ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "g.txt"]
         assert seen.count("start") == 2, seen
-        assert seen.count("list-error:600") == 1, seen
-        assert seen.count("stop") == seen.count("clean") == 2, seen
+        assert seen.count("check") == 2, seen
+        assert "list-error:600" in seen or "start-error:600" in seen, seen
+        # Each task DSM started is stopped and cleaned.
+        assert (
+            seen.count("stop")
+            == seen.count("clean")
+            == seen.count("start") - seen.count("start-error:600")
+        ), seen
 
     async def test_still_gone_is_not_found(
         self, nas_client: Any, dated_folder: str, mover: Any, monkeypatch: pytest.MonkeyPatch
@@ -297,11 +313,11 @@ class TestVdsmFolderGoneAfterStart:
         from mcp_synology.modules.filestation.search import search_files
 
         client = nas_client[0]
-        seen = self._move_after_start(client, monkeypatch, mover, restore=False)
+        seen = self._arrange(client, monkeypatch, mover, restore=False)
         with pytest.raises(ToolError) as exc:
             await search_files(client, folder_path=dated_folder, pattern="*.txt")
         error = json.loads(str(exc.value))["error"]
         assert (error["code"], error["retryable"]) == ("not_found", False), error
         assert seen.count("start") == 1, seen
-        assert seen.count("list-error:600") == 1, seen
-        assert seen.count("stop") == seen.count("clean") == 1, seen
+        assert seen.count("check") == 2, seen
+        assert "list-error:600" in seen or "start-error:600" in seen, seen

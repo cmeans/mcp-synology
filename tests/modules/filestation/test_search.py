@@ -508,10 +508,11 @@ class TestFolderRefusedAfterStart:
 
     @staticmethod
     def _nas(
-        lists: list[dict[str, object] | int], infos: list[dict[str, object] | None]
+        lists: list[dict[str, object] | int | str], infos: list[dict[str, object] | None]
     ) -> list[str]:
         """Route the calls: each search's `list` answers its entry in ``lists`` (a number is
-        a DSM error); each `getinfo` the next of ``infos`` (None: a reply with no entry)."""
+        a DSM error; "start-600": the `start` itself answers 600); each `getinfo` the next of
+        ``infos`` (None: a reply with no entry)."""
         calls: list[str] = []
         state = {"task": 0}
 
@@ -526,6 +527,9 @@ class TestFolderRefusedAfterStart:
             if method == "start":
                 state["task"] += 1
                 calls.append(f"start:{state['task']}")
+                if lists[state["task"] - 1] == "start-600":
+                    error = {"success": False, "error": {"code": 600}}
+                    return httpx.Response(200, json=error)
                 taskid = f"T{state['task']}"
                 return httpx.Response(200, json={"success": True, "data": {"taskid": taskid}})
             calls.append(f"{method}:{params['taskid'].strip(chr(34))}")
@@ -586,8 +590,42 @@ class TestFolderRefusedAfterStart:
         error = json.loads(str(exc_info.value))["error"]
         assert error["code"] == "unavailable", error
         assert error["retryable"] is True
-        assert error["message"].endswith("can read it."), error
+        assert error["message"] == (
+            "Search files failed: DSM's search couldn't open /video/a, though the folder is "
+            "there and this account can read it."
+        )
         assert "start:2" not in calls
+
+    @respx.mock
+    async def test_the_new_search_waits_only_whats_left(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The first 600 comes 30 s into a 60 s call; the new search polls only the 30 s left."""
+        from types import SimpleNamespace
+
+        import mcp_synology.modules.filestation.search as search
+
+        clock = {"now": 1000.0}
+
+        async def sleep(seconds: float) -> None:
+            clock["now"] += seconds
+
+        # The module's own names only: the real clock and sleep stay as they are elsewhere.
+        monkeypatch.setattr(search, "time", SimpleNamespace(monotonic=lambda: clock["now"]))
+        monkeypatch.setattr(search, "asyncio", SimpleNamespace(sleep=sleep))
+        running = {"finished": False, "total": 0, "files": []}
+        calls = self._nas([600, running], [_FOLDER, _FOLDER])
+        original = mock_client.request
+
+        async def request(api: str, method: str, *args: object, **kwargs: object) -> object:
+            if method == "list" and calls.count("start:2") == 0:
+                clock["now"] += 30  # the first list's 600 after 30 s
+            return await original(api, method, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(mock_client, "request", request)
+        await search_files(mock_client, folder_path="/video/a", pattern="b", timeout=60)
+        assert clock["now"] - 1000.0 <= 61, clock
+        assert calls.count("list:T2") == 30, calls.count("list:T2")
 
     @pytest.mark.parametrize(
         ("info", "code"), [(_MISSING, "not_found"), (_DENIED, "permission_denied")]
@@ -604,15 +642,53 @@ class TestFolderRefusedAfterStart:
         assert error["retryable"] is False
         assert "start:2" not in calls
 
+    @pytest.mark.parametrize("first", [600, "start-600"])
     @respx.mock
-    async def test_a_check_that_cant_tell_leaves_dsms_answer(self, mock_client: DsmClient) -> None:
-        """As for `/` (#821), which the tool refuses before this function: DSM's 600 stands."""
-        calls = self._nas([600], [None, None])
+    async def test_a_first_check_that_cant_tell_leaves_dsms_answer(
+        self, mock_client: DsmClient, first: int | str
+    ) -> None:
+        """As for `/` (#821), which the tool refuses before this function: with no folder
+        found before the search, DSM's 600 stands, and nothing is checked again."""
+        calls = self._nas([first], [None])
         with pytest.raises(ToolError) as exc_info:
             await search_files(mock_client, folder_path="/video/a", pattern="b")
         error = json.loads(str(exc_info.value))["error"]
-        assert "600" in error["message"], error
+        assert "DSM error 600" in error["message"], error
+        assert calls.count("getinfo:none") == 1, calls
         assert "start:2" not in calls
+
+    @respx.mock
+    async def test_a_second_check_that_cant_tell_is_retryable(self, mock_client: DsmClient) -> None:
+        """A busy NAS can answer the second check with a DSM error (pre-QA r1: 402), which
+        `folder_kind` reads as "can't tell": the reply still names no permission problem."""
+        calls = self._nas([600], [_FOLDER, None])
+        with pytest.raises(ToolError) as exc_info:
+            await search_files(mock_client, folder_path="/video/a", pattern="b")
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["code"] == "unavailable", error
+        assert error["retryable"] is True
+        assert error["message"] == (
+            "Search files failed: DSM's search couldn't open /video/a, and checking the folder "
+            "again got no clear answer (just before the search it was there, and this account "
+            "could read it)."
+        )
+        assert "start:2" not in calls
+
+    @respx.mock
+    async def test_a_600_on_start_gets_the_same_second_look(self, mock_client: DsmClient) -> None:
+        """No task, so nothing to stop or clean; the second search runs as after a `list` 600."""
+        calls = self._nas(["start-600", _RESULT], [_FOLDER, _FOLDER])
+        result = await search_files(mock_client, folder_path="/video/a", pattern="b")
+        assert "b.txt" in result
+        assert calls == [
+            "getinfo:ok",
+            "start:1",
+            "getinfo:ok",
+            "start:2",
+            "list:T2",
+            "stop:T2",
+            "clean:T2",
+        ]
 
     @respx.mock
     async def test_another_list_error_gets_no_second_look(self, mock_client: DsmClient) -> None:

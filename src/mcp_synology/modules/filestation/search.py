@@ -120,12 +120,15 @@ async def _run_search(
 
     A real `list` reply carries `total` and `files`; a bare {"finished": true} is DSM's reply
     for a task it doesn't know (#121), so it's a lost task, never "0 results". A DSM error on
-    `list` ends the polling and comes back in ``error``; one on `start` is reported at once."""
+    `list` ends the polling and comes back in ``error``, and so does a 600 on `start` (no task
+    then); any other DSM error on `start` is reported at once."""
     try:
         start_data = await client.request(
             "SYNO.FileStation.Search", "start", version=version, params=start_params
         )
     except SynologyError as e:
+        if e.code == _FOLDER_REFUSED:
+            return _Attempt(error=e)
         synology_error_response("Search files", e)
     taskid = start_data.get("taskid", "")
 
@@ -199,8 +202,9 @@ async def search_files(
     search_version = min(2, client.negotiate_version("SYNO.FileStation.Search", max_version=2))
     logger.debug("Using Search API v%d", search_version)
 
-    # The folder first (#517): DSM answers a missing folder with 600 "Search folder access
-    # denied", a padded missing one and a file with a task it then loses, so a model would
+    # The folder first (#517): DSM answers a search of a missing folder with 600 "Search folder
+    # access denied" (vdsm DSM 7.1: `start` succeeds, then each `list` answers 600 after about
+    # 5 s), a padded missing one and a file with a task it then loses, so a model would
     # retry or read an empty answer. A check that can't tell leaves DSM's answer.
     try:
         kind = await folder_kind(client, normalized)
@@ -249,12 +253,14 @@ async def search_files(
     ):
         start_params["pattern"] = dsm_str("*")
 
-    # A search DSM started and then answers with 600 couldn't open its folder (#892: seen on a
-    # busy NAS, on folders the account reads; every later `list` of that task gives 600 too,
-    # vdsm DSM 7.1). The folder is checked again: gone or unreadable now, that's the answer;
-    # still a folder, one new search starts if there's time, and a second 600 is reported as
-    # DSM's search failing, retryable, never as a permissions problem. A check that can't tell
-    # (`/`, #821) leaves DSM's answer.
+    # A 600 is DSM's search failing to open its folder (#892: seen on a busy NAS, on folders
+    # the account reads; for a missing folder every later `list` of that task gives 600 too,
+    # vdsm DSM 7.1). When the check above found a folder the account reads, the folder is
+    # checked again: gone or unreadable now, that's the answer; still a folder, one new search
+    # starts if there's time, and a second 600, or a check that can't tell, is reported as
+    # DSM's search failing, retryable, never as a permissions problem. When the check above
+    # couldn't tell (`/`, #821), DSM's 600 stands.
+    checked_first = kind is not None
     start_time = time.monotonic()
     retried = False
     while True:
@@ -267,7 +273,7 @@ async def search_files(
             poll_interval=poll_interval,
             logger=logger,
         )
-        if run.error is None or run.error.code != _FOLDER_REFUSED:
+        if run.error is None or run.error.code != _FOLDER_REFUSED or not checked_first:
             break
         try:
             kind = await folder_kind(client, normalized)
@@ -275,7 +281,15 @@ async def search_files(
             synology_error_response("Search files", e)
         _refuse_unsearchable(kind, normalized, folder_path)
         if kind is None:
-            break
+            error_response(
+                ErrorCode.UNAVAILABLE,
+                f"Search files failed: DSM's search couldn't open {shown(normalized)}, and "
+                "checking the folder again got no clear answer (just before the search it was "
+                "there, and this account could read it).",
+                retryable=True,
+                suggestion="This happens on a busy NAS: try the search again in a minute, "
+                "or browse the folder with list_files.",
+            )
         if retried or timeout - (time.monotonic() - start_time) < _RETRY_MIN_LEFT:
             error_response(
                 ErrorCode.UNAVAILABLE,
