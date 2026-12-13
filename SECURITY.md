@@ -2,14 +2,14 @@
 
 ## Supported versions
 
-mcp-synology is currently on the 0.12.x line. Fixes for security issues
+mcp-synology is currently on the 0.13.x line. Fixes for security issues
 are applied to the latest published version only. Users of earlier
 versions should upgrade.
 
 | Version | Supported         |
 | ------- | ----------------- |
-| 0.12.x  | ✅ security fixes |
-| < 0.12  | ❌ upgrade        |
+| 0.13.x  | ✅ security fixes |
+| < 0.13  | ❌ upgrade        |
 
 ## Reporting an issue
 
