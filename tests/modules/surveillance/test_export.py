@@ -1871,11 +1871,17 @@ class TestRepeatedNasFailure:
         "show it."
     )
     AGAIN = (
-        "An export of this stretch, or of one overlapping it, already failed on the NAS "
-        "recently, so the recording there is likely damaged: list_recordings and Surveillance "
-        "Station show it. Another export of it won't help; a stretch before or after it, not "
-        "overlapping it, may still export."
+        "An export of this camera from 2026-12-01 22:00:00 UTC to 2026-12-01 22:01:00 UTC, "
+        "overlapping this stretch, already failed recently, so the recording there is likely "
+        "damaged: list_recordings and Surveillance Station show it. Another export overlapping "
+        "it won't help; a stretch before or after it, not overlapping it, may still export."
     )
+
+    async def test_the_repeat_names_the_stretch_that_failed(self, tmp_path: Path) -> None:
+        """pre-QA r5: a longer stretch overlapping it is steered around the earlier one."""
+        await self._fail(tmp_path)  # 22:00:00 to 22:01:00
+        longer = await self._fail(tmp_path, start="2026-12-01T22:00:30", end="2026-12-01T22:05:00")
+        assert longer["retryable"] is False and longer["suggestion"] == self.AGAIN
 
     @staticmethod
     async def _fail(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:

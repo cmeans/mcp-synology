@@ -319,14 +319,18 @@ def _nas_failure_advice(job: _Job, first: str = "") -> str:
     now = time.monotonic()
     for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
         del _nas_failed[key]
-    before = bool(_overlapping(job))
+    before = _overlapping(job)
+    # The latest, named in the reply so "before or after it" points at the damage (pre-QA r5).
+    latest = max(before, key=_nas_failed.__getitem__) if before else None
     _nas_failed[(job.cam_id, job.start, job.end)] = now
-    if before:
+    if latest:
+        _, start, end = latest
+        logger.debug("A repeat for %s: %s to %s failed recently", job, utc(start), utc(end))
         return (
-            "An export of this stretch, or of one overlapping it, already failed on the NAS "
-            "recently, so the recording there is likely damaged: list_recordings and "
-            "Surveillance Station show it. Another export of it won't help; a stretch before "
-            "or after it, not overlapping it, may still export."
+            f"An export of this camera from {utc(start)} to {utc(end)}, overlapping this "
+            "stretch, already failed recently, so the recording there is likely damaged: "
+            "list_recordings and Surveillance Station show it. Another export overlapping "
+            "it won't help; a stretch before or after it, not overlapping it, may still export."
         )
     return first or (
         f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
@@ -668,6 +672,9 @@ async def download_recording(
     for key in _overlapping(job):
         if job.start <= key[1] and key[2] <= job.end:
             del _nas_failed[key]
+            logger.debug(
+                "Saved %s: %s to %s no longer counts as failed", job, utc(key[1]), utc(key[2])
+            )
     return "\n".join(
         [
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
