@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import logging
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -1883,6 +1884,18 @@ class TestRepeatedNasFailure:
         longer = await self._fail(tmp_path, start="2026-12-01T22:00:30", end="2026-12-01T22:05:00")
         assert longer["retryable"] is False and longer["suggestion"] == self.AGAIN
 
+    async def test_the_narrowest_stretch_is_named(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """pre-QA r6: A fails, B (longer, overlapping) fails, A again: A is named, not B,
+        which failed later, so "before it" doesn't lead back inside A. Logged at DEBUG."""
+        await self._fail(tmp_path)  # A: 22:00:00 to 22:01:00
+        await self._fail(tmp_path, start="2026-12-01T22:00:30", end="2026-12-01T22:05:00")
+        caplog.set_level(logging.DEBUG, logger=export.__name__)
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+        assert "2026-12-01 22:00:00 UTC to 2026-12-01 22:01:00 UTC failed recently" in caplog.text
+
     @staticmethod
     async def _fail(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
         error, _ = await run_error(
@@ -2033,9 +2046,13 @@ class TestRepeatedNasFailure:
         again = await self._fail(tmp_path)
         assert again["retryable"] is False and again["suggestion"] == self.AGAIN
 
-    async def test_an_export_that_finishes_clears_the_memory(self, tmp_path: Path) -> None:
+    async def test_an_export_that_finishes_clears_the_memory(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         await self._fail(tmp_path)
+        caplog.set_level(logging.DEBUG, logger=export.__name__)
         await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
+        assert "22:01:00 UTC no longer counts as failed" in caplog.text
         for saved in tmp_path.iterdir():
             saved.unlink()
         again = await self._fail(tmp_path)

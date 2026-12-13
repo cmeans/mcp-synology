@@ -81,12 +81,11 @@ PROGRESS_DEADLINE = 45.0
 REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
-# An export Surveillance Station reported failed, or whose file came back empty, by camera
-# and stretch, with when
-# (time.monotonic(), which may not count time the machine sleeps, depending on the OS):
-# another failure of a stretch
-# overlapping it, same camera, within this long isn't retryable, since the flag can't count
-# tries (0.13.0rc5 live test). Kept in memory, per server process.
+# Exports Surveillance Station reported failed, or whose file came back empty, by camera and
+# stretch, with when (time.monotonic(), which may not count time the machine sleeps, depending
+# on the OS). Another failure of the same camera, of a stretch overlapping one of them, within
+# this long isn't retryable, since the flag can't count tries (0.13.0rc5 live test). Kept in
+# memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
 # Each wait while the file streams (connecting, each read of its body), as get_camera_image's
@@ -320,11 +319,13 @@ def _nas_failure_advice(job: _Job, first: str = "") -> str:
     for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
         del _nas_failed[key]
     before = _overlapping(job)
-    # The latest, named in the reply so "before or after it" points at the damage (pre-QA r5).
-    latest = max(before, key=_nas_failed.__getitem__) if before else None
+    # Named in the reply so "before or after it" points at the damage (pre-QA r5): the
+    # narrowest, the latest of those, so a longer stretch that failed later doesn't steer a
+    # retry back inside a shorter one (pre-QA r6).
+    named = min(before, key=lambda k: (k[2] - k[1], -_nas_failed[k])) if before else None
     _nas_failed[(job.cam_id, job.start, job.end)] = now
-    if latest:
-        _, start, end = latest
+    if named:
+        _, start, end = named
         logger.debug("A repeat for %s: %s to %s failed recently", job, utc(start), utc(end))
         return (
             f"An export of this camera from {utc(start)} to {utc(end)}, overlapping this "
