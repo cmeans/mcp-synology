@@ -1859,3 +1859,77 @@ class TestFileNamesNameOneCamera:
         await run(download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera())
         (saved,) = tmp_path.iterdir()
         assert saved.name.startswith("camera-4-") and saved.suffix == ".zip", saved.name
+
+
+class TestRepeatedNasFailure:
+    """The flag can't count tries (0.13.0rc5 live test): a second export of the same
+    stretch that Surveillance Station also reports failed isn't retryable."""
+
+    FIRST = (
+        "A new call starts a new export on the NAS; one more try is reasonable. If that "
+        "fails too, the recording may be damaged: list_recordings and Surveillance Station "
+        "show it."
+    )
+    AGAIN = (
+        "An export of this same stretch also failed on the NAS a few minutes ago, so the "
+        "recording there is likely damaged: list_recordings and Surveillance Station show it. "
+        "Another export of this stretch won't help; a nearby stretch may export."
+    )
+
+    @staticmethod
+    async def _fail(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(progress=[-1]),
+            allowed_roots=[tmp_path],
+            **by_camera(**kwargs),
+        )
+        assert "the export failed on the NAS" in error["message"]
+        assert list(tmp_path.iterdir()) == []
+        return error
+
+    async def test_the_second_failure_of_a_stretch_isnt_retryable(self, tmp_path: Path) -> None:
+        first = await self._fail(tmp_path)
+        assert first["retryable"] is True and first["suggestion"] == self.FIRST
+        second = await self._fail(tmp_path)
+        assert second["retryable"] is False and second["suggestion"] == self.AGAIN
+        third = await self._fail(tmp_path)  # still remembered, still not retryable
+        assert third["retryable"] is False and third["suggestion"] == self.AGAIN
+
+    async def test_another_stretch_or_camera_is_retryable(self, tmp_path: Path) -> None:
+        await self._fail(tmp_path)
+        other_end = await self._fail(tmp_path, end="2026-12-01T22:00:30Z")
+        assert other_end["retryable"] is True and other_end["suggestion"] == self.FIRST
+        other_camera = await self._fail(tmp_path, camera_id=3)
+        assert other_camera["retryable"] is True and other_camera["suggestion"] == self.FIRST
+
+    async def test_a_failure_older_than_the_memory_is_forgotten(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = [1000.0]
+        monkeypatch.setattr(export.time, "monotonic", lambda: now[0])
+        await self._fail(tmp_path)
+        now[0] += export.NAS_FAILED_MEMORY - 1
+        assert (await self._fail(tmp_path))["retryable"] is False  # inside: remembered
+        now[0] += export.NAS_FAILED_MEMORY  # past the latest failure's memory
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is True and again["suggestion"] == self.FIRST
+
+    async def test_an_export_that_finishes_clears_the_memory(self, tmp_path: Path) -> None:
+        await self._fail(tmp_path)
+        await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is True and again["suggestion"] == self.FIRST
+
+    async def test_other_failures_dont_count(self, tmp_path: Path) -> None:
+        def progress_error(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(400))
+
+        await run_error(
+            download_recording, setup=progress_error, allowed_roots=[tmp_path], **by_camera()
+        )
+        first = await self._fail(tmp_path)
+        assert first["retryable"] is True and first["suggestion"] == self.FIRST

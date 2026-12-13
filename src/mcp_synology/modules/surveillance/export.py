@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import stat
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn
 
@@ -80,6 +81,11 @@ PROGRESS_DEADLINE = 45.0
 REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
+# An export Surveillance Station reported failed, by camera and stretch, with when
+# (time.monotonic()): a second failure of the same stretch within this long isn't retryable,
+# since the flag can't count tries (0.13.0rc5 live test). Kept in memory, per server process.
+NAS_FAILED_MEMORY = 600.0
+_nas_failed: dict[tuple[int, int, int], float] = {}
 # Each wait while the file streams (connecting, each read of its body), as get_camera_image's
 # image: nothing bounds the whole transfer.
 FETCH_TIMEOUT = 30.0
@@ -122,6 +128,7 @@ class _Job:
     label: str
     start: int
     end: int
+    cam_id: int = 0
     dlid: int | None = None
     looked_up: bool = False  # found by recording_id: the lookup used some of the 45 s
 
@@ -295,6 +302,29 @@ def _http_advice(e: SynologyError) -> str | None:
     return (
         e.suggestion
         or "Check what's in front of the NAS (a reverse proxy): it refused the request."
+    )
+
+
+def _nas_failure_advice(job: _Job) -> str:
+    """The advice for an export Surveillance Station reports failed: one more try the first
+    time; not after a failure of the same camera and stretch within ``NAS_FAILED_MEMORY``,
+    so the reply isn't retryable then (`_offers_retry`) and a client following the flag
+    stops (0.13.0rc5 live test: the flag can't count tries)."""
+    now = time.monotonic()
+    for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
+        del _nas_failed[key]
+    key = (job.cam_id, job.start, job.end)
+    before = key in _nas_failed
+    _nas_failed[key] = now
+    if before:
+        return (
+            "An export of this same stretch also failed on the NAS a few minutes ago, so the "
+            "recording there is likely damaged: list_recordings and Surveillance Station show "
+            "it. Another export of this stretch won't help; a nearby stretch may export."
+        )
+    return (
+        f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
+        "list_recordings and Surveillance Station show it."
     )
 
 
@@ -557,7 +587,7 @@ async def download_recording(
             suggestion="Try again; if it keeps happening, the NAS may be busy.",
         )
     assert t_start is not None and t_end is not None
-    job = _Job(camera_label(cam), t_start, t_end, looked_up=recording_id is not None)
+    job = _Job(camera_label(cam), t_start, t_end, cam_id=cam_id, looked_up=recording_id is not None)
     stem = f"-{utc_stamp(t_start)}-{utc_stamp(t_end)}"
     dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4", cams)
     _refuse_existing(dest, overwrite)
@@ -785,12 +815,10 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 job,
                 "Surveillance Station reports the export failed on the NAS",
                 ErrorCode.UNAVAILABLE,
-                suggestion=(
-                    f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
-                    "list_recordings and Surveillance Station show it."
-                ),
+                suggestion=_nas_failure_advice(job),
             )
         if progress >= 100:
+            _nas_failed.pop((job.cam_id, job.start, job.end), None)
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.
             ext = data.get("fileExt")
             return "zip" if isinstance(ext, str) and ext.lower().lstrip(".") == "zip" else "mp4"
