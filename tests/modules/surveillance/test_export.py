@@ -1871,9 +1871,9 @@ class TestRepeatedNasFailure:
         "show it."
     )
     AGAIN = (
-        "An export of this same stretch also failed on the NAS a few minutes ago, so the "
-        "recording there is likely damaged: list_recordings and Surveillance Station show it. "
-        "Another export of this stretch won't help; a nearby stretch may export."
+        "An export of this same stretch already failed on the NAS in the last 10 minutes, so "
+        "the recording there is likely damaged: list_recordings and Surveillance Station show "
+        "it. Another export of this stretch won't help; a nearby stretch may still export."
     )
 
     @staticmethod

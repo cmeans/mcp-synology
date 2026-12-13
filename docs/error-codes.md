@@ -690,7 +690,9 @@ Common causes:
   (`permission_denied`), says nothing was saved, naming the camera and the stretch, and
   the export's ID once the NAS gave one. Surveillance Station
   reporting the export failed (a progress below 0) is `unavailable` and retryable: one
-  more try is reasonable, and if that fails too the recording may be damaged. Not
+  more try is reasonable, and if that fails too the recording may be damaged. A second such
+  failure of the same camera and stretch within 10 minutes isn't retryable: the recording
+  is likely damaged, and another export of it won't help. Not
   retryable: the 45 s limit (ask for a shorter stretch), an HTTP 4xx (a proxy's refusal),
   a 105, a re-login whose error needs a fix first, a `.zip` name already taken or a file
   that appeared while saving, a fetch reply the client marks not retryable, and a local
