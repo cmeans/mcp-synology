@@ -681,15 +681,20 @@ Common causes:
   stalled item on its own row and stop the call.) Surveillance Station's
   `get_camera_image` is answered the same way, each wait bounded at 30 s, which
   isn't a setting; nothing is saved. `download_recording` reports its own: once
-  Surveillance Station may have started preparing the export, any failure is never
-  retryable. No answer, an HTTP error, a DSM error or the export still not ready 45 s
+  Surveillance Station may have started preparing the export, a failure is retryable
+  exactly when its suggestion offers one more try: the tool only reads, and a new call
+  repeats only an export on the NAS (note 6 below). Its advice says what a new call does.
+  No answer, an HTTP error, a DSM error or the export still not ready 45 s
   into the call is `timeout`, `unavailable` or the DSM error's code, and so is a `.zip`
   answer whose name is already taken (`already_exists`); each, apart from a 105
   (`permission_denied`), says nothing was saved, naming the camera and the stretch, and
   the export's ID once the NAS gave one. Surveillance Station
-  reporting the export failed (a progress below 0) is `unavailable`, not retryable since
-  a new call starts a new export on the NAS: one more try is reasonable, and if that fails
-  too the recording may be damaged. A session that expired after the start,
+  reporting the export failed (a progress below 0) is `unavailable` and retryable: one
+  more try is reasonable, and if that fails too the recording may be damaged. Not
+  retryable: the 45 s limit (ask for a shorter stretch), an HTTP 4xx (a proxy's refusal),
+  a 105, a re-login whose error needs a fix first, a `.zip` name already taken or a file
+  that appeared while saving, a fetch reply the client marks not retryable, and a local
+  file or disk problem. A session that expired after the start,
   with a re-login that then failed, is reported as the login's failure.
   Saving the file can also fail on this machine (`already_exists`, `disk_full`,
   `filesystem_error`). Before the export, a check that ran out of time is a retryable
@@ -858,9 +863,9 @@ other call that only reads is `retryable=true`, and a 4xx is `retryable=false`. 
 `timeout`, a call that changes something and gets a 5xx may still have been applied, so
 it's marked `retryable=false`, with a suggestion to check first (#452), except the
 writes that are safe to repeat, listed under [`timeout`](#timeout); for a
-`create_download`, check `list_downloads` before retrying. So is
-any failure of `download_recording` once Surveillance Station may have started
-preparing the export, and of a `move_camera` move that was sent (under
+`create_download`, check `list_downloads` before retrying. So is a `move_camera` move
+that was sent (under [`timeout`](#timeout)). `download_recording` only reads: after the
+export starts, a 5xx is retryable and a 4xx isn't, as for any read (under
 [`timeout`](#timeout)).
 
 The not-a-DSM-reply case (#282): the answer wasn't a JSON object, typically a
@@ -876,8 +881,8 @@ stream", #857); after an upload (`upload_file`, `upload_photos`) it isn't retrya
 since the upload was sent and answered and DSM may have stored it. It's `retryable=true`
 for a call that only reads; for one that changes something it isn't, since DSM may still
 have applied it (#452), except the writes that are safe to repeat (listed under
-[`timeout`](#timeout)), as for a `download_recording` once the export may have started and
-a `move_camera` move that was sent. Check what's in front of
+[`timeout`](#timeout)), as for a `move_camera` move that was sent. `download_recording`
+only reads: after the export starts, such a reply is retryable. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and

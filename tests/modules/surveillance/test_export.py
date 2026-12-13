@@ -356,7 +356,7 @@ class TestExportErrors:
         error, replay = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "unavailable" and error["retryable"] is False
+        assert error["code"] == "unavailable" and error["retryable"] is True
         assert "it may have started an export" in error["message"]
         assert "Nothing was saved" in error["message"]
         assert replay.calls("Recording", "GetRangeExportProgress") == []
@@ -380,7 +380,7 @@ class TestExportErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False and "no export ID" in error["message"]
+        assert error["retryable"] is True and "no export ID" in error["message"]
 
     async def test_a_failed_export(self, tmp_path: Path) -> None:
         error, _ = await run_error(
@@ -389,9 +389,11 @@ class TestExportErrors:
             allowed_roots=[tmp_path],
             **by_camera(),
         )
-        assert error["retryable"] is False
+        # Retryable where the advice offers one more try (0.13.0rc4 live test, step 15k:
+        # every tester read false beside "one more try is reasonable" as a contradiction).
+        assert error["retryable"] is True
         assert "the export failed on the NAS" in error["message"]
-        # #894: what a new call does, not "Try again" beside retryable: false.
+        # #894: what a new call does, not a bare "Try again".
         assert error["suggestion"] == (
             "A new call starts a new export on the NAS; one more try is reasonable. If that "
             "fails too, the recording may be damaged: list_recordings and Surveillance Station "
@@ -399,7 +401,7 @@ class TestExportErrors:
         )
         assert list(tmp_path.iterdir()) == []
 
-    async def test_a_progress_error_isnt_retryable(self, tmp_path: Path) -> None:
+    async def test_a_progress_error_is_retryable(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
             export_ok()(replay)
             replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(400))
@@ -407,9 +409,41 @@ class TestExportErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False
+        assert error["retryable"] is True
         assert "a progress read got DSM error 400" in error["message"]
         assert "clears an unfinished export itself" in error["message"]
+
+    @pytest.mark.parametrize("status", [401, 403, 404, 414, 500, 502])
+    @pytest.mark.parametrize(
+        "method", ["RangeExport", "GetRangeExportProgress", "OnRangeExportDone"]
+    )
+    async def test_an_http_status_after_the_start_keeps_the_clients_verdict(
+        self, tmp_path: Path, method: str, status: int
+    ) -> None:
+        """pre-QA r3: a 4xx (a proxy's refusal) answers the same way again, so it isn't
+        retryable and offers no new try (docs/error-codes.md: a 4xx is retryable=false); a
+        5xx is, with the new-call advice."""
+
+        def setup(replay: Replay) -> None:
+            if method != "RangeExport":
+                export_ok()(replay)
+            replay.answer({"api": REC, "method": method}, status)
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert f"HTTP {status}" in error["message"], error
+        retryable = status >= 500
+        assert error["retryable"] is retryable, error
+        assert ("one more try" in error["suggestion"]) is retryable, error
+        if status == 414:
+            assert "check its URL length limit" in error["suggestion"], error
+        if retryable:  # the same advice on all three requests (pre-QA r4)
+            assert error["suggestion"] == (
+                "A new call starts a new export on the NAS; one more try is reasonable once "
+                "the NAS answers."
+            ), error
+        assert list(tmp_path.iterdir()) == []
 
     async def test_a_fetch_error_saves_nothing(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
@@ -419,14 +453,14 @@ class TestExportErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False and "fetching the file" in error["message"]
+        assert error["retryable"] is True and "fetching the file" in error["message"]
         assert list(tmp_path.iterdir()) == []
 
     async def test_an_empty_body_isnt_a_recording(self, tmp_path: Path) -> None:
         error, _ = await run_error(
             download_recording, setup=export_ok(b""), allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False
+        assert error["retryable"] is True
         assert list(tmp_path.iterdir()) == []
 
     @pytest.mark.parametrize(
@@ -493,7 +527,7 @@ class TestMoreErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == code and error["retryable"] is False
+        assert error["code"] == code and error["retryable"] is True
         assert f"({type(exc).__name__})" in error["message"]
         assert "may have started an export" in error["message"]
 
@@ -508,7 +542,7 @@ class TestMoreErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "unavailable" and error["retryable"] is False
+        assert error["code"] == "unavailable" and error["retryable"] is True
         assert "a progress read got no answer (ReadError)" in error["message"]
 
     async def test_a_progress_answer_with_no_progress(self, tmp_path: Path) -> None:
@@ -519,7 +553,7 @@ class TestMoreErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False and "no progress" in error["message"]
+        assert error["retryable"] is True and "no progress" in error["message"]
 
     async def test_no_answer_while_fetching(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
@@ -531,7 +565,7 @@ class TestMoreErrors:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "timeout" and error["retryable"] is False
+        assert error["code"] == "timeout" and error["retryable"] is True
         assert list(tmp_path.iterdir()) == []
 
     async def test_a_file_appearing_during_the_save(
@@ -618,7 +652,7 @@ class TestTimeLimits:
         error, _ = await run_error(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "timeout" and error["retryable"] is False
+        assert error["code"] == "timeout" and error["retryable"] is True
         assert "it may have started an export" in error["message"]
 
     async def test_a_start_cut_off_during_a_relogin_wasnt_sent(
@@ -647,8 +681,8 @@ class TestTimeLimits:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """pre-QA r1: a fast re-login, then the resent RangeExport hangs past the cut-off.
-        DSM may have it, so it isn't retryable (CallTrace.relogin is reset after the
-        re-login)."""
+        DSM may have started an export; a read, so one more try is retryable
+        (CallTrace.relogin is reset after the re-login)."""
         monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
         sent: list[int] = []
         real = Replay.handler
@@ -675,7 +709,7 @@ class TestTimeLimits:
 
         error, _ = await run_error(call, setup=setup, allowed_roots=[tmp_path], **by_camera())
         assert len(sent) == 2
-        assert error["code"] == "timeout" and error["retryable"] is False
+        assert error["code"] == "timeout" and error["retryable"] is True
         assert "it may have started an export" in error["message"]
 
     async def test_a_progress_read_cut_off(
@@ -693,7 +727,7 @@ class TestTimeLimits:
         error, _ = await run_error(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["code"] == "timeout" and error["retryable"] is False
+        assert error["code"] == "timeout" and error["retryable"] is True
         assert "didn't answer a progress read" in error["message"]
 
 
@@ -1088,6 +1122,7 @@ class TestPreQaRound3:
             **by_camera(),
         )
         assert "the export failed on the NAS" in error["message"]
+        assert error["retryable"] is True
         assert len(replay.calls("Recording", "GetRangeExportProgress")) == 1
 
     async def test_the_trim_never_follows_a_link(
@@ -1230,7 +1265,9 @@ class TestQaRound1:
         method: str,
         during: str,
     ) -> None:
-        """Finding 4: reported as the login's failure, never retryable."""
+        """Finding 4: reported as the login's failure. These login errors carry no advice
+        of their own (a real client's 502 does: test_a_failed_relogin_keeps_the_logins_own_advice),
+        so only no answer offers one more try (once the NAS answers) and is retryable."""
 
         async def failing_login() -> None:
             raise login_error
@@ -1244,7 +1281,8 @@ class TestQaRound1:
         assert (
             f"the session expired {during}, and logging in again failed ({why})" in error["message"]
         )
-        assert error["retryable"] is False
+        # No answer to the login: one more try once the NAS answers.
+        assert error["retryable"] is isinstance(login_error, httpx.TransportError)
         if code is not None:
             assert error["code"] == code
         assert len(replay.calls("Recording", method)) == 1
@@ -1275,9 +1313,9 @@ class TestQaRound1:
     async def test_a_failed_relogin_keeps_the_logins_own_advice(
         self, tmp_path: Path, case: str, why: str, busy: bool
     ) -> None:
-        """#851: the login error's own advice first, then what a new call does; still never
-        retryable, since a new call starts a new export (spec, step 3). #894: no "Try again"
-        beside that, the login advice's own included."""
+        """#851: the login error's own advice first, then what a new call does; retryable
+        only where that offers one more try without a fix first (spec, step 3). #894: no bare
+        "Try again", the login advice's own included."""
         from mcp_synology.core.client import _check_status, _read_json
         from mcp_synology.core.errors import error_from_code
 
@@ -1333,7 +1371,11 @@ class TestQaRound1:
             )
         assert error["suggestion"] == expected, error["suggestion"]
         assert "try again" not in error["suggestion"].lower()
-        assert error["retryable"] is False
+        # Retryable where the advice offers one more try: not after advice to fix something.
+        offered = expected.startswith(
+            "A new call logs in and starts a new export; one more try is reasonable. "
+        )
+        assert error["retryable"] is (offered or busy)
 
     @pytest.mark.parametrize("method", ["GetRangeExportProgress", "OnRangeExportDone"])
     @pytest.mark.parametrize("case", ["keyring", "otp", "host", "undecodable"])
@@ -1371,7 +1413,7 @@ class TestQaRound1:
             allowed_roots=[tmp_path],
             **by_camera(),
         )
-        assert error["retryable"] is False
+        assert error["retryable"] is (case in ("keyring", "undecodable"))
         then = "A new call logs in and starts a new export."
         first = "A new call logs in and starts a new export; one more try is reasonable."
         if case == "undecodable":  # the client's own advice, its opening dropped (pre-QA r3)
@@ -1439,7 +1481,7 @@ class TestQaRound1:
         error, _ = await run_error(
             download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
         )
-        assert error["retryable"] is False
+        assert error["retryable"] is True
         assert error["suggestion"].startswith(
             "A new call starts a new export on the NAS; one more try is reasonable. "
         ), error["suggestion"]
@@ -1485,7 +1527,7 @@ class TestQaRound1:
             allowed_roots=[tmp_path],
             **by_camera(),
         )
-        assert error["code"] == "timeout" and error["retryable"] is False
+        assert error["code"] == "timeout" and error["retryable"] is True
         assert "logging in again took longer than 0 s" in error["message"]
         assert "didn't answer a progress read" not in error["message"]
 
@@ -1653,7 +1695,7 @@ class TestQaRound1:
         assert error["suggestion"] == (
             "A new call starts a new export on the NAS; one more try is reasonable."
         )
-        assert error["retryable"] is False
+        assert error["retryable"] is True
 
     @pytest.mark.timeout(10)
     async def test_the_deadline_after_a_lookup_suggests_camera_id(
@@ -1735,7 +1777,7 @@ class TestQaRound2:
             allowed_roots=[tmp_path],
             **by_camera(),
         )
-        assert error["code"] == "unavailable" and error["retryable"] is False
+        assert error["code"] == "unavailable" and error["retryable"] is True
         assert (
             "the session expired while fetching the file, and logging in again failed "
             "(PermissionError)" in error["message"]

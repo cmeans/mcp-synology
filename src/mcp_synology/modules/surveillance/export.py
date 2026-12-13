@@ -22,6 +22,7 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.errors import (
+    DsmHttpError,
     DsmReplyError,
     DsmShortBodyError,
     ErrorCode,
@@ -92,10 +93,9 @@ LOOKUP_PAGES = 4
 EXPORT_NAME = dsm_str("mcp-export")
 
 _CLEARS = "Surveillance Station clears an unfinished export itself."
-# After the start every failure is never retryable (spec, step 3): a new call starts a new
-# export. So no suggestion there opens with "Try again", which reads as a retry signal
-# against `retryable: false` (#894); each says what a new call does, then that one more
-# try is reasonable.
+# After the start, a suggestion never opens with "Try again" (#894); one that offers another
+# try says what a new call does, then that one more try is reasonable, and only such a
+# reply is retryable (`_after_export`, spec step 3).
 _NEW_EXPORT = "A new call starts a new export on the NAS; one more try is reasonable"
 _NEW_LOGIN = "A new call logs in and starts a new export; one more try is reasonable"
 # For a DSM error after the start: the NAS did answer (pre-QA r5).
@@ -178,19 +178,37 @@ def _after_export(
     suggestion: str | None = None,
     finished: bool = False,
 ) -> NoReturn:
-    """A failure once an export may have started: never retryable (spec, step 3), logged at
-    WARNING. ``finished``: the export reached 100, and whether Surveillance Station clears a
+    """A failure once an export may have started, logged at WARNING. Retryable exactly when
+    its suggestion offers one more try without a fix first (`_offers_retry`; spec, step 3):
+    `download_recording` only reads, and what a new call repeats is an export on the NAS,
+    not a change to anything of the user's (error-codes.md, `timeout` note 6). The rest
+    (the 45 s limit, a login to fix, a local file in the way) say what to change first.
+    ``finished``: the export reached 100, and whether Surveillance Station clears a
     finished export isn't captured, so the reply doesn't say it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
     clears = "" if finished else f" {_CLEARS}"
-    if suggestion is not None:
-        suggestion = _no_retry_signal(suggestion)
+    # None means the default; an empty suggestion (none to pass on) must not become the
+    # default's retry offer (pre-QA r5).
+    suggestion = (
+        f"{_NEW_EXPORT} once the NAS answers."
+        if suggestion is None
+        else _no_retry_signal(suggestion) or "Check what's in front of the NAS."
+    )
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
-        retryable=False,
-        suggestion=suggestion or f"{_NEW_EXPORT} once the NAS answers.",
+        retryable=_offers_retry(suggestion),
+        suggestion=suggestion,
     )
+
+
+# "one more try is reasonable", but not "... once that's fixed": the flag and the advice
+# agree (0.13.0rc3 and rc4 live tests: false beside "one more try" read as a contradiction).
+_RETRY_OFFER = re.compile(r"one more try is reasonable(?! once that's fixed)")
+
+
+def _offers_retry(suggestion: str) -> bool:
+    return _RETRY_OFFER.search(suggestion) is not None
 
 
 async def _refuse_105(client: DsmClient, job: _Job | None, during: str) -> NoReturn:
@@ -230,13 +248,11 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # again (an Auto Block, a privilege) is followed by what a new call does; advice whose
     # "Try again shortly" opening `_no_retry_signal` drops (a proxy's 5xx or page, the
     # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
-    # r3). Still never retryable: a new call starts a new export (spec, step 3).
+    # r3). Retryable as its suggestion says (`_after_export`): not after advice to fix
+    # something first.
     hint = None
     if isinstance(cause, RequestTooLongError):
-        hint = (
-            "Something in front of the NAS (a reverse proxy) refused this short request: "
-            "check its URL length limit."
-        )
+        hint = _PROXY_414
     elif isinstance(cause, SynologyError):
         hint = cause.suggestion
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
@@ -257,6 +273,28 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
         cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
         suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,
+    )
+
+
+_PROXY_414 = (
+    "Something in front of the NAS (a reverse proxy) refused this short request: "
+    "check its URL length limit."
+)
+
+
+def _http_advice(e: SynologyError) -> str | None:
+    """The suggestion after the start for an error with no DSM code (an HTTP status, a
+    proxy's refusal): None (the default new-call advice) when the client marks it
+    retryable (a 5xx); otherwise the client's own advice, which offers no new try, so the
+    reply isn't retryable either (a 4xx: docs/error-codes.md, pre-QA r3)."""
+    if e.retryable:
+        return None
+    # A download's 414 is a DsmHttpError, a request()'s a RequestTooLongError.
+    if isinstance(e, RequestTooLongError) or (isinstance(e, DsmHttpError) and e.status == 414):
+        return _PROXY_414
+    return (
+        e.suggestion
+        or "Check what's in front of the NAS (a reverse proxy): it refused the request."
     )
 
 
@@ -692,6 +730,7 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
             job,
             f"{failure(e)} answered the request to start the export; {may_have}",
             ErrorCode.UNAVAILABLE,
+            suggestion=_http_advice(e),
         )
     except httpx.TransportError as e:
         if isinstance(e, NOT_SENT):
@@ -784,7 +823,12 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
     except SynologyError as e:
         if e.code == 105:  # as RangeExport's (QA r1 on #842)
             await _refuse_105(client, job, "a progress read")
-        _after_export(job, f"a progress read got {failure(e)}", e.error_code, suggestion=_AGAIN)
+        _after_export(
+            job,
+            f"a progress read got {failure(e)}",
+            e.error_code,
+            suggestion=_AGAIN if e.code is not None else _http_advice(e),
+        )
     except httpx.TransportError as e:
         _after_export(
             job,
@@ -854,7 +898,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     f"fetching the file got {failure(e)}",
                     e.error_code,
-                    suggestion=_AGAIN if e.code is not None else None,
+                    suggestion=_AGAIN if e.code is not None else _http_advice(e),
                     finished=True,
                 )
             _after_export(
