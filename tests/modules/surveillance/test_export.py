@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import logging
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -1859,3 +1860,211 @@ class TestFileNamesNameOneCamera:
         await run(download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera())
         (saved,) = tmp_path.iterdir()
         assert saved.name.startswith("camera-4-") and saved.suffix == ".zip", saved.name
+
+
+class TestRepeatedNasFailure:
+    """The flag can't count tries (0.13.0rc5 live test): a second export of the same
+    stretch that Surveillance Station also reports failed isn't retryable."""
+
+    FIRST = (
+        "A new call starts a new export on the NAS; one more try is reasonable. If that "
+        "fails too, the recording may be damaged: list_recordings and Surveillance Station "
+        "show it."
+    )
+    AGAIN = (
+        "An export of this camera from 2026-12-01 22:00:00 UTC to 2026-12-01 22:01:00 UTC, "
+        "overlapping this stretch, already failed recently, so the recording there is likely "
+        "damaged: list_recordings and Surveillance Station show it. Another export overlapping "
+        "it won't help; a stretch before or after it, not overlapping it, may still export."
+    )
+
+    async def test_the_repeat_names_the_stretch_that_failed(self, tmp_path: Path) -> None:
+        """pre-QA r5: a longer stretch overlapping it is steered around the earlier one."""
+        await self._fail(tmp_path)  # 22:00:00 to 22:01:00
+        longer = await self._fail(tmp_path, start="2026-12-01T22:00:30", end="2026-12-01T22:05:00")
+        assert longer["retryable"] is False and longer["suggestion"] == self.AGAIN
+
+    async def test_the_narrowest_stretch_is_named(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """pre-QA r6: A fails, B (longer, overlapping) fails, A again: A is named, not B,
+        which failed later, so "before it" doesn't lead back inside A. Logged at DEBUG."""
+        await self._fail(tmp_path)  # A: 22:00:00 to 22:01:00
+        await self._fail(tmp_path, start="2026-12-01T22:00:30", end="2026-12-01T22:05:00")
+        caplog.set_level(logging.DEBUG, logger=export.__name__)
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+        assert "2026-12-01 22:00:00 UTC to 2026-12-01 22:01:00 UTC failed recently" in caplog.text
+
+    @staticmethod
+    async def _fail(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(progress=[-1]),
+            allowed_roots=[tmp_path],
+            **by_camera(**kwargs),
+        )
+        assert "the export failed on the NAS" in error["message"]
+        assert list(tmp_path.iterdir()) == []
+        return error
+
+    async def test_the_second_failure_of_a_stretch_isnt_retryable(self, tmp_path: Path) -> None:
+        first = await self._fail(tmp_path)
+        assert first["retryable"] is True and first["suggestion"] == self.FIRST
+        second = await self._fail(tmp_path)
+        assert second["retryable"] is False and second["suggestion"] == self.AGAIN
+        third = await self._fail(tmp_path)  # still remembered, still not retryable
+        assert third["retryable"] is False and third["suggestion"] == self.AGAIN
+
+    async def test_a_stretch_that_doesnt_overlap_or_another_camera_is_retryable(
+        self, tmp_path: Path
+    ) -> None:
+        await self._fail(tmp_path)  # 22:00:00 to 22:01:00
+        after = await self._fail(tmp_path, start="2026-12-01T22:01:00", end="2026-12-01T22:02:00")
+        assert after["retryable"] is True and after["suggestion"] == self.FIRST
+        before = await self._fail(tmp_path, start="2026-12-01T21:59:00", end="2026-12-01T22:00:00")
+        assert before["retryable"] is True and before["suggestion"] == self.FIRST
+        other_camera = await self._fail(tmp_path, camera_id=3)
+        assert other_camera["retryable"] is True and other_camera["suggestion"] == self.FIRST
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            ("2026-12-01T22:00:00", "2026-12-01T22:00:30"),  # inside it
+            ("2026-12-01T22:00:01", "2026-12-01T22:01:01"),  # shifted a second
+            ("2026-12-01T21:59:30", "2026-12-01T22:00:01"),  # overlapping its start
+        ],
+    )
+    async def test_an_overlapping_stretch_is_a_repeat(
+        self, tmp_path: Path, start: str, end: str
+    ) -> None:
+        """pre-QA r1/r2: a stretch shifted by a second covers the same damage."""
+        await self._fail(tmp_path)
+        again = await self._fail(tmp_path, start=start, end=end)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
+    async def test_a_recording_still_being_written_is_a_repeat(self, tmp_path: Path) -> None:
+        """pre-QA r2: by recording_id, a running recording's end moves on each call."""
+        flags = []
+        for grown in (60, 62):
+
+            def setup(replay: Replay, grown: int = grown) -> None:
+                recordings(row(20, stop=ROW_START + grown))(replay)
+                export_ok(progress=[-1])(replay)
+
+            error, _ = await run_error(
+                download_recording, setup=setup, recording_id=20, allowed_roots=[tmp_path]
+            )
+            flags.append(error["retryable"])
+        assert flags == [True, False]
+
+    async def test_a_failure_older_than_the_memory_is_forgotten(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = [1000.0]
+        monkeypatch.setattr(export.time, "monotonic", lambda: now[0])
+        await self._fail(tmp_path)
+        now[0] += export.NAS_FAILED_MEMORY - 1
+        assert (await self._fail(tmp_path))["retryable"] is False  # inside: remembered
+        now[0] += export.NAS_FAILED_MEMORY  # past the latest failure's memory
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is True and again["suggestion"] == self.FIRST
+
+    async def test_each_failure_restarts_the_memory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pre-QA r1: 10 minutes from the last failure, not the first."""
+        now = [1000.0]
+        monkeypatch.setattr(export.time, "monotonic", lambda: now[0])
+        await self._fail(tmp_path)
+        now[0] += export.NAS_FAILED_MEMORY / 2 + 50
+        assert (await self._fail(tmp_path))["retryable"] is False
+        now[0] += export.NAS_FAILED_MEMORY / 2 + 50  # past the first, inside the second
+        assert (await self._fail(tmp_path))["retryable"] is False
+
+    async def test_an_export_of_part_of_it_doesnt_clear_the_memory(self, tmp_path: Path) -> None:
+        """Only an export covering the whole failed stretch shows it wasn't damage."""
+        await self._fail(tmp_path)
+        await run(
+            download_recording,
+            setup=export_ok(),
+            allowed_roots=[tmp_path],
+            **by_camera(start="2026-12-01T22:00:00", end="2026-12-01T22:00:30"),
+        )
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
+    async def test_an_export_whose_file_doesnt_arrive_doesnt_clear_it(self, tmp_path: Path) -> None:
+        """pre-QA r3: 100% isn't a saved file; the fetch can still fail."""
+        await self._fail(tmp_path)
+        empty, _ = await run_error(
+            download_recording,
+            setup=export_ok(content=b""),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "sent an empty file" in empty["message"]
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
+    async def _empty(self, tmp_path: Path) -> dict[str, Any]:
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(content=b""),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "sent an empty file" in error["message"]
+        return error
+
+    async def test_a_second_empty_file_isnt_retryable(self, tmp_path: Path) -> None:
+        """pre-QA r4: an empty file every time is the same loop as a NAS failure."""
+        first = await self._empty(tmp_path)
+        assert first["retryable"] is True
+        assert first["suggestion"] == (
+            "A new call exports the stretch again; one more try is reasonable. If that fails "
+            "too, the recording may be damaged: list_recordings and Surveillance Station show it."
+        )
+        second = await self._empty(tmp_path)
+        assert second["retryable"] is False and second["suggestion"] == self.AGAIN
+        after_nas = await self._fail(tmp_path)
+        assert after_nas["retryable"] is False and after_nas["suggestion"] == self.AGAIN
+
+    async def test_another_cameras_saved_export_leaves_the_memory(self, tmp_path: Path) -> None:
+        """pre-QA r4: only this camera's stretches are forgotten."""
+        await self._fail(tmp_path)
+        await run(
+            download_recording,
+            setup=export_ok(),
+            allowed_roots=[tmp_path],
+            **by_camera(camera_id=3),
+        )
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
+    async def test_an_export_that_finishes_clears_the_memory(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        await self._fail(tmp_path)
+        caplog.set_level(logging.DEBUG, logger=export.__name__)
+        await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
+        assert "22:01:00 UTC no longer counts as failed" in caplog.text
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is True and again["suggestion"] == self.FIRST
+
+    async def test_other_failures_dont_count(self, tmp_path: Path) -> None:
+        def progress_error(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(400))
+
+        await run_error(
+            download_recording, setup=progress_error, allowed_roots=[tmp_path], **by_camera()
+        )
+        first = await self._fail(tmp_path)
+        assert first["retryable"] is True and first["suggestion"] == self.FIRST

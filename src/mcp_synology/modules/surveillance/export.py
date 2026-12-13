@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import stat
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn
 
@@ -80,6 +81,13 @@ PROGRESS_DEADLINE = 45.0
 REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
+# Exports Surveillance Station reported failed, or whose file came back empty, by camera and
+# stretch, with when (time.monotonic(), which may not count time the machine sleeps, depending
+# on the OS). Another failure of the same camera, of a stretch overlapping one of them, within
+# this long isn't retryable, since the flag can't count tries (0.13.0rc5 live test). Kept in
+# memory, per server process.
+NAS_FAILED_MEMORY = 600.0
+_nas_failed: dict[tuple[int, int, int], float] = {}
 # Each wait while the file streams (connecting, each read of its body), as get_camera_image's
 # image: nothing bounds the whole transfer.
 FETCH_TIMEOUT = 30.0
@@ -122,6 +130,7 @@ class _Job:
     label: str
     start: int
     end: int
+    cam_id: int
     dlid: int | None = None
     looked_up: bool = False  # found by recording_id: the lookup used some of the 45 s
 
@@ -296,6 +305,47 @@ def _http_advice(e: SynologyError) -> str | None:
         e.suggestion
         or "Check what's in front of the NAS (a reverse proxy): it refused the request."
     )
+
+
+def _nas_failure_advice(job: _Job, first: str = "") -> str:
+    """The advice for an export Surveillance Station reports failed, or whose file came back
+    empty (pre-QA r4: the same loop): ``first``, offering one more try, the first time;
+    not after a failure of the same camera overlapping this stretch within
+    ``NAS_FAILED_MEMORY``, so the reply isn't retryable then (`_offers_retry`) and a client
+    following the flag stops (0.13.0rc5 live test: the flag can't count tries). Overlap, not
+    an exact match: a recording still being written, given by ID, ends later on each call
+    (pre-QA r2), and a stretch shifted by a second covers the same damage."""
+    now = time.monotonic()
+    for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
+        del _nas_failed[key]
+    before = _overlapping(job)
+    # Named in the reply so "before or after it" points at the damage (pre-QA r5): the
+    # narrowest, the latest of those, so a longer stretch that failed later doesn't steer a
+    # retry back inside a shorter one (pre-QA r6).
+    named = min(before, key=lambda k: (k[2] - k[1], -_nas_failed[k])) if before else None
+    _nas_failed[(job.cam_id, job.start, job.end)] = now
+    if named:
+        _, start, end = named
+        logger.debug("A repeat for %s: %s to %s failed recently", job, utc(start), utc(end))
+        return (
+            f"An export of this camera from {utc(start)} to {utc(end)}, overlapping this "
+            "stretch, already failed recently, so the recording there is likely damaged: "
+            "list_recordings and Surveillance Station show it. Another export overlapping "
+            "it won't help; a stretch before or after it, not overlapping it, may still export."
+        )
+    return first or (
+        f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
+        "list_recordings and Surveillance Station show it."
+    )
+
+
+def _overlapping(job: _Job) -> list[tuple[int, int, int]]:
+    """The remembered failures of this camera whose stretch overlaps the job's."""
+    return [
+        key
+        for key in _nas_failed
+        if key[0] == job.cam_id and key[1] < job.end and job.start < key[2]
+    ]
 
 
 def _lost_code(e: BaseException) -> ErrorCode:
@@ -557,7 +607,7 @@ async def download_recording(
             suggestion="Try again; if it keeps happening, the NAS may be busy.",
         )
     assert t_start is not None and t_end is not None
-    job = _Job(camera_label(cam), t_start, t_end, looked_up=recording_id is not None)
+    job = _Job(camera_label(cam), t_start, t_end, cam_id=cam_id, looked_up=recording_id is not None)
     stem = f"-{utc_stamp(t_start)}-{utc_stamp(t_end)}"
     dest = local_dir / local_name(cam.get("newName"), cam_id, f"{stem}.mp4", cams)
     _refuse_existing(dest, overwrite)
@@ -618,6 +668,14 @@ async def download_recording(
         note += "\nIt replaced the file that was there."
     # DEBUG, as get_camera_image's: INFO is for lifecycle events (CLAUDE.md, Logging).
     logger.debug("Saved %s to %s", job, dest)
+    # Saved: a remembered failure inside this stretch wasn't damage after all. Not at 100%:
+    # the fetch can still fail (pre-QA r3).
+    for key in _overlapping(job):
+        if job.start <= key[1] and key[2] <= job.end:
+            del _nas_failed[key]
+            logger.debug(
+                "Saved %s: %s to %s no longer counts as failed", job, utc(key[1]), utc(key[2])
+            )
     return "\n".join(
         [
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
@@ -785,10 +843,7 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 job,
                 "Surveillance Station reports the export failed on the NAS",
                 ErrorCode.UNAVAILABLE,
-                suggestion=(
-                    f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
-                    "list_recordings and Surveillance Station show it."
-                ),
+                suggestion=_nas_failure_advice(job),
             )
         if progress >= 100:
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.
@@ -874,7 +929,12 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     "Surveillance Station sent an empty file",
                     e.error_code,
-                    suggestion="A new call exports the stretch again; one more try is reasonable.",
+                    suggestion=_nas_failure_advice(
+                        job,
+                        "A new call exports the stretch again; one more try is reasonable. If "
+                        "that fails too, the recording may be damaged: list_recordings and "
+                        "Surveillance Station show it.",
+                    ),
                     finished=True,
                 )
             if isinstance(e, DsmReplyError):
