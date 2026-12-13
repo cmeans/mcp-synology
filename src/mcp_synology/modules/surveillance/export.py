@@ -82,7 +82,8 @@ REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
 # An export Surveillance Station reported failed, by camera and stretch, with when
-# (time.monotonic(), which stops while the machine sleeps): another failure of a stretch
+# (time.monotonic(), which may not count time the machine sleeps, depending on the OS):
+# another failure of a stretch
 # overlapping it, same camera, within this long isn't retryable, since the flag can't count
 # tries (0.13.0rc5 live test). Kept in memory, per server process.
 NAS_FAILED_MEMORY = 600.0
@@ -660,6 +661,11 @@ async def download_recording(
         note += "\nIt replaced the file that was there."
     # DEBUG, as get_camera_image's: INFO is for lifecycle events (CLAUDE.md, Logging).
     logger.debug("Saved %s to %s", job, dest)
+    # Saved: a remembered failure inside this stretch wasn't damage after all. Not at 100%:
+    # the fetch can still fail (pre-QA r3).
+    for key in _overlapping(job):
+        if job.start <= key[1] and key[2] <= job.end:
+            del _nas_failed[key]
     return "\n".join(
         [
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
@@ -830,10 +836,6 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 suggestion=_nas_failure_advice(job),
             )
         if progress >= 100:
-            # It exported: a remembered failure inside this stretch wasn't damage after all.
-            for key in _overlapping(job):
-                if job.start <= key[1] and key[2] <= job.end:
-                    del _nas_failed[key]
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.
             ext = data.get("fileExt")
             return "zip" if isinstance(ext, str) and ext.lower().lstrip(".") == "zip" else "mp4"
@@ -917,7 +919,11 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     "Surveillance Station sent an empty file",
                     e.error_code,
-                    suggestion="A new call exports the stretch again; one more try is reasonable.",
+                    suggestion=(
+                        "A new call exports the stretch again; one more try is reasonable. If "
+                        "that fails too, the recording may be damaged: list_recordings and "
+                        "Surveillance Station show it."
+                    ),
                     finished=True,
                 )
             if isinstance(e, DsmReplyError):

@@ -1977,6 +1977,19 @@ class TestRepeatedNasFailure:
         again = await self._fail(tmp_path)
         assert again["retryable"] is False and again["suggestion"] == self.AGAIN
 
+    async def test_an_export_whose_file_doesnt_arrive_doesnt_clear_it(self, tmp_path: Path) -> None:
+        """pre-QA r3: 100% isn't a saved file; the fetch can still fail."""
+        await self._fail(tmp_path)
+        empty, _ = await run_error(
+            download_recording,
+            setup=export_ok(content=b""),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "sent an empty file" in empty["message"]
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
     async def test_an_export_that_finishes_clears_the_memory(self, tmp_path: Path) -> None:
         await self._fail(tmp_path)
         await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
