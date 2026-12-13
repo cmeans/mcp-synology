@@ -81,7 +81,8 @@ PROGRESS_DEADLINE = 45.0
 REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
-# An export Surveillance Station reported failed, by camera and stretch, with when
+# An export Surveillance Station reported failed, or whose file came back empty, by camera
+# and stretch, with when
 # (time.monotonic(), which may not count time the machine sleeps, depending on the OS):
 # another failure of a stretch
 # overlapping it, same camera, within this long isn't retryable, since the flag can't count
@@ -307,9 +308,10 @@ def _http_advice(e: SynologyError) -> str | None:
     )
 
 
-def _nas_failure_advice(job: _Job) -> str:
-    """The advice for an export Surveillance Station reports failed: one more try the first
-    time; not after a failure of the same camera overlapping this stretch within
+def _nas_failure_advice(job: _Job, first: str = "") -> str:
+    """The advice for an export Surveillance Station reports failed, or whose file came back
+    empty (pre-QA r4: the same loop): ``first``, offering one more try, the first time;
+    not after a failure of the same camera overlapping this stretch within
     ``NAS_FAILED_MEMORY``, so the reply isn't retryable then (`_offers_retry`) and a client
     following the flag stops (0.13.0rc5 live test: the flag can't count tries). Overlap, not
     an exact match: a recording still being written, given by ID, ends later on each call
@@ -326,7 +328,7 @@ def _nas_failure_advice(job: _Job) -> str:
             "Surveillance Station show it. Another export of it won't help; a stretch before "
             "or after it, not overlapping it, may still export."
         )
-    return (
+    return first or (
         f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
         "list_recordings and Surveillance Station show it."
     )
@@ -919,10 +921,11 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                     job,
                     "Surveillance Station sent an empty file",
                     e.error_code,
-                    suggestion=(
+                    suggestion=_nas_failure_advice(
+                        job,
                         "A new call exports the stretch again; one more try is reasonable. If "
                         "that fails too, the recording may be damaged: list_recordings and "
-                        "Surveillance Station show it."
+                        "Surveillance Station show it.",
                     ),
                     finished=True,
                 )

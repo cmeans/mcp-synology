@@ -1990,6 +1990,43 @@ class TestRepeatedNasFailure:
         again = await self._fail(tmp_path)
         assert again["retryable"] is False and again["suggestion"] == self.AGAIN
 
+    async def _empty(self, tmp_path: Path) -> dict[str, Any]:
+        error, _ = await run_error(
+            download_recording,
+            setup=export_ok(content=b""),
+            allowed_roots=[tmp_path],
+            **by_camera(),
+        )
+        assert "sent an empty file" in error["message"]
+        return error
+
+    async def test_a_second_empty_file_isnt_retryable(self, tmp_path: Path) -> None:
+        """pre-QA r4: an empty file every time is the same loop as a NAS failure."""
+        first = await self._empty(tmp_path)
+        assert first["retryable"] is True
+        assert first["suggestion"] == (
+            "A new call exports the stretch again; one more try is reasonable. If that fails "
+            "too, the recording may be damaged: list_recordings and Surveillance Station show it."
+        )
+        second = await self._empty(tmp_path)
+        assert second["retryable"] is False and second["suggestion"] == self.AGAIN
+        after_nas = await self._fail(tmp_path)
+        assert after_nas["retryable"] is False and after_nas["suggestion"] == self.AGAIN
+
+    async def test_another_cameras_saved_export_leaves_the_memory(self, tmp_path: Path) -> None:
+        """pre-QA r4: only this camera's stretches are forgotten."""
+        await self._fail(tmp_path)
+        await run(
+            download_recording,
+            setup=export_ok(),
+            allowed_roots=[tmp_path],
+            **by_camera(camera_id=3),
+        )
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        again = await self._fail(tmp_path)
+        assert again["retryable"] is False and again["suggestion"] == self.AGAIN
+
     async def test_an_export_that_finishes_clears_the_memory(self, tmp_path: Path) -> None:
         await self._fail(tmp_path)
         await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
