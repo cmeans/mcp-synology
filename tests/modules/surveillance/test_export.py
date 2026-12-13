@@ -1873,7 +1873,8 @@ class TestRepeatedNasFailure:
     AGAIN = (
         "An export of this same stretch already failed on the NAS in the last 10 minutes, so "
         "the recording there is likely damaged: list_recordings and Surveillance Station show "
-        "it. Another export of this stretch won't help; a nearby stretch may still export."
+        "it. Another export of this stretch won't help; a stretch before or after it, not "
+        "overlapping it, may still export."
     )
 
     @staticmethod
@@ -1914,6 +1915,18 @@ class TestRepeatedNasFailure:
         now[0] += export.NAS_FAILED_MEMORY  # past the latest failure's memory
         again = await self._fail(tmp_path)
         assert again["retryable"] is True and again["suggestion"] == self.FIRST
+
+    async def test_each_failure_restarts_the_memory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pre-QA r1: 10 minutes from the last failure, not the first."""
+        now = [1000.0]
+        monkeypatch.setattr(export.time, "monotonic", lambda: now[0])
+        await self._fail(tmp_path)
+        now[0] += export.NAS_FAILED_MEMORY / 2 + 50
+        assert (await self._fail(tmp_path))["retryable"] is False
+        now[0] += export.NAS_FAILED_MEMORY / 2 + 50  # past the first, inside the second
+        assert (await self._fail(tmp_path))["retryable"] is False
 
     async def test_an_export_that_finishes_clears_the_memory(self, tmp_path: Path) -> None:
         await self._fail(tmp_path)
