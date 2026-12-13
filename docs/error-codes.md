@@ -691,8 +691,9 @@ Common causes:
   the export's ID once the NAS gave one. Surveillance Station
   reporting the export failed (a progress below 0) is `unavailable` and retryable: one
   more try is reasonable, and if that fails too the recording may be damaged. Another such
-  failure of the same camera and stretch within 10 minutes of the last one isn't retryable:
-  the recording is likely damaged, and another export of it won't help. Not
+  failure of the same camera, of a stretch overlapping one that failed within 10 minutes of
+  its last failure, isn't retryable: the recording is likely damaged, and another export of
+  it won't help. Not
   retryable: the 45 s limit (ask for a shorter stretch), an HTTP 4xx (a proxy's refusal),
   a 105, a re-login whose error needs a fix first, a `.zip` name already taken or a file
   that appeared while saving, a fetch reply the client marks not retryable, and a local
@@ -824,7 +825,7 @@ HTTP error status, or the answer wasn't a DSM reply at all.**
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure of the same camera
-and stretch within 10 minutes (see [`timeout`](#timeout) for its other failures).
+and an overlapping stretch within 10 minutes (see [`timeout`](#timeout) for its other failures).
 
 The connection case (the message starts "Can't reach the NAS at …") means no
 DSM answer arrived at all: the connection was refused or the host couldn't be

@@ -82,8 +82,9 @@ REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
 # An export Surveillance Station reported failed, by camera and stretch, with when
-# (time.monotonic()): a second failure of the same stretch within this long isn't retryable,
-# since the flag can't count tries (0.13.0rc5 live test). Kept in memory, per server process.
+# (time.monotonic(), which stops while the machine sleeps): another failure of a stretch
+# overlapping it, same camera, within this long isn't retryable, since the flag can't count
+# tries (0.13.0rc5 live test). Kept in memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
 # Each wait while the file streams (connecting, each read of its body), as get_camera_image's
@@ -128,7 +129,7 @@ class _Job:
     label: str
     start: int
     end: int
-    cam_id: int = 0
+    cam_id: int
     dlid: int | None = None
     looked_up: bool = False  # found by recording_id: the lookup used some of the 45 s
 
@@ -307,26 +308,36 @@ def _http_advice(e: SynologyError) -> str | None:
 
 def _nas_failure_advice(job: _Job) -> str:
     """The advice for an export Surveillance Station reports failed: one more try the first
-    time; not after a failure of the same camera and stretch within ``NAS_FAILED_MEMORY``,
-    so the reply isn't retryable then (`_offers_retry`) and a client following the flag
-    stops (0.13.0rc5 live test: the flag can't count tries)."""
+    time; not after a failure of the same camera overlapping this stretch within
+    ``NAS_FAILED_MEMORY``, so the reply isn't retryable then (`_offers_retry`) and a client
+    following the flag stops (0.13.0rc5 live test: the flag can't count tries). Overlap, not
+    an exact match: a recording still being written, given by ID, ends later on each call
+    (pre-QA r2), and a stretch shifted by a second covers the same damage."""
     now = time.monotonic()
     for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
         del _nas_failed[key]
-    key = (job.cam_id, job.start, job.end)
-    before = key in _nas_failed
-    _nas_failed[key] = now
+    before = bool(_overlapping(job))
+    _nas_failed[(job.cam_id, job.start, job.end)] = now
     if before:
         return (
-            "An export of this same stretch already failed on the NAS in the last "
-            f"{NAS_FAILED_MEMORY / 60:.0f} minutes, so the recording there is likely damaged: "
-            "list_recordings and Surveillance Station show it. Another export of this stretch "
-            "won't help; a stretch before or after it, not overlapping it, may still export."
+            "An export of this stretch, or of one overlapping it, already failed on the NAS "
+            "recently, so the recording there is likely damaged: list_recordings and "
+            "Surveillance Station show it. Another export of it won't help; a stretch before "
+            "or after it, not overlapping it, may still export."
         )
     return (
         f"{_NEW_EXPORT}. If that fails too, the recording may be damaged: "
         "list_recordings and Surveillance Station show it."
     )
+
+
+def _overlapping(job: _Job) -> list[tuple[int, int, int]]:
+    """The remembered failures of this camera whose stretch overlaps the job's."""
+    return [
+        key
+        for key in _nas_failed
+        if key[0] == job.cam_id and key[1] < job.end and job.start < key[2]
+    ]
 
 
 def _lost_code(e: BaseException) -> ErrorCode:
@@ -819,7 +830,10 @@ async def _wait_for_export(client: DsmClient, job: _Job, began: float) -> str:
                 suggestion=_nas_failure_advice(job),
             )
         if progress >= 100:
-            _nas_failed.pop((job.cam_id, job.start, job.end), None)
+            # It exported: a remembered failure inside this stretch wasn't damage after all.
+            for key in _overlapping(job):
+                if job.start <= key[1] and key[2] <= job.end:
+                    del _nas_failed[key]
             # Not captured (open item 11): `.zip` or `ZIP` would mean the same.
             ext = data.get("fileExt")
             return "zip" if isinstance(ext, str) and ext.lower().lstrip(".") == "zip" else "mp4"
