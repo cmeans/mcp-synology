@@ -187,9 +187,13 @@ def _after_export(
     finished export isn't captured, so the reply doesn't say it does."""
     logger.warning("%s failed for %s: %s", OP, job, cause)
     clears = "" if finished else f" {_CLEARS}"
-    if suggestion is not None:
-        suggestion = _no_retry_signal(suggestion)
-    suggestion = suggestion or f"{_NEW_EXPORT} once the NAS answers."
+    # None means the default; an empty suggestion (none to pass on) must not become the
+    # default's retry offer (pre-QA r5).
+    suggestion = (
+        f"{_NEW_EXPORT} once the NAS answers."
+        if suggestion is None
+        else _no_retry_signal(suggestion) or "Check what's in front of the NAS."
+    )
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",

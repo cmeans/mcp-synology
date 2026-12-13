@@ -881,8 +881,8 @@ stream", #857); after an upload (`upload_file`, `upload_photos`) it isn't retrya
 since the upload was sent and answered and DSM may have stored it. It's `retryable=true`
 for a call that only reads; for one that changes something it isn't, since DSM may still
 have applied it (#452), except the writes that are safe to repeat (listed under
-[`timeout`](#timeout)), as for a `download_recording` once the export may have started and
-a `move_camera` move that was sent. Check what's in front of
+[`timeout`](#timeout)), as for a `move_camera` move that was sent. `download_recording`
+only reads: after the export starts, such a reply is retryable. Check what's in front of
 the NAS; `mcp-synology check` reports it as "didn't return a DSM API response".
 Downloads (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) check too: DSM never sends a
 file as `text/html` or `application/xhtml+xml`, so such a page isn't saved, and
