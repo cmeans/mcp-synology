@@ -2,10 +2,10 @@
 
 `tests/ratchets.json` lists every function over `MAX_COMPLEXITY` (ruff's C901, mccabe) and
 every file over `MAX_LINES`, each at its current value. A function is keyed by its qualified
-name (``path::Class.method``, ``path::outer.<locals>.inner``), so two methods of one name in a
-file are told apart. A new one over the limit fails, and so
-does one that grows. One that shrinks or drops under the limit fails too, until its entry is
-lowered or removed, so the baseline only ever tightens:
+name (``path::Class.method``, ``path::outer.<locals>.inner``, a property's setter as
+``path::Class.x.setter``), so two methods of one name in a file are told apart. A new one
+over the limit fails, and so does one that grows. One that shrinks or drops under the limit
+fails too, until its entry is lowered or removed, so the baseline only ever tightens:
 
     UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py
 
@@ -30,19 +30,16 @@ MAX_LINES = 1000
 _NAME = re.compile(r"`(?P<name>.+?)` is too complex \((?P<value>\d+) > \d+\)")
 
 
-def _qualified_names(path: Path) -> dict[int, str]:
-    """Each function in ``path`` by the line of its name, as its qualified name."""
-    names: dict[int, str] = {}
-    seen: dict[str, int] = {}
+def _qualified_names(path: Path) -> dict[int, tuple[str, str]]:
+    """Each function in ``path`` by the line of its name: its qualified name, and its own."""
+    names: dict[int, tuple[str, str]] = {}
 
     def walk(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
                 name = f"{prefix}{child.name}"
-                # A property's setter or deleter is named by its decorator, which stays put
-                # whatever else is added. Any other repeat (an @overload, a conditional def)
-                # is told apart by its place among them, and `_problems` compares those as a
-                # group, so a renumbering can't hide growth.
+                # A property's setter or deleter repeats the getter's name: it's named by its
+                # decorator, which stays put whatever else is added.
                 for decorator in child.decorator_list:
                     if (
                         isinstance(decorator, ast.Attribute)
@@ -51,10 +48,7 @@ def _qualified_names(path: Path) -> dict[int, str]:
                         and decorator.attr in ("setter", "deleter")
                     ):
                         name = f"{name}.{decorator.attr}"
-                seen[name] = seen.get(name, 0) + 1
-                if seen[name] > 1:
-                    name = f"{name}#{seen[name]}"
-                names[child.lineno] = name
+                names[child.lineno] = (name, child.name)
                 walk(child, f"{name}.<locals>.")
             elif isinstance(child, ast.ClassDef):
                 walk(child, f"{prefix}{child.name}.")
@@ -94,18 +88,23 @@ def _complexity() -> dict[str, int]:
         check=True,
     )
     found: dict[str, int] = {}
-    names: dict[Path, dict[int, str]] = {}
+    names: dict[Path, dict[int, tuple[str, str]]] = {}
     for item in json.loads(run.stdout):
         match = _NAME.fullmatch(item["message"])
         assert match, item["message"]
         file = Path(item["filename"]).resolve()
         if file not in names:
             names[file] = _qualified_names(file)
-        name = names[file].get(item["location"]["row"])
-        bare = name.split("#")[0].removesuffix(".setter").removesuffix(".deleter") if name else ""
-        assert bare.rsplit(".", 1)[-1] == match["name"], (item, name)
+        name, own = names[file].get(item["location"]["row"], ("", ""))
+        assert own == match["name"], (item, name)
         key = f"{file.relative_to(ROOT).as_posix()}::{name}"
-        assert key not in found, f"Two functions named {key}: the ratchet can't tell them apart"
+        # Only a def repeated at one level (an `if`/`else` pair, an @overload's implementation)
+        # can share a qualified name; numbering them by place would let a renumbering hide
+        # growth (pre-QA r5, r6 on #910's Phase 0).
+        assert key not in found, (
+            f"Two functions over {MAX_COMPLEXITY} share the name {key}: give one another name, "
+            "or the ratchet can't tell them apart"
+        )
         found[key] = int(match["value"])
     return found
 
@@ -120,31 +119,8 @@ def _lengths() -> dict[str, int]:
     return found
 
 
-def _repeats(kind: str, now: dict[str, int], allowed: dict[str, int]) -> tuple[list[str], set[str]]:
-    """Problems with names repeated in one file (``f``, ``f#2``...), compared as a group:
-    their numbers follow their order, so adding or removing one renumbers the rest. The group's
-    values are compared largest first; which def holds which value can't be known, so removing
-    one def while another grows to its old value reads as the removal alone (none exist today
-    but the property accessors, which are named by their decorator)."""
-    bases = {key.split("#")[0] for key in (*now, *allowed) if "#" in key}
-    problems: list[str] = []
-    keys: set[str] = set()
-    for base in sorted(bases):
-        group = {key for key in (*now, *allowed) if key.split("#")[0] == base}
-        keys |= group
-        was = sorted((allowed[k] for k in group if k in allowed), reverse=True)
-        is_ = sorted((now[k] for k in group if k in now), reverse=True)
-        if len(is_) > len(was) or any(a > b for a, b in zip(is_, was, strict=False)):
-            problems.append(f"{base} (repeated name): {kind} grew from {was} to {is_}")
-        elif is_ != was:
-            problems.append(f"{base} (repeated name): {kind} fell from {was} to {is_}: rewrite")
-    return problems, keys
-
-
 def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int]) -> list[str]:
-    problems, repeated = _repeats(kind, now, allowed)
-    now = {k: v for k, v in now.items() if k not in repeated}
-    allowed = {k: v for k, v in allowed.items() if k not in repeated}
+    problems: list[str] = []
     gone = allowed.keys() - now
     new = now.keys() - allowed.keys()
 
