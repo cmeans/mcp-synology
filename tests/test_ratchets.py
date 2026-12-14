@@ -39,8 +39,18 @@ def _qualified_names(path: Path) -> dict[int, str]:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
                 name = f"{prefix}{child.name}"
-                # A property's setter, an @overload or a conditional def repeats a name: the
-                # second and later ones are told apart by their place among them.
+                # A property's setter or deleter is named by its decorator, which stays put
+                # whatever else is added. Any other repeat (an @overload, a conditional def)
+                # is told apart by its place among them, and `_problems` compares those as a
+                # group, so a renumbering can't hide growth.
+                for decorator in child.decorator_list:
+                    if (
+                        isinstance(decorator, ast.Attribute)
+                        and isinstance(decorator.value, ast.Name)
+                        and decorator.value.id == child.name
+                        and decorator.attr in ("setter", "deleter")
+                    ):
+                        name = f"{name}.{decorator.attr}"
                 seen[name] = seen.get(name, 0) + 1
                 if seen[name] > 1:
                     name = f"{name}#{seen[name]}"
@@ -92,7 +102,8 @@ def _complexity() -> dict[str, int]:
         if file not in names:
             names[file] = _qualified_names(file)
         name = names[file].get(item["location"]["row"])
-        assert name and name.rsplit(".", 1)[-1].split("#")[0] == match["name"], (item, name)
+        bare = name.split("#")[0].removesuffix(".setter").removesuffix(".deleter") if name else ""
+        assert bare.rsplit(".", 1)[-1] == match["name"], (item, name)
         key = f"{file.relative_to(ROOT).as_posix()}::{name}"
         assert key not in found, f"Two functions named {key}: the ratchet can't tell them apart"
         found[key] = int(match["value"])
@@ -109,8 +120,31 @@ def _lengths() -> dict[str, int]:
     return found
 
 
+def _repeats(kind: str, now: dict[str, int], allowed: dict[str, int]) -> tuple[list[str], set[str]]:
+    """Problems with names repeated in one file (``f``, ``f#2``...), compared as a group:
+    their numbers follow their order, so adding or removing one renumbers the rest. The group's
+    values are compared largest first; which def holds which value can't be known, so removing
+    one def while another grows to its old value reads as the removal alone (none exist today
+    but the property accessors, which are named by their decorator)."""
+    bases = {key.split("#")[0] for key in (*now, *allowed) if "#" in key}
+    problems: list[str] = []
+    keys: set[str] = set()
+    for base in sorted(bases):
+        group = {key for key in (*now, *allowed) if key.split("#")[0] == base}
+        keys |= group
+        was = sorted((allowed[k] for k in group if k in allowed), reverse=True)
+        is_ = sorted((now[k] for k in group if k in now), reverse=True)
+        if len(is_) > len(was) or any(a > b for a, b in zip(is_, was, strict=False)):
+            problems.append(f"{base} (repeated name): {kind} grew from {was} to {is_}")
+        elif is_ != was:
+            problems.append(f"{base} (repeated name): {kind} fell from {was} to {is_}: rewrite")
+    return problems, keys
+
+
 def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int]) -> list[str]:
-    problems = []
+    problems, repeated = _repeats(kind, now, allowed)
+    now = {k: v for k, v in now.items() if k not in repeated}
+    allowed = {k: v for k, v in allowed.items() if k not in repeated}
     gone = allowed.keys() - now
     new = now.keys() - allowed.keys()
 
