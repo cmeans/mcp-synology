@@ -176,7 +176,7 @@ A class of bug is fixed once, in one place, with a guard test that keeps it fixe
 3. Register in `register()`, gated by permission tier
 4. Use shared formatters for output
 5. Add tests with mocked DSM responses in the matching test file
-6. Rewrite the list_tools snapshots (`UPDATE_SNAPSHOTS=1`, above) and check their diff shows only the new tool, plus its module's tool count in the other modules' instructions
+6. Rewrite the list_tools snapshots (`UPDATE_SNAPSHOTS=1`, above) and check their diff shows only the new tool, plus its module's tool count in the other modules' instructions and, for a WRITE tool, the Withheld list in its module's read-tier instructions
 
 ### Adding a new module
 1. Create `modules/{name}/` package with `__init__.py`, domain files
