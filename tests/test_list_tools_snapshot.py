@@ -61,10 +61,13 @@ async def _served(modules: dict[str, Any]) -> tuple[str, str]:
 
 
 def _visible(text: str) -> str:
-    """Each character the hidden-character guard refuses in a tracked file, written as its
-    ``\\uXXXX`` escape, so the snapshot can be committed (the served text holds the character
-    itself where the source writes it as an escape)."""
-    return _HIDDEN.sub(lambda m: "".join(f"\\u{ord(c):04x}" for c in m[0]), text)
+    """Each character the hidden-character guard refuses in a tracked file, written as the
+    placeholder ``<U+XXXX>``, so the snapshot can be committed. A placeholder can't be confused
+    with served text: the served text never holds ``<U+`` itself."""
+    assert "<U+" not in text, (
+        "served text holds '<U+': the snapshot's placeholders would be unclear"
+    )
+    return _HIDDEN.sub(lambda m: "".join(f"<U+{ord(c):04X}>" for c in m[0]), text)
 
 
 def _modules(module: str, tier: str) -> dict[str, Any]:
