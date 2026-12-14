@@ -10,8 +10,8 @@ the same tiers.
 
     UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py
 
-The home folder is pinned to ``HOME``: a real one can hold a character the server quotes when
-it shows a local path, which would change the text.
+The home folder and the platform are pinned: the suite gives each test its own temporary home
+(conftest's ``_fake_home``), and the instructions name the platform the server runs on.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ HOME = "/home/snapshot"
 def _pinned_home(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", HOME)
     monkeypatch.setenv("USERPROFILE", HOME)
+    monkeypatch.setattr("mcp_synology.server._platform_label", lambda: "Linux")
 
 
 async def _served(modules: dict[str, Any]) -> tuple[str, str]:
@@ -82,4 +83,8 @@ def test_every_snapshot_is_a_case() -> None:
     """A snapshot left behind for a module or tier that's gone would pass unnoticed."""
     names = [f"{m}-{t}" for m, t in CASES] + [f"{ALL}-write"]
     expected = {f"{n}{suffix}" for n in names for suffix in (".json", ".instructions.txt")}
-    assert {p.name for p in SNAPSHOTS.iterdir()} == expected
+    found = {p.name for p in SNAPSHOTS.iterdir()}
+    assert found == expected, (
+        f"Delete the snapshots for cases that are gone: {sorted(found - expected)}; "
+        f"run with UPDATE_SNAPSHOTS=1 for the missing ones: {sorted(expected - found)}"
+    )

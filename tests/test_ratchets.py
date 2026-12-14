@@ -106,14 +106,20 @@ def _lengths() -> dict[str, int]:
 def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int]) -> list[str]:
     problems = []
     gone = allowed.keys() - now
+    new = now.keys() - allowed.keys()
+
+    def name(key: str) -> str:
+        """A function's qualified name, or a file's name: what stays the same when it moves."""
+        return key.rsplit("::", 1)[-1] if "::" in key else key.rsplit("/", 1)[-1]
+
     for key, value in sorted(now.items()):
         if key not in allowed:
             # A function or file that moved (Phases 3-6) shows as gone in one place and new in
-            # another: name where it was, and whether it grew on the way.
-            moved = [
-                old for old in sorted(gone) if old.rsplit("::", 1)[-1] == key.rsplit("::", 1)[-1]
-            ]
-            if len(moved) == 1:
+            # another: name where it was, and whether it grew on the way. Only a one-to-one
+            # match is named as the origin; otherwise every candidate is listed.
+            moved = [old for old in sorted(gone) if name(old) == name(key)]
+            claims = [other for other in new if name(other) == name(key)]
+            if len(moved) == 1 and len(claims) == 1:
                 was = allowed[moved[0]]
                 change = "grew" if value > was else "kept" if value == was else "fell"
                 problems.append(f"{key}: {kind} {value}, moved from {moved[0]} ({was}): {change}")
