@@ -85,8 +85,9 @@ def _complexity() -> dict[str, int]:
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    assert run.returncode == 0, run.stdout + run.stderr
     found: dict[str, int] = {}
     names: dict[Path, dict[int, tuple[str, str]]] = {}
     for item in json.loads(run.stdout):
@@ -138,7 +139,9 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
             if len(moved) == 1 and len(claims) == 1:
                 was = allowed[moved[0]]
                 change = "grew" if value > was else "kept" if value == was else "fell"
-                problems.append(f"{key}: {kind} {value}, moved from {moved[0]} ({was}): {change}")
+                problems.append(
+                    f"{key}: {kind} {value}, possibly moved from {moved[0]} ({was}): {change}"
+                )
             elif len(moved) == 1:
                 problems.append(
                     f"{key}: {kind} {value}, not in the baseline; possibly moved from "

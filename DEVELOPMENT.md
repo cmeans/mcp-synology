@@ -17,7 +17,15 @@ uv run ruff format src/ tests/             # Auto-format
 uv run mypy src/                           # Type check (strict mode)
 uv run pytest -n auto                      # Run unit tests in parallel (no NAS needed)
 uv run pytest -n auto --cov=mcp_synology   # Tests with coverage
+uv run lint-imports                        # Import contracts (.importlinter)
+UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py  # Rewrite the served-tools snapshots
+UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py              # Rewrite tests/ratchets.json
 ```
+
+A change to what clients see (a tool's description, schema or annotations, or the server
+instructions) fails `tests/test_list_tools_snapshot.py` until its snapshot is rewritten; the
+snapshot's diff in the PR shows the change. `tests/test_ratchets.py` fails on a function over
+complexity 10 or a file over 1,000 lines that isn't in `tests/ratchets.json`, or one that grew.
 
 ### Measuring the tool payload
 

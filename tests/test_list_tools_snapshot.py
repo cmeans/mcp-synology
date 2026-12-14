@@ -90,7 +90,6 @@ def test_every_snapshot_is_a_case() -> None:
     names = [f"{m}-{t}" for m, t in CASES] + [f"{ALL}-write"]
     expected = {f"{n}{suffix}" for n in names for suffix in (".json", ".instructions.txt")}
     found = {p.name for p in SNAPSHOTS.iterdir()}
-    assert found == expected, (
-        f"Delete the snapshots for cases that are gone: {sorted(found - expected)}; "
-        f"run {UPDATE} for the missing ones: {sorted(expected - found)}"
-    )
+    stale, missing = sorted(found - expected), sorted(expected - found)
+    assert not stale, f"Delete the snapshots for cases that are gone: {stale}"
+    assert not missing, f"Run {UPDATE} for the missing ones: {missing}"
