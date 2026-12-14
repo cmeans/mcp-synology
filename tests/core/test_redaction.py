@@ -1302,11 +1302,31 @@ def test_a_straight_quote_closing_an_empty_value_keeps_what_follows(
         ),
         (
             "See 'http://h/?token='; then '/video/a b.mkv' failed, retry http://x/?sid=\"abc\"x",
-            "See 'http://h/?token=***'; then '/video/a b.mkv' failed, retry http://x/?sid=***\"abc\"x",
+            "See 'http://h/?token=***'; then '/video/a b.mkv' failed, retry http://x/?sid=***",
         ),
         (
             'URL "http://h/?sid=": "/v/a b.mkv" gone, http://x/?token=\u201cq r\u201d',
             'URL "http://h/?sid=***": "/v/a b.mkv" gone, http://x/?token=***',
+        ),
+        # Each pins one of the added URL pattern's opener checks, or its use for the spans
+        # (pre-QA r6 on #912).
+        (
+            "See 'http://h/?token='. Then '/video/a b.mkv' failed, retry http://x/?sid=`abc`",
+            "See 'http://h/?token=***'. Then '/video/a b.mkv' failed, retry http://x/?sid=***",
+        ),
+        (
+            'See http://h/?token=". Path /v/a b.mkv\nthen http://x/?sid=`abc`',
+            'See http://h/?token=***". Path /v/a b.mkv\nthen http://x/?sid=***',
+        ),
+        (
+            "See http://h/?token='. Path /v/a b.mkv\nthen http://x/?sid=`abc`",
+            "See http://h/?token=***'. Path /v/a b.mkv\nthen http://x/?sid=***",
+        ),
+        (
+            'See "http://h/?token=". Then "/v/clip?password=`final cut`.mkv" failed, '
+            "retry http://x/?sid=`abc`",
+            'See "http://h/?token=***". Then "/v/clip?password=`final cut`.mkv" failed, '
+            "retry http://x/?sid=***",
         ),
     ],
 )
@@ -1317,6 +1337,21 @@ def test_an_empty_value_keeps_what_follows_beside_another_quoted_credential(
     pattern follows the same opener rule (QA r2 on #912: it read `". Then "` as the value)."""
     prefix = "Error executing tool x: "
     assert redact_secrets(prefix + redact_urls(error), names=True) == prefix + expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Couldn\'t create task for http://h/f?a=b;sid="SECRET"x',
+        repr(ValueError('bad uri http://h/f?a=b;sid="SECRET"x')),
+    ],
+)
+def test_an_apostrophe_in_the_text_keeps_the_added_reading(text: str) -> None:
+    """`repr` writes the text in `"…"` once the added reading masks its only `"`, and in
+    `'…'` while the base reading keeps it: its escaped quotes are compared as plain ones, so
+    every `'` doesn't read as new text and drop #823's reading (pre-QA r6 on #912; Download
+    Station's errors are `redact_urls(repr(e))`)."""
+    assert "SECRET" not in redact_secrets(redact_urls(text), names=True)
 
 
 def test_a_titles_quote_then_punctuation_opens_no_value() -> None:

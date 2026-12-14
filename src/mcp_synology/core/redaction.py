@@ -933,8 +933,11 @@ def redact_urls(text: str) -> str:
         (
             _redact_secrets,
             partial(_redact_secrets, names=True),
-            # A log record's full pass reads a logged dict's repr (`client._log_safe`).
-            lambda t: _redact_secrets(repr(t)),
+            # A log record's full pass reads a logged dict's repr (`client._log_safe`). `repr`
+            # picks its quotes from the text (`'…\\'…'` or `"…'…"`), so each reading's escaped
+            # quotes are read as plain ones: one masking a `"` would otherwise show every `'` as
+            # new text, and #823's reading was dropped (pre-QA r6 on #912).
+            lambda t: _redact_secrets(repr(t)).replace("\\'", "'").replace('\\"', '"'),
         ),
     )
 
