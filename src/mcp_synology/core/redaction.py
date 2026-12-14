@@ -360,6 +360,10 @@ def redact_secrets(text: str, *, names: bool = False) -> str:
     )
 
 
+# The underscored twins (`_redact_secrets`, `_redact_urls`, `_redact_uri`) are the readings
+# before #823's added ones: what each added reading is checked against, and what a caller
+# comparing two readings must use (`redact_uri_list`, `redact_tracker`). Swapping one for its
+# public name changes what's shown.
 def _redact_secrets(text: str, *, names: bool = False) -> str:
     """``redact_secrets`` without #823's added readings: the reading every result is checked
     against.
@@ -455,9 +459,10 @@ def _redact_members(text: str, names: bool, *, quoted_only: bool = False) -> str
 # patterns alone hide: changing the patterns themselves showed 734 secrets they mask (#823).
 # A JSON-escaped quote (`\"…\"`), a straight quote holding an escaped one (`"x;p=\"y\""`),
 # curly quotes and a backtick, each to its closing quote on the line.
-# An opening quote followed by whitespace is read as closing something before it (a URL in
-# curly quotes or backticks ending `token=`: `“http://h/?token=” to “/a.pdf”`), not as
-# opening the value, so the text after it stays (pre-QA r1 on #823).
+# An opening quote followed by whitespace, a comma, a closing bracket, or `.:;!?` and then a
+# space or the end, is read as closing something before it (a URL in curly quotes or
+# backticks ending `token=`: `“http://h/?token=” to “/a.pdf”`), not as opening the value, so
+# the text after it stays (pre-QA r1 on #823, QA r1 on #912).
 _EXTRA_QUOTED = (
     r"""(\\")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^"\n]){0,4096})(\\")"""
     r"""|(")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^\n]){0,4096})(")"""
@@ -489,7 +494,8 @@ def _params_in_urls(text: str) -> str:
     """``text`` with the quoted credential parameters inside a URL masked (`_EXTRA_PARAM`);
     one outside a URL is a name (a file's ``?pwd="Paris"``), kept as the names pass keeps it
     (QA r1 on #912)."""
-    spans = [m.span() for m in _URL_IN_TEXT.finditer(text)]
+    # The URLs as the names pass reads them, a quoted value inside its URL (`?sid="x"&…`).
+    spans = [m.span() for m in _URL_WITH_QUOTED_VALUES_NAMES.finditer(text)]
     starts = [s for s, _ in spans]
 
     def in_url(m: re.Match[str]) -> bool:
@@ -922,7 +928,8 @@ def redact_urls(text: str) -> str:
 
 
 # A credential key whose value opens with a quote (or a JSON-escaped one) not followed by
-# whitespace, a comma or a closing bracket, as `redact_urls`' added reading reads one: an empty
+# whitespace, a comma, a closing bracket, or `.:;!?` and then a space or the end, as
+# `redact_urls`' added reading reads one: an empty
 # value's closing quote (`["…?sid=", "/v/a.mkv"]`) doesn't start it (pre-QA r3 on #823).
 _QUOTED_CREDENTIAL = re.compile(
     rf"""(?i)(?<=[?&;]){_KEY}=\\?["'`\u2018-\u201a\u201c-\u201e](?![\s,)\]}}]|[.:;!?](?:\s|$))"""

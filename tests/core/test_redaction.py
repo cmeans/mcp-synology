@@ -1267,6 +1267,56 @@ def test_a_quote_closing_an_empty_value_keeps_what_follows(text: str, expected: 
     assert redact_urls(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            'See "http://h/?token=". Then "/video/a b.mkv" failed',
+            'See "http://h/?token=***". Then "/video/a b.mkv" failed',
+        ),
+        (
+            "See 'http://h/?token='; then '/video/a b.mkv' failed",
+            "See 'http://h/?token=***'; then '/video/a b.mkv' failed",
+        ),
+        (
+            'URL "http://h/?sid=": "/v/a b.mkv" gone',
+            'URL "http://h/?sid=***": "/v/a b.mkv" gone',
+        ),
+    ],
+)
+def test_a_straight_quote_closing_an_empty_value_keeps_what_follows(
+    text: str, expected: str
+) -> None:
+    """`redact_urls`' gate (`_QUOTED_CREDENTIAL`): a straight quote then `.`, `;` or `:` and a
+    space closes the URL, so its added reading isn't used (pre-QA r5 on #912)."""
+    assert redact_urls(text) == expected
+
+
+def test_a_titles_quote_then_punctuation_opens_no_value() -> None:
+    """`_EXTRA_TITLE_ITEM`'s `'` opener: an empty value's closing quote then `. ` keeps the
+    quoted name after it (pre-QA r5 on #912)."""
+    assert (
+        redact_title("f.bin?token='. Then 'My Movie' 2024")
+        == "f.bin?token=*** Then 'My Movie' 2024"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'https://h/?sid="x"&token=\u201csec ret\u201d',
+        'see https://h/?sid="x";password=\\"sec ret\\" now',
+        'http://h/?a=1&sid="x"&password=`sec ret`',
+    ],
+)
+def test_names_mode_masks_a_quoted_value_after_an_earlier_quoted_one(text: str) -> None:
+    """Names mode reads a URL holding a quoted value whole (#809's pattern), so #823's shapes
+    after one are inside it too (pre-QA r5 on #912: `_URL_IN_TEXT` ended the URL at the first
+    quote)."""
+    assert "sec" not in redact_secrets(text, names=True)
+    assert "ret" not in redact_secrets(redact_urls(text), names=True)
+
+
 def test_a_json_list_item_ending_with_an_empty_credential_keeps_the_next_item() -> None:
     """``redact_urls`` (an error's reply) keeps the item after a URL ending in ``sid=``: the
     quote closing it isn't read as opening the value (pre-QA r3 on #823)."""
@@ -1549,8 +1599,10 @@ def test_an_error_reply_shows_nothing_main_masks(error: str, expected_end: str) 
         ("user admin pw=admin", "user admin pw=***", "user *** pw=admin"),
         # More often than the base reading shows it.
         ("admin admin", "admin ***", "admin*admin"),
+        # Beside the run before it with the text between them as in the original.
+        ("a/b", "a b", "a/b"),
     ],
-    ids=["beside-its-key", "more-often"],
+    ids=["beside-its-key", "more-often", "same-text-between"],
 )
 def test_a_value_equal_to_a_word_shown_elsewhere_counts_as_shown(
     text: str, based: str, masked: str
