@@ -106,7 +106,7 @@
           "type": "string"
         },
         "torrent_file_path": {
-          "description": "Path on this machine to a `.torrent` or `.nzb` file, inside one of the allowed local folders (<HOME>/Downloads), or below it. Pass this or `uri`, not both.",
+          "description": "Path on this machine to a `.torrent` or `.nzb` file, inside one of the allowed local folders (/home/snapshot/Downloads), or below it. Pass this or `uri`, not both.",
           "type": "string"
         },
         "uri": {

@@ -7,7 +7,7 @@ file are told apart. A new one over the limit fails, and so
 does one that grows. One that shrinks or drops under the limit fails too, until its entry is
 lowered or removed, so the baseline only ever tightens:
 
-    UPDATE_RATCHETS=1 uv run pytest tests/test_ratchets.py
+    UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py
 
 That rewrite takes any value as it is, a grown one too: the diff of `tests/ratchets.json` is
 what review reads, and a line that goes up needs a reason in the PR.
@@ -66,9 +66,11 @@ def _complexity() -> dict[str, int]:
             "json",
             "--exit-zero",
             "--quiet",
-            # A `# noqa: C901` would hide a function from the ratchet, which then asks for its
-            # entry's removal and stops guarding it (pre-QA r1 on #910's Phase 0).
+            # A C901 noqa comment, a per-file ignore or an exclude in the project's ruff config
+            # would hide a function from the ratchet, which then asks for its entry's removal
+            # and stops guarding it (pre-QA r1 and r2 on #910's Phase 0).
             "--ignore-noqa",
+            "--isolated",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -111,10 +113,16 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
             moved = [
                 old for old in sorted(gone) if old.rsplit("::", 1)[-1] == key.rsplit("::", 1)[-1]
             ]
-            if moved:
+            if len(moved) == 1:
                 was = allowed[moved[0]]
                 change = "grew" if value > was else "kept" if value == was else "fell"
                 problems.append(f"{key}: {kind} {value}, moved from {moved[0]} ({was}): {change}")
+            elif moved:
+                problems.append(
+                    f"{key}: {kind} {value}, not in the baseline; moved from one of "
+                    + ", ".join(f"{old} ({allowed[old]})" for old in moved)
+                    + "?"
+                )
             else:
                 problems.append(f"{key}: {kind} {value}, over {limit} and not in the baseline")
         elif value > allowed[key]:

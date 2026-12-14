@@ -47,11 +47,11 @@ uv run pytest -k "test_list_shares"        # Single test by name
 uv run pytest -m integration               # Integration tests (requires real NAS)
 uv run pytest -n auto --cov=mcp_synology   # Tests with coverage
 uv run lint-imports                        # Import contracts (.importlinter; #910)
-UPDATE_SNAPSHOTS=1 uv run pytest tests/test_list_tools_snapshot.py  # Rewrite the list_tools snapshots
-UPDATE_RATCHETS=1 uv run pytest tests/test_ratchets.py              # Rewrite tests/ratchets.json
+UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py  # Rewrite the list_tools and instructions snapshots
+UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py              # Rewrite tests/ratchets.json
 ```
 
-The refactor's safety net (#910, Phase 0): `tests/test_list_tools_snapshot.py` compares what `list_tools` serves (names, descriptions, schemas, annotations) per module and tier with `tests/snapshots/list_tools/`, so a change to what clients see shows in the snapshot diff; `tests/test_ratchets.py` fails on a function over complexity 10 or a file over 1,000 lines that isn't in `tests/ratchets.json`, or one that grew, and asks for an entry's lowering once it shrinks; `tests/test_import_contracts.py` runs `lint-imports` (core never imports a module, modules never import each other, the server reaches a module only through its package). A rewritten snapshot or ratchet is reviewed by its diff: a value that goes up needs a reason in the PR.
+The refactor's safety net (#910, Phase 0): `tests/test_list_tools_snapshot.py` compares what `list_tools` serves (names, descriptions, schemas, annotations) and the server instructions per module and tier with `tests/snapshots/list_tools/`, so a change to what clients see shows in the snapshot diff; `tests/test_ratchets.py` fails on a function over complexity 10 or a file over 1,000 lines that isn't in `tests/ratchets.json`, or one that grew, and asks for an entry's lowering once it shrinks; `tests/test_import_contracts.py` runs `lint-imports` (core never imports a module, modules never import each other, the server reaches a module only through its package). A rewritten snapshot or ratchet is reviewed by its diff: a value that goes up needs a reason in the PR.
 
 ## Key Conventions
 

@@ -237,7 +237,7 @@
     "inputSchema": {
       "properties": {
         "dest_folder": {
-          "description": "Local folder to save into: one of the allowed local folders (<HOME>/Downloads), or a folder below it. Optional when a default download folder is configured.",
+          "description": "Local folder to save into: one of the allowed local folders (/home/snapshot/Downloads), or a folder below it. Optional when a default download folder is configured.",
           "type": "string"
         },
         "filename": {

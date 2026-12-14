@@ -1,11 +1,17 @@
-"""Golden snapshot of the tools every module serves, at every permission tier (#910, Phase 0).
+"""Golden snapshot of the tools every module serves, at every permission tier, and of the
+server instructions served with them (#910, Phase 0).
 
 The refactor moves code without changing behavior: what a client receives from `list_tools`
 (names, titles, descriptions, compacted input schemas, annotations, icons, `_meta`) must stay
 byte-identical across a move PR. A change that's meant to alter it regenerates the snapshot in
-the same PR, so the diff shows exactly what clients will see:
+the same PR, so the diff shows exactly what clients will see. The instructions are kept beside
+each case's tools as ``<case>.instructions.txt``: the PERMISSIONS block they carry is built from
+the same tiers.
 
-    UPDATE_SNAPSHOTS=1 uv run pytest tests/test_list_tools_snapshot.py
+    UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py
+
+The home folder is pinned to ``HOME``: a real one can hold a character the server quotes when
+it shows a local path, which would change the text.
 """
 
 from __future__ import annotations
@@ -26,21 +32,24 @@ TIERS = ("read", "write", "admin")
 CASES = [(module, tier) for module in sorted(_MODULE_REGISTRY) for tier in TIERS]
 # Every module at once, as a full config serves them: the order across modules counts too.
 ALL = "all-modules"
+HOME = "/home/snapshot"
 
 
-async def _served_tools(modules: dict[str, Any]) -> list[dict[str, Any]]:
-    """The tools as an MCP client receives them, in the order the server lists them."""
+@pytest.fixture(autouse=True)
+def _pinned_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", HOME)
+    monkeypatch.setenv("USERPROFILE", HOME)
+
+
+async def _served(modules: dict[str, Any]) -> tuple[str, str]:
+    """The tools as an MCP client receives them, in the order the server lists them, as JSON,
+    and the server's instructions."""
     server = create_server(make_test_config(modules=modules, check_for_updates=False))
     async with Client(server) as client:
         tools = (await client.list_tools()).tools
-    return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools]
-
-
-def _text(tools: list[dict[str, Any]]) -> str:
-    """The tools as JSON, with this run's home folder (the default local folders' parent, a
-    temporary folder under pytest) written as ``<HOME>``."""
-    text = json.dumps(tools, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    return text.replace(json.dumps(str(Path.home()), ensure_ascii=False)[1:-1], "<HOME>")
+    dumped = [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools]
+    text = json.dumps(dumped, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    return text, (server.instructions or "") + "\n"
 
 
 def _modules(module: str, tier: str) -> dict[str, Any]:
@@ -54,19 +63,23 @@ def _modules(module: str, tier: str) -> dict[str, Any]:
     ids=[*(f"{m}-{t}" for m, t in CASES), f"{ALL}-write"],
 )
 async def test_served_tools_match_the_snapshot(module: str, tier: str) -> None:
-    text = _text(await _served_tools(_modules(module, tier)))
-    path = SNAPSHOTS / f"{module}-{tier}.json"
-    if os.environ.get("UPDATE_SNAPSHOTS") == "1":
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    assert path.exists(), f"No snapshot {path.name}: run with UPDATE_SNAPSHOTS=1"
-    assert text == path.read_text(encoding="utf-8"), (
-        f"{module} at {tier} serves different tools than {path.name}. If that's intended, "
-        "regenerate it with UPDATE_SNAPSHOTS=1 and keep the diff in the PR."
-    )
+    tools, instructions = await _served(_modules(module, tier))
+    for text, path in (
+        (tools, SNAPSHOTS / f"{module}-{tier}.json"),
+        (instructions, SNAPSHOTS / f"{module}-{tier}.instructions.txt"),
+    ):
+        if os.environ.get("UPDATE_SNAPSHOTS") == "1":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        assert path.exists(), f"No snapshot {path.name}: run with UPDATE_SNAPSHOTS=1"
+        assert text == path.read_text(encoding="utf-8"), (
+            f"{module} at {tier} serves something other than {path.name}. If that's intended, "
+            "regenerate it with UPDATE_SNAPSHOTS=1 and keep the diff in the PR."
+        )
 
 
 def test_every_snapshot_is_a_case() -> None:
     """A snapshot left behind for a module or tier that's gone would pass unnoticed."""
-    expected = {f"{m}-{t}.json" for m, t in CASES} | {f"{ALL}-write.json"}
-    assert {p.name for p in SNAPSHOTS.glob("*.json")} == expected
+    names = [f"{m}-{t}" for m, t in CASES] + [f"{ALL}-write"]
+    expected = {f"{n}{suffix}" for n in names for suffix in (".json", ".instructions.txt")}
+    assert {p.name for p in SNAPSHOTS.iterdir()} == expected

@@ -106,7 +106,7 @@
           "type": "integer"
         },
         "dest_folder": {
-          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one.",
           "type": "string"
         },
         "overwrite": {
@@ -221,7 +221,7 @@
           "type": "integer"
         },
         "dest_folder": {
-          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one.",
           "type": "string"
         },
         "end": {
