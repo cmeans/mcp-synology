@@ -1,0 +1,2167 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 25,
+          "description": "Most tasks to return, 1 or more.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Tasks to skip, 0 or more; the footer gives the next offset.",
+          "type": "integer"
+        },
+        "sort_by": {
+          "default": "queue",
+          "description": "`queue` (default: queue order, oldest first), `created` or `completed` (both newest first; never-completed tasks last).",
+          "type": "string"
+        },
+        "status_filter": {
+          "default": "all",
+          "description": "`all` (default), `downloading` (also waiting, finishing, hash checking, waiting for a file host, or extracting), `finished` (also seeding), `paused` or `error`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_downloads"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get detailed information for a specific download task: detail (status, destination, URI), transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only), peers (BT only). Use list_downloads first to find the task_id. For totals across all tasks, use get_download_stats; for settings, use get_download_config.",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "description": "One task ID (`dbid_…`), from list_downloads.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_download_info"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get current Download Station throughput statistics: total download and upload speed across all tasks, plus eMule download/upload speed when the eMule service is enabled. For per-task speeds use list_downloads.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_download_stats"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get Download Station global configuration: default destination, BT/HTTP/FTP/NZB/eMule max speeds, eMule and auto-unzip state. For accounts that are not Download Station managers DSM returns a per-user view (labeled as such), not the NAS-wide settings. Use get_schedule for the weekly plan.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_download_config"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get the Download Station schedule: whether it is enabled, the limited-speed (alt) download/upload rates, and the weekly plan as a 7-day × 24-hour grid where each hour is full speed, limited, or no download. The weekly plan needs a Download Station manager/admin account; otherwise only the flags are shown.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_schedule"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create one or more download tasks, from URIs or from a local .torrent / .nzb file. The NAS fetches each URI, so one on the NAS or its local network (magnet trackers and wrapped links too) is refused unless the config sets `allow_local_addresses`. `destination` must be an existing folder, share-relative (DS doesn't create folders; make a new one first with File Station's `create_folder` when File Station write is enabled, or ask the user to create it in DSM). Omit it to use your default destination (a non-manager who has none must set it first with `set_download_config`, because DS won't start their tasks until then). Returns the new task IDs when DSM provides them (not for URLs with `username` / `password`); long magnet links and URI lists are supported.",
+    "inputSchema": {
+      "properties": {
+        "destination": {
+          "description": "Existing folder to download into, share-relative (`video/Torrents`). Omit it to use your default destination.",
+          "type": "string"
+        },
+        "password": {
+          "description": "Password for a protected `uri`; not for torrent files.",
+          "type": "string"
+        },
+        "torrent_file_path": {
+          "description": "Path on this machine to a `.torrent` or `.nzb` file, inside one of the allowed local folders (<HOME>/Downloads), or below it. Pass this or `uri`, not both.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "One or more source URIs, comma-separated: HTTP, HTTPS, FTP, magnet and others. Give each its scheme: a comma starts another URI only when a scheme (`https://`, `magnet:`) follows it, so commas inside a URI are kept. Pass this or `torrent_file_path`, not both.",
+          "type": "string"
+        },
+        "username": {
+          "description": "User name for a protected `uri`; not for torrent files.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "create_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Remove one or more download tasks. A deleted task can't be restored (its source URL is gone with it), so name the tasks and confirm with the user before deleting. Files from finished tasks are always kept. For unfinished tasks the partial data is discarded (irreversible); don't rely on `force_complete` to keep it.",
+    "inputSchema": {
+      "properties": {
+        "force_complete": {
+          "default": false,
+          "description": "Ask DSM to keep an unfinished task's partial file instead of discarding it (DSM may discard it anyway). Leave false (default) for finished tasks: DSM refuses them with it.",
+          "type": "boolean"
+        },
+        "task_ids": {
+          "description": "IDs of the tasks to remove, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_ids"
+      ],
+      "type": "object"
+    },
+    "name": "delete_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Pause one or more download tasks. When some of the tasks can be paused, an already-paused or finished one is refused for its id (error 405) or shown as `not paused: already finished`, and the others are paused. When none can be paused (one finished or already-paused task alone, a missing id, or another user's task), the whole call fails with invalid_parameter; list_downloads shows each task's status. A pause takes about 3 s, or longer on a slow NAS, since Download Station can undo one while tasks start: it checks, and pauses again once. A row saying `pause it again` means call this once more: if it still doesn't hold, tell the user, and invalid_parameter then means there's nothing left to pause; list_downloads shows its state. `see list_downloads` means check the task there.",
+    "inputSchema": {
+      "properties": {
+        "task_ids": {
+          "description": "IDs of the tasks to pause, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_ids"
+      ],
+      "type": "object"
+    },
+    "name": "pause_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Resume one or more paused download tasks. An active or finished task is refused for that id (error 405), while the others are resumed. list_downloads with status_filter=`paused` finds the paused tasks.",
+    "inputSchema": {
+      "properties": {
+        "task_ids": {
+          "description": "IDs of the paused tasks to resume, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_ids"
+      ],
+      "type": "object"
+    },
+    "name": "resume_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Edit task parameters. Currently supports `destination` (change the task's output share). Requires a newer Download Station (Task API v2); older versions get a clear error. This changes only the listed tasks; for global settings, use set_download_config. A finished task's file isn't moved: the reply says `not changed` for it.",
+    "inputSchema": {
+      "properties": {
+        "destination": {
+          "description": "New destination folder, share-relative (`video/Torrents`); it must already exist. The only editable field, so a call needs it.",
+          "type": "string"
+        },
+        "task_ids": {
+          "description": "IDs of the tasks to change, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_ids"
+      ],
+      "type": "object"
+    },
+    "name": "edit_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Set Download Station global configuration. All parameters are optional: only the fields you pass are updated. The rate fields require a Download Station manager/admin account: DSM silently ignores them from other accounts, so the tool refuses them. Any user can set `default_destination`: DSM applies it per user, and DS won't start a non-manager's tasks until it is set.",
+    "inputSchema": {
+      "properties": {
+        "bt_max_download": {
+          "description": "NAS-wide BitTorrent download limit in KB/s; `0` means unlimited. Manager/admin accounts only.",
+          "type": "integer"
+        },
+        "bt_max_upload": {
+          "description": "NAS-wide BitTorrent upload limit in KB/s; `0` means unlimited. Manager/admin accounts only.",
+          "type": "integer"
+        },
+        "default_destination": {
+          "description": "Folder new tasks go to when create_download gets no destination, share-relative (`video/Torrents`). A non-manager sets only their own.",
+          "type": "string"
+        },
+        "emule_max_download": {
+          "description": "NAS-wide eMule download limit in KB/s; `0` means unlimited. Manager/admin accounts only.",
+          "type": "integer"
+        },
+        "emule_max_upload": {
+          "description": "NAS-wide eMule upload limit in KB/s; `0` means unlimited. Manager/admin accounts only.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "set_download_config"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Set the Download Station schedule; get_schedule shows the current one. All parameters are optional: only what you pass is updated. `enabled` / `emule_enabled` toggle whether the schedule applies (DSM lets any Download Station user toggle this NAS-wide flag). `schedule_plan` is in the NAS's local hours, and `download_rate` / `upload_rate` are the limited speed. The plan and rates need a Download Station manager/admin account; if that write is refused, nothing is applied.",
+    "inputSchema": {
+      "properties": {
+        "download_rate": {
+          "description": "Download speed in KB/s for hours marked `2`; `0` means unlimited.",
+          "type": "integer"
+        },
+        "emule_enabled": {
+          "description": "Turn the eMule schedule on or off, for the whole NAS.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "description": "Turn the schedule on or off, for the whole NAS.",
+          "type": "boolean"
+        },
+        "schedule_plan": {
+          "description": "168 characters, one per hour from Sunday 00:00 to Saturday 23:00 in NAS local time: `0` no download, `1` full speed, `2` limited speed.",
+          "type": "string"
+        },
+        "upload_rate": {
+          "description": "Upload speed in KB/s for hours marked `2`; `0` means unlimited.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "set_schedule"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.",
+    "inputSchema": {
+      "properties": {
+        "sort_by": {
+          "default": "name",
+          "description": "`name` (default), `user` (the owner), `mtime` (modified) or `crtime` (created).",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "asc",
+          "description": "`asc` (default) or `desc`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_shares"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the files and folders directly inside one folder (one level; subfolders' contents aren't listed). To find files anywhere below a folder by name, extension, size or date, use search_files. Folders show no size; for a folder's total, use get_dir_size. DSM sorts folders and files separately: ascending lists folders first, descending files first. A long listing is paged, and the reply says which offset is next.",
+    "inputSchema": {
+      "properties": {
+        "filetype": {
+          "default": "all",
+          "description": "`all` (default), `file` or `dir`.",
+          "type": "string"
+        },
+        "limit": {
+          "default": 200,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Items to skip; a reply with more says which offset is next.",
+          "type": "integer"
+        },
+        "path": {
+          "description": "The folder to list (`/video/TV Shows`).",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Name filter, case-insensitive: a bare word matches anywhere in the name; with `*` or `?` the whole name must match (`*.mkv`); commas separate alternatives (`*.mkv,*.mp4`).",
+          "type": "string"
+        },
+        "sort_by": {
+          "default": "name",
+          "description": "`name` (default), `size`, `mtime` (modified), `crtime` (created), `atime` (accessed), `ctime` (changed), `user` (the owner) or `type`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "asc",
+          "description": "`asc` (default) or `desc`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "list_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List what's in one shared folder's recycle bin: the files and folders deleted from that share. list_shares shows which shares have a bin; for files that weren't deleted, use list_files. Without pattern, only the bin's top level is listed, and DSM sorts folders and files separately, as in list_files. With pattern, the bin is searched, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early), and each match shows its path in the bin. Modified is the file's own time, not when it was deleted.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 100,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Items to skip; a reply with more says which offset is next.",
+          "type": "integer"
+        },
+        "pattern": {
+          "description": "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare word matches anywhere), applied across the bin, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early).",
+          "type": "string"
+        },
+        "share": {
+          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`).",
+          "type": "string"
+        },
+        "sort_by": {
+          "default": "mtime",
+          "description": "`mtime` (default: the file's own modified time), `ctime` (closest to when it was deleted), `name`, `size`, `crtime` or `atime`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "desc",
+          "description": "`desc` (default) or `asc`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share"
+      ],
+      "type": "object"
+    },
+    "name": "list_recycle_bin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Search a folder and everything below it for files and folders by name, extension, size or modified date. For what's in one known folder, use list_files; for how much space a folder uses, use get_dir_size, not a search. With no filter, it returns everything under the folder, up to `limit`. A search that runs out of time returns what it found so far and says so.",
+    "inputSchema": {
+      "properties": {
+        "exclude_pattern": {
+          "description": "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. Only `*` and `?` are wildcards: a bare word (`sample`) matches only that exact name, unlike `pattern`, and `[...]` and commas match themselves (`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so a reply can hold fewer than `limit`.",
+          "type": "string"
+        },
+        "extension": {
+          "description": "File extension, without the dot (`mkv`).",
+          "type": "string"
+        },
+        "filetype": {
+          "default": "all",
+          "description": "`all` (default: files and folders), `file` or `dir`.",
+          "type": "string"
+        },
+        "folder_path": {
+          "description": "The folder to search (`/video`).",
+          "type": "string"
+        },
+        "limit": {
+          "default": 500,
+          "description": "Most results to return; the reply says when there are more.",
+          "type": "integer"
+        },
+        "mtime_from": {
+          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC.",
+          "type": "string"
+        },
+        "mtime_to": {
+          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Name to look for: a bare word matches anywhere in the name (`Severance` finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. `*.mkv` is treated as `extension=\"mkv\"`.",
+          "type": "string"
+        },
+        "recursive": {
+          "default": true,
+          "description": "Search subfolders too (default true); `false` searches only `folder_path` itself.",
+          "type": "boolean"
+        },
+        "size_from": {
+          "description": "Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`).",
+          "type": "string"
+        },
+        "size_to": {
+          "description": "Largest size to match, in the same format as `size_from`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder_path"
+      ],
+      "type": "object"
+    },
+    "name": "search_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get detailed metadata for files or folders whose paths you know: size, owner, timestamps, permissions and real path on the volume. To see what's in a folder, use list_files; for a folder's total size, use get_dir_size. A path that doesn't exist is reported as not found.",
+    "inputSchema": {
+      "properties": {
+        "additional": {
+          "description": "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` (DSM's extension type) and `mount_point_type` (shown only for a mount point). Default: the first five. Unknown values are rejected.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "One or more full paths (`/video/Movies/Dune.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    },
+    "name": "get_file_info"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Calculate the total size of a folder, including everything below it: total size, file count and folder count. This is the tool for 'how much space does X use' questions. Counts only what this DSM user can read: a subfolder it can't read is left out without notice. A very large tree can take minutes, and the call gives up after a timeout (120 s unless the server is configured otherwise).",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "description": "The folder to measure (`/video/TV Shows`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "get_dir_size"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Download a NAS file to a folder on this machine (where this server runs). A folder downloads as a ZIP of it, saved as `<folder>.zip`; a whole shared folder can't be downloaded. An existing local file is not replaced unless `overwrite` is true.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "Local folder to save into: one of the allowed local folders (<HOME>/Downloads), or a folder below it. Optional when a default download folder is configured.",
+          "type": "string"
+        },
+        "filename": {
+          "description": "Name to save as, a plain file name with no folders (default: the NAS name, or `<folder>.zip` for a folder).",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file of the same name (default false: the call fails and the local file is kept).",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The NAS file or folder (`/video/Movies/Dune.mkv`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "download_file"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create one or more folders, each given as a full path starting with its shared folder (`/video/TV Shows/New Show`). By default (`force_parent=true`), missing folders above it are created too, and a folder that already exists is not an error. A new folder's name can't have whitespace at its ends, an invisible character where Unicode doesn't use one (a zero-width space, a soft hyphen), control or direction-changing characters, or be `#recycle` at a shared or home folder's top. copy_files, move_files and restore_from_recycle_bin need a `dest_folder` they're given to exist; upload_file creates its own by default.",
+    "inputSchema": {
+      "properties": {
+        "force_parent": {
+          "default": true,
+          "description": "Create missing parent folders too (default true); with `false`, each parent must already exist.",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Full paths of the folders to create (`[\"/video/TV Shows/New Show\"]`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    },
+    "name": "create_folder"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Rename a file or folder in place. If the new name is already taken in that folder, DSM refuses and nothing is replaced. To move something to another folder, use move_files. A whole shared folder (`/video`), recycle bin or user's home folder (`/homes/<user>`) is refused. So is a path that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, until it ends (file_task shows it).",
+    "inputSchema": {
+      "properties": {
+        "new_name": {
+          "description": "The new name only, not a path, `.` or `..` (`Severance`); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file or folder to rename (`/video/TV Shows/Severence`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "new_name"
+      ],
+      "type": "object"
+    },
+    "name": "rename"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Copy files or folders into a destination folder; a folder is copied with everything in it, and the sources stay in place. To move instead, use move_files. `dest_folder` must already exist; it isn't created. With `overwrite=false` (default), items whose name is already at the destination are skipped and listed, and the rest are copied. With `overwrite=true`, two sources that would replace each other are refused, and a replaced file may not be in the recycle bin. If any source is missing, nothing is copied. A long copy keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "The existing folder to copy into (`/video/Archive`).",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace items already at the destination; a replaced file may not be in the recycle bin (default false: they're skipped and listed).",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Files or folders to copy (`/video/Downloads/clip.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths",
+        "dest_folder"
+      ],
+      "type": "object"
+    },
+    "name": "copy_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Move files or folders into a destination folder; a folder moves with everything in it, and the sources are removed. To keep the sources, use copy_files. `dest_folder` must already exist; it isn't created. With `overwrite=false` (default), items whose name is already at the destination are skipped, listed and left at the source. With `overwrite=true`, two sources that would replace each other are refused, and a replaced file may not be in the recycle bin. If any source is missing, nothing is moved. A whole shared folder (`/video`), recycle bin or user's home folder (`/homes/<user>`) is refused as a source: move its items by path. A long move keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces. A source that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, is refused until it ends (file_task shows it).",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "The existing folder to move into (`/video/Archive`).",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace items already at the destination; a replaced file may not be in the recycle bin (default false: they're skipped and listed).",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Files or folders to move (`/video/Downloads/clip.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths",
+        "dest_folder"
+      ],
+      "type": "object"
+    },
+    "name": "move_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete files or folders. A folder is deleted with everything in it (`recursive`, default true). On a share with a recycle bin, deleted items go to the bin (empty folders aren't kept): list_recycle_bin shows them and restore_from_recycle_bin brings them back. Without a bin, and for anything inside a bin (`/<share>/#recycle/…`), deletion is permanent. Paths are exact, not wildcard patterns, and if any path is missing nothing is deleted. A whole shared folder (`/video`), recycle bin (`/video/#recycle`) or user's home folder (`/homes/<user>`) is refused: delete its items by path. So is a path with a `.`, `..` or empty part, or a NUL. A long delete keeps running on the NAS and returns a handle for file_task. A path that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, is refused until it ends (file_task shows it).",
+    "inputSchema": {
+      "properties": {
+        "paths": {
+          "description": "Exact paths of the files or folders to delete (`/video/Downloads/old.mkv`); wildcards aren't expanded.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recursive": {
+          "default": true,
+          "description": "Delete a folder with everything in it (default true); with `false`, a folder that isn't empty is refused and kept.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    },
+    "name": "delete_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Upload one file from this machine (where this server runs) to a NAS folder; a local folder can't be uploaded. Missing folders, `dest_folder` included, are created (`create_parents`, default true). An existing NAS file of the same name is not replaced unless `overwrite` is true. It fails if the transfer stalls longer than the configured upload_timeout (300 s by default; it bounds each wait, not the whole upload); then check what's in the folder with list_files before retrying. For files already on the NAS use copy_files or move_files; for the Synology Photos library, upload_photos.",
+    "inputSchema": {
+      "properties": {
+        "create_parents": {
+          "default": true,
+          "description": "Create `dest_folder` and any missing folders above it (default true); with `false`, `dest_folder` must already exist.",
+          "type": "boolean"
+        },
+        "dest_folder": {
+          "description": "NAS folder to upload into (`/video/Uploads`). Optional when a default upload folder is configured.",
+          "type": "string"
+        },
+        "filename": {
+          "description": "Name for the file on the NAS, not a path (default: the local file's name); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top.",
+          "type": "string"
+        },
+        "local_path": {
+          "description": "The file on this machine, inside one of the allowed local folders (<HOME>/Downloads), or below it.",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a NAS file of the same name (default false: the call fails and the NAS file is kept).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "local_path"
+      ],
+      "type": "object"
+    },
+    "name": "upload_file"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Restore deleted files or folders from one shared folder's recycle bin. Check what's there first with list_recycle_bin: every path must be in that share's bin, or nothing is restored; an empty item, naming the whole bin, is refused. Without `dest_folder`, each item goes back to its original folder, which is re-created if it's gone. An item whose name is already at the destination is skipped and stays in the bin, unless `overwrite=true`, which replaces the existing one, which may then not be in the recycle bin; two items that would replace each other are refused. A long restore keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "An existing folder to restore everything into, flat (default: each item's original folder).",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace an item already at the destination; a replaced file may not be in the recycle bin (default false: it's skipped and stays in the bin).",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Items to restore, as paths in the bin the way list_recycle_bin shows them (`Shows/Ep1.mkv`); full paths such as `/video/#recycle/Shows/Ep1.mkv` work too.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "share": {
+          "description": "The shared folder whose bin holds the items, as a name (`video`) or path (`/video`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "name": "restore_from_recycle_bin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Follow up on a delete, copy, move or restore handed off to the NAS. Those tools hand off long operations and return a handle such as `delete:FileStation_…`, because the NAS keeps working after the reply. With a handle: `action=\"status\"` shows progress, or the final result if DSM still has it; `action=\"stop\"` stops it, and the operation may then be partly done; a stop DSM is slow to confirm shows on later status calls. Without a handle: lists this user's running operations, which is useful in a new chat or after a restart. Handles only work for the same NAS user. Don't poll in a loop: check when the user asks, or before doing something that depends on the result.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "default": "status",
+          "description": "`status` (default) or `stop`.",
+          "enum": [
+            "status",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "handle": {
+          "description": "The handle from a delete/copy/move/restore reply. Omit it to list running operations.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "file_task"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "album_id": {
+          "description": "One album only (personal space). Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "concept": {
+          "description": "One concept only (a thing or scene Photos recognized): an ID from list_photo_collections type=concept. Photos 1.9.1+.",
+          "type": "integer"
+        },
+        "end_date": {
+          "description": "Taken on or before this date, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "favorite": {
+          "description": "`true`: favorites only (Photos 1.9.1+). `false` doesn't filter.",
+          "type": "boolean"
+        },
+        "folder_id": {
+          "description": "Only items directly in this folder, not subfolders. Folder ID (list_photo_collections type=folder).",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or the folder's path, such as `/Trips/2024`; not with folder_id.",
+          "type": "string"
+        },
+        "keyword": {
+          "description": "Search filenames and tag names; works alone, in search order (no sorting).",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most items to return, 1-500.",
+          "type": "integer"
+        },
+        "min_rating": {
+          "description": "Minimum rating, 1-5.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "person_id": {
+          "description": "Only items showing this person. Person ID (list_photo_collections type=person).",
+          "type": "integer"
+        },
+        "person_name": {
+          "description": "Or the person's name, case ignored; not with person_id.",
+          "type": "string"
+        },
+        "place": {
+          "description": "One place only: a place ID from list_photo_collections type=place.",
+          "type": "integer"
+        },
+        "sort_by": {
+          "default": "taken",
+          "description": "`taken` (default), `filename`, `size` or `type`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "desc",
+          "description": "`desc` (default) or `asc`.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "start_date": {
+          "description": "Taken on or after this date, `YYYY-MM-DD` (the photo's local time).",
+          "type": "string"
+        },
+        "tag": {
+          "description": "Only items with this tag name.",
+          "type": "string"
+        },
+        "type": {
+          "default": "all",
+          "description": "`all` (default), `photo` or `video`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_photos"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.",
+    "inputSchema": {
+      "properties": {
+        "include_hidden": {
+          "default": false,
+          "description": "`person`, `concept`: include hidden ones (and people with few photos).",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Most entries to return, 1-1,000.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Only names containing this text, any case (folders: the path).",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "parent_id": {
+          "description": "`type=folder`: the ID of the folder to list (default the root).",
+          "type": "integer"
+        },
+        "parent_path": {
+          "description": "Or its path, such as `/Trips`; not with parent_id.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space. Albums are always personal.",
+          "type": "string"
+        },
+        "type": {
+          "description": "`album` (yours, with sharing status), `shared_with_me` (albums others shared with you), `person` (face recognition), `tag`, `place`, `concept` (things and scenes Photos recognized; 1.9.1+) or `folder` (subfolders of a folder: `parent_id` or `parent_path`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "list_photo_collections"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get full details for Synology Photos items by id: filename, folder, taken time, size, resolution, rating, favorite (Photos 1.9.1+), description, tags, people, GPS location and address, and camera details, plus the full EXIF table with exif=true. Use it when list_photos' one-line rows aren't enough. IDs that don't exist are listed as not found.",
+    "inputSchema": {
+      "properties": {
+        "exif": {
+          "default": false,
+          "description": "Also show each item's full EXIF table.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "1-20 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "get_photo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Download Synology Photos items by id to a folder on this machine: the original files or JPEG previews, one file per item, named after the original. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true. Items that share a name get their id added; to retry part of a call, repeat it with the same ids in the same order, since names depend on all of them. For files outside Photos, use File Station's download_file when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string"
+        },
+        "ids": {
+          "description": "1-50 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file with the same name; otherwise that item is skipped.",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "original",
+          "description": "`original` (default), or a JPEG preview saved as `<name>_<size>.jpg`: `xl`, `m` or `sm`: 1280, 320 or 240 px on the short side, never larger than the original.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "download_photos",
+    "title": "Photos: Download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create or change a Synology Photos album: create one (normal, or smart: filled automatically from a condition), rename it, add or remove items, set its cover, copy it, or replace a smart album's condition. The photos themselves never move. Personal space albums only. To delete albums use delete_photo_albums; to share one, photo_share_link.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`name`, optional `ids`), `create_smart` (`name`, `condition`), `rename` (`name`), `add` / `remove` (`ids`; normal albums), `set_cover` (one id in `ids`), `copy` (a normal album, into a new one named `name`) or `set_condition` (replaces a smart album's).",
+          "type": "string"
+        },
+        "album_id": {
+          "description": "The album to change; not for creates. Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "condition": {
+          "additionalProperties": true,
+          "description": "At least one of `folder_ids`, `folder_paths`, `person_ids`, `person_names`, `tags` (names), `places` (place IDs), `start_date` / `end_date` (`YYYY-MM-DD`), `type` (`all`, `photo`, `video`), `ratings` (list of 0-5), `keywords`; `people_match` (for both person keys), `tags_match`, `keywords_match`: `any` (default) or `all`. Example: `{\"tags\": [\"beach\"], \"start_date\": \"2024-01-01\"}`.",
+          "type": "object"
+        },
+        "ids": {
+          "description": "Personal space item IDs from list_photos, at most 1,000; exactly one for `set_cover`.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Album name for `create`, `create_smart`, `rename` and `copy`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_album"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. Every action but a stop on an album that isn't shared changes sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared column).",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`share` (turns the link on, public access `none` unless given; returns the link), `update` (an album already shared) or `stop` (turns it off; no settings).",
+          "type": "string"
+        },
+        "album_id": {
+          "description": "Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never`. Except `never`, needs public `view` or `download`.",
+          "type": "string"
+        },
+        "members": {
+          "description": "DSM users or groups, each `{\"name\": ..., \"type\": \"user\" (default) or \"group\", \"role\": \"view\" (default), \"download\", \"upload\" or \"none\" (removes)}`.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "password": {
+          "description": "Link password; `\"\"` removes it. Needs public `view` or `download`.",
+          "type": "string"
+        },
+        "public": {
+          "description": "What anyone with the link can do: `none` (invited members only), `view` or `download`. `none` also clears the password and expiry.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_share_link"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create or rename a folder in Synology Photos, or set its cover photo. A name the parent folder already has is refused. To copy or move folders use copy_photos / move_photos; to delete, delete_photo_folders. For folders outside Photos, use File Station's create_folder and rename when File Station write is enabled, or ask the user to do it in DSM.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`name` inside the parent folder), `rename` (the folder to `name`) or `set_cover` (the folder, `item_id`).",
+          "type": "string"
+        },
+        "folder_id": {
+          "description": "For `rename` and `set_cover`; not the space root. Folder ID (list_photo_collections type=folder).",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or the folder's path, such as `/Trips/2024`; not with folder_id.",
+          "type": "string"
+        },
+        "item_id": {
+          "description": "`set_cover`: an item ID from list_photos.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "One folder name, without `/`.",
+          "type": "string"
+        },
+        "parent_id": {
+          "description": "`create`: the parent folder's ID, or parent_path.",
+          "type": "integer"
+        },
+        "parent_path": {
+          "description": "Or its path, such as `/Trips` (`/`: the space root).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_folder",
+    "title": "Photos: Folder"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Add or remove tags on Synology Photos items. Photos writes tags into the original files and re-indexes them, so file dates and sizes change. A tag disappears once no item has it, so to delete a tag remove it from every item that has it (list_photos tag=...); to rename, add the new name to those items, then remove the old one.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`add` (creates tags that don't exist) or `remove`.",
+          "type": "string"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Tag names, any case, such as `[\"beach\", \"2024\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "ids",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "name": "tag_photos"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Edit Synology Photos items: rating, description, taken time (set or shift), rotation and favorite (Photos 1.9.1+). Pass only the fields to change; they apply to every id given. Photos writes these into the original files, so file dates and sizes change. Location can't be edited; for tags use tag_photos.",
+    "inputSchema": {
+      "properties": {
+        "description": {
+          "description": "New description; `\"\"` clears it, and one of only spaces shows as `—`, like none.",
+          "type": "string"
+        },
+        "favorite": {
+          "description": "`true` marks favorite, `false` unmarks (Photos 1.9.1+).",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rating": {
+          "description": "0-5; `0` clears the rating.",
+          "type": "integer"
+        },
+        "rotate": {
+          "description": "`left` or `right`; a repeat rotates again.",
+          "type": "string"
+        },
+        "shift_hours": {
+          "description": "Shifts the taken time by hours (`-6`, `1.5`); a repeat shifts again.",
+          "type": "number"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "taken_time": {
+          "description": "Local date-time such as `2024-07-04T19:30:00`; an offset is dropped, not converted. Not with `shift_hours`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "edit_photo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Change one person (a face-recognition group) in Synology Photos: rename them, hide or unhide them in the people list, or set their cover photo. To combine groups that are the same person, use merge_people.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`rename` (`name`), `hide`, `unhide` or `set_cover` (`item_id`).",
+          "type": "string"
+        },
+        "item_id": {
+          "description": "An item ID from list_photos of a photo showing this person.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "The new name; `\"\"` makes them unnamed.",
+          "type": "string"
+        },
+        "person_id": {
+          "description": "Person ID (list_photo_collections type=person). Hidden ones need include_hidden=true there.",
+          "type": "integer"
+        },
+        "person_name": {
+          "description": "Or the person's name, case ignored; not with person_id.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "edit_person"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Manage Synology Photos photo requests: links that let anyone with the link upload files into one of your Photos folders. action: create (returns the link), list (every request with its passphrase and link), update, or delete (its link stops working). To let people view an album, use photo_share_link.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`subject`, `folder_path`), `list`, `update` (the fields given) or `delete`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "An optional note.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never` (create's default).",
+          "type": "string"
+        },
+        "folder_path": {
+          "description": "The existing folder uploads go into, as a path in `space` such as `/Inbox`; required for `create`.",
+          "type": "string"
+        },
+        "max_file_mib": {
+          "description": "Largest file accepted, in MiB; `0` (create's default): no limit.",
+          "type": "integer"
+        },
+        "request": {
+          "description": "`update`, `delete`: the request's passphrase from action=list.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Library of `folder_path`: `personal` (default) or `shared`.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The subject; required for `create`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_request"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Merge people (face-recognition groups) in Synology Photos that are the same person: every person in merge_ids and merge_names joins the target, which keeps its id, and the merged people are gone. If any person isn't found, nothing is merged. This can't be undone, so confirm with the user first. To rename or hide one person, use edit_person.",
+    "inputSchema": {
+      "properties": {
+        "merge_ids": {
+          "description": "IDs of the people merged into the target.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "merge_names": {
+          "description": "Names of the people merged into it, case ignored.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The name after the merge; default the target's.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "target_id": {
+          "description": "The person to keep. Person ID (list_photo_collections type=person).",
+          "type": "integer"
+        },
+        "target_name": {
+          "description": "Or that person's name, case ignored; not with target_id.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "merge_people"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete Synology Photos albums (normal or smart) and their share links. The photos in them stay where they are, but the albums' selections, conditions and links can't be recovered. Confirm with the user first. To only take items out of an album, use photo_album action=remove; to delete the photos themselves, delete_photos.",
+    "inputSchema": {
+      "properties": {
+        "album_ids": {
+          "description": "Album IDs (list_photo_collections type=album).",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "album_names": {
+          "description": "Album names, case ignored; a name several albums share deletes nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "delete_photo_albums"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Upload photos or videos from this machine into a Synology Photos folder, optionally adding them to an existing album. Only reads files inside the allowed local folders. Starts no new file after the configured task timeout (30 s by default, at most 45 s) and lists the files not tried, to pass to another call. Photos indexes new items over the next seconds to minutes; until then their taken dates and previews may be missing.",
+    "inputSchema": {
+      "properties": {
+        "album_id": {
+          "description": "An existing album to add them to (personal space; create one with photo_album). Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "folder_id": {
+          "description": "The existing folder's ID; this or folder_path is required.",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or its path, such as `/Trips` (`/`: the space root).",
+          "type": "string"
+        },
+        "local_paths": {
+          "description": "1-50 local files inside one of the allowed local folders (<HOME>/Downloads), or below it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "on_duplicate": {
+          "default": "rename",
+          "description": "A file with that name already there: `rename` (default) keeps both, `skip` leaves the existing one and skips that file.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local_paths"
+      ],
+      "type": "object"
+    },
+    "name": "upload_photos",
+    "title": "Photos: Upload"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Copy Synology Photos items and/or whole folders into another folder, in the same space or the other one. Waits up to the configured task timeout (30 s by default); a longer copy keeps running on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces files at the destination. To remove the sources, use move_photos; from Shared Space into the personal space, which move_photos refuses, copy, then delete.",
+    "inputSchema": {
+      "properties": {
+        "dest_space": {
+          "description": "Space of the destination, if not `space`: `personal` or `shared`.",
+          "type": "string"
+        },
+        "destination_id": {
+          "description": "The existing target folder's ID, in `dest_space`.",
+          "type": "integer"
+        },
+        "destination_path": {
+          "description": "Or its path, such as `/Trips`; not with destination_id.",
+          "type": "string"
+        },
+        "folder_ids": {
+          "description": "IDs of folders, with everything in them; not the space root. At most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of folders, such as `/Trips`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, in `space`, at most 1,000. Pass `ids`, `folder_ids` / `folder_paths`, or both.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "on_conflict": {
+          "default": "skip",
+          "description": "A file with that name already at the destination: `skip` (default) or `overwrite` (replaces it).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Source space: `personal` (default) or `shared` (Shared Space).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "copy_photos",
+    "title": "Photos: Copy"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Move Synology Photos items and/or whole folders into another folder of the same space, or from the personal space into Shared Space (Photos can't move out of Shared Space: copy, then delete). Waits up to the configured task timeout (30 s by default); a longer move keeps running on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces files at the destination.",
+    "inputSchema": {
+      "properties": {
+        "dest_space": {
+          "description": "Space of the destination, if not `space`: `personal` or `shared`.",
+          "type": "string"
+        },
+        "destination_id": {
+          "description": "The existing target folder's ID, in `dest_space`.",
+          "type": "integer"
+        },
+        "destination_path": {
+          "description": "Or its path, such as `/Trips`; not with destination_id.",
+          "type": "string"
+        },
+        "folder_ids": {
+          "description": "IDs of folders, with everything in them; not the space root. At most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of folders, such as `/Trips`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, in `space`, at most 1,000. Pass `ids`, `folder_ids` / `folder_paths`, or both.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "on_conflict": {
+          "default": "skip",
+          "description": "A file with that name already at the destination: `skip` (default) or `overwrite` (replaces it).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Source space: `personal` (default) or `shared` (Shared Space).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "move_photos",
+    "title": "Photos: Move"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Follow up on a Synology Photos copy, move or delete that is still running. With a handle (photos:<id>): action=status shows progress; action=stop stops it (it may then be partly done). Without a handle: lists this user's copy, move and delete tasks. action=clear removes finished tasks from that list. Don't poll in a loop: check when the user asks, or before doing something that depends on the result.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "default": "status",
+          "description": "`status` (default; progress, or the task list), `stop` (needs `handle`; what's done stays done) or `clear` (removes every finished task from the list).",
+          "type": "string"
+        },
+        "handle": {
+          "description": "The handle a reply gave, such as `photos:14`; omit to list the tasks.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "photo_task"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete Synology Photos items (the files themselves) by id. They go to the recycle bin of the share that holds the space if it has one, otherwise they're gone. A large delete keeps running on the NAS and the reply gives a handle for photo_task. Confirm with the user first. To only take items out of an album, use photo_album remove.",
+    "inputSchema": {
+      "properties": {
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "delete_photos",
+    "title": "Photos: Delete items"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete folders in Synology Photos with everything in them (files and subfolders). They go to the recycle bin of the share that holds the space if it has one, otherwise they're gone. A large delete keeps running on the NAS and the reply gives a handle for photo_task. Confirm with the user first.",
+    "inputSchema": {
+      "properties": {
+        "folder_ids": {
+          "description": "IDs of the folders (list_photo_collections type=folder); not the space root; at most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of the folders, such as `/Trips/2024`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "delete_photo_folders",
+    "title": "Photos: Delete folders"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_storage_overview"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the NAS's storage pools: RAID type, member disks and their state, size and use, status, any repair, rebuild or expansion in progress with its percentage, and data scrubbing (state, last and next run). Also lists hot spares (which pools each protects), disks that could become spares, whether a spare replaces a failed disk automatically, and pools that are missing or detected but not assembled. Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_storage_pools"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the NAS's volumes: path (/volume1), file system, size, used and free space with the percentage used, status and what DSM says about it (for example almost full), the storage pool it's on, encryption and lock state (DSM 7.2.2 and later), and data scrubbing state. Needs a DSM administrator account. For a volume's space by category (shared folders, snapshots, iSCSI LUNs), TRIM and deduplication, use get_volume.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_volumes"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the NAS's disks: bay, model, vendor, serial number, firmware, size, type (HDD or SSD, SATA, SAS, M.2), temperature, status, S.M.A.R.T. status, bad-sector count, remaining life for SSDs, and what each is used for (which pool, hot spare, SSD cache, or not in use). Shows a running S.M.A.R.T. or other disk test with its progress. Needs a DSM administrator account. For one disk's S.M.A.R.T. attributes, test history and health trend, use get_disk.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_disks"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the NAS's SSD caches: which volume each speeds up, read-only or read-write, RAID type and SSDs, size, read and write hit rates, status, whether metadata is pinned, and the SSD cache advisor's recent recommendations (suggested cache size). Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_ssd_caches"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get every scheduled storage task: data scrubbing (on or off, interval, which pools, next run), S.M.A.R.T. test tasks (quick or extended, which disks, enabled, next run), space reclamation and Btrfs deduplication windows, and SSD TRIM, with what's running now. Needs a DSM administrator account. Snapshot schedules are per shared folder: use list_snapshots.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_storage_schedules"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get the NAS's storage settings: RAID resync speed, fast repair, automatic data scrubbing and repair, disk health warning thresholds (bad sectors, SSD remaining life, months of life left), health reports, automatic hot-spare replacement, the drive compatibility database's version, and external-storage settings. Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_storage_settings"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List storage attached to the NAS from outside: USB and eSATA drives (name, size, file system, partitions, shared folder) and expansion units (model, status, disks). Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_external_storage"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get everything about one volume: what list_volumes shows plus its space by category (shared folders, snapshots, iSCSI LUNs, other), SSD TRIM support and schedule, Btrfs deduplication (supported, last run and savings), space reclamation state, the SSD cache attached to it, and every other field DSM reports. Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {
+        "volume": {
+          "description": "The volume's path (`/volume1`) or ID (`volume_1`), as list_volumes shows it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "volume"
+      ],
+      "type": "object"
+    },
+    "name": "get_volume"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get one disk's full health: everything list_disks shows, every S.M.A.R.T. attribute (current, worst, threshold, raw value, status), the last quick and extended S.M.A.R.T. test results, recent test history, the 12-month trend of bad sectors, retries and SSD remaining life, any S.M.A.R.T. warnings, and its write-cache setting. Needs a DSM administrator account.",
+    "inputSchema": {
+      "properties": {
+        "disk": {
+          "description": "The disk's ID (`sda`), device (`/dev/sda`) or bay name (`Drive 1`), as list_disks shows it.",
+          "type": "string"
+        },
+        "history_limit": {
+          "default": 10,
+          "description": "How many recent test-history entries to show (1–100).",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "disk"
+      ],
+      "type": "object"
+    },
+    "name": "get_disk"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List a shared folder's snapshots (time taken, description, locked, immutable on DSM 7.2.2 and later, scheduled or manual) and its snapshot schedule. Without a shared folder, lists every shared folder's snapshot count and whether a schedule is on. Needs a DSM administrator account and the Snapshot Replication package.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 50,
+          "description": "Show at most this many (1–500): snapshots, or shared folders without `share`.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Skip this many: snapshots (newest first), or shared folders without `share`.",
+          "type": "integer"
+        },
+        "share": {
+          "description": "The shared folder's name (`media`, not a path). Leave empty for a count per shared folder.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_snapshots"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get Surveillance Station's version, how many cameras are added and how many the NAS and its licenses allow, and what this account may do in Surveillance Station (its privilege level). Start here when cameras seem to be missing: an account with no Surveillance Station privilege profile sees none.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_surveillance_info"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_cameras"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get Surveillance Station's Home Mode: whether it's on, its schedule and next switch, what it changes while on (recording schedule, notifications, streaming, action rules, which cameras), and the home location, geofence and Wi-Fi network used to switch it by location.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_home_mode"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get everything about one camera: what list_cameras shows plus its live connection state, stream settings (resolution, frame rate, bitrate), recording file length, motion detection settings (who detects it, sensitivity, threshold), recording schedule, and its PTZ capability and presets. Hides the camera's password and masks stream credentials.",
+    "inputSchema": {
+      "properties": {
+        "camera_id": {
+          "description": "The camera's ID, as list_cameras shows it.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "camera_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_camera"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.",
+    "inputSchema": {
+      "properties": {
+        "camera_ids": {
+          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "end": {
+          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second.",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most recordings to return (1–500).",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Recordings to skip, for the next page.",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Beginning of the time range (ISO 8601; no zone means UTC).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_recordings"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Save what one camera sees right now as a JPEG in a folder on this machine. Surveillance Station doesn't keep the image (this isn't a saved snapshot). Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
+    "inputSchema": {
+      "properties": {
+        "camera_id": {
+          "description": "The camera's ID, as list_cameras shows it.",
+          "type": "integer"
+        },
+        "dest_folder": {
+          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file with the same name.",
+          "type": "boolean"
+        },
+        "quality": {
+          "default": "balanced",
+          "description": "`high`, `balanced` (default) or `low`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "camera_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_camera_image"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List snapshots saved in Surveillance Station: id, camera, time taken (UTC), size and resolution. Filter by camera and time range. To see what a camera sees now, use get_camera_image.",
+    "inputSchema": {
+      "properties": {
+        "camera_id": {
+          "description": "One camera, by ID from list_cameras. Omitted: every camera.",
+          "type": "integer"
+        },
+        "end": {
+          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second.",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most snapshots to return (1–500).",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Snapshots to skip, for the next page.",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Beginning of the time range (ISO 8601; no zone means UTC).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_camera_snapshots"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List Surveillance Station's log, newest first: time (the NAS's clock), level, and what happened (cameras connecting and disconnecting, recordings, settings changes, sign-ins). Filter by level, camera, text and time range (the NAS's clock, no zone). Needs a Surveillance Station privilege profile.",
+    "inputSchema": {
+      "properties": {
+        "camera_ids": {
+          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "end": {
+          "description": "End of the time range, in the NAS's clock, no zone. A date alone means that day's last second.",
+          "type": "string"
+        },
+        "keyword": {
+          "description": "Only entries whose text contains this.",
+          "type": "string"
+        },
+        "level": {
+          "description": "`info`, `warning` or `error`. Omitted: every level.",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most entries to return (1–500).",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Where to continue: the value the previous reply's `Next page` gave.",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_surveillance_logs"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At most 300 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
+    "inputSchema": {
+      "properties": {
+        "camera_id": {
+          "description": "A camera's ID, as list_cameras shows it, with start and end.",
+          "type": "integer"
+        },
+        "dest_folder": {
+          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string"
+        },
+        "end": {
+          "description": "End of the stretch (ISO 8601; no zone means UTC; a date alone means that day's last second). Required with camera_id; with recording_id, default the recording's end.",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file with the same name.",
+          "type": "boolean"
+        },
+        "recording_id": {
+          "description": "A recording's ID, as list_recordings shows it. Give this or camera_id, not both.",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Beginning of the stretch (ISO 8601; no zone means UTC). Required with camera_id; with recording_id, default the recording's start.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "download_recording"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Point a pan/tilt (PTZ) camera somewhere else: move it a few steps in a direction, send it to its Home position, or to a saved preset (presets as get_camera shows them). The camera stays where it's left, recording that view, until it's moved again: when the user no longer needs that view, offer to send it Home. Its position can't be read, so it can't be put back exactly where it was.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "step, home or preset.",
+          "enum": [
+            "step",
+            "home",
+            "preset"
+          ],
+          "type": "string"
+        },
+        "camera_id": {
+          "description": "The camera's ID, as list_cameras shows it.",
+          "type": "integer"
+        },
+        "direction": {
+          "description": "For step: left, right, up or down.",
+          "enum": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ],
+          "type": "string"
+        },
+        "preset_id": {
+          "description": "For preset: a preset's ID, as get_camera shows it.",
+          "type": "integer"
+        },
+        "steps": {
+          "description": "For step: how many steps (1–10); omitted means 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "camera_id",
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "move_camera"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_system_info"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get live resource utilization: CPU load, memory usage, disk I/O, and network throughput. Needs a DSM administrator account; any other account gets permission_denied. Use this to check if the NAS is under heavy load before starting expensive work on it. For the model, firmware, temperature and uptime, use get_system_info.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_resource_usage"
+  }
+]

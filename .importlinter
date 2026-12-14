@@ -1,0 +1,42 @@
+# Import contracts for the refactor (#910, Phase 0). `uv run lint-imports` checks them; so does
+# tests/test_import_contracts.py. The `ignore_imports` lines are today's violations: Phase 1
+# moves the shared helpers into core and removes them. Never add a line here: move the code.
+[importlinter]
+root_package = mcp_synology
+# A TYPE_CHECKING import is a type hint, not a runtime dependency.
+exclude_type_checking_imports = True
+
+[importlinter:contract:core-not-modules]
+name = core never imports a module
+type = forbidden
+source_modules = mcp_synology.core
+forbidden_modules = mcp_synology.modules
+
+[importlinter:contract:modules-independent]
+name = modules never import each other
+type = independence
+modules =
+    mcp_synology.modules.downloadstation
+    mcp_synology.modules.filestation
+    mcp_synology.modules.photos
+    mcp_synology.modules.storage
+    mcp_synology.modules.surveillance
+    mcp_synology.modules.system
+ignore_imports =
+    mcp_synology.modules.downloadstation.helpers -> mcp_synology.modules.filestation.paths
+    mcp_synology.modules.downloadstation.tasks -> mcp_synology.modules.filestation.paths
+    mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.helpers
+    mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.paths
+    mcp_synology.modules.photos.organize -> mcp_synology.modules.filestation.paths
+    mcp_synology.modules.photos.tasks -> mcp_synology.modules.filestation.helpers
+    mcp_synology.modules.storage.caches -> mcp_synology.modules.filestation.helpers
+    mcp_synology.modules.storage.snapshots -> mcp_synology.modules.filestation.helpers
+    mcp_synology.modules.storage.volumes -> mcp_synology.modules.filestation.helpers
+    mcp_synology.modules.surveillance.export -> mcp_synology.modules.filestation.helpers
+
+[importlinter:contract:server-through-registry]
+name = the server reaches a module only through its package (MODULE_INFO, register)
+type = forbidden
+source_modules = mcp_synology.server
+forbidden_modules = mcp_synology.modules.*.*
+allow_indirect_imports = True

@@ -1,0 +1,138 @@
+"""Ratchets that only tighten: function complexity and file length in `src/` (#910, Phase 0).
+
+`tests/ratchets.json` lists every function over `MAX_COMPLEXITY` (ruff's C901, mccabe) and
+every file over `MAX_LINES`, each at its current value. A function is keyed by its qualified
+name (``path::Class.method``, ``path::outer.<locals>.inner``), so two methods of one name in a
+file are told apart. A new one over the limit fails, and so
+does one that grows. One that shrinks or drops under the limit fails too, until its entry is
+lowered or removed, so the baseline only ever tightens:
+
+    UPDATE_RATCHETS=1 uv run pytest tests/test_ratchets.py
+
+That rewrite takes any value as it is, a grown one too: the diff of `tests/ratchets.json` is
+what review reads, and a line that goes up needs a reason in the PR.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ROOT / "tests" / "ratchets.json"
+MAX_COMPLEXITY = 10
+MAX_LINES = 1000
+_NAME = re.compile(r"`(?P<name>.+?)` is too complex \((?P<value>\d+) > \d+\)")
+
+
+def _qualified_names(path: Path) -> dict[int, str]:
+    """Each function in ``path`` by the line of its name, as its qualified name."""
+    names: dict[int, str] = {}
+
+    def walk(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                name = f"{prefix}{child.name}"
+                names[child.lineno] = name
+                walk(child, f"{name}.<locals>.")
+            elif isinstance(child, ast.ClassDef):
+                walk(child, f"{prefix}{child.name}.")
+            else:
+                walk(child, prefix)
+
+    walk(ast.parse(path.read_text(encoding="utf-8")), "")
+    return names
+
+
+def _complexity() -> dict[str, int]:
+    """Each function in `src/` over the limit, as ``path::qualified name``, with its complexity."""
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "src",
+            "--select",
+            "C901",
+            "--config",
+            f"lint.mccabe.max-complexity={MAX_COMPLEXITY}",
+            "--output-format",
+            "json",
+            "--exit-zero",
+            "--quiet",
+            # A `# noqa: C901` would hide a function from the ratchet, which then asks for its
+            # entry's removal and stops guarding it (pre-QA r1 on #910's Phase 0).
+            "--ignore-noqa",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    found: dict[str, int] = {}
+    names: dict[Path, dict[int, str]] = {}
+    for item in json.loads(run.stdout):
+        match = _NAME.fullmatch(item["message"])
+        assert match, item["message"]
+        file = Path(item["filename"]).resolve()
+        if file not in names:
+            names[file] = _qualified_names(file)
+        name = names[file].get(item["location"]["row"])
+        assert name and name.rsplit(".", 1)[-1] == match["name"], (item, name)
+        key = f"{file.relative_to(ROOT).as_posix()}::{name}"
+        assert key not in found, f"Two functions named {key}: the ratchet can't tell them apart"
+        found[key] = int(match["value"])
+    return found
+
+
+def _lengths() -> dict[str, int]:
+    """Each file in `src/` over the limit, with its line count."""
+    found: dict[str, int] = {}
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        if lines > MAX_LINES:
+            found[path.relative_to(ROOT).as_posix()] = lines
+    return found
+
+
+def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int]) -> list[str]:
+    problems = []
+    gone = allowed.keys() - now
+    for key, value in sorted(now.items()):
+        if key not in allowed:
+            # A function or file that moved (Phases 3-6) shows as gone in one place and new in
+            # another: name where it was, and whether it grew on the way.
+            moved = [
+                old for old in sorted(gone) if old.rsplit("::", 1)[-1] == key.rsplit("::", 1)[-1]
+            ]
+            if moved:
+                was = allowed[moved[0]]
+                change = "grew" if value > was else "kept" if value == was else "fell"
+                problems.append(f"{key}: {kind} {value}, moved from {moved[0]} ({was}): {change}")
+            else:
+                problems.append(f"{key}: {kind} {value}, over {limit} and not in the baseline")
+        elif value > allowed[key]:
+            problems.append(f"{key}: {kind} grew from {allowed[key]} to {value}")
+        elif value < allowed[key]:
+            problems.append(f"{key}: {kind} fell from {allowed[key]} to {value}: lower its entry")
+    problems += [f"{key}: gone, or now within {limit}: remove its entry" for key in sorted(gone)]
+    return problems
+
+
+def test_complexity_and_file_length_only_tighten() -> None:
+    now = {"complexity": _complexity(), "lines": _lengths()}
+    if os.environ.get("UPDATE_RATCHETS") == "1":
+        BASELINE.write_text(json.dumps(now, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    problems = _problems(
+        "complexity", MAX_COMPLEXITY, now["complexity"], baseline["complexity"]
+    ) + _problems("lines", MAX_LINES, now["lines"], baseline["lines"])
+    assert not problems, "\n".join(
+        [*problems, "Run with UPDATE_RATCHETS=1 to rewrite tests/ratchets.json."]
+    )

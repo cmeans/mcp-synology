@@ -1,0 +1,229 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "album_id": {
+          "description": "One album only (personal space). Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "concept": {
+          "description": "One concept only (a thing or scene Photos recognized): an ID from list_photo_collections type=concept. Photos 1.9.1+.",
+          "type": "integer"
+        },
+        "end_date": {
+          "description": "Taken on or before this date, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "favorite": {
+          "description": "`true`: favorites only (Photos 1.9.1+). `false` doesn't filter.",
+          "type": "boolean"
+        },
+        "folder_id": {
+          "description": "Only items directly in this folder, not subfolders. Folder ID (list_photo_collections type=folder).",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or the folder's path, such as `/Trips/2024`; not with folder_id.",
+          "type": "string"
+        },
+        "keyword": {
+          "description": "Search filenames and tag names; works alone, in search order (no sorting).",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most items to return, 1-500.",
+          "type": "integer"
+        },
+        "min_rating": {
+          "description": "Minimum rating, 1-5.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "person_id": {
+          "description": "Only items showing this person. Person ID (list_photo_collections type=person).",
+          "type": "integer"
+        },
+        "person_name": {
+          "description": "Or the person's name, case ignored; not with person_id.",
+          "type": "string"
+        },
+        "place": {
+          "description": "One place only: a place ID from list_photo_collections type=place.",
+          "type": "integer"
+        },
+        "sort_by": {
+          "default": "taken",
+          "description": "`taken` (default), `filename`, `size` or `type`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "desc",
+          "description": "`desc` (default) or `asc`.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "start_date": {
+          "description": "Taken on or after this date, `YYYY-MM-DD` (the photo's local time).",
+          "type": "string"
+        },
+        "tag": {
+          "description": "Only items with this tag name.",
+          "type": "string"
+        },
+        "type": {
+          "default": "all",
+          "description": "`all` (default), `photo` or `video`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_photos"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.",
+    "inputSchema": {
+      "properties": {
+        "include_hidden": {
+          "default": false,
+          "description": "`person`, `concept`: include hidden ones (and people with few photos).",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Most entries to return, 1-1,000.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Only names containing this text, any case (folders: the path).",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "parent_id": {
+          "description": "`type=folder`: the ID of the folder to list (default the root).",
+          "type": "integer"
+        },
+        "parent_path": {
+          "description": "Or its path, such as `/Trips`; not with parent_id.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space. Albums are always personal.",
+          "type": "string"
+        },
+        "type": {
+          "description": "`album` (yours, with sharing status), `shared_with_me` (albums others shared with you), `person` (face recognition), `tag`, `place`, `concept` (things and scenes Photos recognized; 1.9.1+) or `folder` (subfolders of a folder: `parent_id` or `parent_path`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "list_photo_collections"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get full details for Synology Photos items by id: filename, folder, taken time, size, resolution, rating, favorite (Photos 1.9.1+), description, tags, people, GPS location and address, and camera details, plus the full EXIF table with exif=true. Use it when list_photos' one-line rows aren't enough. IDs that don't exist are listed as not found.",
+    "inputSchema": {
+      "properties": {
+        "exif": {
+          "default": false,
+          "description": "Also show each item's full EXIF table.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "1-20 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "get_photo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Download Synology Photos items by id to a folder on this machine: the original files or JPEG previews, one file per item, named after the original. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true. Items that share a name get their id added; to retry part of a call, repeat it with the same ids in the same order, since names depend on all of them. For files outside Photos, use File Station's download_file when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string"
+        },
+        "ids": {
+          "description": "1-50 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file with the same name; otherwise that item is skipped.",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "original",
+          "description": "`original` (default), or a JPEG preview saved as `<name>_<size>.jpg`: `xl`, `m` or `sm`: 1280, 320 or 240 px on the short side, never larger than the original.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "download_photos",
+    "title": "Photos: Download"
+  }
+]

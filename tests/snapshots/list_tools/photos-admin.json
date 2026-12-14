@@ -1,0 +1,875 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "album_id": {
+          "description": "One album only (personal space). Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "concept": {
+          "description": "One concept only (a thing or scene Photos recognized): an ID from list_photo_collections type=concept. Photos 1.9.1+.",
+          "type": "integer"
+        },
+        "end_date": {
+          "description": "Taken on or before this date, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "favorite": {
+          "description": "`true`: favorites only (Photos 1.9.1+). `false` doesn't filter.",
+          "type": "boolean"
+        },
+        "folder_id": {
+          "description": "Only items directly in this folder, not subfolders. Folder ID (list_photo_collections type=folder).",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or the folder's path, such as `/Trips/2024`; not with folder_id.",
+          "type": "string"
+        },
+        "keyword": {
+          "description": "Search filenames and tag names; works alone, in search order (no sorting).",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Most items to return, 1-500.",
+          "type": "integer"
+        },
+        "min_rating": {
+          "description": "Minimum rating, 1-5.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "person_id": {
+          "description": "Only items showing this person. Person ID (list_photo_collections type=person).",
+          "type": "integer"
+        },
+        "person_name": {
+          "description": "Or the person's name, case ignored; not with person_id.",
+          "type": "string"
+        },
+        "place": {
+          "description": "One place only: a place ID from list_photo_collections type=place.",
+          "type": "integer"
+        },
+        "sort_by": {
+          "default": "taken",
+          "description": "`taken` (default), `filename`, `size` or `type`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "desc",
+          "description": "`desc` (default) or `asc`.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "start_date": {
+          "description": "Taken on or after this date, `YYYY-MM-DD` (the photo's local time).",
+          "type": "string"
+        },
+        "tag": {
+          "description": "Only items with this tag name.",
+          "type": "string"
+        },
+        "type": {
+          "default": "all",
+          "description": "`all` (default), `photo` or `video`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_photos"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.",
+    "inputSchema": {
+      "properties": {
+        "include_hidden": {
+          "default": false,
+          "description": "`person`, `concept`: include hidden ones (and people with few photos).",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Most entries to return, 1-1,000.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Only names containing this text, any case (folders: the path).",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Entries to skip, for the next page.",
+          "type": "integer"
+        },
+        "parent_id": {
+          "description": "`type=folder`: the ID of the folder to list (default the root).",
+          "type": "integer"
+        },
+        "parent_path": {
+          "description": "Or its path, such as `/Trips`; not with parent_id.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space. Albums are always personal.",
+          "type": "string"
+        },
+        "type": {
+          "description": "`album` (yours, with sharing status), `shared_with_me` (albums others shared with you), `person` (face recognition), `tag`, `place`, `concept` (things and scenes Photos recognized; 1.9.1+) or `folder` (subfolders of a folder: `parent_id` or `parent_path`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "list_photo_collections"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get full details for Synology Photos items by id: filename, folder, taken time, size, resolution, rating, favorite (Photos 1.9.1+), description, tags, people, GPS location and address, and camera details, plus the full EXIF table with exif=true. Use it when list_photos' one-line rows aren't enough. IDs that don't exist are listed as not found.",
+    "inputSchema": {
+      "properties": {
+        "exif": {
+          "default": false,
+          "description": "Also show each item's full EXIF table.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "1-20 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "get_photo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Download Synology Photos items by id to a folder on this machine: the original files or JPEG previews, one file per item, named after the original. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true. Items that share a name get their id added; to retry part of a call, repeat it with the same ids in the same order, since names depend on all of them. For files outside Photos, use File Station's download_file when that module is enabled.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "An existing local folder: one of the allowed local folders (<HOME>/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string"
+        },
+        "ids": {
+          "description": "1-50 item IDs from list_photos.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file with the same name; otherwise that item is skipped.",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "original",
+          "description": "`original` (default), or a JPEG preview saved as `<name>_<size>.jpg`: `xl`, `m` or `sm`: 1280, 320 or 240 px on the short side, never larger than the original.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "download_photos",
+    "title": "Photos: Download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create or change a Synology Photos album: create one (normal, or smart: filled automatically from a condition), rename it, add or remove items, set its cover, copy it, or replace a smart album's condition. The photos themselves never move. Personal space albums only. To delete albums use delete_photo_albums; to share one, photo_share_link.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`name`, optional `ids`), `create_smart` (`name`, `condition`), `rename` (`name`), `add` / `remove` (`ids`; normal albums), `set_cover` (one id in `ids`), `copy` (a normal album, into a new one named `name`) or `set_condition` (replaces a smart album's).",
+          "type": "string"
+        },
+        "album_id": {
+          "description": "The album to change; not for creates. Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "condition": {
+          "additionalProperties": true,
+          "description": "At least one of `folder_ids`, `folder_paths`, `person_ids`, `person_names`, `tags` (names), `places` (place IDs), `start_date` / `end_date` (`YYYY-MM-DD`), `type` (`all`, `photo`, `video`), `ratings` (list of 0-5), `keywords`; `people_match` (for both person keys), `tags_match`, `keywords_match`: `any` (default) or `all`. Example: `{\"tags\": [\"beach\"], \"start_date\": \"2024-01-01\"}`.",
+          "type": "object"
+        },
+        "ids": {
+          "description": "Personal space item IDs from list_photos, at most 1,000; exactly one for `set_cover`.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Album name for `create`, `create_smart`, `rename` and `copy`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_album"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. Every action but a stop on an album that isn't shared changes sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared column).",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`share` (turns the link on, public access `none` unless given; returns the link), `update` (an album already shared) or `stop` (turns it off; no settings).",
+          "type": "string"
+        },
+        "album_id": {
+          "description": "Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never`. Except `never`, needs public `view` or `download`.",
+          "type": "string"
+        },
+        "members": {
+          "description": "DSM users or groups, each `{\"name\": ..., \"type\": \"user\" (default) or \"group\", \"role\": \"view\" (default), \"download\", \"upload\" or \"none\" (removes)}`.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "password": {
+          "description": "Link password; `\"\"` removes it. Needs public `view` or `download`.",
+          "type": "string"
+        },
+        "public": {
+          "description": "What anyone with the link can do: `none` (invited members only), `view` or `download`. `none` also clears the password and expiry.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_share_link"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Create or rename a folder in Synology Photos, or set its cover photo. A name the parent folder already has is refused. To copy or move folders use copy_photos / move_photos; to delete, delete_photo_folders. For folders outside Photos, use File Station's create_folder and rename when File Station write is enabled, or ask the user to do it in DSM.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`name` inside the parent folder), `rename` (the folder to `name`) or `set_cover` (the folder, `item_id`).",
+          "type": "string"
+        },
+        "folder_id": {
+          "description": "For `rename` and `set_cover`; not the space root. Folder ID (list_photo_collections type=folder).",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or the folder's path, such as `/Trips/2024`; not with folder_id.",
+          "type": "string"
+        },
+        "item_id": {
+          "description": "`set_cover`: an item ID from list_photos.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "One folder name, without `/`.",
+          "type": "string"
+        },
+        "parent_id": {
+          "description": "`create`: the parent folder's ID, or parent_path.",
+          "type": "integer"
+        },
+        "parent_path": {
+          "description": "Or its path, such as `/Trips` (`/`: the space root).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_folder",
+    "title": "Photos: Folder"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Add or remove tags on Synology Photos items. Photos writes tags into the original files and re-indexes them, so file dates and sizes change. A tag disappears once no item has it, so to delete a tag remove it from every item that has it (list_photos tag=...); to rename, add the new name to those items, then remove the old one.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`add` (creates tags that don't exist) or `remove`.",
+          "type": "string"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Tag names, any case, such as `[\"beach\", \"2024\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "ids",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "name": "tag_photos"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Edit Synology Photos items: rating, description, taken time (set or shift), rotation and favorite (Photos 1.9.1+). Pass only the fields to change; they apply to every id given. Photos writes these into the original files, so file dates and sizes change. Location can't be edited; for tags use tag_photos.",
+    "inputSchema": {
+      "properties": {
+        "description": {
+          "description": "New description; `\"\"` clears it, and one of only spaces shows as `—`, like none.",
+          "type": "string"
+        },
+        "favorite": {
+          "description": "`true` marks favorite, `false` unmarks (Photos 1.9.1+).",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rating": {
+          "description": "0-5; `0` clears the rating.",
+          "type": "integer"
+        },
+        "rotate": {
+          "description": "`left` or `right`; a repeat rotates again.",
+          "type": "string"
+        },
+        "shift_hours": {
+          "description": "Shifts the taken time by hours (`-6`, `1.5`); a repeat shifts again.",
+          "type": "number"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "taken_time": {
+          "description": "Local date-time such as `2024-07-04T19:30:00`; an offset is dropped, not converted. Not with `shift_hours`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "edit_photo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Change one person (a face-recognition group) in Synology Photos: rename them, hide or unhide them in the people list, or set their cover photo. To combine groups that are the same person, use merge_people.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`rename` (`name`), `hide`, `unhide` or `set_cover` (`item_id`).",
+          "type": "string"
+        },
+        "item_id": {
+          "description": "An item ID from list_photos of a photo showing this person.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "The new name; `\"\"` makes them unnamed.",
+          "type": "string"
+        },
+        "person_id": {
+          "description": "Person ID (list_photo_collections type=person). Hidden ones need include_hidden=true there.",
+          "type": "integer"
+        },
+        "person_name": {
+          "description": "Or the person's name, case ignored; not with person_id.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "edit_person"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Manage Synology Photos photo requests: links that let anyone with the link upload files into one of your Photos folders. action: create (returns the link), list (every request with its passphrase and link), update, or delete (its link stops working). To let people view an album, use photo_share_link.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "`create` (`subject`, `folder_path`), `list`, `update` (the fields given) or `delete`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "An optional note.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never` (create's default).",
+          "type": "string"
+        },
+        "folder_path": {
+          "description": "The existing folder uploads go into, as a path in `space` such as `/Inbox`; required for `create`.",
+          "type": "string"
+        },
+        "max_file_mib": {
+          "description": "Largest file accepted, in MiB; `0` (create's default): no limit.",
+          "type": "integer"
+        },
+        "request": {
+          "description": "`update`, `delete`: the request's passphrase from action=list.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Library of `folder_path`: `personal` (default) or `shared`.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The subject; required for `create`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "photo_request"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Merge people (face-recognition groups) in Synology Photos that are the same person: every person in merge_ids and merge_names joins the target, which keeps its id, and the merged people are gone. If any person isn't found, nothing is merged. This can't be undone, so confirm with the user first. To rename or hide one person, use edit_person.",
+    "inputSchema": {
+      "properties": {
+        "merge_ids": {
+          "description": "IDs of the people merged into the target.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "merge_names": {
+          "description": "Names of the people merged into it, case ignored.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The name after the merge; default the target's.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        },
+        "target_id": {
+          "description": "The person to keep. Person ID (list_photo_collections type=person).",
+          "type": "integer"
+        },
+        "target_name": {
+          "description": "Or that person's name, case ignored; not with target_id.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "merge_people"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete Synology Photos albums (normal or smart) and their share links. The photos in them stay where they are, but the albums' selections, conditions and links can't be recovered. Confirm with the user first. To only take items out of an album, use photo_album action=remove; to delete the photos themselves, delete_photos.",
+    "inputSchema": {
+      "properties": {
+        "album_ids": {
+          "description": "Album IDs (list_photo_collections type=album).",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "album_names": {
+          "description": "Album names, case ignored; a name several albums share deletes nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "delete_photo_albums"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Upload photos or videos from this machine into a Synology Photos folder, optionally adding them to an existing album. Only reads files inside the allowed local folders. Starts no new file after the configured task timeout (30 s by default, at most 45 s) and lists the files not tried, to pass to another call. Photos indexes new items over the next seconds to minutes; until then their taken dates and previews may be missing.",
+    "inputSchema": {
+      "properties": {
+        "album_id": {
+          "description": "An existing album to add them to (personal space; create one with photo_album). Album ID (list_photo_collections type=album).",
+          "type": "integer"
+        },
+        "album_name": {
+          "description": "Or the album's name, case ignored; not with album_id.",
+          "type": "string"
+        },
+        "folder_id": {
+          "description": "The existing folder's ID; this or folder_path is required.",
+          "type": "integer"
+        },
+        "folder_path": {
+          "description": "Or its path, such as `/Trips` (`/`: the space root).",
+          "type": "string"
+        },
+        "local_paths": {
+          "description": "1-50 local files inside one of the allowed local folders (<HOME>/Downloads), or below it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "on_duplicate": {
+          "default": "rename",
+          "description": "A file with that name already there: `rename` (default) keeps both, `skip` leaves the existing one and skips that file.",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local_paths"
+      ],
+      "type": "object"
+    },
+    "name": "upload_photos",
+    "title": "Photos: Upload"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Copy Synology Photos items and/or whole folders into another folder, in the same space or the other one. Waits up to the configured task timeout (30 s by default); a longer copy keeps running on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces files at the destination. To remove the sources, use move_photos; from Shared Space into the personal space, which move_photos refuses, copy, then delete.",
+    "inputSchema": {
+      "properties": {
+        "dest_space": {
+          "description": "Space of the destination, if not `space`: `personal` or `shared`.",
+          "type": "string"
+        },
+        "destination_id": {
+          "description": "The existing target folder's ID, in `dest_space`.",
+          "type": "integer"
+        },
+        "destination_path": {
+          "description": "Or its path, such as `/Trips`; not with destination_id.",
+          "type": "string"
+        },
+        "folder_ids": {
+          "description": "IDs of folders, with everything in them; not the space root. At most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of folders, such as `/Trips`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, in `space`, at most 1,000. Pass `ids`, `folder_ids` / `folder_paths`, or both.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "on_conflict": {
+          "default": "skip",
+          "description": "A file with that name already at the destination: `skip` (default) or `overwrite` (replaces it).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Source space: `personal` (default) or `shared` (Shared Space).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "copy_photos",
+    "title": "Photos: Copy"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Move Synology Photos items and/or whole folders into another folder of the same space, or from the personal space into Shared Space (Photos can't move out of Shared Space: copy, then delete). Waits up to the configured task timeout (30 s by default); a longer move keeps running on the NAS and the reply gives a handle for photo_task. With on_conflict=overwrite it replaces files at the destination.",
+    "inputSchema": {
+      "properties": {
+        "dest_space": {
+          "description": "Space of the destination, if not `space`: `personal` or `shared`.",
+          "type": "string"
+        },
+        "destination_id": {
+          "description": "The existing target folder's ID, in `dest_space`.",
+          "type": "integer"
+        },
+        "destination_path": {
+          "description": "Or its path, such as `/Trips`; not with destination_id.",
+          "type": "string"
+        },
+        "folder_ids": {
+          "description": "IDs of folders, with everything in them; not the space root. At most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of folders, such as `/Trips`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ids": {
+          "description": "Item IDs from list_photos, in `space`, at most 1,000. Pass `ids`, `folder_ids` / `folder_paths`, or both.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "on_conflict": {
+          "default": "skip",
+          "description": "A file with that name already at the destination: `skip` (default) or `overwrite` (replaces it).",
+          "type": "string"
+        },
+        "space": {
+          "default": "personal",
+          "description": "Source space: `personal` (default) or `shared` (Shared Space).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "move_photos",
+    "title": "Photos: Move"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Follow up on a Synology Photos copy, move or delete that is still running. With a handle (photos:<id>): action=status shows progress; action=stop stops it (it may then be partly done). Without a handle: lists this user's copy, move and delete tasks. action=clear removes finished tasks from that list. Don't poll in a loop: check when the user asks, or before doing something that depends on the result.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "default": "status",
+          "description": "`status` (default; progress, or the task list), `stop` (needs `handle`; what's done stays done) or `clear` (removes every finished task from the list).",
+          "type": "string"
+        },
+        "handle": {
+          "description": "The handle a reply gave, such as `photos:14`; omit to list the tasks.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "photo_task"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete Synology Photos items (the files themselves) by id. They go to the recycle bin of the share that holds the space if it has one, otherwise they're gone. A large delete keeps running on the NAS and the reply gives a handle for photo_task. Confirm with the user first. To only take items out of an album, use photo_album remove.",
+    "inputSchema": {
+      "properties": {
+        "ids": {
+          "description": "Item IDs from list_photos, at most 1,000 per call.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "name": "delete_photos",
+    "title": "Photos: Delete items"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Delete folders in Synology Photos with everything in them (files and subfolders). They go to the recycle bin of the share that holds the space if it has one, otherwise they're gone. A large delete keeps running on the NAS and the reply gives a handle for photo_task. Confirm with the user first.",
+    "inputSchema": {
+      "properties": {
+        "folder_ids": {
+          "description": "IDs of the folders (list_photo_collections type=folder); not the space root; at most 1,000 in all.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "folder_paths": {
+          "description": "Paths of the folders, such as `/Trips/2024`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "space": {
+          "default": "personal",
+          "description": "`personal` (default) or `shared` (Shared Space). IDs belong to one space.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "delete_photo_folders",
+    "title": "Photos: Delete folders"
+  }
+]

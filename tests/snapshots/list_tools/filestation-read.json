@@ -1,0 +1,264 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.",
+    "inputSchema": {
+      "properties": {
+        "sort_by": {
+          "default": "name",
+          "description": "`name` (default), `user` (the owner), `mtime` (modified) or `crtime` (created).",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "asc",
+          "description": "`asc` (default) or `desc`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_shares"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the files and folders directly inside one folder (one level; subfolders' contents aren't listed). To find files anywhere below a folder by name, extension, size or date, use search_files. Folders show no size; for a folder's total, use get_dir_size. DSM sorts folders and files separately: ascending lists folders first, descending files first. A long listing is paged, and the reply says which offset is next.",
+    "inputSchema": {
+      "properties": {
+        "filetype": {
+          "default": "all",
+          "description": "`all` (default), `file` or `dir`.",
+          "type": "string"
+        },
+        "limit": {
+          "default": 200,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Items to skip; a reply with more says which offset is next.",
+          "type": "integer"
+        },
+        "path": {
+          "description": "The folder to list (`/video/TV Shows`).",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Name filter, case-insensitive: a bare word matches anywhere in the name; with `*` or `?` the whole name must match (`*.mkv`); commas separate alternatives (`*.mkv,*.mp4`).",
+          "type": "string"
+        },
+        "sort_by": {
+          "default": "name",
+          "description": "`name` (default), `size`, `mtime` (modified), `crtime` (created), `atime` (accessed), `ctime` (changed), `user` (the owner) or `type`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "asc",
+          "description": "`asc` (default) or `desc`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "list_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List what's in one shared folder's recycle bin: the files and folders deleted from that share. list_shares shows which shares have a bin; for files that weren't deleted, use list_files. Without pattern, only the bin's top level is listed, and DSM sorts folders and files separately, as in list_files. With pattern, the bin is searched, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early), and each match shows its path in the bin. Modified is the file's own time, not when it was deleted.",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 100,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Items to skip; a reply with more says which offset is next.",
+          "type": "integer"
+        },
+        "pattern": {
+          "description": "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare word matches anywhere), applied across the bin, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early).",
+          "type": "string"
+        },
+        "share": {
+          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`).",
+          "type": "string"
+        },
+        "sort_by": {
+          "default": "mtime",
+          "description": "`mtime` (default: the file's own modified time), `ctime` (closest to when it was deleted), `name`, `size`, `crtime` or `atime`.",
+          "type": "string"
+        },
+        "sort_direction": {
+          "default": "desc",
+          "description": "`desc` (default) or `asc`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share"
+      ],
+      "type": "object"
+    },
+    "name": "list_recycle_bin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Search a folder and everything below it for files and folders by name, extension, size or modified date. For what's in one known folder, use list_files; for how much space a folder uses, use get_dir_size, not a search. With no filter, it returns everything under the folder, up to `limit`. A search that runs out of time returns what it found so far and says so.",
+    "inputSchema": {
+      "properties": {
+        "exclude_pattern": {
+          "description": "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. Only `*` and `?` are wildcards: a bare word (`sample`) matches only that exact name, unlike `pattern`, and `[...]` and commas match themselves (`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so a reply can hold fewer than `limit`.",
+          "type": "string"
+        },
+        "extension": {
+          "description": "File extension, without the dot (`mkv`).",
+          "type": "string"
+        },
+        "filetype": {
+          "default": "all",
+          "description": "`all` (default: files and folders), `file` or `dir`.",
+          "type": "string"
+        },
+        "folder_path": {
+          "description": "The folder to search (`/video`).",
+          "type": "string"
+        },
+        "limit": {
+          "default": 500,
+          "description": "Most results to return; the reply says when there are more.",
+          "type": "integer"
+        },
+        "mtime_from": {
+          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC.",
+          "type": "string"
+        },
+        "mtime_to": {
+          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Name to look for: a bare word matches anywhere in the name (`Severance` finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. `*.mkv` is treated as `extension=\"mkv\"`.",
+          "type": "string"
+        },
+        "recursive": {
+          "default": true,
+          "description": "Search subfolders too (default true); `false` searches only `folder_path` itself.",
+          "type": "boolean"
+        },
+        "size_from": {
+          "description": "Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`).",
+          "type": "string"
+        },
+        "size_to": {
+          "description": "Largest size to match, in the same format as `size_from`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder_path"
+      ],
+      "type": "object"
+    },
+    "name": "search_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get detailed metadata for files or folders whose paths you know: size, owner, timestamps, permissions and real path on the volume. To see what's in a folder, use list_files; for a folder's total size, use get_dir_size. A path that doesn't exist is reported as not found.",
+    "inputSchema": {
+      "properties": {
+        "additional": {
+          "description": "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` (DSM's extension type) and `mount_point_type` (shown only for a mount point). Default: the first five. Unknown values are rejected.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "One or more full paths (`/video/Movies/Dune.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    },
+    "name": "get_file_info"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Calculate the total size of a folder, including everything below it: total size, file count and folder count. This is the tool for 'how much space does X use' questions. Counts only what this DSM user can read: a subfolder it can't read is left out without notice. A very large tree can take minutes, and the call gives up after a timeout (120 s unless the server is configured otherwise).",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "description": "The folder to measure (`/video/TV Shows`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "get_dir_size"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Download a NAS file to a folder on this machine (where this server runs). A folder downloads as a ZIP of it, saved as `<folder>.zip`; a whole shared folder can't be downloaded. An existing local file is not replaced unless `overwrite` is true.",
+    "inputSchema": {
+      "properties": {
+        "dest_folder": {
+          "description": "Local folder to save into: one of the allowed local folders (<HOME>/Downloads), or a folder below it. Optional when a default download folder is configured.",
+          "type": "string"
+        },
+        "filename": {
+          "description": "Name to save as, a plain file name with no folders (default: the NAS name, or `<folder>.zip` for a folder).",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace a local file of the same name (default false: the call fails and the local file is kept).",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The NAS file or folder (`/video/Movies/Dune.mkv`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "download_file"
+  }
+]
