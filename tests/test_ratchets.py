@@ -149,9 +149,8 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
                 )
             elif moved:
                 problems.append(
-                    f"{key}: {kind} {value}, not in the baseline; moved from one of "
+                    f"{key}: {kind} {value}, not in the baseline; possibly moved from one of "
                     + ", ".join(f"{old} ({allowed[old]})" for old in moved)
-                    + "?"
                 )
             else:
                 problems.append(f"{key}: {kind} {value}, over {limit} and not in the baseline")
