@@ -146,6 +146,20 @@ _URL_WITH_QUOTED_VALUES_NAMES = re.compile(
     r"""(?:"[^"\n]*"|'[^'\n]*'|"[^"\n]*(?=\n|\Z)|'[^'\n]*(?=\n|\Z))"""
     rf"""|{_URL_CHAR})+(?:(?<!,)|(?=\n|\Z))"""
 )
+# An opening quote not followed by whitespace, a comma, a closing bracket, or `.:;!?` and then
+# a space or the end: anything else reads as closing something before it (#823; QA r1 on #912).
+# The one spelling of the rule, for every pattern #823's added readings use (QA r2 on #912).
+_OPENS = r"""(?![\s,)\]}]|[.:;!?](?:\s|$))"""
+# `_URL_WITH_QUOTED_VALUES_NAMES` for #823's added readings: a quoted value's opening quote
+# follows `_OPENS`, so an empty value's closing quote (`"…?token=". Then "/v/a b.mkv"`) ends
+# the URL there, as the added patterns read it (QA r2 on #912). The names pass keeps #809's.
+_URL_WITH_QUOTED_VALUES_ADDED = re.compile(
+    rf"""(?:{_OPAQUE_START}|{_SCHEME}://)"""
+    rf"""(?:(?i:(?<=[?&;]){_KEY}=)"""
+    rf"""(?:"{_OPENS}[^"\n]*"|'{_OPENS}[^'\n]*'"""
+    rf"""|"{_OPENS}[^"\n]*(?=\n|\Z)|'{_OPENS}[^'\n]*(?=\n|\Z))"""
+    rf"""|{_URL_CHAR})+(?:(?<!,)|(?=\n|\Z))"""
+)
 # DSM's CSRF header, as a log line or an error quotes it.
 # The header's name, then `:`, `=` or a tuple's `,` (httpcore's DEBUG log writes headers as
 # `(b'Name', b'value')`), with any quote, `b` prefix or JSON escape around the value.
@@ -464,18 +478,18 @@ def _redact_members(text: str, names: bool, *, quoted_only: bool = False) -> str
 # backticks ending `token=`: `“http://h/?token=” to “/a.pdf”`), not as opening the value, so
 # the text after it stays (pre-QA r1 on #823, QA r1 on #912).
 _EXTRA_QUOTED = (
-    r"""(\\")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^"\n]){0,4096})(\\")"""
-    r"""|(")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^\n]){0,4096})(")"""
-    r"""|([“”„])(?![\s,)\]}]|[.:;!?](?:\s|$))([^“”\n]{0,4096})([“”])"""
-    r"""|([‘’‚])(?![\s,)\]}]|[.:;!?](?:\s|$))([^‘’\n]{0,4096})([‘’])"""
-    r"""|(`)(?![\s,)\]}]|[.:;!?](?:\s|$))([^`\n]{0,4096})(`)"""
+    rf"""(\\"){_OPENS}((?:[^"\\\n]|\\[^"\n]){{0,4096}})(\\")"""
+    rf"""|("){_OPENS}((?:[^"\\\n]|\\[^\n]){{0,4096}})(")"""
+    rf"""|([“”„]){_OPENS}([^“”\n]{{0,4096}})([“”])"""
+    rf"""|([‘’‚]){_OPENS}([^‘’\n]{{0,4096}})([‘’])"""
+    rf"""|(`){_OPENS}([^`\n]{{0,4096}})(`)"""
 )
 _EXTRA_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)(?:{_EXTRA_QUOTED})""")
 # Any query item's quoted value in a task title (`f.bin?token="ab cd"`), in a straight single
 # quote too: the full pass reads one (`_CREDENTIAL_PARAM`), a title's `_QUERY_ITEM` doesn't
 # (pre-QA r1 on #823).
 _EXTRA_TITLE_ITEM = re.compile(
-    rf"""([?&;][^\s=&?;#]+=)(?:{_EXTRA_QUOTED}|(')(?![\s,)\]}}]|[.:;!?](?:\s|$))([^'\n]{{0,4096}})('))"""
+    rf"""([?&;][^\s=&?;#]+=)(?:{_EXTRA_QUOTED}|('){_OPENS}([^'\n]{{0,4096}})('))"""
 )
 # A cookie's quoted value holding `;` (`Cookie: id="sec;ret"`), inside a `_COOKIE` match.
 _EXTRA_COOKIE_ITEM = re.compile(
@@ -494,8 +508,9 @@ def _params_in_urls(text: str) -> str:
     """``text`` with the quoted credential parameters inside a URL masked (`_EXTRA_PARAM`);
     one outside a URL is a name (a file's ``?pwd="Paris"``), kept as the names pass keeps it
     (QA r1 on #912)."""
-    # The URLs as the names pass reads them, a quoted value inside its URL (`?sid="x"&…`).
-    spans = [m.span() for m in _URL_WITH_QUOTED_VALUES_NAMES.finditer(text)]
+    # The URLs as the names pass reads them, a quoted value inside its URL (`?sid="x"&…`),
+    # with the added readings' opener rule (`_URL_WITH_QUOTED_VALUES_ADDED`).
+    spans = [m.span() for m in _URL_WITH_QUOTED_VALUES_ADDED.finditer(text)]
     starts = [s for s, _ in spans]
 
     def in_url(m: re.Match[str]) -> bool:
@@ -848,10 +863,7 @@ def redact_uri_list(value: str) -> str:
     def one(uri: str) -> str:
         # The plain scan's reading, else the scheme alone. #823's readings only add words to
         # hide: taking its reading here instead showed text the scheme alone hid (pre-QA r1).
-        try:
-            shown = _redact_quoted_url(_redact_secrets(_redact_urls(uri)))
-        except UnicodeError:  # a lone surrogate, which the parse's quoting can't encode
-            return _scheme_only(uri)
+        shown = _redact_quoted_url(_redact_secrets(_redact_urls(uri)))
         return _scheme_only(uri) if hidden & _words(shown) else shown
 
     if is_list:
@@ -915,7 +927,7 @@ def redact_urls(text: str) -> str:
     return _more_masked(
         text,
         _redact_urls,
-        lambda t: _URL_WITH_QUOTED_VALUES_NAMES.sub(
+        lambda t: _URL_WITH_QUOTED_VALUES_ADDED.sub(
             lambda m: redact_url(m.group(0)), _params_in_urls(t)
         ),
         (
@@ -932,7 +944,7 @@ def redact_urls(text: str) -> str:
 # `redact_urls`' added reading reads one: an empty
 # value's closing quote (`["…?sid=", "/v/a.mkv"]`) doesn't start it (pre-QA r3 on #823).
 _QUOTED_CREDENTIAL = re.compile(
-    rf"""(?i)(?<=[?&;]){_KEY}=\\?["'`\u2018-\u201a\u201c-\u201e](?![\s,)\]}}]|[.:;!?](?:\s|$))"""
+    rf"""(?i)(?<=[?&;]){_KEY}=\\?["'`\u2018-\u201a\u201c-\u201e]{_OPENS}"""
 )
 
 

@@ -326,7 +326,8 @@ class TestRedactUri:
     )
     def test_a_lone_surrogate_doesnt_stop_create_download(self, uri: str) -> None:
         """Pre-QA r8: DS2's list read first put a lone surrogate into the parse's quoting,
-        which raised UnicodeEncodeError out of `_log_safe` before the request was sent."""
+        which raised UnicodeEncodeError out of `_log_safe` before the request was sent. A
+        magnet's tracker URL holding one is now masked where it's quoted (QA r1 on #912)."""
         from mcp_synology.core.client import _log_safe
 
         shown = redact_secrets(repr(_log_safe({"url": json.dumps([uri])})))
@@ -1290,6 +1291,32 @@ def test_a_straight_quote_closing_an_empty_value_keeps_what_follows(
     """`redact_urls`' gate (`_QUOTED_CREDENTIAL`): a straight quote then `.`, `;` or `:` and a
     space closes the URL, so its added reading isn't used (pre-QA r5 on #912)."""
     assert redact_urls(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            'See "http://h/?token=". Then "/video/a b.mkv" failed, retry http://x/?sid=`abc`',
+            'See "http://h/?token=***". Then "/video/a b.mkv" failed, retry http://x/?sid=***',
+        ),
+        (
+            "See 'http://h/?token='; then '/video/a b.mkv' failed, retry http://x/?sid=\"abc\"x",
+            "See 'http://h/?token=***'; then '/video/a b.mkv' failed, retry http://x/?sid=***\"abc\"x",
+        ),
+        (
+            'URL "http://h/?sid=": "/v/a b.mkv" gone, http://x/?token=\u201cq r\u201d',
+            'URL "http://h/?sid=***": "/v/a b.mkv" gone, http://x/?token=***',
+        ),
+    ],
+)
+def test_an_empty_value_keeps_what_follows_beside_another_quoted_credential(
+    error: str, expected: str
+) -> None:
+    """Another quoted credential in the text opens `redact_urls`' added reading, whose URL
+    pattern follows the same opener rule (QA r2 on #912: it read `". Then "` as the value)."""
+    prefix = "Error executing tool x: "
+    assert redact_secrets(prefix + redact_urls(error), names=True) == prefix + expected
 
 
 def test_a_titles_quote_then_punctuation_opens_no_value() -> None:
