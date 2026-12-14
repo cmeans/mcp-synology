@@ -26,6 +26,7 @@ from mcp.client import Client
 
 from mcp_synology.server import _MODULE_REGISTRY, create_server
 from tests.conftest import make_test_config
+from tests.test_hidden_characters import _HIDDEN
 
 SNAPSHOTS = Path(__file__).parent / "snapshots" / "list_tools"
 TIERS = ("read", "write", "admin")
@@ -56,7 +57,14 @@ async def _served(modules: dict[str, Any]) -> tuple[str, str]:
     # Allowed local folders are shown resolved: where /home is a link (Fedora Atomic's
     # /var/home), the pinned home would read differently.
     resolved = str(Path(HOME).resolve())
-    return text.replace(resolved, HOME), instructions.replace(resolved, HOME)
+    return _visible(text.replace(resolved, HOME)), _visible(instructions.replace(resolved, HOME))
+
+
+def _visible(text: str) -> str:
+    """Each character the hidden-character guard refuses in a tracked file, written as its
+    ``\\uXXXX`` escape, so the snapshot can be committed (the served text holds the character
+    itself where the source writes it as an escape)."""
+    return _HIDDEN.sub(lambda m: "".join(f"\\u{ord(c):04x}" for c in m[0]), text)
 
 
 def _modules(module: str, tier: str) -> dict[str, Any]:
