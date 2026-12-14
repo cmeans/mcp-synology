@@ -45,6 +45,7 @@ from __future__ import annotations
 import json
 import re
 from bisect import bisect_right
+from collections import Counter
 from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote_plus, urlsplit, urlunsplit
@@ -458,18 +459,18 @@ def _redact_members(text: str, names: bool, *, quoted_only: bool = False) -> str
 # curly quotes or backticks ending `token=`: `“http://h/?token=” to “/a.pdf”`), not as
 # opening the value, so the text after it stays (pre-QA r1 on #823).
 _EXTRA_QUOTED = (
-    r"""(\\")(?![\s,)\]}])((?:[^"\\\n]|\\[^"\n]){0,4096})(\\")"""
-    r"""|(")(?![\s,)\]}])((?:[^"\\\n]|\\[^\n]){0,4096})(")"""
-    r"""|([“”„])(?![\s,)\]}])([^“”\n]{0,4096})([“”])"""
-    r"""|([‘’‚])(?![\s,)\]}])([^‘’\n]{0,4096})([‘’])"""
-    r"""|(`)(?![\s,)\]}])([^`\n]{0,4096})(`)"""
+    r"""(\\")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^"\n]){0,4096})(\\")"""
+    r"""|(")(?![\s,)\]}]|[.:;!?](?:\s|$))((?:[^"\\\n]|\\[^\n]){0,4096})(")"""
+    r"""|([“”„])(?![\s,)\]}]|[.:;!?](?:\s|$))([^“”\n]{0,4096})([“”])"""
+    r"""|([‘’‚])(?![\s,)\]}]|[.:;!?](?:\s|$))([^‘’\n]{0,4096})([‘’])"""
+    r"""|(`)(?![\s,)\]}]|[.:;!?](?:\s|$))([^`\n]{0,4096})(`)"""
 )
 _EXTRA_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)(?:{_EXTRA_QUOTED})""")
 # Any query item's quoted value in a task title (`f.bin?token="ab cd"`), in a straight single
 # quote too: the full pass reads one (`_CREDENTIAL_PARAM`), a title's `_QUERY_ITEM` doesn't
 # (pre-QA r1 on #823).
 _EXTRA_TITLE_ITEM = re.compile(
-    rf"""([?&;][^\s=&?;#]+=)(?:{_EXTRA_QUOTED}|(')(?![\s,)\]}}])([^'\n]{{0,4096}})('))"""
+    rf"""([?&;][^\s=&?;#]+=)(?:{_EXTRA_QUOTED}|(')(?![\s,)\]}}]|[.:;!?](?:\s|$))([^'\n]{{0,4096}})('))"""
 )
 # A cookie's quoted value holding `;` (`Cookie: id="sec;ret"`), inside a `_COOKIE` match.
 _EXTRA_COOKIE_ITEM = re.compile(
@@ -484,20 +485,24 @@ def _quoted_masked(m: re.Match[str]) -> str:
     return f"{groups[0]}{groups[i]}{MASK}{groups[i + 2]}"
 
 
+def _params_in_urls(text: str) -> str:
+    """``text`` with the quoted credential parameters inside a URL masked (`_EXTRA_PARAM`);
+    one outside a URL is a name (a file's ``?pwd="Paris"``), kept as the names pass keeps it
+    (QA r1 on #912)."""
+    spans = [m.span() for m in _URL_IN_TEXT.finditer(text)]
+    starts = [s for s, _ in spans]
+
+    def in_url(m: re.Match[str]) -> bool:
+        i = bisect_right(starts, m.start()) - 1
+        return i >= 0 and spans[i][0] < m.start() < spans[i][1]
+
+    return _EXTRA_PARAM.sub(lambda m: _quoted_masked(m) if in_url(m) else m.group(0), text)
+
+
 def _pre_mask(text: str, *, names: bool) -> str:
     """``text`` with #823's quoted values masked: credential parameters (in names mode only
     inside a URL, as the names pass reads them) and cookies' quoted values holding ``;``."""
-    if names:
-        spans = [m.span() for m in _URL_IN_TEXT.finditer(text)]
-        starts = [s for s, _ in spans]
-
-        def in_url(m: re.Match[str]) -> bool:
-            i = bisect_right(starts, m.start()) - 1
-            return i >= 0 and spans[i][0] < m.start() < spans[i][1]
-
-        text = _EXTRA_PARAM.sub(lambda m: _quoted_masked(m) if in_url(m) else m.group(0), text)
-    else:
-        text = _EXTRA_PARAM.sub(_quoted_masked, text)
+    text = _params_in_urls(text) if names else _EXTRA_PARAM.sub(_quoted_masked, text)
 
     def cookie(m: re.Match[str]) -> str:
         if names and not _header_context(m):
@@ -517,17 +522,32 @@ _MORE_MASKED_MAX_TEXT = 16_384
 _MORE_MASKED_BUDGET = 2_000_000
 
 
-# A character outside printable ASCII: `_runs` checks each with `str.isprintable`.
+# A character outside printable ASCII: `_printable` checks each with `str.isprintable`.
 _NOT_PLAIN_ASCII = re.compile(r"[^\x20-\x7e]")
 
 
-def _runs(text: str) -> set[str]:
-    """The runs `_more_masked` compares, a character that isn't printable splitting them too: a
-    repr writes one as an escape (`\\x01`), and the runs either side of it would read as new
-    text (pre-QA r2 on #823)."""
-    return set(
-        _RUN.findall(_NOT_PLAIN_ASCII.sub(lambda m: m[0] if m[0].isprintable() else " ", text))
-    )
+def _printable(text: str) -> str:
+    """``text`` with each character that isn't printable written as a space: a repr writes one
+    as an escape (`\\x01`), and the runs either side of it would read as new text (pre-QA r2
+    on #823)."""
+    return _NOT_PLAIN_ASCII.sub(lambda m: m[0] if m[0].isprintable() else " ", text)
+
+
+def _placed(text: str) -> tuple[Counter[str], set[tuple[str, str, str]]]:
+    """How often each run of ``text`` shows, and each run with the run before it and the exact
+    text between them: where a run shows, as far as text alone can say. A value equal to a
+    word shown elsewhere (a password equal to the account's name) shows as a second count and
+    beside its key (QA r1 on #912: compared as a set, it read as already shown)."""
+    counts: Counter[str] = Counter()
+    pairs: set[tuple[str, str, str]] = set()
+    previous: re.Match[str] | None = None
+    printable = _printable(text)
+    for m in _RUN.finditer(printable):
+        counts[m[0]] += 1
+        if previous is not None:
+            pairs.add((previous[0], printable[previous.end() : m.start()], m[0]))
+        previous = m
+    return counts, pairs
 
 
 def _more_masked(
@@ -549,7 +569,7 @@ def _more_masked(
     masked = more(text)
     if masked == based:
         return based
-    original = _runs(text)
+    original = _placed(text)
     budget = [_MORE_MASKED_BUDGET]
     for view in (lambda t: t, *views):
         if _shows_more(original, view(based), view(masked), budget):
@@ -557,12 +577,25 @@ def _more_masked(
     return masked
 
 
-def _shows_more(original: set[str], based: str, masked: str, budget: list[int]) -> bool:
+def _shows_more(
+    original: tuple[Counter[str], set[tuple[str, str, str]]],
+    based: str,
+    masked: str,
+    budget: list[int],
+) -> bool:
     """Whether ``masked`` shows a run of ``original`` (or part of one, or one holding one) that
-    ``based`` hides; true too once ``budget``'s work is spent."""
-    base_runs = _runs(based)
-    new = _runs(masked) - base_runs
-    hidden = original - base_runs
+    ``based`` hides, a run of it more often than ``based`` does, or a run beside the one before
+    it in the text where ``based`` doesn't; true too once ``budget``'s work is spent."""
+    original_counts, original_pairs = original
+    base_counts, base_pairs = _placed(based)
+    masked_counts, masked_pairs = _placed(masked)
+    if any(masked_counts[r] > base_counts[r] for r in masked_counts if r in original_counts):
+        return True
+    if (masked_pairs - base_pairs) & original_pairs:
+        return True
+    base_runs = set(base_counts)
+    new = set(masked_counts) - base_runs
+    hidden = set(original_counts) - base_runs
     if not new or not hidden:
         return False
     joined = "\0".join(hidden)
@@ -661,7 +694,10 @@ def _redact_magnet(magnet: str) -> str:
             inner = unquote_plus(value)
             redacted = redact_url(inner)
             if redacted != inner:
-                item = f"{key}={quote(redacted, safe=':/*@')}"
+                try:
+                    item = f"{key}={quote(redacted, safe=':/*@')}"
+                except UnicodeError:  # a lone surrogate, which quoting can't encode
+                    item = f"{key}={MASK}"
         elif key not in _MAGNET_SAFE_KEYS:
             item = f"{key}={MASK}"
         params.append(item)
@@ -710,7 +746,7 @@ def redact_uri(uri: str) -> str:
     new = _redact_quoted_url(_redact_secrets(redact_urls(uri), names=True))
     if new == old:
         return old
-    original = _runs(uri)
+    original = _placed(uri)
     names = partial(_redact_secrets, names=True)
     if not _shows_more(original, names(old), names(new), [_MORE_MASKED_BUDGET]):
         return new
@@ -739,7 +775,7 @@ def redact_tracker(url: str) -> str:
     # could agree on text one of them hid: pre-QA r1 on #823), and nothing `redact_uri`'s
     # reading hides. The reply's names pass after this only masks more.
     if parsed == _redact_secrets(_redact_uri(url), names=True) and not _shows_more(
-        _runs(url),
+        _placed(url),
         _redact_secrets(redact_uri(url), names=True),
         parsed,
         [_MORE_MASKED_BUDGET],
@@ -874,7 +910,7 @@ def redact_urls(text: str) -> str:
         text,
         _redact_urls,
         lambda t: _URL_WITH_QUOTED_VALUES_NAMES.sub(
-            lambda m: redact_url(m.group(0)), _EXTRA_PARAM.sub(_quoted_masked, t)
+            lambda m: redact_url(m.group(0)), _params_in_urls(t)
         ),
         (
             _redact_secrets,
@@ -889,7 +925,7 @@ def redact_urls(text: str) -> str:
 # whitespace, a comma or a closing bracket, as `redact_urls`' added reading reads one: an empty
 # value's closing quote (`["…?sid=", "/v/a.mkv"]`) doesn't start it (pre-QA r3 on #823).
 _QUOTED_CREDENTIAL = re.compile(
-    rf"""(?i)(?<=[?&;]){_KEY}=\\?["'`\u2018-\u201a\u201c-\u201e](?![\s,)\]}}])"""
+    rf"""(?i)(?<=[?&;]){_KEY}=\\?["'`\u2018-\u201a\u201c-\u201e](?![\s,)\]}}]|[.:;!?](?:\s|$))"""
 )
 
 

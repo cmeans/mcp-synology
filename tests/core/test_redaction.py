@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import Counter
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -1205,6 +1206,21 @@ def test_names_mode_keeps_quoted_names(text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "Error 408 on '/music/Rock&sid=`Live`.mp3': no such file",
+        "Folder /photos/Trip ?pwd=“Paris” 2024 is locked",
+        'Upload failed: /video/clip?token="final cut".mkv',
+        "my password=“sec ret”.txt",
+    ],
+)
+def test_an_error_keeps_quoted_names_outside_a_url(text: str) -> None:
+    """An error's text goes through `redact_urls`, then the reply's names pass: a quoted
+    ``key=`` value outside a URL is a name there too (QA r1 on #912)."""
+    assert redact_secrets(redact_urls(text), names=True) == text
+
+
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         (
@@ -1218,6 +1234,15 @@ def test_names_mode_keeps_quoted_names(text: str) -> None:
         (
             "Saved \u2018http://h/dl?sid=\u2019 then \u2018/video/a b.mkv\u2019",
             "Saved \u2018http://h/dl?sid=*** then \u2018/video/a b.mkv\u2019",
+        ),
+        # Followed by sentence punctuation and a space (QA r1 on #912).
+        (
+            "See `http://h/?token=`. Then `/video/a.mkv` failed with 408",
+            "See `http://h/?token=*** Then `/video/a.mkv` failed with 408",
+        ),
+        (
+            "URL \u201chttp://h/?sid=\u201d: \u201c/v/My Movie.mkv\u201d not found",
+            "URL \u201chttp://h/?sid=*** \u201c/v/My Movie.mkv\u201d not found",
         ),
         # A JSON-escaped quote (pre-QA r4 on #823).
         (
@@ -1386,10 +1411,15 @@ def _added_reading_pairs() -> list[tuple[Callable[[str], str], Callable[[str], s
             lambda t: r._redact_secrets(r._redact_secrets(t)),
         ),
         (r.redact_uri_list, _uri_list_before_823),
-        # An error's reply: `redact_urls` over the error text, then the reply's pass.
+        # An error's reply: `redact_urls` over the error text, then the reply's pass, alone
+        # and after the reply's prefix (QA r1 on #912).
         (
             lambda t: r.redact_secrets(r.redact_urls(t), names=True),
             lambda t: r._redact_secrets(r._redact_urls(t), names=True),
+        ),
+        (
+            lambda t: r.redact_secrets(f"Error: {r.redact_urls(t)}", names=True),
+            lambda t: r._redact_secrets(f"Error: {r._redact_urls(t)}", names=True),
         ),
     ]
 
@@ -1420,6 +1450,12 @@ _LEAKED_UNDER_A_MUTANT = [
         "f.bin&amp;password=\u00ab'http://h/&quot;\u00bb?password=`Q80972Z`&_sid='\\Q80974Z, "
         "{'Cookie': 'passkey=\\\"Q81020ZQ81021Z'\\\"'}",
         id="urls-then-the-reply-pass",
+    ),
+    pytest.param(
+        3,
+        "user Q48760Z: Cookie: sid=Q48740Z;sid='Q48741Z {'Cookie': 'id==Q48760Z\n'} Cookie: "
+        "api_key=\u200b;sid=\u201cQ48729Z\r\n\u200bQ48732Z\u201d user Q48758Z:",
+        id="a-value-equal-to-a-word-elsewhere",
     ),
 ]
 
@@ -1453,6 +1489,11 @@ def test_the_added_readings_never_show_what_the_patterns_mask() -> None:
         body = "".join(rng.choice([secret(), rng.choice(fill)]) for _ in range(rng.randint(1, 4)))
         return o + body + (c if rng.random() < 0.8 else "")
 
+    def word() -> str:
+        # A secret's own text as a plain word elsewhere (a password equal to the account's
+        # name: QA r1 on #912), counted below.
+        return f"user Q{rng.randint(max(1, n[0] - 3), n[0] + 3)}Z:"
+
     def piece() -> str:
         items = "".join(
             f"{rng.choice(['?', '&', ';', '#?'])}{rng.choice(keys)}={value()}"
@@ -1470,10 +1511,65 @@ def test_the_added_readings_never_show_what_the_patterns_mask() -> None:
     pairs = _added_reading_pairs()
     found = re.compile(r"Q\d+Z")
     for _ in range(1500):
-        text = rng.choice([" ", "\n"]).join(piece() for _ in range(rng.randint(1, 3)))
+        parts = [piece() for _ in range(rng.randint(1, 3))]
+        parts += [word() for _ in range(rng.randint(0, 2))]
+        rng.shuffle(parts)
+        text = rng.choice([" ", "\n"]).join(parts)
         for new, old in pairs:
-            shown, before = set(found.findall(new(text))), set(found.findall(old(text)))
+            shown, before = Counter(found.findall(new(text))), Counter(found.findall(old(text)))
             assert not shown - before, text
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_end"),
+    [
+        # A password equal to a word shown elsewhere (QA r1 on #912).
+        ("user admin: /a&passwd=\u2019x http://h/&\u2019&passwd=admin", "&passwd=***"),
+        # A cookie that reads as a header only at the start of the text.
+        ("Cookie: x;sid=\u2018'token': \"\u2019SECRETx", "'token': \"***"),
+    ],
+)
+def test_an_error_reply_shows_nothing_main_masks(error: str, expected_end: str) -> None:
+    """A tool's error goes through `redact_urls`, after a prefix, then the reply's names pass:
+    QA r1 on #912 found each of these showing a credential the patterns alone mask."""
+    from mcp_synology.core import redaction as r
+
+    def reply(scan: Callable[[str], str], names: Callable[[str], str]) -> str:
+        return names(f"Error executing tool x: {scan(error)}")
+
+    shown = reply(redact_urls, partial(redact_secrets, names=True))
+    assert shown.endswith(expected_end)
+    assert shown == reply(r._redact_urls, partial(r._redact_secrets, names=True))
+
+
+@pytest.mark.parametrize(
+    ("text", "based", "masked"),
+    [
+        # Beside its key where the base reading masks it; the word shows elsewhere too.
+        ("user admin pw=admin", "user admin pw=***", "user *** pw=admin"),
+        # More often than the base reading shows it.
+        ("admin admin", "admin ***", "admin*admin"),
+    ],
+    ids=["beside-its-key", "more-often"],
+)
+def test_a_value_equal_to_a_word_shown_elsewhere_counts_as_shown(
+    text: str, based: str, masked: str
+) -> None:
+    """QA r1 on #912: compared as a set of runs, a credential value equal to a word shown
+    elsewhere (a password equal to the account's name) read as already shown."""
+    from mcp_synology.core import redaction as r
+
+    assert r._more_masked(text, lambda _: based, lambda _: masked) == based
+
+
+def test_a_lone_surrogate_in_a_magnets_tracker_raises_nothing() -> None:
+    """With #823's scan the magnet's match takes in its `tr=` URL, whose quoting can't encode
+    a lone surrogate (QA r1 on #912): the URL is masked instead."""
+    magnet = 'magnet:?passkey="x"&tr=http://h/\ud800?k=1'
+    assert redact_urls(magnet) == "magnet:?passkey=***&tr=***"
+    assert redact_uri(magnet) == "magnet:?passkey=***&tr=***"
+    assert redact_uri_list(magnet) == "magnet:?***"
+    assert redact_url("magnet:?tr=http://h/\ud800?k=1") == "magnet:?tr=***"
 
 
 def test_a_uri_whose_readings_each_show_more_is_shown_as_its_scheme() -> None:
