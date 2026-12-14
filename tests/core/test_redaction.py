@@ -610,6 +610,12 @@ LONG_INPUTS = [
     pytest.param("a x-syno-token: b " * 50_000, id="headers-on-one-line"),
     pytest.param("a Cookie: x' " * 50_000, id="cookies-on-one-line"),
     pytest.param("Cookie: " + 'a="b' * 30_000, id="cookie-unclosed-quotes"),
+    # Just under `_MORE_MASKED_MAX_TEXT`, so #823's added readings and their check run (pre-QA
+    # r4 on #823: every input above was longer, and skipped them).
+    pytest.param("http://h/?token=\u201ca b\u201d " * 700, id="823-curly-values"),
+    pytest.param('{"u": "http://h/?token=\\"a b\\" "} ' * 450, id="823-json-escaped-values"),
+    pytest.param("f.bin?sid=`a b`&q='c d' " * 650, id="823-backtick-and-title-values"),
+    pytest.param('Cookie: id="a;b"; sid="c;d" ' * 550, id="823-cookie-values"),
     pytest.param('cookie:"' + "\\" * 50_000, id="cookie-backslashes"),
     pytest.param("x://a" + ",a" * 30_000, id="commas"),
     pytest.param("x://a" + (", " + " " * 40) * 1_500, id="spaces-after-commas"),
@@ -1150,3 +1156,361 @@ def test_a_bare_member_value_is_masked_after_the_header_pass() -> None:
     # And as escaped JSON (pre-QA r2).
     out = redact_secrets('\\"otp_code\\": 1X-SYNO-Token: aCookie: id=SECRET')
     assert "SECRET" not in out, out
+
+
+# #823: quoted credential values the patterns ended too soon. Each row's secret is `SEKRET`.
+_QUOTED_SHAPES = [
+    pytest.param('["http://h/?password=\\"sec SEKRET\\""]', id="json-escaped-quotes"),
+    pytest.param('Cookie: id=1 http://h/?api_key="x;passwd=\\"SEKRET\\""', id="escaped-inside"),
+    pytest.param('Cookie: id="sec;SEKRET"', id="cookie-quoted-semicolon"),
+    pytest.param('{"Cookie": "id=\\"a;SEKRET\\""}', id="cookie-json-semicolon"),
+    pytest.param("http://h/?password=“sec SEKRET” x", id="curly-double"),
+    pytest.param("http://h/?password=‘sec SEKRET’ x", id="curly-single"),
+    pytest.param("http://h/?password=`sec SEKRET` x", id="backtick"),
+]
+
+
+@pytest.mark.parametrize("text", _QUOTED_SHAPES)
+@pytest.mark.parametrize("names", [False, True], ids=["full", "names"])
+def test_a_quoted_credential_is_masked_to_its_closing_quote(text: str, names: bool) -> None:
+    out = redact_secrets(text, names=names)
+    assert "SEKRET" not in out, out
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('Cookie: id="sec;ret"', 'Cookie: id="***"'),
+        ("http://h/?password=“sec ret” x", "http://h/?password=*** x"),
+        ('["http://h/?password=\\"sec ret\\""]', '["http://h/?password=***"***\\""]'),
+    ],
+)
+def test_a_quoted_credential_keeps_what_follows(text: str, expected: str) -> None:
+    assert redact_secrets(text, names=True) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Outside a URL a name keeps its quotes, curly or not (maintainer, 2026-11-10).
+        "my password=“sec ret”.txt",
+        "notes ?token=`a b`.md",
+        # Not a credential key.
+        "http://h/?ref=“a b” x",
+        'Tom & Jerry "the movie"',
+    ],
+)
+def test_names_mode_keeps_quoted_names(text: str) -> None:
+    assert redact_secrets(text, names=True) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Saved \u201chttp://h/dl?token=\u201d to \u201c/video/report.pdf\u201d ok",
+            "Saved \u201chttp://h/dl?token=*** to \u201c/video/report.pdf\u201d ok",
+        ),
+        (
+            "Use `http://h/?token=` and `report.pdf` here",
+            "Use `http://h/?token=*** and `report.pdf` here",
+        ),
+        (
+            "Saved \u2018http://h/dl?sid=\u2019 then \u2018/video/a b.mkv\u2019",
+            "Saved \u2018http://h/dl?sid=*** then \u2018/video/a b.mkv\u2019",
+        ),
+        # A JSON-escaped quote (pre-QA r4 on #823).
+        (
+            '{"m": "see \\"http://h/?token=\\" to \\"/a.pdf\\""}',
+            '{"m": "see \\"http://h/?token=***" to \\"/a.pdf\\""}',
+        ),
+        # Followed by a comma or a bracket (pre-QA r3 on #823).
+        (
+            "Link: `http://h/?token=`, then `/v/a.mkv` ok",
+            "Link: `http://h/?token=***, then `/v/a.mkv` ok",
+        ),
+        (
+            "(\u201chttp://h/?sid=\u201d) and \u201c/v/a.mkv\u201d",
+            "(\u201chttp://h/?sid=*** and \u201c/v/a.mkv\u201d",
+        ),
+    ],
+)
+def test_a_quote_closing_an_empty_value_keeps_what_follows(text: str, expected: str) -> None:
+    """A URL in curly quotes or backticks ending with an empty credential: its closing quote
+    isn't read as opening a value, so the path after it stays (pre-QA r1 on #823)."""
+    assert redact_secrets(text, names=True) == expected
+    assert redact_urls(text) == expected
+
+
+def test_a_json_list_item_ending_with_an_empty_credential_keeps_the_next_item() -> None:
+    """``redact_urls`` (an error's reply) keeps the item after a URL ending in ``sid=``: the
+    quote closing it isn't read as opening the value (pre-QA r3 on #823)."""
+    assert redact_urls('["http://h/?sid=", "/v/a.mkv"]') == '["http://h/?sid=***", "/v/a.mkv"]'
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('http://h/?a=b;sid="SEKRET"x', "http://h/?a=***"),
+        ('http://h/x;sid=&password="SEKRET"x', "http://h/x;sid=***"),
+        ("http://h/?password=“sec SEKRET” x", "http://h/?password=*** x"),
+    ],
+)
+def test_redact_urls_reads_a_credentials_quoted_value(text: str, expected: str) -> None:
+    """#823: the scan ended a URL at the quote, and the value after it was shown."""
+    assert redact_urls(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "url_derived", "expected"),
+    [
+        ('f.bin?token="ab SEKRET"', True, "f.bin?token=***"),
+        ('file.bin?password="a SEKRET"', False, "file.bin?password=***"),
+        ("f.bin?token='ab SEKRET'", True, "f.bin?token=***"),
+        ("file.bin?q='a SEKRET'", False, "file.bin?q=***"),
+        ("file.bin?q=“a SEKRET”", False, "file.bin?q=***"),
+        # An empty value's closing quote, followed by a space, opens nothing (pre-QA r4).
+        ("f.bin?q=' then 'x y' z", False, "f.bin?q=*** then 'x y' z"),
+    ],
+)
+def test_redact_title_masks_a_quoted_value_to_its_quote(
+    title: str, url_derived: bool, expected: str
+) -> None:
+    """#823: `_QUERY_ITEM` stopped at the first space, and the rest of the value was shown."""
+    assert redact_title(title, url_derived=url_derived) == expected
+
+
+def _title_before_823(title: str, *, url_derived: bool = False) -> str:
+    """`redact_title` as it read before #823's added reading."""
+    from mcp_synology.core import redaction as r
+
+    title = r._QUERY_ITEM.sub(lambda m: f"{m.group(1)}{m.group(2)}=***", r._redact_urls(title))
+    if url_derived:
+        title = r._TOKEN_RUN.sub(lambda m: "***" if r._is_token(m.group(0)) else m.group(0), title)
+    return title
+
+
+def _uri_before_823(uri: str) -> str:
+    """`redact_uri` as it read before #823."""
+    from mcp_synology.core import redaction as r
+
+    return r._redact_quoted_url(r._redact_secrets(r._redact_urls(uri), names=True))
+
+
+def _tracker_before_823(url: str) -> str:
+    """`redact_tracker` as it read before #823, with the reply's names pass."""
+    from mcp_synology.core import redaction as r
+
+    parsed = r._redact_secrets(r.redact_url(url), names=True)
+    if parsed == r._redact_secrets(_uri_before_823(url), names=True):
+        return r._redact_secrets(parsed, names=True)
+    return r._redact_secrets(r._scheme_only(url), names=True)
+
+
+def _uri_list_before_823(value: str) -> str:
+    """`redact_uri_list` as it read before #823."""
+    import json
+
+    from mcp_synology.core import redaction as r
+
+    try:
+        parsed = json.loads(value)
+    except (ValueError, RecursionError):
+        parsed = None
+    is_list = isinstance(parsed, list) and all(isinstance(u, str) for u in parsed)
+    scanned = r._redact_urls(value)
+    words = r._words(value, json_text=is_list)
+    hidden = (words - r._words(r._redact_secrets(scanned), json_text=is_list)) | (
+        words - r._words(r._redact_secrets(repr(scanned)), json_text=is_list)
+    )
+
+    def one(uri: str) -> str:
+        try:
+            shown = r._redact_quoted_url(r._redact_secrets(r._redact_urls(uri)))
+        except UnicodeError:
+            return r._scheme_only(uri)
+        return r._scheme_only(uri) if hidden & r._words(shown) else shown
+
+    if is_list:
+        assert isinstance(parsed, list)
+        return json.dumps([one(u) for u in parsed])
+    return ",".join(one(piece) for piece in r._UNESCAPED_COMMA.split(value))
+
+
+def test_a_tracker_whose_readings_differed_is_still_shown_as_its_scheme() -> None:
+    """With #823's readings, `redact_uri` and the parse agreed on a URL whose readings differed
+    before, so its text showed (pre-QA r1 on #823): the check compares the earlier readings."""
+    url = 'http://h/x.torrent_sid=`&Q5061Z`#?a=\u2018Q5063ZQ5066Zabab#?x_token="Q5072ZQ5073Z"x'
+    assert redact_secrets(redact_tracker(url), names=True) == "http://***"
+
+
+def _added_reading_pairs() -> list[tuple[Callable[[str], str], Callable[[str], str]]]:
+    """Each function with #823's readings, and as it read before, with the passes after it."""
+    from mcp_synology.core import redaction as r
+
+    return [
+        (r.redact_secrets, r._redact_secrets),
+        (partial(r.redact_secrets, names=True), partial(r._redact_secrets, names=True)),
+        (
+            lambda t: r.redact_secrets(repr(r.redact_urls(t))),
+            lambda t: r._redact_secrets(repr(r._redact_urls(t))),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_title(t), names=True),
+            lambda t: r._redact_secrets(_title_before_823(t), names=True),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_title(t, url_derived=True), names=True),
+            lambda t: r._redact_secrets(_title_before_823(t, url_derived=True), names=True),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_uri(t), names=True),
+            lambda t: r._redact_secrets(_uri_before_823(t), names=True),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_tracker(t), names=True),
+            lambda t: _tracker_before_823(t),
+        ),
+        # A result redacted again: Surveillance Station's `_masked_query`, then the reply's
+        # pass; a log record of a reply (pre-QA r2).
+        (
+            lambda t: r.redact_secrets(r.redact_secrets(t, names=True), names=True),
+            lambda t: r._redact_secrets(r._redact_secrets(t, names=True), names=True),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_secrets(t, names=True)),
+            lambda t: r._redact_secrets(r._redact_secrets(t, names=True)),
+        ),
+        (
+            lambda t: r.redact_secrets(r.redact_secrets(t)),
+            lambda t: r._redact_secrets(r._redact_secrets(t)),
+        ),
+        (r.redact_uri_list, _uri_list_before_823),
+        # An error's reply: `redact_urls` over the error text, then the reply's pass.
+        (
+            lambda t: r.redact_secrets(r.redact_urls(t), names=True),
+            lambda t: r._redact_secrets(r._redact_urls(t), names=True),
+        ),
+    ]
+
+
+# Inputs the fuzz below found when a check was removed (pre-QA r2 on #823), with the pair of
+# `_added_reading_pairs` each leaked through.
+_LEAKED_UNDER_A_MUTANT = [
+    pytest.param(
+        2,
+        "http://h/p;api_key=\"Q38675Z;q=`:/`?password='\x01Q38679ZQ38680Z\nCookie: "
+        'id="\ufeffQ38691Z";sid=`Q38692Z`\nCookie: sid="\r\n";sid=\'\x01=',
+        id="a-repr-escape-splits-a-run",
+    ),
+    pytest.param(
+        8,
+        "{'Cookie': 'id=Q31932ZQ31933Z#'}\nhttp://h/p#?token=`x yQ31936Z\u200b`?token="
+        "'Q31938Z\u200b'\nhttp://h/p#?sid=`\\Q31948Z\u200b`&sid=?\u200b?Q31953Z",
+        id="a-second-pass",
+    ),
+    pytest.param(
+        10,
+        'Cookie: sid=`\ufeff;=`;sid=\'?Q2032Z\x01\nCookie: id=\\"Q2037Z,Q2039ZQ2040Z\\";'
+        "sid=`Q2041ZQ2042Z Q2044Z`",
+        id="a-uri-list",
+    ),
+    pytest.param(
+        11,
+        "f.bin&amp;password=\u00ab'http://h/&quot;\u00bb?password=`Q80972Z`&_sid='\\Q80974Z, "
+        "{'Cookie': 'passkey=\\\"Q81020ZQ81021Z'\\\"'}",
+        id="urls-then-the-reply-pass",
+    ),
+]
+
+
+@pytest.mark.parametrize(("pair", "text"), _LEAKED_UNDER_A_MUTANT)
+def test_inputs_that_leaked_under_a_mutant_show_nothing_more(pair: int, text: str) -> None:
+    new, old = _added_reading_pairs()[pair]
+    found = re.compile(r"Q\d+Z")
+    assert not set(found.findall(new(text))) - set(found.findall(old(text)))
+
+
+def test_the_added_readings_never_show_what_the_patterns_mask() -> None:
+    """#823's readings are kept only where they show nothing the patterns alone hide: a
+    seeded fuzz of quoted credential shapes, each function and its reply and log passes."""
+    import random
+
+    rng = random.Random(823)
+    keys = ["password", "token", "sid", "id", "q", "api_key", "page_token"]
+    quotes = [('"', '"'), ("'", "'"), ('\\"', '\\"'), ("“", "”"), ("`", "`"), ("", "")]
+    # A character `repr` escapes (a control, an invisible) or a CRLF too (pre-QA r2).
+    fill = [" ", ";", "&", "=", "#", "?", ",", "x", "/", ":", "\\", "\n", "x y", "\x01", "\u200b"]
+    fill += ["\r\n", "\ufeff"]
+    n = [0]
+
+    def secret() -> str:
+        n[0] += 1
+        return f"Q{n[0]}Z"
+
+    def value() -> str:
+        o, c = rng.choice(quotes)
+        body = "".join(rng.choice([secret(), rng.choice(fill)]) for _ in range(rng.randint(1, 4)))
+        return o + body + (c if rng.random() < 0.8 else "")
+
+    def piece() -> str:
+        items = "".join(
+            f"{rng.choice(['?', '&', ';', '#?'])}{rng.choice(keys)}={value()}"
+            for _ in range(rng.randint(1, 3))
+        )
+        return rng.choice(
+            [
+                f"http://h/p{items}",
+                f"Cookie: {rng.choice(keys)}={value()};sid={value()}",
+                f"{{'Cookie': '{rng.choice(keys)}={value()}'}}",
+                f"f.bin{items}",
+            ]
+        )
+
+    pairs = _added_reading_pairs()
+    found = re.compile(r"Q\d+Z")
+    for _ in range(1500):
+        text = rng.choice([" ", "\n"]).join(piece() for _ in range(rng.randint(1, 3)))
+        for new, old in pairs:
+            shown, before = set(found.findall(new(text))), set(found.findall(old(text)))
+            assert not shown - before, text
+
+
+def test_a_uri_whose_readings_each_show_more_is_shown_as_its_scheme() -> None:
+    """Where #823's reading and the earlier one each show something the other hides,
+    `redact_uri` shows the scheme alone (pre-QA r2 on #823)."""
+    uri = 'ftp://h:5001#?token="Q1Z#?user_password=\\"Q2Z\\"?passkey=„Q3ZQ4Z&amp;Q5Z“'
+    assert redact_uri(uri) == "ftp://***"
+
+
+def test_past_its_budget_the_base_reading_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The added reading shows a run the base reading doesn't, unrelated to any it hides, so
+    it's kept; once the substring check's budget is spent, the base reading is (pre-QA r2)."""
+    from mcp_synology.core import redaction as r
+
+    def base(text: str) -> str:
+        return "*** shown"
+
+    def more(text: str) -> str:
+        return "*** ***w"
+
+    assert r._more_masked("hidden shown", base, more) == "*** ***w"
+    monkeypatch.setattr(r, "_MORE_MASKED_BUDGET", 0)
+    assert r._more_masked("hidden shown", base, more) == "*** shown"
+
+
+def test_past_the_length_the_patterns_reading_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A text longer than `_MORE_MASKED_MAX_TEXT` gets the reading each function gave before
+    #823, at its cost (pre-QA r2 on #823: the added readings doubled a pass)."""
+    from mcp_synology.core import redaction as r
+
+    text = 'see http://h/?a=1&token=\\"Q1Z Q2Z\\" and Cookie: sid="Q3Z;Q4Z" done'
+    uri = "http://h/p?a=1&token=`Q1Z&Q2Z`&b=2"
+    assert r.redact_secrets(text) != r._redact_secrets(text)
+    assert r.redact_urls(text) != r._redact_urls(text)
+    assert r.redact_uri(uri) != _uri_before_823(uri)
+    monkeypatch.setattr(r, "_MORE_MASKED_MAX_TEXT", 10)
+    assert r.redact_secrets(text) == r._redact_secrets(text)
+    assert r.redact_secrets(text, names=True) == r._redact_secrets(text, names=True)
+    assert r.redact_urls(text) == r._redact_urls(text)
+    assert r.redact_uri(uri) == _uri_before_823(uri)
