@@ -33,6 +33,7 @@ CASES = [(module, tier) for module in sorted(_MODULE_REGISTRY) for tier in TIERS
 # Every module at once, as a full config serves them: the order across modules counts too.
 ALL = "all-modules"
 HOME = "/home/snapshot"
+UPDATE = "UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py"
 
 
 @pytest.fixture(autouse=True)
@@ -49,8 +50,13 @@ async def _served(modules: dict[str, Any]) -> tuple[str, str]:
     async with Client(server) as client:
         tools = (await client.list_tools()).tools
     dumped = [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools]
-    text = json.dumps(dumped, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    return text, (server.instructions or "") + "\n"
+    # Keys keep the order the server sends: clients show parameters in that order.
+    text = json.dumps(dumped, indent=2, ensure_ascii=False) + "\n"
+    instructions = (server.instructions or "") + "\n"
+    # Allowed local folders are shown resolved: where /home is a link (Fedora Atomic's
+    # /var/home), the pinned home would read differently.
+    resolved = str(Path(HOME).resolve())
+    return text.replace(resolved, HOME), instructions.replace(resolved, HOME)
 
 
 def _modules(module: str, tier: str) -> dict[str, Any]:
@@ -72,10 +78,10 @@ async def test_served_tools_match_the_snapshot(module: str, tier: str) -> None:
         if os.environ.get("UPDATE_SNAPSHOTS") == "1":
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        assert path.exists(), f"No snapshot {path.name}: run with UPDATE_SNAPSHOTS=1"
+        assert path.exists(), f"No snapshot {path.name}: run {UPDATE}"
         assert text == path.read_text(encoding="utf-8"), (
             f"{module} at {tier} serves something other than {path.name}. If that's intended, "
-            "regenerate it with UPDATE_SNAPSHOTS=1 and keep the diff in the PR."
+            f"regenerate it ({UPDATE}) and keep the diff in the PR."
         )
 
 
@@ -86,5 +92,5 @@ def test_every_snapshot_is_a_case() -> None:
     found = {p.name for p in SNAPSHOTS.iterdir()}
     assert found == expected, (
         f"Delete the snapshots for cases that are gone: {sorted(found - expected)}; "
-        f"run with UPDATE_SNAPSHOTS=1 for the missing ones: {sorted(expected - found)}"
+        f"run {UPDATE} for the missing ones: {sorted(expected - found)}"
     )

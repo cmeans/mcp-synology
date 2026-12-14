@@ -1,47 +1,45 @@
 [
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_surveillance_info",
     "description": "Get Surveillance Station's version, how many cameras are added and how many the NAS and its licenses allow, and what this account may do in Surveillance Station (its privilege level). Start here when cameras seem to be missing: an account with no Surveillance Station privilege profile sees none.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_surveillance_info"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_cameras",
     "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_cameras"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_home_mode",
     "description": "Get Surveillance Station's Home Mode: whether it's on, its schedule and next switch, what it changes while on (recording schedule, notifications, streaming, action rules, which cameras), and the home location, geofence and Wi-Fi network used to switch it by location.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_home_mode"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_camera",
     "description": "Get everything about one camera: what list_cameras shows plus its live connection state, stream settings (resolution, frame rate, bitrate), recording file length, motion detection settings (who detects it, sensitivity, threshold), recording schedule, and its PTZ capability and presets. Hides the camera's password and masks stream credentials.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "camera_id": {
           "description": "The camera's ID, as list_cameras shows it.",
@@ -50,29 +48,33 @@
       },
       "required": [
         "camera_id"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_camera"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_recordings",
     "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "camera_ids": {
-          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera.",
           "items": {
             "type": "integer"
           },
-          "type": "array"
+          "type": "array",
+          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
+        },
+        "start": {
+          "type": "string",
+          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
         },
         "end": {
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second.",
-          "type": "string"
+          "type": "string",
+          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
         },
         "limit": {
           "default": 50,
@@ -83,65 +85,65 @@
           "default": 0,
           "description": "Recordings to skip, for the next page.",
           "type": "integer"
-        },
-        "start": {
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC).",
-          "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "list_recordings"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "get_camera_image",
     "description": "Save what one camera sees right now as a JPEG in a folder on this machine. Surveillance Station doesn't keep the image (this isn't a saved snapshot). Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "camera_id": {
           "description": "The camera's ID, as list_cameras shows it.",
           "type": "integer"
         },
         "dest_folder": {
-          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one.",
+          "type": "string",
+          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one."
+        },
+        "quality": {
+          "default": "balanced",
+          "description": "`high`, `balanced` (default) or `low`.",
           "type": "string"
         },
         "overwrite": {
           "default": false,
           "description": "Replace a local file with the same name.",
           "type": "boolean"
-        },
-        "quality": {
-          "default": "balanced",
-          "description": "`high`, `balanced` (default) or `low`.",
-          "type": "string"
         }
       },
       "required": [
         "camera_id"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_camera_image"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_camera_snapshots",
     "description": "List snapshots saved in Surveillance Station: id, camera, time taken (UTC), size and resolution. Filter by camera and time range. To see what a camera sees now, use get_camera_image.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "camera_id": {
-          "description": "One camera, by ID from list_cameras. Omitted: every camera.",
-          "type": "integer"
+          "type": "integer",
+          "description": "One camera, by ID from list_cameras. Omitted: every camera."
+        },
+        "start": {
+          "type": "string",
+          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
         },
         "end": {
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second.",
-          "type": "string"
+          "type": "string",
+          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
         },
         "limit": {
           "default": 50,
@@ -152,42 +154,42 @@
           "default": 0,
           "description": "Snapshots to skip, for the next page.",
           "type": "integer"
-        },
-        "start": {
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC).",
-          "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "list_camera_snapshots"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_surveillance_logs",
     "description": "List Surveillance Station's log, newest first: time (the NAS's clock), level, and what happened (cameras connecting and disconnecting, recordings, settings changes, sign-ins). Filter by level, camera, text and time range (the NAS's clock, no zone). Needs a Surveillance Station privilege profile.",
     "inputSchema": {
+      "type": "object",
       "properties": {
+        "level": {
+          "type": "string",
+          "description": "`info`, `warning` or `error`. Omitted: every level."
+        },
         "camera_ids": {
-          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera.",
           "items": {
             "type": "integer"
           },
-          "type": "array"
-        },
-        "end": {
-          "description": "End of the time range, in the NAS's clock, no zone. A date alone means that day's last second.",
-          "type": "string"
+          "type": "array",
+          "description": "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
         },
         "keyword": {
-          "description": "Only entries whose text contains this.",
-          "type": "string"
+          "type": "string",
+          "description": "Only entries whose text contains this."
         },
-        "level": {
-          "description": "`info`, `warning` or `error`. Omitted: every level.",
-          "type": "string"
+        "start": {
+          "type": "string",
+          "description": "Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone)."
+        },
+        "end": {
+          "type": "string",
+          "description": "End of the time range, in the NAS's clock, no zone. A date alone means that day's last second."
         },
         "limit": {
           "default": 50,
@@ -198,52 +200,50 @@
           "default": 0,
           "description": "Where to continue: the value the previous reply's `Next page` gave.",
           "type": "integer"
-        },
-        "start": {
-          "description": "Beginning of the time range, in the NAS's clock (`2026/12/01 22:00:00` or `2026-12-01T22:00`, no zone).",
-          "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "list_surveillance_logs"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "download_recording",
     "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At most 300 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "camera_id": {
-          "description": "A camera's ID, as list_cameras shows it, with start and end.",
-          "type": "integer"
+        "recording_id": {
+          "type": "integer",
+          "description": "A recording's ID, as list_recordings shows it. Give this or camera_id, not both."
         },
-        "dest_folder": {
-          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one.",
-          "type": "string"
+        "camera_id": {
+          "type": "integer",
+          "description": "A camera's ID, as list_cameras shows it, with start and end."
+        },
+        "start": {
+          "type": "string",
+          "description": "Beginning of the stretch (ISO 8601; no zone means UTC). Required with camera_id; with recording_id, default the recording's start."
         },
         "end": {
-          "description": "End of the stretch (ISO 8601; no zone means UTC; a date alone means that day's last second). Required with camera_id; with recording_id, default the recording's end.",
-          "type": "string"
+          "type": "string",
+          "description": "End of the stretch (ISO 8601; no zone means UTC; a date alone means that day's last second). Required with camera_id; with recording_id, default the recording's end."
+        },
+        "dest_folder": {
+          "type": "string",
+          "description": "An existing local folder: one of the allowed local folders (/home/snapshot/Downloads), or one below it; default the allowed folder, when there's only one."
         },
         "overwrite": {
           "default": false,
           "description": "Replace a local file with the same name.",
           "type": "boolean"
-        },
-        "recording_id": {
-          "description": "A recording's ID, as list_recordings shows it. Give this or camera_id, not both.",
-          "type": "integer"
-        },
-        "start": {
-          "description": "Beginning of the stretch (ISO 8601; no zone means UTC). Required with camera_id; with recording_id, default the recording's start.",
-          "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "download_recording"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   }
 ]

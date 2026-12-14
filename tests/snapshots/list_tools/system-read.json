@@ -1,26 +1,26 @@
 [
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_system_info",
     "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_system_info"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_resource_usage",
     "description": "Get live resource utilization: CPU load, memory usage, disk I/O, and network throughput. Needs a DSM administrator account; any other account gets permission_denied. Use this to check if the NAS is under heavy load before starting expensive work on it. For the model, firmware, temperature and uptime, use get_system_info.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_resource_usage"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   }
 ]

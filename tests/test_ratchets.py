@@ -33,11 +33,17 @@ _NAME = re.compile(r"`(?P<name>.+?)` is too complex \((?P<value>\d+) > \d+\)")
 def _qualified_names(path: Path) -> dict[int, str]:
     """Each function in ``path`` by the line of its name, as its qualified name."""
     names: dict[int, str] = {}
+    seen: dict[str, int] = {}
 
     def walk(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
                 name = f"{prefix}{child.name}"
+                # A property's setter, an @overload or a conditional def repeats a name: the
+                # second and later ones are told apart by their place among them.
+                seen[name] = seen.get(name, 0) + 1
+                if seen[name] > 1:
+                    name = f"{name}#{seen[name]}"
                 names[child.lineno] = name
                 walk(child, f"{name}.<locals>.")
             elif isinstance(child, ast.ClassDef):
@@ -86,7 +92,7 @@ def _complexity() -> dict[str, int]:
         if file not in names:
             names[file] = _qualified_names(file)
         name = names[file].get(item["location"]["row"])
-        assert name and name.rsplit(".", 1)[-1] == match["name"], (item, name)
+        assert name and name.rsplit(".", 1)[-1].split("#")[0] == match["name"], (item, name)
         key = f"{file.relative_to(ROOT).as_posix()}::{name}"
         assert key not in found, f"Two functions named {key}: the ratchet can't tell them apart"
         found[key] = int(match["value"])
@@ -123,6 +129,11 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
                 was = allowed[moved[0]]
                 change = "grew" if value > was else "kept" if value == was else "fell"
                 problems.append(f"{key}: {kind} {value}, moved from {moved[0]} ({was}): {change}")
+            elif len(moved) == 1:
+                problems.append(
+                    f"{key}: {kind} {value}, not in the baseline; possibly moved from "
+                    f"{moved[0]} ({allowed[moved[0]]}), as {len(claims)} new entries share its name"
+                )
             elif moved:
                 problems.append(
                     f"{key}: {kind} {value}, not in the baseline; moved from one of "
@@ -148,5 +159,9 @@ def test_complexity_and_file_length_only_tighten() -> None:
         "complexity", MAX_COMPLEXITY, now["complexity"], baseline["complexity"]
     ) + _problems("lines", MAX_LINES, now["lines"], baseline["lines"])
     assert not problems, "\n".join(
-        [*problems, "Run with UPDATE_RATCHETS=1 to rewrite tests/ratchets.json."]
+        [
+            *problems,
+            "To rewrite tests/ratchets.json: "
+            "UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py",
+        ]
     )

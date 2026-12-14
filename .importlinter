@@ -35,7 +35,7 @@ ignore_imports =
     mcp_synology.modules.surveillance.export -> mcp_synology.modules.filestation.helpers
 
 [importlinter:contract:server-through-registry]
-name = the server reaches a module only through its package (MODULE_INFO, register)
+name = the server reaches a module only through its package's own names
 type = forbidden
 source_modules = mcp_synology.server
 forbidden_modules = mcp_synology.modules.*.*

@@ -1,107 +1,105 @@
 [
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_storage_overview",
     "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_storage_overview"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_storage_pools",
     "description": "List the NAS's storage pools: RAID type, member disks and their state, size and use, status, any repair, rebuild or expansion in progress with its percentage, and data scrubbing (state, last and next run). Also lists hot spares (which pools each protects), disks that could become spares, whether a spare replaces a failed disk automatically, and pools that are missing or detected but not assembled. Needs a DSM administrator account.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_storage_pools"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_volumes",
     "description": "List the NAS's volumes: path (/volume1), file system, size, used and free space with the percentage used, status and what DSM says about it (for example almost full), the storage pool it's on, encryption and lock state (DSM 7.2.2 and later), and data scrubbing state. Needs a DSM administrator account. For a volume's space by category (shared folders, snapshots, iSCSI LUNs), TRIM and deduplication, use get_volume.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_volumes"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_disks",
     "description": "List the NAS's disks: bay, model, vendor, serial number, firmware, size, type (HDD or SSD, SATA, SAS, M.2), temperature, status, S.M.A.R.T. status, bad-sector count, remaining life for SSDs, and what each is used for (which pool, hot spare, SSD cache, or not in use). Shows a running S.M.A.R.T. or other disk test with its progress. Needs a DSM administrator account. For one disk's S.M.A.R.T. attributes, test history and health trend, use get_disk.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_disks"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_ssd_caches",
     "description": "List the NAS's SSD caches: which volume each speeds up, read-only or read-write, RAID type and SSDs, size, read and write hit rates, status, whether metadata is pinned, and the SSD cache advisor's recent recommendations (suggested cache size). Needs a DSM administrator account.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_ssd_caches"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_storage_schedules",
     "description": "Get every scheduled storage task: data scrubbing (on or off, interval, which pools, next run), S.M.A.R.T. test tasks (quick or extended, which disks, enabled, next run), space reclamation and Btrfs deduplication windows, and SSD TRIM, with what's running now. Needs a DSM administrator account. Snapshot schedules are per shared folder: use list_snapshots.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_storage_schedules"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_storage_settings",
     "description": "Get the NAS's storage settings: RAID resync speed, fast repair, automatic data scrubbing and repair, disk health warning thresholds (bad sectors, SSD remaining life, months of life left), health reports, automatic hot-spare replacement, the drive compatibility database's version, and external-storage settings. Needs a DSM administrator account.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "get_storage_settings"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_external_storage",
     "description": "List storage attached to the NAS from outside: USB and eSATA drives (name, size, file system, partitions, shared folder) and expansion units (model, status, disks). Needs a DSM administrator account.",
     "inputSchema": {
-      "properties": {},
-      "type": "object"
+      "type": "object",
+      "properties": {}
     },
-    "name": "list_external_storage"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_volume",
     "description": "Get everything about one volume: what list_volumes shows plus its space by category (shared folders, snapshots, iSCSI LUNs, other), SSD TRIM support and schedule, Btrfs deduplication (supported, last run and savings), space reclamation state, the SSD cache attached to it, and every other field DSM reports. Needs a DSM administrator account.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "volume": {
           "description": "The volume's path (`/volume1`) or ID (`volume_1`), as list_volumes shows it.",
@@ -110,18 +108,18 @@
       },
       "required": [
         "volume"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_volume"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_disk",
     "description": "Get one disk's full health: everything list_disks shows, every S.M.A.R.T. attribute (current, worst, threshold, raw value, status), the last quick and extended S.M.A.R.T. test results, recent test history, the 12-month trend of bad sectors, retries and SSD remaining life, any S.M.A.R.T. warnings, and its write-cache setting. Needs a DSM administrator account.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "disk": {
           "description": "The disk's ID (`sda`), device (`/dev/sda`) or bay name (`Drive 1`), as list_disks shows it.",
@@ -135,36 +133,38 @@
       },
       "required": [
         "disk"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_disk"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_snapshots",
     "description": "List a shared folder's snapshots (time taken, description, locked, immutable on DSM 7.2.2 and later, scheduled or manual) and its snapshot schedule. Without a shared folder, lists every shared folder's snapshot count and whether a schedule is on. Needs a DSM administrator account and the Snapshot Replication package.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "limit": {
-          "default": 50,
-          "description": "Show at most this many (1–500): snapshots, or shared folders without `share`.",
-          "type": "integer"
+        "share": {
+          "type": "string",
+          "description": "The shared folder's name (`media`, not a path). Leave empty for a count per shared folder."
         },
         "offset": {
           "default": 0,
           "description": "Skip this many: snapshots (newest first), or shared folders without `share`.",
           "type": "integer"
         },
-        "share": {
-          "description": "The shared folder's name (`media`, not a path). Leave empty for a count per shared folder.",
-          "type": "string"
+        "limit": {
+          "default": 50,
+          "description": "Show at most this many (1–500): snapshots, or shared folders without `share`.",
+          "type": "integer"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "list_snapshots"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   }
 ]

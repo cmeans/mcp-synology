@@ -1,11 +1,9 @@
 [
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_shares",
     "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "sort_by": {
           "default": "name",
@@ -17,40 +15,30 @@
           "description": "`asc` (default) or `desc`.",
           "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "list_shares"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "list_files",
     "description": "List the files and folders directly inside one folder (one level; subfolders' contents aren't listed). To find files anywhere below a folder by name, extension, size or date, use search_files. Folders show no size; for a folder's total, use get_dir_size. DSM sorts folders and files separately: ascending lists folders first, descending files first. A long listing is paged, and the reply says which offset is next.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "filetype": {
-          "default": "all",
-          "description": "`all` (default), `file` or `dir`.",
-          "type": "string"
-        },
-        "limit": {
-          "default": 200,
-          "description": "Most items to return; `0` returns them all.",
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "description": "Items to skip; a reply with more says which offset is next.",
-          "type": "integer"
-        },
         "path": {
           "description": "The folder to list (`/video/TV Shows`).",
           "type": "string"
         },
         "pattern": {
-          "description": "Name filter, case-insensitive: a bare word matches anywhere in the name; with `*` or `?` the whole name must match (`*.mkv`); commas separate alternatives (`*.mkv,*.mp4`).",
+          "type": "string",
+          "description": "Name filter, case-insensitive: a bare word matches anywhere in the name; with `*` or `?` the whole name must match (`*.mkv`); commas separate alternatives (`*.mkv,*.mp4`)."
+        },
+        "filetype": {
+          "default": "all",
+          "description": "`all` (default), `file` or `dir`.",
           "type": "string"
         },
         "sort_by": {
@@ -62,40 +50,40 @@
           "default": "asc",
           "description": "`asc` (default) or `desc`.",
           "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "type": "object"
-    },
-    "name": "list_files"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
-    "description": "List what's in one shared folder's recycle bin: the files and folders deleted from that share. list_shares shows which shares have a bin; for files that weren't deleted, use list_files. Without pattern, only the bin's top level is listed, and DSM sorts folders and files separately, as in list_files. With pattern, the bin is searched, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early), and each match shows its path in the bin. Modified is the file's own time, not when it was deleted.",
-    "inputSchema": {
-      "properties": {
-        "limit": {
-          "default": 100,
-          "description": "Most items to return; `0` returns them all.",
-          "type": "integer"
         },
         "offset": {
           "default": 0,
           "description": "Items to skip; a reply with more says which offset is next.",
           "type": "integer"
         },
-        "pattern": {
-          "description": "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare word matches anywhere), applied across the bin, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early).",
-          "type": "string"
-        },
+        "limit": {
+          "default": 200,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "list_recycle_bin",
+    "description": "List what's in one shared folder's recycle bin: the files and folders deleted from that share. list_shares shows which shares have a bin; for files that weren't deleted, use list_files. Without pattern, only the bin's top level is listed, and DSM sorts folders and files separately, as in list_files. With pattern, the bin is searched, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early), and each match shows its path in the bin. Modified is the file's own time, not when it was deleted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
         "share": {
           "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`).",
           "type": "string"
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare word matches anywhere), applied across the bin, subfolders included (up to 200 folders and 5,000 items; the reply says when it stops early)."
         },
         "sort_by": {
           "default": "mtime",
@@ -106,115 +94,125 @@
           "default": "desc",
           "description": "`desc` (default) or `asc`.",
           "type": "string"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Most items to return; `0` returns them all.",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Items to skip; a reply with more says which offset is next.",
+          "type": "integer"
         }
       },
       "required": [
         "share"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "list_recycle_bin"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "search_files",
     "description": "Search a folder and everything below it for files and folders by name, extension, size or modified date. For what's in one known folder, use list_files; for how much space a folder uses, use get_dir_size, not a search. With no filter, it returns everything under the folder, up to `limit`. A search that runs out of time returns what it found so far and says so.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "exclude_pattern": {
-          "description": "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. Only `*` and `?` are wildcards: a bare word (`sample`) matches only that exact name, unlike `pattern`, and `[...]` and commas match themselves (`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so a reply can hold fewer than `limit`.",
+        "folder_path": {
+          "description": "The folder to search (`/video`).",
           "type": "string"
         },
+        "pattern": {
+          "type": "string",
+          "description": "Name to look for: a bare word matches anywhere in the name (`Severance` finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. `*.mkv` is treated as `extension=\"mkv\"`."
+        },
         "extension": {
-          "description": "File extension, without the dot (`mkv`).",
-          "type": "string"
+          "type": "string",
+          "description": "File extension, without the dot (`mkv`)."
         },
         "filetype": {
           "default": "all",
           "description": "`all` (default: files and folders), `file` or `dir`.",
           "type": "string"
         },
-        "folder_path": {
-          "description": "The folder to search (`/video`).",
-          "type": "string"
+        "size_from": {
+          "type": "string",
+          "description": "Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`)."
         },
-        "limit": {
-          "default": 500,
-          "description": "Most results to return; the reply says when there are more.",
-          "type": "integer"
+        "size_to": {
+          "type": "string",
+          "description": "Largest size to match, in the same format as `size_from`."
         },
         "mtime_from": {
-          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC.",
-          "type": "string"
+          "type": "string",
+          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC."
         },
         "mtime_to": {
-          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`.",
-          "type": "string"
+          "type": "string",
+          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`."
         },
-        "pattern": {
-          "description": "Name to look for: a bare word matches anywhere in the name (`Severance` finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. `*.mkv` is treated as `extension=\"mkv\"`.",
-          "type": "string"
+        "exclude_pattern": {
+          "type": "string",
+          "description": "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. Only `*` and `?` are wildcards: a bare word (`sample`) matches only that exact name, unlike `pattern`, and `[...]` and commas match themselves (`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so a reply can hold fewer than `limit`."
         },
         "recursive": {
           "default": true,
           "description": "Search subfolders too (default true); `false` searches only `folder_path` itself.",
           "type": "boolean"
         },
-        "size_from": {
-          "description": "Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`).",
-          "type": "string"
-        },
-        "size_to": {
-          "description": "Largest size to match, in the same format as `size_from`.",
-          "type": "string"
+        "limit": {
+          "default": 500,
+          "description": "Most results to return; the reply says when there are more.",
+          "type": "integer"
         }
       },
       "required": [
         "folder_path"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "search_files"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_file_info",
     "description": "Get detailed metadata for files or folders whose paths you know: size, owner, timestamps, permissions and real path on the volume. To see what's in a folder, use list_files; for a folder's total size, use get_dir_size. A path that doesn't exist is reported as not found.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "additional": {
-          "description": "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` (DSM's extension type) and `mount_point_type` (shown only for a mount point). Default: the first five. Unknown values are rejected.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "paths": {
           "description": "One or more full paths (`/video/Movies/Dune.mkv`).",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "additional": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` (DSM's extension type) and `mount_point_type` (shown only for a mount point). Default: the first five. Unknown values are rejected."
         }
       },
       "required": [
         "paths"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_file_info"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
-    },
+    "name": "get_dir_size",
     "description": "Calculate the total size of a folder, including everything below it: total size, file count and folder count. This is the tool for 'how much space does X use' questions. Counts only what this DSM user can read: a subfolder it can't read is left out without notice. A very large tree can take minutes, and the call gives up after a timeout (120 s unless the server is configured otherwise).",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "path": {
           "description": "The folder to measure (`/video/TV Shows`).",
@@ -223,106 +221,113 @@
       },
       "required": [
         "path"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "get_dir_size"
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "download_file",
     "description": "Download a NAS file to a folder on this machine (where this server runs). A folder downloads as a ZIP of it, saved as `<folder>.zip`; a whole shared folder can't be downloaded. An existing local file is not replaced unless `overwrite` is true.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "dest_folder": {
-          "description": "Local folder to save into: one of the allowed local folders (/home/snapshot/Downloads), or a folder below it. Optional when a default download folder is configured.",
+        "path": {
+          "description": "The NAS file or folder (`/video/Movies/Dune.mkv`).",
           "type": "string"
         },
+        "dest_folder": {
+          "type": "string",
+          "description": "Local folder to save into: one of the allowed local folders (/home/snapshot/Downloads), or a folder below it. Optional when a default download folder is configured."
+        },
         "filename": {
-          "description": "Name to save as, a plain file name with no folders (default: the NAS name, or `<folder>.zip` for a folder).",
-          "type": "string"
+          "type": "string",
+          "description": "Name to save as, a plain file name with no folders (default: the NAS name, or `<folder>.zip` for a folder)."
         },
         "overwrite": {
           "default": false,
           "description": "Replace a local file of the same name (default false: the call fails and the local file is kept).",
           "type": "boolean"
-        },
-        "path": {
-          "description": "The NAS file or folder (`/video/Movies/Dune.mkv`).",
-          "type": "string"
         }
       },
       "required": [
         "path"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "download_file"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "readOnlyHint": false
-    },
+    "name": "create_folder",
     "description": "Create one or more folders, each given as a full path starting with its shared folder (`/video/TV Shows/New Show`). By default (`force_parent=true`), missing folders above it are created too, and a folder that already exists is not an error. A new folder's name can't have whitespace at its ends, an invisible character where Unicode doesn't use one (a zero-width space, a soft hyphen), control or direction-changing characters, or be `#recycle` at a shared or home folder's top. copy_files, move_files and restore_from_recycle_bin need a `dest_folder` they're given to exist; upload_file creates its own by default.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "force_parent": {
-          "default": true,
-          "description": "Create missing parent folders too (default true); with `false`, each parent must already exist.",
-          "type": "boolean"
-        },
         "paths": {
           "description": "Full paths of the folders to create (`[\"/video/TV Shows/New Show\"]`).",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "force_parent": {
+          "default": true,
+          "description": "Create missing parent folders too (default true); with `false`, each parent must already exist.",
+          "type": "boolean"
         }
       },
       "required": [
         "paths"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "create_folder"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": false
-    },
+    "name": "rename",
     "description": "Rename a file or folder in place. If the new name is already taken in that folder, DSM refuses and nothing is replaced. To move something to another folder, use move_files. A whole shared folder (`/video`), recycle bin or user's home folder (`/homes/<user>`) is refused. So is a path that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, until it ends (file_task shows it).",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "new_name": {
-          "description": "The new name only, not a path, `.` or `..` (`Severance`); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top.",
-          "type": "string"
-        },
         "path": {
           "description": "The file or folder to rename (`/video/TV Shows/Severence`).",
+          "type": "string"
+        },
+        "new_name": {
+          "description": "The new name only, not a path, `.` or `..` (`Severance`); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top.",
           "type": "string"
         }
       },
       "required": [
         "path",
         "new_name"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "rename"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "copy_files",
     "description": "Copy files or folders into a destination folder; a folder is copied with everything in it, and the sources stay in place. To move instead, use move_files. `dest_folder` must already exist; it isn't created. With `overwrite=false` (default), items whose name is already at the destination are skipped and listed, and the rest are copied. With `overwrite=true`, two sources that would replace each other are refused, and a replaced file may not be in the recycle bin. If any source is missing, nothing is copied. A long copy keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces.",
     "inputSchema": {
+      "type": "object",
       "properties": {
+        "paths": {
+          "description": "Files or folders to copy (`/video/Downloads/clip.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "dest_folder": {
           "description": "The existing folder to copy into (`/video/Archive`).",
           "type": "string"
@@ -331,31 +336,31 @@
           "default": false,
           "description": "Replace items already at the destination; a replaced file may not be in the recycle bin (default false: they're skipped and listed).",
           "type": "boolean"
-        },
-        "paths": {
-          "description": "Files or folders to copy (`/video/Downloads/clip.mkv`).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         }
       },
       "required": [
         "paths",
         "dest_folder"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "copy_files"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "move_files",
     "description": "Move files or folders into a destination folder; a folder moves with everything in it, and the sources are removed. To keep the sources, use copy_files. `dest_folder` must already exist; it isn't created. With `overwrite=false` (default), items whose name is already at the destination are skipped, listed and left at the source. With `overwrite=true`, two sources that would replace each other are refused, and a replaced file may not be in the recycle bin. If any source is missing, nothing is moved. A whole shared folder (`/video`), recycle bin or user's home folder (`/homes/<user>`) is refused as a source: move its items by path. A long move keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces. A source that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, is refused until it ends (file_task shows it).",
     "inputSchema": {
+      "type": "object",
       "properties": {
+        "paths": {
+          "description": "Files or folders to move (`/video/Downloads/clip.mkv`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "dest_folder": {
           "description": "The existing folder to move into (`/video/Archive`).",
           "type": "string"
@@ -364,30 +369,23 @@
           "default": false,
           "description": "Replace items already at the destination; a replaced file may not be in the recycle bin (default false: they're skipped and listed).",
           "type": "boolean"
-        },
-        "paths": {
-          "description": "Files or folders to move (`/video/Downloads/clip.mkv`).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         }
       },
       "required": [
         "paths",
         "dest_folder"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "move_files"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "delete_files",
     "description": "Delete files or folders. A folder is deleted with everything in it (`recursive`, default true). On a share with a recycle bin, deleted items go to the bin (empty folders aren't kept): list_recycle_bin shows them and restore_from_recycle_bin brings them back. Without a bin, and for anything inside a bin (`/<share>/#recycle/…`), deletion is permanent. Paths are exact, not wildcard patterns, and if any path is missing nothing is deleted. A whole shared folder (`/video`), recycle bin (`/video/#recycle`) or user's home folder (`/homes/<user>`) is refused: delete its items by path. So is a path with a `.`, `..` or empty part, or a NUL. A long delete keeps running on the NAS and returns a handle for file_task. A path that is, holds or is inside what this user's running copy, move or restore is still writing, or a running move or restore is still taking away, is refused until it ends (file_task shows it).",
     "inputSchema": {
+      "type": "object",
       "properties": {
         "paths": {
           "description": "Exact paths of the files or folders to delete (`/video/Downloads/old.mkv`); wildcards aren't expanded.",
@@ -404,65 +402,60 @@
       },
       "required": [
         "paths"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "delete_files"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "upload_file",
     "description": "Upload one file from this machine (where this server runs) to a NAS folder; a local folder can't be uploaded. Missing folders, `dest_folder` included, are created (`create_parents`, default true). An existing NAS file of the same name is not replaced unless `overwrite` is true. It fails if the transfer stalls longer than the configured upload_timeout (300 s by default; it bounds each wait, not the whole upload); then check what's in the folder with list_files before retrying. For files already on the NAS use copy_files or move_files; for the Synology Photos library, upload_photos.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "create_parents": {
-          "default": true,
-          "description": "Create `dest_folder` and any missing folders above it (default true); with `false`, `dest_folder` must already exist.",
-          "type": "boolean"
-        },
-        "dest_folder": {
-          "description": "NAS folder to upload into (`/video/Uploads`). Optional when a default upload folder is configured.",
-          "type": "string"
-        },
-        "filename": {
-          "description": "Name for the file on the NAS, not a path (default: the local file's name); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top.",
-          "type": "string"
-        },
         "local_path": {
           "description": "The file on this machine, inside one of the allowed local folders (/home/snapshot/Downloads), or below it.",
           "type": "string"
+        },
+        "dest_folder": {
+          "type": "string",
+          "description": "NAS folder to upload into (`/video/Uploads`). Optional when a default upload folder is configured."
+        },
+        "filename": {
+          "type": "string",
+          "description": "Name for the file on the NAS, not a path (default: the local file's name); no whitespace at its ends, no invisible character where Unicode doesn't use one, no control or direction-changing characters, and not `#recycle` at a shared or home folder's top."
         },
         "overwrite": {
           "default": false,
           "description": "Replace a NAS file of the same name (default false: the call fails and the NAS file is kept).",
           "type": "boolean"
+        },
+        "create_parents": {
+          "default": true,
+          "description": "Create `dest_folder` and any missing folders above it (default true); with `false`, `dest_folder` must already exist.",
+          "type": "boolean"
         }
       },
       "required": [
         "local_path"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "upload_file"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "restore_from_recycle_bin",
     "description": "Restore deleted files or folders from one shared folder's recycle bin. Check what's there first with list_recycle_bin: every path must be in that share's bin, or nothing is restored; an empty item, naming the whole bin, is refused. Without `dest_folder`, each item goes back to its original folder, which is re-created if it's gone. An item whose name is already at the destination is skipped and stays in the bin, unless `overwrite=true`, which replaces the existing one, which may then not be in the recycle bin; two items that would replace each other are refused. A long restore keeps running on the NAS and returns a handle for file_task. While this user's running task is landing the same name there, the call is refused if either one replaces. That can miss another account's task or a start at the same moment from another server process, and DSM's tasks if its task list fails; overwrite=false never replaces.",
     "inputSchema": {
+      "type": "object",
       "properties": {
-        "dest_folder": {
-          "description": "An existing folder to restore everything into, flat (default: each item's original folder).",
+        "share": {
+          "description": "The shared folder whose bin holds the items, as a name (`video`) or path (`/video`).",
           "type": "string"
-        },
-        "overwrite": {
-          "default": false,
-          "description": "Replace an item already at the destination; a replaced file may not be in the recycle bin (default false: it's skipped and stays in the bin).",
-          "type": "boolean"
         },
         "paths": {
           "description": "Items to restore, as paths in the bin the way list_recycle_bin shows them (`Shows/Ep1.mkv`); full paths such as `/video/#recycle/Shows/Ep1.mkv` work too.",
@@ -471,27 +464,36 @@
           },
           "type": "array"
         },
-        "share": {
-          "description": "The shared folder whose bin holds the items, as a name (`video`) or path (`/video`).",
-          "type": "string"
+        "dest_folder": {
+          "type": "string",
+          "description": "An existing folder to restore everything into, flat (default: each item's original folder)."
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace an item already at the destination; a replaced file may not be in the recycle bin (default false: it's skipped and stays in the bin).",
+          "type": "boolean"
         }
       },
       "required": [
         "share",
         "paths"
-      ],
-      "type": "object"
+      ]
     },
-    "name": "restore_from_recycle_bin"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   },
   {
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
+    "name": "file_task",
     "description": "Follow up on a delete, copy, move or restore handed off to the NAS. Those tools hand off long operations and return a handle such as `delete:FileStation_…`, because the NAS keeps working after the reply. With a handle: `action=\"status\"` shows progress, or the final result if DSM still has it; `action=\"stop\"` stops it, and the operation may then be partly done; a stop DSM is slow to confirm shows on later status calls. Without a handle: lists this user's running operations, which is useful in a new chat or after a restart. Handles only work for the same NAS user. Don't poll in a loop: check when the user asks, or before doing something that depends on the result.",
     "inputSchema": {
+      "type": "object",
       "properties": {
+        "handle": {
+          "type": "string",
+          "description": "The handle from a delete/copy/move/restore reply. Omit it to list running operations."
+        },
         "action": {
           "default": "status",
           "description": "`status` (default) or `stop`.",
@@ -500,14 +502,12 @@
             "stop"
           ],
           "type": "string"
-        },
-        "handle": {
-          "description": "The handle from a delete/copy/move/restore reply. Omit it to list running operations.",
-          "type": "string"
         }
-      },
-      "type": "object"
+      }
     },
-    "name": "file_task"
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   }
 ]
