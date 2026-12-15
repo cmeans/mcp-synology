@@ -328,7 +328,7 @@ FOLDER_ADVICE = "Pass a path starting with /, such as /Trips/2024."
 def check_folder_path(value: str, param: str = "folder", advice: str = FOLDER_ADVICE) -> str:
     """A Photos folder path as DSM's ``Browse.Folder`` takes it: ``/`` and the folders below.
 
-    Taken exactly, by File Station's part rules (#510): `check_parts` drops only whitespace
+    Taken exactly, by the shared part rules (#510): `check_parts` drops only whitespace
     before a leading ``/`` (and a trailing ``/``), and refuses a NUL (DSM cuts the path
     there: ``/x/foo<NUL>y`` resolved to ``/x/foo``), a character a reply shows escaped (#604),
     an empty part (``//``) and a ``.`` or ``..`` part (DSM answers 642 for those). Photos
@@ -545,7 +545,7 @@ class Photos:
         that ID only, and a path (digits too) that path only.
 
         Every folder argument comes through here, so the path rules live in one place
-        (#510): a path is taken exactly, by File Station's part rules (`check_folder_path`).
+        (#510): a path is taken exactly, by the shared part rules (`check_folder_path`).
         ``missing_advice`` replaces the not-found suggestion, for an argument that takes only
         a path (`photo_request`).
         """

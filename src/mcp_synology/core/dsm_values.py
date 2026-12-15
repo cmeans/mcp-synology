@@ -6,7 +6,7 @@ import json
 
 
 def dsm_str(value: str) -> str:
-    """JSON-quote a free-text parameter value for a JSON-format File Station API.
+    """JSON-quote a free-text parameter value for a JSON-format DSM API.
 
     DSM parses these values as JSON first (#121), so an unquoted value that is
     valid JSON is read as that type: a folder named ``2024`` or ``true`` gets

@@ -190,7 +190,7 @@ _WRITE_OPS: dict[str, Literal["Delete", "Move", "Rename"]] = {
 }
 
 
-# -- part rules (every role) ---------------------------------------------------------------
+# -- part rules (every role): `check_parts`, in core/nas_paths.py (#910) ----------------------
 
 
 # -- recycle bins --------------------------------------------------------------------------
@@ -517,7 +517,7 @@ def _refuse(message: str, param: str, value: str, suggestion: str) -> NoReturn:
     )
 
 
-# -- new names -----------------------------------------------------------------------------
+# -- new names: `refuse_bad_name` and `name_problem`, in core/nas_paths.py (#910) ------------
 
 
 # -- the entry point -----------------------------------------------------------------------

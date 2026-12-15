@@ -1539,13 +1539,17 @@ class TestOnePathPerLine:
         `formatting.path_list`; the one exception is `file_task`'s table cell (`_list_reply`),
         which can't hold a line per path and joins them with ", ", quoted by `shown`."""
         root = Path(__file__).parents[3] / "src" / "mcp_synology" / "modules"
-        # The display rules and core's local paths too, since #697 moved them to core.
+        # The display rules and core's local paths too, since #697 moved them to core, and the
+        # helpers #910 moved there from File Station.
         core = root.parent / "core"
         files = [
             *sorted((root / "filestation").glob("*.py")),
             root / "photos" / "tasks.py",
             core / "display.py",
             core / "local_paths.py",
+            core / "nas_paths.py",
+            core / "transport_errors.py",
+            core / "dsm_values.py",
         ]
         allowed = {
             ("helpers.py", "validate_additional"),  # field names
@@ -1589,13 +1593,17 @@ class TestOnePathPerLine:
         quoted for it (`shown_beside`, `escaped_repr`, which always quotes) or the line joins
         no paths (listed here)."""
         root = Path(__file__).parents[3] / "src" / "mcp_synology" / "modules"
-        # The display rules and core's local paths too, since #697 moved them to core.
+        # The display rules and core's local paths too, since #697 moved them to core, and the
+        # helpers #910 moved there from File Station.
         core = root.parent / "core"
         files = [
             *sorted((root / "filestation").glob("*.py")),
             root / "photos" / "tasks.py",
             core / "display.py",
             core / "local_paths.py",
+            core / "nas_paths.py",
+            core / "transport_errors.py",
+            core / "dsm_values.py",
         ]
         quoting = {"shown_beside", "escaped_repr"}
         allowed = {

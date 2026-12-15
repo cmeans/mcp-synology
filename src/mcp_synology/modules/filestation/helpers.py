@@ -1,4 +1,4 @@
-"""File Station helpers: path normalization, size parsing, async polling."""
+"""File Station helpers: size parsing, async polling (path rules: core)."""
 
 from __future__ import annotations
 
