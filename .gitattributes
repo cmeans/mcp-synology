@@ -1,0 +1,4 @@
+# Snapshots and the ratchet baseline are compared as text: keep them LF on every checkout,
+# so a Windows checkout can't rewrite them with CRLF (QA r1 on #914).
+tests/snapshots/** text eol=lf
+tests/ratchets.json text eol=lf

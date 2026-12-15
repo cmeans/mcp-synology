@@ -51,6 +51,7 @@ dev = [
     "types-PyYAML>=6.0",
     "types-regex>=2026.9.29",
     "respx>=0.22",
+    "import-linter>=2.1",
     # scripts/changelog_fragments.py reads how a fragment renders with cmark-gfm, the parser
     # GitHub's Markdown is built on (#732), for its tests; CI's `changelog` job runs the script
     # from the `changelog` group below, at the same pin (tests/scripts checks they agree).
@@ -186,3 +187,7 @@ showcontent = true
 directory = "fixed"
 name = "Fixed"
 showcontent = true
+
+[tool.coverage.run]
+# Branch coverage (#910, Phase 0): a refactor that drops a path a test took shows up.
+branch = true

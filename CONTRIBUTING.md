@@ -66,7 +66,13 @@ uv run pytest -k "test_list_shares"                      # single test by name
 uv run ruff check src/ tests/ scripts/                   # lint
 uv run ruff format --check src/ tests/ scripts/          # format check
 uv run mypy src/ scripts/                                # typecheck (strict mode)
+uv run lint-imports                                      # import contracts
 ```
+
+If you change what a tool shows clients (its description, parameters or annotations) or the
+server instructions, rewrite the snapshots with
+`UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py` and keep their
+diff in your PR. DEVELOPMENT.md lists the other checks.
 
 If you change a dependency in `pyproject.toml`, run `uv lock` and commit `uv.lock`: CI refuses a stale lock. CI also runs the unit tests with each runtime dependency at its lowest allowed version, so code that needs something newer has to raise that floor. To reproduce a failed `floor` job:
 
