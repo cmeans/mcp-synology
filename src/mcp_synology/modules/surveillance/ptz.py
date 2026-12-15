@@ -17,20 +17,25 @@ import anyio
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.client import trace_calls
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, rewrapped_error, sentence
 from mcp_synology.core.transport_errors import failure
+from mcp_synology.modules.surveillance import cutoff
 from mcp_synology.modules.surveillance.cameras import move_code, preset_count
+from mcp_synology.modules.surveillance.cutoff import (
+    CutOffError,
+    LoginFailedError,
+    bounded_call,
+    lost_code,
+    refuse_permission_within,
+)
 from mcp_synology.modules.surveillance.helpers import (
     NOT_SENT,
     call,
     camera_label,
     mask_reply,
     masked,
-    raw_call,
-    refuse_permission,
     require_installed,
     resolve_cameras,
     value_text,
@@ -54,8 +59,7 @@ MAX_STEPS = 10
 # start (QA r1 on #843). A session's first call logs in and lists the APIs before the handler
 # starts, each bounded by connection.timeout, as for every tool (pre-QA r3).
 DEADLINE = 40.0
-REQUEST_CUTOFF = 15.0
-CALL_LIMIT = DEADLINE + REQUEST_CUTOFF
+CALL_LIMIT = DEADLINE + cutoff.REQUEST_CUTOFF
 
 _STAYS = (
     "It stays pointed there, recording that view, until it's moved again; its position can't "
@@ -83,18 +87,6 @@ def _clock() -> float:
     """The event loop's clock, which the deadline counts on (a function, so tests can move
     it)."""
     return anyio.current_time()
-
-
-class _CutOffError(Exception):
-    """A move cut off at ``REQUEST_CUTOFF``; ``sent`` unless the cut came during a re-login."""
-
-    def __init__(self, sent: bool) -> None:
-        super().__init__("cut off")
-        self.sent = sent
-
-
-class _LoginFailedError(Exception):
-    """The move met an expired session and logging in again failed: it wasn't sent again."""
 
 
 def _refuse(
@@ -216,21 +208,6 @@ async def _checks(
     return target, preset
 
 
-async def _send(client: DsmClient, method: str, params: dict[str, Any]) -> None:
-    """One move, cut off at ``REQUEST_CUTOFF`` with any re-login inside it."""
-    with trace_calls() as trace:
-        try:
-            with anyio.move_on_after(REQUEST_CUTOFF) as scope:
-                await raw_call(client, "PTZ", method, params)
-                return
-        except Exception as e:
-            if trace.relogin:
-                raise _LoginFailedError from e
-            raise
-        if scope.cancelled_caught:
-            raise _CutOffError(sent=not trace.relogin)
-
-
 def _done_text(target: _Target, action: str, direction: str | None, made: int, preset: Any) -> str:
     if action == "step":
         return f"camera {target.label} {made} step{'' if made == 1 else 's'} {direction}"
@@ -244,29 +221,28 @@ def _done_text(target: _Target, action: str, direction: str | None, made: int, p
 def _cause(what: str, e: BaseException) -> tuple[str, ErrorCode, bool, bool]:
     """How a move failed: its cause, code, whether it was sent and the cause's own retryable
     flag (spec: never sent, sent without a usable answer, or refused by DSM)."""
-    lost = ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE
-    if isinstance(e, _CutOffError):
+    if isinstance(e, CutOffError):
         if e.sent:
-            return f"{what} got no answer in {REQUEST_CUTOFF:.0f} s", ErrorCode.TIMEOUT, True, False
+            return (
+                f"{what} got no answer in {cutoff.REQUEST_CUTOFF:.0f} s",
+                ErrorCode.TIMEOUT,
+                True,
+                False,
+            )
         return (
             f"{what} wasn't sent: the session expired and logging in again took over "
-            f"{REQUEST_CUTOFF:.0f} s",
+            f"{cutoff.REQUEST_CUTOFF:.0f} s",
             ErrorCode.TIMEOUT,
             False,
             True,
         )
-    if isinstance(e, _LoginFailedError):
+    if isinstance(e, LoginFailedError):
         login = e.__cause__
         cause = f"{what} wasn't sent: the session expired, and logging in again failed"
         if isinstance(login, SynologyError):
             return f"{cause} ({failure(login)})", login.error_code, False, login.retryable
         if isinstance(login, httpx.TransportError):
-            code = (
-                ErrorCode.TIMEOUT
-                if isinstance(login, httpx.TimeoutException)
-                else ErrorCode.UNAVAILABLE
-            )
-            return f"{cause} ({type(login).__name__})", code, False, True
+            return f"{cause} ({type(login).__name__})", lost_code(login), False, True
         raise login or e from None  # anything else stays as it was raised
     if isinstance(e, SynologyError) and e.code is not None:
         # DSM refused it: that a refused move didn't move the camera is inferred (spec).
@@ -276,12 +252,12 @@ def _cause(what: str, e: BaseException) -> tuple[str, ErrorCode, bool, bool]:
     if isinstance(e, NOT_SENT):
         return (
             f"{what} wasn't sent: the NAS couldn't be reached ({type(e).__name__})",
-            lost,
+            lost_code(e),
             False,
             True,
         )
     if isinstance(e, httpx.TransportError):
-        return f"{what} got no answer ({type(e).__name__})", lost, True, False
+        return f"{what} got no answer ({type(e).__name__})", lost_code(e), True, False
     raise e
 
 
@@ -310,11 +286,8 @@ async def _refuse_105(
     a step was made, the advice is to check where the camera points (spec)."""
     logger.warning("%s failed for camera %s: %s got DSM error 105", OP, target.label, what)
     where = _made_text(made, direction, sent=False).strip()
-    left = min(REQUEST_CUTOFF, ends - _clock())
     try:
-        if left > 0:
-            with anyio.move_on_after(left):
-                await refuse_permission(client, OP)
+        await refuse_permission_within(client, OP, ends - _clock())
         error_response(
             ErrorCode.PERMISSION_DENIED,
             f"{OP} failed: {what} got DSM error 105 (permission denied).",
@@ -331,7 +304,7 @@ async def _refuse_105(
 def _own_advice(e: Exception) -> str | None:
     """A DSM error's own advice, a failed re-login's included (as ``export.py`` keeps it;
     pre-QA r3 on #843)."""
-    if isinstance(e, _LoginFailedError):
+    if isinstance(e, LoginFailedError):
         e = e.__cause__ if isinstance(e.__cause__, Exception) else e
     return e.suggestion if isinstance(e, SynologyError) else None
 
@@ -394,11 +367,7 @@ async def move_camera(
         except ToolError as error:  # a check's own error (a DSM error, a refusal) says so too
             raise _nothing_moved(error) from None
         except httpx.TransportError as e:
-            code = (
-                ErrorCode.TIMEOUT
-                if isinstance(e, httpx.TimeoutException)
-                else ErrorCode.UNAVAILABLE
-            )
+            code = lost_code(e)
             error_response(
                 code,
                 f"{OP} failed: checking camera {camera_id} got no answer ({type(e).__name__}). "
@@ -434,7 +403,7 @@ async def move_camera(
                 "type": preset["type"],
             }
         try:
-            await _send(client, method, params)
+            await bounded_call(client, "PTZ", method, params)
         except Exception as e:  # every failure is classified in _failed
             await _failed(client, target, "the move", 0, None, e, ends)
         # IDs only, never names: CodeQL flagged _done_text in a log as clear-text logging
@@ -471,7 +440,9 @@ async def move_camera(
                 f"{_STAYS}{target.home_hint()}"
             )
         try:
-            await _send(client, "Move", {"cameraId": camera_id, "direction": direction})
+            await bounded_call(
+                client, "PTZ", "Move", {"cameraId": camera_id, "direction": direction}
+            )
         except Exception as e:  # every failure is classified in _failed
             what = f"step {k} of {count}" if count > 1 else "the step"
             await _failed(client, target, what, made, direction, e, ends)

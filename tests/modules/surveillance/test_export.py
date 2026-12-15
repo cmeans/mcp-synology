@@ -18,7 +18,7 @@ from mcp_synology.core.errors import (
     RequestTooLongError,
 )
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
-from mcp_synology.modules.surveillance import export
+from mcp_synology.modules.surveillance import cutoff, export, helpers
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
 from tests.modules.surveillance.dsm import (
     SS,
@@ -641,15 +641,15 @@ class TestTimeLimits:
     async def test_a_start_cut_off_after_it_was_sent(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.05)
-        real = export.raw_call
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.05)
+        real = helpers.raw_call
 
         async def slow(client: DsmClient, short: str, method: str, params: Any = None) -> Any:
             if method == "RangeExport":
                 await anyio.sleep(5)
             return await real(client, short, method, params)
 
-        monkeypatch.setattr(export, "raw_call", slow)
+        monkeypatch.setattr(helpers, "raw_call", slow)
         error, _ = await run_error(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
@@ -661,7 +661,7 @@ class TestTimeLimits:
     ) -> None:
         """A session error, then a re-login slower than the cut-off: the export was never
         started (CallTrace), so it's retryable."""
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.2)
 
         async def slow_login() -> None:
             await anyio.sleep(5)
@@ -684,7 +684,7 @@ class TestTimeLimits:
         """pre-QA r1: a fast re-login, then the resent RangeExport hangs past the cut-off.
         DSM may have started an export; a read, so one more try is retryable
         (CallTrace.relogin is reset after the re-login)."""
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.2)
         sent: list[int] = []
         real = Replay.handler
 
@@ -716,15 +716,15 @@ class TestTimeLimits:
     async def test_a_progress_read_cut_off(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.05)
-        real = export.raw_call
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.05)
+        real = helpers.raw_call
 
         async def slow(client: DsmClient, short: str, method: str, params: Any = None) -> Any:
             if method == "GetRangeExportProgress":
                 await anyio.sleep(5)
             return await real(client, short, method, params)
 
-        monkeypatch.setattr(export, "raw_call", slow)
+        monkeypatch.setattr(helpers, "raw_call", slow)
         error, _ = await run_error(
             download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera()
         )
@@ -1517,7 +1517,7 @@ class TestQaRound1:
     async def test_a_progress_read_cut_off_during_a_relogin(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.2)
 
         async def slow_login() -> None:
             await anyio.sleep(5)
@@ -1748,12 +1748,12 @@ class TestQaRound2:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, during: str
     ) -> None:
         """Finding 2: the Info GetInfo behind a 105 refusal waits at most REQUEST_CUTOFF."""
-        monkeypatch.setattr(export, "REQUEST_CUTOFF", 0.2)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.2)
 
         async def slow_refusal(*_: object) -> None:
             await anyio.sleep(60)  # Info GetInfo not answering: past the 10 s timeout
 
-        monkeypatch.setattr(export, "refuse_permission", slow_refusal)
+        monkeypatch.setattr(helpers, "refuse_permission", slow_refusal)
 
         def setup(replay: Replay) -> None:
             export_ok()(replay)
@@ -1765,6 +1765,28 @@ class TestQaRound2:
         assert error["code"] == "permission_denied" and error["retryable"] is False
         assert f"{during} got DSM error 105 (permission denied)" in error["message"]
         assert ("Nothing was saved of camera 4" in error["message"]) is (method != "RangeExport")
+
+    async def test_the_105_wording_read_gets_the_flat_cut_off(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """This tool has no limit for the whole call, so the read gets all of REQUEST_CUTOFF
+        (#845); move_camera's gets what's left of its own limit."""
+        given: list[float] = []
+
+        async def spy(_client: object, _operation: str, left: float) -> None:
+            given.append(left)
+
+        monkeypatch.setattr(export, "refuse_permission_within", spy)
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "RangeExport"}, err(105))
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["code"] == "permission_denied"
+        assert given == [float("inf")]
 
     async def test_an_oserror_from_the_fetchs_relogin(self, tmp_path: Path) -> None:
         """Finding 4: the login's failure, not a local write error."""

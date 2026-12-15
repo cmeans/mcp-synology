@@ -108,3 +108,64 @@ class TestTheOtherRefusalsStay:
         error, _ = await run_error(list_surveillance_logs, persona="spectator", setup=refuse)
         assert "privilege profile doesn't allow it" in error["message"]
         assert NO_APP_PRIVILEGE not in error["message"]
+
+
+def test_one_cut_off_for_every_write_sent_once() -> None:
+    """#845: the cut-off request (`bounded_call`), its two errors, the bounded 105 wording read
+    (`refuse_permission_within`), a transport error's code (`lost_code`) and `REQUEST_CUTOFF`
+    live only in `cutoff.py`. No other file defines a class named like either error, sets its own
+    `REQUEST_CUTOFF`, names `TimeoutException`, or calls `raw_call` or `refuse_permission` inside
+    its own ``with move_on_after(...)`` or ``fail_after(...)``."""
+    import ast
+    from pathlib import Path
+
+    from mcp_synology.modules import surveillance
+
+    found = []
+    for path in sorted(Path(surveillance.__file__).parent.glob("*.py")):
+        if path.name == "cutoff.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and (
+                "CutOff" in node.name or "LoginFailed" in node.name
+            ):
+                found.append(f"{path.name}:{node.lineno} class {node.name}")
+            targets = (
+                node.targets
+                if isinstance(node, ast.Assign)
+                else [node.target]
+                if isinstance(node, ast.AnnAssign)
+                else []
+            )
+            found += [
+                f"{path.name}:{node.lineno} sets REQUEST_CUTOFF"
+                for t in targets
+                if isinstance(t, ast.Name) and t.id == "REQUEST_CUTOFF"
+            ]
+            if getattr(node, "attr", getattr(node, "id", "")) == "TimeoutException":
+                found.append(f"{path.name}:{node.lineno} tells a time-out apart itself")
+            if isinstance(node, (ast.With, ast.AsyncWith)) and any(
+                isinstance(item.context_expr, ast.Call)
+                and getattr(
+                    item.context_expr.func, "attr", getattr(item.context_expr.func, "id", "")
+                )
+                in ("move_on_after", "fail_after")
+                for item in node.items
+            ):
+                for inner in ast.walk(node):
+                    if isinstance(inner, ast.Call):
+                        name = getattr(inner.func, "id", getattr(inner.func, "attr", ""))
+                        if name in ("raw_call", "refuse_permission"):
+                            found.append(f"{path.name}:{inner.lineno} {name} in its own cut-off")
+    assert not found, (
+        f"Use cutoff.py's bounded_call, refuse_permission_within or lost_code: {found}"
+    )
+
+
+def test_the_cut_off_is_file_stations_stop_wait() -> None:
+    """`REQUEST_CUTOFF` is File Station's stop wait (#845)."""
+    from mcp_synology.modules.filestation.tasks import STOP_WAIT
+    from mcp_synology.modules.surveillance.cutoff import REQUEST_CUTOFF
+
+    assert REQUEST_CUTOFF == STOP_WAIT

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from mcp_synology.core.errors import AuthenticationError
-from mcp_synology.modules.surveillance import helpers, ptz
+from mcp_synology.modules.surveillance import cutoff, helpers, ptz
 from mcp_synology.modules.surveillance.ptz import move_camera
 from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, run, run_error
 
@@ -68,7 +68,7 @@ def both(*setups: Callable[[Replay], None]) -> Callable[[Replay], None]:
 
 def slow_move(seconds: float, after: int = 0) -> Callable[..., Any]:
     """A ``raw_call`` for ptz whose Moves past the first ``after`` take ``seconds``."""
-    real = ptz.raw_call
+    real = helpers.raw_call
     count = {"n": 0}
 
     async def call(client: DsmClient, short: str, method: str, params: Any = None) -> Any:
@@ -360,12 +360,12 @@ class TestFailures:
     async def test_a_105_whose_wording_read_doesnt_answer(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(ptz, "REQUEST_CUTOFF", 0.05)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.05)
 
         async def slow(*_: Any) -> None:
             await anyio.sleep(60)
 
-        monkeypatch.setattr(ptz, "refuse_permission", slow)
+        monkeypatch.setattr(helpers, "refuse_permission", slow)
         began = anyio.current_time()
         error, _ = await run_error(
             move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
@@ -499,7 +499,7 @@ class TestTimeLimits:
     def test_the_limits(self) -> None:
         """No move starts after 40 s, each is cut off at 15 s, and a 105's wording read gets
         only what's left of 55 s (spec)."""
-        assert (ptz.DEADLINE, ptz.REQUEST_CUTOFF, ptz.CALL_LIMIT) == (40.0, 15.0, 55.0)
+        assert (ptz.DEADLINE, cutoff.REQUEST_CUTOFF, ptz.CALL_LIMIT) == (40.0, 15.0, 55.0)
 
     @pytest.mark.parametrize(
         ("kwargs", "what"),
@@ -521,7 +521,7 @@ class TestTimeLimits:
         async def refuse(*args: Any) -> None:
             read.append(args)
 
-        monkeypatch.setattr(ptz, "refuse_permission", refuse)
+        monkeypatch.setattr(helpers, "refuse_permission", refuse)
 
         def setup(replay: Replay) -> None:
             for method in ("Move", "Home", "GoPreset"):
@@ -537,8 +537,8 @@ class TestTimeLimits:
     async def test_a_step_is_cut_off(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        monkeypatch.setattr(ptz, "REQUEST_CUTOFF", 0.05)
-        monkeypatch.setattr(ptz, "raw_call", slow_move(5))
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.05)
+        monkeypatch.setattr(helpers, "raw_call", slow_move(5))
         with caplog.at_level(logging.WARNING):
             error, _ = await run_error(
                 move_camera, setup=moves(), camera_id=3, action="step", direction="left"
@@ -552,7 +552,7 @@ class TestTimeLimits:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         monkeypatch.setattr(ptz, "DEADLINE", 0.3)
-        monkeypatch.setattr(ptz, "raw_call", slow_move(0.2))
+        monkeypatch.setattr(helpers, "raw_call", slow_move(0.2))
         with caplog.at_level(logging.WARNING):
             text, replay = await run(
                 move_camera, setup=moves(), camera_id=3, action="step", direction="up", steps=10
@@ -590,7 +590,7 @@ class TestTimeLimits:
 
 class TestRemainingPaths:
     async def test_a_relogin_cut_off_wasnt_sent(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(ptz, "REQUEST_CUTOFF", 0.05)
+        monkeypatch.setattr(cutoff, "REQUEST_CUTOFF", 0.05)
 
         async def login() -> None:
             await anyio.sleep(5)
@@ -617,12 +617,19 @@ class TestRemainingPaths:
     async def test_an_unexpected_error_is_raised_as_it_is(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def broken(*_: Any) -> Any:
+        real = helpers.raw_call
+        sent: list[str] = []
+
+        async def broken(client: Any, short: str, method: str, params: Any = None) -> Any:
+            if method != "Home":  # the camera check before the move goes through
+                return await real(client, short, method, params)
+            sent.append(method)
             raise ValueError("bad reply")
 
-        monkeypatch.setattr(ptz, "raw_call", broken)
+        monkeypatch.setattr(helpers, "raw_call", broken)
         with pytest.raises(ValueError, match="bad reply"):
             await run(move_camera, camera_id=3, action="home")
+        assert sent == ["Home"]
 
     @pytest.mark.parametrize("action", ["home", "step"])
     async def test_the_deadline_passing_before_the_first_move(
