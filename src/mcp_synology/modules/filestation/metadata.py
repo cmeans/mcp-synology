@@ -24,6 +24,7 @@ from mcp_synology.core.formatting import (
     path_list,
     synology_error_response,
 )
+from mcp_synology.core.nas_paths import normalize_path
 from mcp_synology.modules.filestation.helpers import (
     NO_PERMISSION_CODES,
     entry_code,
@@ -31,7 +32,6 @@ from mcp_synology.modules.filestation.helpers import (
     missing_paths_suggestion,
     missing_text,
     no_answer,
-    normalize_path,
     read_denied,
     task_request,
     unanswered_status_response,

@@ -24,7 +24,6 @@ from mcp_synology.modules.filestation.helpers import (
     file_type_icon,
     matches_pattern,
     missing_paths_suggestion,
-    normalize_path,
     parse_human_size,
     parse_mtime,
     unreadable_paths_error,
@@ -37,43 +36,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mcp_synology.core.client import DsmClient
-
-
-class TestNormalizePath:
-    def test_adds_leading_slash(self) -> None:
-        assert normalize_path("video/test") == "/video/test"
-
-    def test_preserves_leading_slash(self) -> None:
-        assert normalize_path("/video/test") == "/video/test"
-
-    def test_strips_trailing_slash(self) -> None:
-        assert normalize_path("/video/test/") == "/video/test"
-
-    def test_root_path(self) -> None:
-        assert normalize_path("/") == "/"
-
-    @pytest.mark.parametrize(
-        ("path", "normalized"),
-        [
-            # Padding before a leading slash goes; nothing else is stripped (#488): DSM
-            # keeps whitespace in a name exactly.
-            ("  /video", "/video"),
-            ("  /video  ", "/video  "),
-            ("/video/x/ ", "/video/x/ "),
-            ("/video/x/ /", "/video/x/ "),
-            ("/video/foo ", "/video/foo "),
-            ("/video/\tfoo\u00a0", "/video/\tfoo\u00a0"),
-            # No leading slash: the whitespace is part of the first name.
-            ("  video/x", "/  video/x"),
-            ("   ", "/"),
-            ("", "/"),
-            # Slashes only: the root, not "" (pre-QA r2 on #510).
-            ("//", "/"),
-            ("///", "/"),
-        ],
-    )
-    def test_takes_the_path_exactly(self, path: str, normalized: str) -> None:
-        assert normalize_path(path) == normalized
 
 
 class TestShown:

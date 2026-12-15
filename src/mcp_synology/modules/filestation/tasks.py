@@ -22,6 +22,7 @@ import httpx
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.deadline import CALL_DEADLINE, MIN_READ, REQUEST_WAIT, CallDeadline
 from mcp_synology.core.display import shown, shown_beside
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -39,12 +40,8 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     then,
 )
-from mcp_synology.modules.filestation.helpers import (
-    describe_transport_error,
-    dsm_str,
-    name_key,
-    never_sent,
-)
+from mcp_synology.core.transport_errors import describe_transport_error
+from mcp_synology.modules.filestation.helpers import name_key, never_sent
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient

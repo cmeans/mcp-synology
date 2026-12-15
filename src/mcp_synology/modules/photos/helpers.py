@@ -39,7 +39,7 @@ from mcp_synology.core.errors import (
     SynologyError,
 )
 from mcp_synology.core.formatting import error_response
-from mcp_synology.modules.filestation.paths import check_parts
+from mcp_synology.core.nas_paths import check_parts
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -56,7 +56,7 @@ def relogin_cause(e: BaseException) -> str:
     file_task's ``_relogin_failed`` words it (#847): ``it took over 30.5 s``, the transport
     error, ``HTTP 502``, ``an answer that isn't DSM's`` or ``DSM error 407: …`` (pre-QA r12 on
     #638: one wording for every Photos reply)."""
-    from mcp_synology.modules.filestation.helpers import describe_transport_error
+    from mcp_synology.core.transport_errors import describe_transport_error
 
     cause = e.__cause__
     if isinstance(cause, httpx.TransportError):

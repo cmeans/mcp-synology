@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.modules.filestation.helpers import dsm_str
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.modules.filestation.listing import list_files
 from mcp_synology.modules.filestation.metadata import get_file_info
 from mcp_synology.modules.filestation.operations import create_folder, delete_files, rename

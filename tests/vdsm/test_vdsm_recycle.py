@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.modules.filestation.helpers import dsm_str, ensure_known_shares
+from mcp_synology.core.dsm_values import dsm_str
+from mcp_synology.modules.filestation.helpers import ensure_known_shares
 from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin, list_shares
 from mcp_synology.modules.filestation.operations import (
     create_folder,

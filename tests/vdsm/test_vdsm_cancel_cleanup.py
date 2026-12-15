@@ -98,7 +98,7 @@ async def _search_list(client: Any, taskid: str) -> dict[str, Any]:
     unquoted, which DSM can misread and answer with the bare ``{"finished": true}`` this test
     takes as "cleaned", #121.)
     """
-    from mcp_synology.modules.filestation.helpers import dsm_str
+    from mcp_synology.core.dsm_values import dsm_str
 
     try:
         reply = await client.request(

@@ -11,7 +11,7 @@ from mcp_synology.core.formatting import (
     format_size,
     weekly_plan_grid,
 )
-from mcp_synology.modules.filestation.paths import BIN_IS, bin_index, check_parts
+from mcp_synology.core.nas_paths import BIN_IS, bin_index, check_parts
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient

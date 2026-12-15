@@ -1,6 +1,6 @@
 # Import contracts for the refactor (#910, Phase 0). `uv run lint-imports` checks them; so does
-# tests/test_import_contracts.py. The `ignore_imports` lines are today's violations: Phase 1
-# moves the shared helpers into core and removes them. Never add a line here: move the code.
+# tests/test_import_contracts.py. No module imports another (Phase 1 moved the shared helpers
+# into core). Never add an `ignore_imports` line: move the shared code into core.
 [importlinter]
 root_package = mcp_synology
 # A TYPE_CHECKING import is a type hint, not a runtime dependency.
@@ -22,17 +22,6 @@ modules =
     mcp_synology.modules.storage
     mcp_synology.modules.surveillance
     mcp_synology.modules.system
-ignore_imports =
-    mcp_synology.modules.downloadstation.helpers -> mcp_synology.modules.filestation.paths
-    mcp_synology.modules.downloadstation.tasks -> mcp_synology.modules.filestation.paths
-    mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.helpers
-    mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.paths
-    mcp_synology.modules.photos.organize -> mcp_synology.modules.filestation.paths
-    mcp_synology.modules.photos.tasks -> mcp_synology.modules.filestation.helpers
-    mcp_synology.modules.storage.caches -> mcp_synology.modules.filestation.helpers
-    mcp_synology.modules.storage.snapshots -> mcp_synology.modules.filestation.helpers
-    mcp_synology.modules.storage.volumes -> mcp_synology.modules.filestation.helpers
-    mcp_synology.modules.surveillance.export -> mcp_synology.modules.filestation.helpers
 
 [importlinter:contract:server-through-registry]
 name = the server reaches a module only through its package's own names

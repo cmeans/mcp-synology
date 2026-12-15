@@ -14,6 +14,7 @@ import httpx
 
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.display import shown, shown_beside
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -27,7 +28,8 @@ from mcp_synology.core.formatting import (
     error_response,
     holds_escape,
 )
-from mcp_synology.core.redaction import redact_urls
+from mcp_synology.core.nas_paths import _is_dot, normalize_path
+from mcp_synology.core.transport_errors import describe_transport_error
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -39,28 +41,6 @@ def never_sent(exc: Exception) -> bool:
     """The request never reached DSM: its connection couldn't be opened (as Photos'
     ``photo_task`` says). A pool timeout belongs here too, but that's #442."""
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
-
-
-def dsm_str(value: str) -> str:
-    """JSON-quote a free-text parameter value for a JSON-format File Station API.
-
-    DSM parses these values as JSON first (#121), so an unquoted value that is
-    valid JSON is read as that type: a folder named ``2024`` or ``true`` gets
-    error 400, a ``list`` pattern of ``2024`` crashes the request (HTTP 502),
-    and a Search/DirSize task ID like ``17918443788CE649B9`` matches no task.
-    Synology's API guide quotes every such value. Paths need no quoting: they
-    start with ``/`` and so are never valid JSON.
-    """
-    return json.dumps(value, ensure_ascii=False)
-
-
-def describe_transport_error(exc: httpx.TransportError) -> str:
-    """``ReadTimeout``, or ``ConnectError: [Errno 111] ...``; never empty (#237).
-
-    httpx's timeouts stringify to ``''``. Any URL in the text is redacted.
-    """
-    text = redact_urls(str(exc))
-    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
 def unanswered_status_response(
@@ -207,41 +187,10 @@ _VIDEO_EXTENSIONS = frozenset(
 )
 
 
-def strip_padding(path: str) -> str:
-    """``path`` without padding: whitespace before a leading ``/``, or the whole of a path
-    that is only whitespace (#488). Anything else is part of the path, kept exactly."""
-    if not path.strip():
-        return ""
-    unpadded = path.lstrip()
-    return unpadded if unpadded.startswith("/") else path
-
-
 def name_key(path: str) -> str:
     """A path's last part as a same-name check compares it: ignoring case, the widest way, as a
     refusal costs less than a file lost on a file system that folds case (#495)."""
     return path.rsplit("/", 1)[-1].casefold()
-
-
-def normalize_path(path: str) -> str:
-    """Normalize a file path for the DSM API.
-
-    - Drop whitespace before a leading ``/`` (padding around the path, not part of it)
-    - Prepend `/` if missing
-    - Strip trailing `/` (unless root)
-
-    Nothing else is stripped (#488): DSM keeps whitespace in a name exactly (``foo ``,
-    `` foo``, ``foo<TAB>``, ``foo<NBSP>`` and ``" "`` are names beside ``foo``; getinfo,
-    List, Rename and Delete act on exactly the named one; vdsm DSM 7.1, 7.2.2, 7.3.2 and
-    7.4.1, admin and not). Stripping sent ``/video/x/foo `` as ``/video/x/foo``, a different
-    item, and ``/video/x/ `` as its parent. A path of whitespace only is empty.
-    """
-    path = strip_padding(path)
-    if not path.startswith("/"):
-        path = "/" + path
-    if len(path) > 1:
-        # A path of slashes only is the root, not an empty string (pre-QA on #510).
-        path = path.rstrip("/") or "/"
-    return path
 
 
 def share_part_problem(path: str) -> str | None:
@@ -943,12 +892,6 @@ def _with_listed_share_name(path: str, known_shares: set[str]) -> str:
     if listed is None:
         return path
     return "/".join(["", listed, *parts[2:]])
-
-
-def _is_dot(part: str) -> bool:
-    """``.`` or ``..``, padded with any whitespace: whether DSM trims padding beside a dot
-    is unprobed, so every padded form is refused (#449, #510)."""
-    return part.strip() in (".", "..")
 
 
 def refuse_dot_parts(

@@ -31,39 +31,23 @@ def test_import_contracts_hold() -> None:
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-# The cross-module imports Phase 0 found (#910). Phase 1 moves the shared code into core and
-# removes them; none may be added, since an exception added with its import would hide it.
-PHASE_0_EXCEPTIONS = {
-    "mcp_synology.modules.downloadstation.helpers -> mcp_synology.modules.filestation.paths",
-    "mcp_synology.modules.downloadstation.tasks -> mcp_synology.modules.filestation.paths",
-    "mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.helpers",
-    "mcp_synology.modules.photos.helpers -> mcp_synology.modules.filestation.paths",
-    "mcp_synology.modules.photos.organize -> mcp_synology.modules.filestation.paths",
-    "mcp_synology.modules.photos.tasks -> mcp_synology.modules.filestation.helpers",
-    "mcp_synology.modules.storage.caches -> mcp_synology.modules.filestation.helpers",
-    "mcp_synology.modules.storage.snapshots -> mcp_synology.modules.filestation.helpers",
-    "mcp_synology.modules.storage.volumes -> mcp_synology.modules.filestation.helpers",
-    "mcp_synology.modules.surveillance.export -> mcp_synology.modules.filestation.helpers",
-}
-
-
 def _config() -> configparser.ConfigParser:
     config = configparser.ConfigParser()
     config.read(ROOT / ".importlinter", encoding="utf-8")
     return config
 
 
-def test_exceptions_only_shrink() -> None:
-    """`.importlinter`'s exceptions are Phase 0's, fewer as Phase 1 removes them: never new.
-    (A stale one, whose import is gone, already fails `lint-imports`.)"""
+def test_no_import_exceptions() -> None:
+    """`.importlinter` has no exceptions: Phase 1 moved the shared helpers into core (#910). An
+    exception added with its import would hide it, so the shared code goes into core instead."""
     config = _config()
-    added = {
+    found = sorted(
         line.strip()
         for section in config.sections()
         for line in config[section].get("ignore_imports", "").splitlines()
         if line.strip()
-    } - PHASE_0_EXCEPTIONS
-    assert not added, f"New import exceptions: {sorted(added)}. Move the code instead."
+    )
+    assert not found, f"Import exceptions: {found}. Move the shared code into core instead."
 
 
 def test_every_module_is_in_the_independence_contract() -> None:

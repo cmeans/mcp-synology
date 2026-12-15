@@ -18,7 +18,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     unescaped_length,
 )
-from mcp_synology.modules.filestation.paths import refuse_bad_name
+from mcp_synology.core.nas_paths import refuse_bad_name
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
