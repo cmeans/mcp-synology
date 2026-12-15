@@ -794,10 +794,12 @@ class DsmClient:
             logger.debug("%s: %s on a pooled connection; resending once", label, type(e).__name__)
             return await send(self._get_http_once())
 
-    async def query_api_info(self) -> dict[str, ApiInfoEntry]:
+    async def query_api_info(self, log_apis: list[str] | None = None) -> dict[str, ApiInfoEntry]:
         """Call SYNO.API.Info with query=ALL and populate the API cache.
 
-        Returns the cached mapping of API name -> ApiInfoEntry.
+        ``log_apis`` are the APIs logged at DEBUG with their versions, beside the login's (the
+        enabled modules' list, from the server). Returns the cached mapping of API name ->
+        ApiInfoEntry.
         """
         url = f"{self._base_url}/webapi/query.cgi"
         params = {
@@ -833,26 +835,8 @@ class DsmClient:
             )
 
         logger.debug("API info cache populated: %d APIs available", len(self._api_cache))
-        # Log only APIs we actually use — not all 800+
-        _relevant_apis = frozenset(
-            {
-                "SYNO.API.Auth",
-                "SYNO.DSM.Info",
-                "SYNO.FileStation.Info",
-                "SYNO.FileStation.List",
-                "SYNO.FileStation.Search",
-                "SYNO.FileStation.DirSize",
-                "SYNO.FileStation.CreateFolder",
-                "SYNO.FileStation.Rename",
-                "SYNO.FileStation.CopyMove",
-                "SYNO.FileStation.Delete",
-                "SYNO.Core.System",
-                "SYNO.Core.System.Utilization",
-                "SYNO.FileStation.Upload",
-                "SYNO.FileStation.Download",
-            }
-        )
-        for name in sorted(_relevant_apis):
+        # Log only the APIs in use, not all 1,000 or so.
+        for name in sorted({"SYNO.API.Auth", *(log_apis or [])}):
             entry = self._api_cache.get(name)
             if entry:
                 fmt_tag = f", format={entry.request_format}" if entry.request_format else ""

@@ -69,13 +69,16 @@ class PhotosSettings(ModuleSettings):
 MODULE_INFO = ModuleInfo(
     name="photos",
     description="Browse, search, organize and share a Synology Photos library",
+    package="Synology Photos",
     required_apis=[
+        # Browse.Concept and Browse.Item v7 aren't listed: they're used only where the NAS
+        # offers them (Photos 1.9), and refused as not supported otherwise.
         ApiRequirement(api_name="SYNO.Foto.Browse.Item", min_version=2),
         ApiRequirement(api_name="SYNO.Foto.Browse.Folder", min_version=2),
-        ApiRequirement(api_name="SYNO.Foto.Browse.Album", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Foto.Browse.Album", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Browse.NormalAlbum", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Browse.ConditionAlbum", min_version=2, optional=True),
-        ApiRequirement(api_name="SYNO.Foto.Browse.Person", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Foto.Browse.Person", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Browse.GeneralTag", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Browse.Geocoding", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Search.Search", min_version=1, optional=True),
@@ -86,14 +89,24 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Foto.BackgroundTask.File", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.BackgroundTask.Info", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Sharing.Passphrase", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.Foto.Sharing.Misc", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Foto.Sharing.Misc", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Foto.PhotoRequest", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.UserInfo", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.Foto.Browse.Concept", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Setting.Admin", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Setting.TeamSpace", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Foto.Setting.User", min_version=1, optional=True),
-        # Shared Space mirrors (SYNO.FotoTeam.*) are resolved per call, not required.
+        # Shared Space: the calls that take `space` reach the same API under SYNO.FotoTeam.
+        ApiRequirement(api_name="SYNO.FotoTeam.Browse.Item", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Browse.Folder", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Browse.Person", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Browse.GeneralTag", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Browse.Geocoding", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Search.Search", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Search.Filter", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Thumbnail", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Download", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.Upload.Item", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FotoTeam.BackgroundTask.File", min_version=1, optional=True),
     ],
     tools=[
         ToolInfo(

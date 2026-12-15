@@ -107,9 +107,8 @@ Every module declares static metadata as a typed `ModuleInfo` dataclass:
 @dataclass
 class ApiRequirement:
     api_name: str
-    min_version: int = 1
-    max_version: int | None = None
-    optional: bool = False  # Module works without it but with reduced functionality
+    min_version: int = 1  # the highest version the module sends unconditionally
+    optional: bool = False  # only some tools or optional sections use it
 
 @dataclass
 class ToolInfo:
@@ -123,12 +122,13 @@ class ModuleInfo:
     description: str
     required_apis: list[ApiRequirement]
     tools: list[ToolInfo]
+    package: str | None = None  # the DSM package its APIs come with, if not DSM itself
 ```
 
 **Purpose of declaring tools in metadata:**
 - Server can filter by permission tier BEFORE calling `register()` — tools below the allowed tier are never registered and are invisible to the LLM
 - Enables a future "list available modules and their tools" capability
-- Server validates API requirements against SYNO.API.Info cache at startup (fail fast if NAS doesn't support required APIs)
+- `mcp-synology check` reports what an enabled module's `required_apis` lacks in the SYNO.API.Info list; the server neither skips a module nor fails at startup over it
 
 #### Module Registration
 
@@ -160,7 +160,7 @@ Top-level MCP server entry point.
 3. Initialize auth manager → authenticate
 4. For each module enabled in config:
    a. Import module, read `MODULE_INFO`
-   b. Validate `required_apis` against API info cache (warn or skip if unsupported)
+   b. (`required_apis` isn't checked here: `mcp-synology check` reports what each enabled module's list lacks on the NAS, through `modules.api_notices`: one line naming the package when none of a package module's required APIs is listed, else `validate_api_requirements`' line for each API)
    c. Filter `tools` by configured permission tier → produce `allowed_tools` set
    d. Call `module.register(server, client, allowed_tools)`
 5. Start the `MCPServer` transport (stdio initially; Streamable HTTP later)

@@ -64,10 +64,11 @@ _ANNO_MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempo
 MODULE_INFO = ModuleInfo(
     name="surveillance",
     description="Surveillance Station: cameras, recordings, snapshots, logs, Home Mode",
+    package="Surveillance Station",
     required_apis=[
         ApiRequirement(api_name="SYNO.SurveillanceStation.Info", min_version=8),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera", min_version=9),
-        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=6),
+        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=6, optional=True),
         ApiRequirement(
             api_name="SYNO.SurveillanceStation.Camera.Status", min_version=1, optional=True
         ),

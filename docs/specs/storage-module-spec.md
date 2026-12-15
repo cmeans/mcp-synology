@@ -26,9 +26,9 @@ MODULE_INFO = ModuleInfo(
     description="Storage pools, volumes, disks and their health, SSD cache, external storage, snapshots",
     required_apis=[
         ApiRequirement(api_name="SYNO.Storage.CGI.Storage", min_version=1),
-        ApiRequirement(api_name="SYNO.Storage.CGI.Smart", min_version=1),
-        ApiRequirement(api_name="SYNO.Core.Storage.Disk", min_version=1),
-        ApiRequirement(api_name="SYNO.Storage.CGI.Volume", min_version=1),
+        ApiRequirement(api_name="SYNO.Storage.CGI.Smart", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Storage.Disk", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Storage.CGI.Volume", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Pool", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Smart.Scheduler", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Spare", min_version=1, optional=True),
@@ -41,7 +41,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Core.ExternalDevice.Storage.eSATA", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.ExternalDevice.Storage.EUnit", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.ExternalDevice.Storage.Setting", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.Core.Share", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Share", min_version=1, optional=True),  # recycle bin setting, when List doesn't say (administrators)
         ApiRequirement(api_name="SYNO.Core.Share.Snapshot", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Core.System.SystemHealth", min_version=1, optional=True),
     ],

@@ -134,8 +134,11 @@ def test_every_api_called_is_declared() -> None:
         "Sharing.Passphrase",
         "UserInfo",
     } <= used
-    declared = {r.api_name for r in MODULE_INFO.required_apis}
-    assert {f"SYNO.Foto.{name}" for name in used} == declared
+    declared = {
+        r.api_name for r in MODULE_INFO.required_apis if r.api_name.startswith("SYNO.Foto.")
+    }
+    # Browse.Concept is used only where the NAS offers it (tests/modules/test_required_apis.py).
+    assert {f"SYNO.Foto.{name}" for name in used - {"Browse.Concept"}} == declared
 
 
 def test_task_timeout_bounds() -> None:

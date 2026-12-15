@@ -83,16 +83,16 @@
   "lines": {
     "src/mcp_synology/cli/setup.py": 1224,
     "src/mcp_synology/core/auth.py": 1099,
-    "src/mcp_synology/core/client.py": 1826,
+    "src/mcp_synology/core/client.py": 1810,
     "src/mcp_synology/core/config.py": 1933,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1309,
-    "src/mcp_synology/modules/filestation/__init__.py": 1270,
+    "src/mcp_synology/modules/filestation/__init__.py": 1273,
     "src/mcp_synology/modules/filestation/helpers.py": 1043,
     "src/mcp_synology/modules/filestation/operations.py": 2731,
     "src/mcp_synology/modules/filestation/tasks.py": 2206,
-    "src/mcp_synology/modules/photos/__init__.py": 1242,
+    "src/mcp_synology/modules/photos/__init__.py": 1255,
     "src/mcp_synology/modules/photos/helpers.py": 1036,
     "src/mcp_synology/modules/surveillance/helpers.py": 1053,
-    "src/mcp_synology/server.py": 2227
+    "src/mcp_synology/server.py": 2252
   }
 }

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.state import ApiInfoEntry
     from mcp_synology.core.tls import Probe
 
 
@@ -207,6 +208,24 @@ def _asked_to_send(config: AppConfig, instance: str) -> bool:
         signal.signal(signal.SIGINT, previous)
 
 
+def _module_apis(config: AppConfig) -> list[str]:
+    """The enabled modules' APIs, which the client logs at DEBUG with their versions."""
+    from mcp_synology.server import module_api_names
+
+    return module_api_names(config)
+
+
+def _report_api_requirements(config: AppConfig, api_cache: dict[str, ApiInfoEntry]) -> None:
+    """Warn about each API an enabled module calls that this NAS doesn't offer (#910)."""
+    from mcp_synology.server import api_requirement_notices
+
+    notices = api_requirement_notices(config, api_cache)
+    for notice in notices:
+        say(f"Warning: {notice}", fg="yellow", err=True)
+    if not notices:
+        say("Every API the enabled modules need is on this NAS.")
+
+
 async def _check_login(config: object) -> None:
     """Validate credentials by attempting a login."""
     from mcp_synology.core.auth import (
@@ -247,12 +266,13 @@ async def _check_login(config: object) -> None:
             )
 
             try:
-                await client.query_api_info()
+                await client.query_api_info(_module_apis(config))
             except (DsmHttpError, DsmReplyError):
                 raise  # not DSM's API: exit_on_connection_failure says so
             except SynologyError as e:
                 say(f"Error: DSM API query failed: {e}", fg="red", err=True)
                 sys.exit(1)
+            _report_api_requirements(config, client.api_cache)
 
             # On a full path nothing else stops this first send, so whose password it is has to be
             # asked here (QA round 3 on #559; maintainer, 2026-11-05). With no person at a terminal
