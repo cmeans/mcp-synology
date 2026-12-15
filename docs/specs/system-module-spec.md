@@ -14,6 +14,8 @@ MODULE_INFO = ModuleInfo(
     required_apis=[
         ApiRequirement(api_name="SYNO.DSM.Info", min_version=1),
         ApiRequirement(api_name="SYNO.Core.System", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Region.NTP", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.System.Status", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.System.Utilization", min_version=1, optional=True),
     ],
     tools=[...],  # 2 READ tools, below

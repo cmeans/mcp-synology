@@ -225,12 +225,12 @@ def vdsm_container(dsm_version: str) -> Any:
 # DSM's boot done doesn't mean File Station has registered its APIs: on CI (DSM 7.1,
 # #332) the first four sessions after boot done listed 467 APIs, without
 # SYNO.FileStation.DirSize, and got api_not_found; the next listed 595. Wait for every
-# API the File Station module requires.
+# File Station API the module calls (required or optional: the tests use them all).
 _FILE_STATION_READY_WAIT = 120
 
 
 def _file_station_problem(base_url: str) -> str | None:
-    """Which required File Station APIs SYNO.API.Info doesn't list yet, or None."""
+    """Which of the module's File Station APIs SYNO.API.Info doesn't list yet, or None."""
     from mcp_synology.modules.filestation import MODULE_INFO
 
     try:
@@ -243,7 +243,9 @@ def _file_station_problem(base_url: str) -> str | None:
     except (httpx.HTTPError, ValueError, AttributeError) as e:
         return f"{type(e).__name__}"
     missing = [
-        r.api_name for r in MODULE_INFO.required_apis if not r.optional and r.api_name not in apis
+        r.api_name
+        for r in MODULE_INFO.required_apis
+        if r.api_name.startswith("SYNO.FileStation.") and r.api_name not in apis
     ]
     return f"not registered yet: {', '.join(missing)}" if missing else None
 

@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from mcp_synology.core.config import AppConfig, ModuleConfig
+    from mcp_synology.core.state import ApiInfoEntry
 
     _ModulePlan = list[tuple[str, ModuleType, ModuleConfig, set[str]]]
 
@@ -1153,7 +1154,7 @@ class SharedClientManager:
         )
         await client.__aenter__()
         try:
-            await client.query_api_info()
+            await client.query_api_info(module_api_names(self._config))
             auth = AuthManager(self._config, client, self._login_refusals)
             await auth.login()
         except BaseException as e:
@@ -1839,6 +1840,30 @@ def server_name_problem(config: AppConfig, plan: _ModulePlan | None = None) -> s
         f"alias: nas), or name the server {budget} characters or fewer in your MCP client's "
         f"config. If it already is, or you use only Claude Code (where {code_budget} "
         "characters fit), this doesn't apply."
+    )
+
+
+def api_requirement_notices(config: AppConfig, api_cache: dict[str, ApiInfoEntry]) -> list[str]:
+    """What each enabled module's ``required_apis`` lacks on this NAS, for `check` (#910): an
+    API DSM doesn't list, or lists only below the version the module sends. ``SYNO.API.Info``
+    is the same for every account, so this can't say whether this account may use one."""
+    from mcp_synology.modules import api_notices
+
+    return [
+        f"{name}: {issue}"
+        for name, module, *_ in _module_plan(config)
+        for issue in api_notices(module.MODULE_INFO, api_cache)
+    ]
+
+
+def module_api_names(config: AppConfig) -> list[str]:
+    """Every DSM API the enabled modules call, for the client's debug list of them."""
+    return sorted(
+        {
+            r.api_name
+            for _, module, *_ in _module_plan(config)
+            for r in module.MODULE_INFO.required_apis
+        }
     )
 
 

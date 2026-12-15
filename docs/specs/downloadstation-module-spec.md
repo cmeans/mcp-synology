@@ -14,14 +14,11 @@ MODULE_INFO = ModuleInfo(
     name="downloadstation",
     description="Manage Synology Download Station tasks, schedule, and configuration",
     required_apis=[
-        ApiRequirement(api_name="SYNO.DownloadStation.Task", min_version=1),
+        ApiRequirement(api_name="SYNO.DownloadStation.Task", min_version=2),  # Task.edit is v2 only; the rest is v1
         ApiRequirement(api_name="SYNO.DownloadStation.Info", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.DownloadStation.Schedule", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.DownloadStation.Statistic", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.DownloadStation.RSS.Site", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.DownloadStation.RSS.Feed", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.DownloadStation.BTSearch", min_version=1, optional=True),
-        ApiRequirement(api_name="SYNO.DownloadStation2.Task", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.DownloadStation2.Task", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.DownloadStation2.Settings.Scheduler", min_version=1, optional=True),
     ],
     tools=[...],  # 5 READ + 7 WRITE, below

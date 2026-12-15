@@ -26,7 +26,7 @@ MODULE_INFO = ModuleInfo(
     required_apis=[
         ApiRequirement(api_name="SYNO.SurveillanceStation.Info", min_version=8),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera", min_version=9),
-        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=6),  # RangeExport v6 (#812)
+        ApiRequirement(api_name="SYNO.SurveillanceStation.Recording", min_version=6, optional=True),  # RangeExport v6 (#812)
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera.Status", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera.Event", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.SurveillanceStation.PTZ", min_version=6, optional=True),

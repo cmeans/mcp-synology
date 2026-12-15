@@ -12,6 +12,7 @@ from pydantic import BaseModel, BeforeValidator, ValidationInfo, field_validator
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
+    from mcp_synology.core.state import ApiInfoEntry
     from mcp_synology.server import SharedClientManager
 
 _Settings = TypeVar("_Settings", bound=BaseModel)
@@ -108,11 +109,17 @@ _TIER_ORDER: dict[PermissionTier, int] = {
 
 @dataclass
 class ApiRequirement:
-    """Declares that a module requires a specific DSM API."""
+    """A DSM API a module calls, for `mcp-synology check` to look for (#910).
+
+    ``min_version`` is the highest version the module sends unconditionally (a newer version
+    used only where the NAS offers it, such as Photos' ``Browse.Item`` v7, doesn't count).
+    Required means the module's main tools need it; an API only some tools or optional
+    sections use is optional. ``tests/modules/test_required_apis.py`` checks each list against
+    the module's calls, its spec and DSM's captured API lists.
+    """
 
     api_name: str
     min_version: int = 1
-    max_version: int | None = None
     optional: bool = False
 
 
@@ -138,6 +145,8 @@ class ModuleInfo:
     required_apis: list[ApiRequirement] = field(default_factory=list)
     tools: list[ToolInfo] = field(default_factory=list)
     settings_schema: type[ModuleSettings] | None = None
+    # The DSM package the module's APIs come with, if they aren't part of DSM itself.
+    package: str | None = None
 
 
 @dataclass
@@ -183,32 +192,39 @@ def filter_tools_by_permission(
 
 def validate_api_requirements(
     requirements: list[ApiRequirement],
-    api_cache: dict[str, Any],
+    api_cache: dict[str, ApiInfoEntry],
 ) -> list[str]:
-    """Validate that all required APIs are available.
+    """What a module's requirements lack on this NAS, one line each; empty if nothing.
 
-    Returns a list of warning/error messages for missing or incompatible APIs.
+    ``SYNO.API.Info`` is the same for every account, so this says only whether an API is
+    there and at which versions, never whether this account may use it.
     """
     issues: list[str] = []
-
     for req in requirements:
-        if req.api_name not in api_cache:
-            if req.optional:
-                issues.append(
-                    f"Optional API '{req.api_name}' not available — some features may be limited."
-                )
-            else:
-                issues.append(f"Required API '{req.api_name}' not available on this NAS.")
-            continue
-
-        info = api_cache[req.api_name]
-        nas_max = info.max_version if hasattr(info, "max_version") else info.get("maxVersion", 1)
-        nas_min = info.min_version if hasattr(info, "min_version") else info.get("minVersion", 1)
-
-        if req.min_version > nas_max:
+        info = api_cache.get(req.api_name)
+        if info is None:
             issues.append(
-                f"API '{req.api_name}' requires v{req.min_version}+, "
-                f"but NAS only supports v{nas_min}-v{nas_max}."
+                f"{req.api_name} isn't on this NAS: some tools, or parts of their replies, "
+                "won't work."
+                if req.optional
+                else f"{req.api_name} isn't on this NAS: the module won't work."
             )
-
+        elif req.min_version > info.max_version:
+            issues.append(
+                f"{req.api_name} goes up to v{info.max_version} on this NAS, and the module "
+                f"sends v{req.min_version}: some of its tools won't work."
+            )
     return issues
+
+
+def api_notices(info: ModuleInfo, api_cache: dict[str, ApiInfoEntry]) -> list[str]:
+    """``validate_api_requirements`` for one module, but a package with none of its required
+    APIs listed gets one line naming the package rather than one for each API."""
+    needed = [r.api_name for r in info.required_apis if not r.optional]
+    if info.package and needed and not any(api in api_cache for api in needed):
+        return [
+            f"{info.package}'s APIs aren't on this NAS, so the module won't work: install "
+            f"{info.package} from Package Center, or take {info.name} out of the "
+            "config's modules."
+        ]
+    return validate_api_requirements(info.required_apis, api_cache)

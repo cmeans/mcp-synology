@@ -31,9 +31,9 @@ MODULE_INFO = ModuleInfo(
     ),
     required_apis=[
         ApiRequirement(api_name="SYNO.Storage.CGI.Storage", min_version=1),
-        ApiRequirement(api_name="SYNO.Storage.CGI.Smart", min_version=1),
-        ApiRequirement(api_name="SYNO.Core.Storage.Disk", min_version=1),
-        ApiRequirement(api_name="SYNO.Storage.CGI.Volume", min_version=1),
+        ApiRequirement(api_name="SYNO.Storage.CGI.Smart", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Storage.Disk", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Storage.CGI.Volume", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Pool", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Smart.Scheduler", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Storage.CGI.Spare", min_version=1, optional=True),

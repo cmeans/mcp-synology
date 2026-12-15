@@ -12,16 +12,18 @@ MODULE_INFO = ModuleInfo(
     name="filestation",
     description="Manage files and folders on the Synology NAS via File Station",
     required_apis=[
-        ApiRequirement(api_name="SYNO.FileStation.Info", min_version=1),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.Search", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.DirSize", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.CreateFolder", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.Rename", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.CopyMove", min_version=1),
-        ApiRequirement(api_name="SYNO.FileStation.Delete", min_version=1),
+        ApiRequirement(api_name="SYNO.FileStation.Search", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.DirSize", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.CreateFolder", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.Rename", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.CopyMove", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.Delete", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.Upload", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.Download", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.BackgroundTask", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Share", min_version=1, optional=True),  # recycle bin setting, when List doesn't say (administrators)
+        ApiRequirement(api_name="SYNO.Core.User.Home", min_version=1, optional=True),  # the same, for a home folder
     ],
     tools=[...],  # See individual tool specs below; 7 READ + 8 WRITE = 15 total
 )

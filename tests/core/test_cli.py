@@ -8,6 +8,7 @@ import datetime
 import os
 import socket
 import ssl
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1342,6 +1343,7 @@ class TestCheckLogin:
         fake_client.__aenter__ = AsyncMock(return_value=fake_client)
         fake_client.__aexit__ = AsyncMock(return_value=None)
         fake_client.query_api_info = AsyncMock(return_value=None)
+        fake_client.api_cache = {}
         return fake_client
 
     async def test_check_login_success(self) -> None:
@@ -1362,6 +1364,34 @@ class TestCheckLogin:
 
         fake_auth.login.assert_awaited_once()
         fake_auth.logout.assert_awaited_once()
+
+    async def test_check_login_reports_missing_apis_before_the_login(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """check reads the NAS's API list, reports what an enabled module lacks, then logs
+        in; the client logs the enabled modules' APIs (#910)."""
+        from mcp_synology.cli.check import _check_login
+        from mcp_synology.server import module_api_names
+        from tests.conftest import make_test_config
+
+        config = make_test_config()
+        fake_client = self._make_fake_client()
+        fake_auth = MagicMock()
+        fake_auth.login = AsyncMock(side_effect=lambda: print("LOGIN", file=sys.stderr))
+        fake_auth.logout = AsyncMock()
+
+        with (
+            patch("mcp_synology.core.client.DsmClient", return_value=fake_client),
+            patch("mcp_synology.core.auth.AuthManager", return_value=fake_auth),
+        ):
+            await _check_login(config)
+
+        fake_client.query_api_info.assert_awaited_once_with(module_api_names(config))
+        assert "SYNO.FileStation.List" in module_api_names(config)
+        err = capsys.readouterr().err
+        warning = "Warning: filestation: SYNO.FileStation.List isn't on this NAS"
+        assert warning in err
+        assert err.index(warning) < err.index("LOGIN")
 
     async def test_check_login_failure_synology_error(self) -> None:
         import pytest

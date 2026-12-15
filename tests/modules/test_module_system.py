@@ -87,20 +87,34 @@ class TestValidateApiRequirements:
     def test_missing_required_api(self) -> None:
         reqs = [ApiRequirement("SYNO.NonExistent", min_version=1)]
         issues = validate_api_requirements(reqs, self._sample_cache())
-        assert len(issues) == 1
-        assert "not available" in issues[0]
+        assert issues == ["SYNO.NonExistent isn't on this NAS: the module won't work."]
 
     def test_missing_optional_api(self) -> None:
         reqs = [ApiRequirement("SYNO.NonExistent", min_version=1, optional=True)]
         issues = validate_api_requirements(reqs, self._sample_cache())
-        assert len(issues) == 1
-        assert "Optional" in issues[0]
+        assert issues == [
+            "SYNO.NonExistent isn't on this NAS: some tools, or parts of their replies, won't work."
+        ]
 
     def test_version_too_high(self) -> None:
         reqs = [ApiRequirement("SYNO.FileStation.List", min_version=5)]
         issues = validate_api_requirements(reqs, self._sample_cache())
-        assert len(issues) == 1
-        assert "v5" in issues[0]
+        assert issues == [
+            "SYNO.FileStation.List goes up to v2 on this NAS, and the module sends v5: "
+            "some of its tools won't work."
+        ]
+
+    def test_optional_version_too_high(self) -> None:
+        reqs = [ApiRequirement("SYNO.FileStation.List", min_version=3, optional=True)]
+        issues = validate_api_requirements(reqs, self._sample_cache())
+        assert issues == [
+            "SYNO.FileStation.List goes up to v2 on this NAS, and the module sends v3: "
+            "some of its tools won't work."
+        ]
+
+    def test_the_highest_version_is_enough(self) -> None:
+        reqs = [ApiRequirement("SYNO.FileStation.List", min_version=2)]
+        assert validate_api_requirements(reqs, self._sample_cache()) == []
 
 
 class TestModuleInfo:
