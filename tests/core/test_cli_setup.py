@@ -35,6 +35,7 @@ from click.testing import CliRunner
 from mcp_synology.cli import setup as setup_mod
 from mcp_synology.cli.main import main
 from tests.conftest import skip_unless_the_locale_can_encode
+from tests.virtual_clock import VirtualClock
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -265,7 +266,6 @@ class TestConnectAndLogin:
         """QA round 1 on #459: a NAS that stopped answering held the logout for the
         client's whole timeout, doubling setup's wait. It's bounded by LOGOUT_TIMEOUT."""
         import asyncio
-        import time
 
         import httpx
 
@@ -278,7 +278,8 @@ class TestConnectAndLogin:
 
         config = _make_test_app_config()
         client = self._make_client_cm(AsyncMock(side_effect=request), {})
-        start = time.perf_counter()
+        clock = VirtualClock(monkeypatch)
+        start = clock.now()
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
             if where == "dsm_info_fails":
                 client.fetch_dsm_info = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
@@ -288,7 +289,7 @@ class TestConnectAndLogin:
             else:
                 client.sid = "test-sid"
                 await setup_mod._setup_login(config, "a", "pw", lambda _device_id: True)
-        assert time.perf_counter() - start < 0.5
+        assert clock.now() - start < 0.5
 
     async def test_connect_and_login_rejects_non_appconfig(self) -> None:
         with pytest.raises(RuntimeError, match="AppConfig"):

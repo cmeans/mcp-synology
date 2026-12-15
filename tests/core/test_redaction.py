@@ -23,6 +23,7 @@ from mcp_synology.core.redaction import (
     redact_url,
     redact_urls,
 )
+from tests.linear_time import assert_linear
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -687,11 +688,7 @@ def test_long_uri_lists_take_linear_time(
     (#864): under CI's coverage run on a slow runner, the linear code took 1.2 s of CPU time
     for 5,000 URIs, over the 1 s limit the other inputs here use.
 
-    4x the items must take under 8x the time, halfway between linear's 4x and quadratic's 16x;
-    no fixed allowance is added, as the smallest run here takes 10 ms or more. Each size's time
-    is this process's CPU time, the best of three runs (the least, as `timeit` advises), taken
-    in turn with the other size's as the scrubber's guard does, so a burst of load over one
-    size's runs alone can't skew the ratio (pre-QA r1 on #864). 2,500 against 10,000, not
+    `assert_linear` times it: 2,500 against 10,000, not
     1,250 against 5,000: coverage slows the linear Python part but not a substring compare done
     in C, and at the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list
     under coverage; at these it grows 10.5x there and 13.2x on the v1 list. Measured on the
@@ -700,20 +697,8 @@ def test_long_uri_lists_take_linear_time(
     4.4x to 4.8x at four times them)."""
     small_in, large_in = build(2_500), build(10_000)
 
-    def took(text: str) -> float:
-        started = time.process_time()
-        redact(text)
-        return time.process_time() - started
-
-    took(build(250))
-    small = large = float("inf")
-    for _ in range(3):
-        small = min(small, took(small_in))
-        large = min(large, took(large_in))
-    assert large < 8 * small, (
-        f"10,000 took {large:.3f} s, 2,500 {small:.3f} s: {large / small:.1f}x"
-        " (CPU time, best of 3)"
-    )
+    redact(build(250))
+    assert_linear(lambda: redact(small_in), lambda: redact(large_in))
 
 
 # --- #514 PR 1, pre-QA: userinfo next to other `@`s, false positives, key forms ---

@@ -289,10 +289,10 @@ class TestInvisibleProblem:
         from mcp_synology.core.display import invisible_problem, shown
 
         run = "\U0001f3f4" + "\U000e0067" * 50_000 + "\U000e007f"
-        start = time.monotonic()
+        start = time.process_time()
         assert invisible_problem(run) == "contains an invisible character (U+E0067)"
         assert shown("/video/" + run).startswith("'/video/")
-        assert time.monotonic() - start < 2
+        assert time.process_time() - start < 2
 
     @pytest.mark.parametrize(
         "name",
@@ -337,10 +337,10 @@ class TestInvisibleProblem:
 
         from mcp_synology.core.display import invisible_problem, shown
 
-        start = time.monotonic()
+        start = time.process_time()
         invisible_problem(name)
         shown("/video/" + name)
-        assert time.monotonic() - start < 1
+        assert time.process_time() - start < 1
 
     def test_variant_selectors_are_capped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """At most 4 characters per name in a variant form; emoji VS16 and Mongolian
@@ -835,10 +835,10 @@ class TestMatchesPattern:
         import time
 
         # Sized so the old matcher fails in about 2 s instead of hanging (QA round 2).
-        start = time.perf_counter()
+        start = time.process_time()
         for _ in range(5):
             assert not matches_pattern("a" * 100, "*a*a*a*a*b")
-        assert time.perf_counter() - start < 0.5
+        assert time.process_time() - start < 0.5
 
     def test_star_spans_a_newline(self) -> None:
         # As fnmatch did: a name with a newline still matches "*".

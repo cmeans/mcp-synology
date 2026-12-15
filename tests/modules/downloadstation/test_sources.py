@@ -434,9 +434,9 @@ def test_a_long_ed2k_link_is_checked_in_linear_time() -> None:
     import time
 
     uri = "ed2k://|file|" + "a" * 200_000 + "|1|0123456789abcdef0123456789abcdef|/"
-    start = time.perf_counter()
+    start = time.process_time()
     refuse_local_sources([uri], nas_host=None, allow_local_addresses=False)
-    assert time.perf_counter() - start < 1.0
+    assert time.process_time() - start < 1.0
 
 
 def test_deeply_nested_wraps_are_refused() -> None:

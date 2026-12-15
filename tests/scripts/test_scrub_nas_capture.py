@@ -17,7 +17,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tests.linear_time import assert_linear
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1149,10 +1152,10 @@ def test_main_reports_an_unwritable_output(
 )  # fmt: skip
 def test_a_long_token_is_scanned_in_linear_time(sc: ModuleType, token: str) -> None:
     """QA r2: LOGIN's scheme had no left edge, so a run of letters was rescanned from each."""
-    start = time.perf_counter()
+    start = time.process_time()
     raw = {"admin:x": _ss("Info", "GetInfo", {"blob": token})}
     sc.check(sc.scrub(raw))
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 def test_labels_that_would_merge_are_refused(
@@ -1435,31 +1438,15 @@ def test_problem_lines_never_print_a_license_key_or_device_token(sc: ModuleType)
     "make", [lambda n: "&pwd=a" * n, lambda n: "10.0.0.1 " * n], ids=["pwd", "ip"]
 )
 def test_many_matches_in_one_string_scrub_in_linear_time(sc: ModuleType, make: Any) -> None:
-    # 4x the matches take about 4x the time; a quadratic splice (one string rebuilt per
-    # match) takes about 16x. Each size's time is this process's CPU time, the best of three
-    # runs (the least, as `timeit` advises) taken in turn with the other size's, as the
-    # Surveillance Station guard does since #864: one wall-clock sample each under `-n auto`
-    # on a shared CI runner took 10.8x to 17.8x (#826, #836), most likely because the runner
-    # slowed one of them.
+    # A quadratic splice (one string rebuilt per match) takes about 16x for 4x the matches.
     # 20,000 against 80,000, not 10,000 against 40,000: at the smaller sizes a 0.2 s allowance
-    # let a quadratic splice through on Python 3.15 (pre-QA r2 on #838). No fixed allowance on
-    # top of 8x: 0.2 s was over 4 times the `pwd` case's small run, so a quadratic scan written
-    # in C passed (pre-QA r1 on #865, as the Surveillance Station guard there).
-    def took(n: int) -> float:
+    # let a quadratic splice through on Python 3.15 (pre-QA r2 on #838).
+    def scrub(n: int) -> Callable[[], object]:
         raw = {"admin:x": _ss("Info", "GetInfo", {"note": "http://h/x?a=1" + make(n)})}
-        start = time.process_time()
-        sc.scrub(raw)
-        return time.process_time() - start
+        return lambda: sc.scrub(raw)
 
-    took(1000)
-    small = large = float("inf")
-    for _ in range(3):
-        small = min(small, took(20_000))
-        large = min(large, took(80_000))
-    assert large < 8 * small, (
-        f"80,000 took {large:.3f} s, 20,000 {small:.3f} s: {large / small:.1f}x, limit 8x"
-        " (CPU time, best of 3)"
-    )
+    scrub(1000)()
+    assert_linear(scrub(20_000), scrub(80_000))
 
 
 def test_the_locator_never_prints_a_label_parameter_or_a_secret_key(sc: ModuleType) -> None:
@@ -2159,9 +2146,9 @@ def test_a_long_number_under_a_name_like_key_is_reported(
 def test_a_long_run_of_overlapping_addresses_is_replaced_together(sc: ModuleType) -> None:
     """pre-QA r24: each overlapping address copied the group's list, quadratic in the run."""
     s = ".".join(["10"] * 100_000)
-    began = time.monotonic()
+    began = time.process_time()
     out = sc._replace_ips(s, {"10.10.10.10": "192.0.2.1"})
-    assert time.monotonic() - began < 2
+    assert time.process_time() - began < 2
     assert "10.10" not in out and out.startswith("192.0.2.1.192.0.2.1")
 
 

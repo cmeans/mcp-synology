@@ -942,9 +942,9 @@ def _has_default() -> None:
 
         from mcp_synology.modules.downloadstation.tasks import split_uris
 
-        start = time.perf_counter()
+        start = time.process_time()
         assert split_uris("https://a/" + " ," * 32000 + "x") == ["https://a/" + " ," * 32000 + "x"]
-        assert time.perf_counter() - start < 0.5
+        assert time.process_time() - start < 0.5
 
 
 class TestCreateDownloadDestination:

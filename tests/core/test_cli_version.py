@@ -989,10 +989,10 @@ class TestDoRevert:
         doubled with each one; these are thousands of characters long."""
         import time
 
-        start = time.perf_counter()
+        start = time.process_time()
         with pytest.raises(click.ClickException):
             v._validate_version_string(value)
-        assert time.perf_counter() - start < 0.1
+        assert time.process_time() - start < 0.1
 
 
 def test_a_failed_check_isnt_stamped_beside_another_process_fresh_answer(
