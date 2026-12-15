@@ -142,7 +142,13 @@ The server calls `register()` for each enabled module, passing only the tool nam
 
 #### API Versions
 
-Each call's version is chosen where it's made, in one of three ways. A call that names none gets the highest version the NAS offers (`DsmClient.request`'s default: most File Station List calls, CreateFolder, Rename, DirSize's start, System's utilization). `DsmClient.negotiate_version(api, min_version=..., max_version=...)` gives the highest within bounds (File Station's CopyMove, Delete, Search and `List getinfo` in `metadata.py`, Download Station's DS2 `Task`, Storage's snapshot list). And a call can name its version outright, mostly the one its captures verified: Download Station's v1 APIs, System's info, Photos per call, Storage in `modules/storage/helpers.py`, Surveillance Station in `modules/surveillance/helpers.py` `VERSIONS`. CLAUDE.md's version pinning lists the pins and why. Where versions answer differently, the handler reads each shape into the same internal data model: version differences are about *how you talk to the API*, and the module's data model is version-independent. (A `VersionedHandler` decorator was sketched here for dispatching whole handlers by version; no module needed it, and #910 removed it.)
+Each call's version is chosen where it's made, in one of three ways:
+
+- **None named:** the call gets the highest version the NAS offers (`DsmClient.request`'s default). File Station's `List list` and `list_share`, CreateFolder, Rename, DirSize's start, the `SYNO.Core.User.Home` and `SYNO.Core.Share` lookups, `download_file`'s existence check (`List getinfo`, #916), and System's utilization.
+- **Negotiated within bounds:** `DsmClient.negotiate_version(api, min_version=..., max_version=...)` gives the highest the NAS offers within them. File Station's CopyMove, Delete and Search, every other `List getinfo` (`metadata.py`, and the path checks in `filestation/helpers.py`) and `file_task`'s status and stop, each capped at v2; Download Station's DS2 `Task` and v1 `Task.edit`, and Storage's snapshot list, each exactly v2. Upload's cap at v2 is in `DsmClient.upload` itself.
+- **Named outright,** mostly the version its captures verified: Download Station's other v1 calls, System's info, Photos per call, Storage in `modules/storage/helpers.py`, Surveillance Station in `modules/surveillance/helpers.py` `VERSIONS`.
+
+CLAUDE.md's version pinning lists the pins and why. Where versions answer differently, the handler reads each shape into the same internal data model: version differences are about *how you talk to the API*, and the module's data model is version-independent. (A `VersionedHandler` decorator was sketched here for dispatching whole handlers by version; no module needed it, and #910 removed it.)
 
 ### Layer 3 — Server (`mcp_synology/server.py`)
 
