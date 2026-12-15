@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.formatting import format_table
 from mcp_synology.modules.surveillance.helpers import (
-    as_dict,
     call,
     check_order,
     check_range,
-    dicts,
     duration,
     masked,
     parse_utc,

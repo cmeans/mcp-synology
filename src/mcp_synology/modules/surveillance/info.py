@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.formatting import format_key_value
+from mcp_synology.core.dsm_values import as_dict, dicts
+from mcp_synology.core.formatting import format_key_value, notes_block
 from mcp_synology.modules.surveillance.guide import HOME, INFO, LICENSE, UNDOCUMENTED
 from mcp_synology.modules.surveillance.helpers import (
     HOME_TYPES,
@@ -15,14 +16,11 @@ from mcp_synology.modules.surveillance.helpers import (
     PRIVILEGES,
     RECORD_TYPES,
     Notes,
-    as_dict,
     call,
-    dicts,
     guide_pair,
     inline_fields,
     masked,
     named,
-    notes_block,
     optional,
     other_fields,
     schedule_pairs,

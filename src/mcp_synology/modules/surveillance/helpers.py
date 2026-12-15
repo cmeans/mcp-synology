@@ -23,11 +23,11 @@ from urllib.parse import unquote
 
 import httpx
 
+from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
-    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import (
@@ -37,6 +37,7 @@ from mcp_synology.core.formatting import (
 )
 from mcp_synology.core.redaction import redact_secrets
 from mcp_synology.core.surveillance_errors import NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE
+from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.surveillance.guide import UNDOCUMENTED
 
 if TYPE_CHECKING:
@@ -588,28 +589,6 @@ _NO_ANSWER = "the NAS didn't answer an earlier request"
 _UNREACHED = "the NAS couldn't be reached for an earlier request"
 
 
-def failure(e: SynologyError) -> str:
-    """'DSM error 117', or what came back instead of a DSM reply (a proxy's 502), as
-    Storage's sections write it."""
-    if e.code is not None:
-        return f"DSM error {e.code}"
-    if isinstance(e, DsmHttpError):
-        return f"HTTP {e.status}"
-    if isinstance(e, DsmReplyError):
-        return "no DSM reply"
-    if isinstance(e, RequestTooLongError):  # no DSM code, and not a DsmHttpError
-        return "HTTP 414"
-    return type(e).__name__
-
-
-def dicts(value: object) -> list[dict[str, Any]]:
-    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
-
-
-def as_dict(value: object) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
-
-
 async def list_all_cameras(client: DsmClient, operation: str) -> list[dict[str, Any]]:
     """Every camera this account can see (Camera List v9, which sends no total)."""
     data = await call(client, operation, "Camera", "List")
@@ -931,10 +910,6 @@ def other_fields(
         label, shown = guide_pair(key, value, labels, values)
         pairs.append((f"{prefix}{label}", shown))
     return pairs
-
-
-def notes_block(notes: list[str]) -> str:
-    return "\n".join(["", "Not shown:", *(f"  - {n}" for n in notes)]) if notes else ""
 
 
 def named(table: dict[int, str], value: object, unknown: str = "status") -> str:

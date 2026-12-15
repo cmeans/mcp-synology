@@ -618,3 +618,7 @@ def ends_in_list(text: str) -> bool:
     """``text`` ends with a `path_list` item line."""
     last = text.rsplit("\n", 1)
     return len(last) == 2 and last[1].startswith(" ")
+
+
+def notes_block(notes: list[str]) -> str:
+    return "\n".join(["", "Not shown:", *(f"  - {n}" for n in notes)]) if notes else ""

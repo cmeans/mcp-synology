@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.formatting import format_size
-from mcp_synology.modules.storage.helpers import (
-    Sections,
-    dicts,
-    json_list,
-    notes_block,
-    value_text,
-)
+from mcp_synology.core.dsm_values import dicts
+from mcp_synology.core.formatting import format_size, notes_block
+from mcp_synology.modules.storage.helpers import Sections, json_list, value_text
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient

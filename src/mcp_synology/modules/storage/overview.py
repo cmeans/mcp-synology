@@ -4,18 +4,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.formatting import format_key_value, format_timestamp, nested_json
+from mcp_synology.core.dsm_values import as_dict, dicts
+from mcp_synology.core.formatting import (
+    format_key_value,
+    format_timestamp,
+    nested_json,
+    notes_block,
+)
 from mcp_synology.modules.storage.helpers import (
     SMART_API,
     STORAGE_API,
     Sections,
-    as_dict,
-    dicts,
     disk_label,
     epoch_note,
     items,
     load_info,
-    notes_block,
     percent,
     pool_label,
     raid_name,
