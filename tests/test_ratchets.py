@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.test_hidden_characters import _in_ci
+
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tests" / "ratchets.json"
 MAX_COMPLEXITY = 10
@@ -85,6 +87,7 @@ def _complexity() -> dict[str, int]:
         cwd=ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -165,7 +168,10 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
 def test_complexity_and_file_length_only_tighten() -> None:
     now = {"complexity": _complexity(), "lines": _lengths()}
     if os.environ.get("UPDATE_RATCHETS") == "1":
-        BASELINE.write_text(json.dumps(now, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        assert not _in_ci(), "UPDATE_RATCHETS=1 is refused in CI: rewrite the baseline locally"
+        BASELINE.write_text(
+            json.dumps(now, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     problems = _problems(
         "complexity", MAX_COMPLEXITY, now["complexity"], baseline["complexity"]

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -26,15 +27,33 @@ from mcp.client import Client
 
 from mcp_synology.server import _MODULE_REGISTRY, create_server
 from tests.conftest import make_test_config
-from tests.test_hidden_characters import _HIDDEN
+from tests.test_hidden_characters import _HIDDEN, _in_ci
 
 SNAPSHOTS = Path(__file__).parent / "snapshots" / "list_tools"
 TIERS = ("read", "write", "admin")
 CASES = [(module, tier) for module in sorted(_MODULE_REGISTRY) for tier in TIERS]
 # Every module at once, as a full config serves them: the order across modules counts too.
 ALL = "all-modules"
+# One module served, every other one listed with `enabled: false`: the instructions then say
+# how to turn each on, text no default case shows.
+DISABLED = "disabled-modules"
 HOME = "/home/snapshot"
 UPDATE = "UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py"
+
+
+# On Windows the pinned home is written with backslashes and resolves under a drive, so the
+# text differs: the snapshots are for Linux and macOS (QA r1 on #914). CI runs Linux.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the snapshots hold POSIX paths (Linux and macOS)"
+)
+
+
+def _updating() -> bool:
+    """`UPDATE_SNAPSHOTS=1` rewrites the snapshots, which would make CI pass anything."""
+    if os.environ.get("UPDATE_SNAPSHOTS") != "1":
+        return False
+    assert not _in_ci(), "UPDATE_SNAPSHOTS=1 is refused in CI: rewrite the snapshots locally"
+    return True
 
 
 @pytest.fixture(autouse=True)
@@ -71,14 +90,22 @@ def _visible(text: str) -> str:
 
 
 def _modules(module: str, tier: str) -> dict[str, Any]:
+    if module == DISABLED:
+        return {
+            name: {"enabled": name == "system", "permission": tier}
+            for name in sorted(_MODULE_REGISTRY)
+        }
     names = sorted(_MODULE_REGISTRY) if module == ALL else [module]
     return {name: {"enabled": True, "permission": tier} for name in names}
 
 
+EXTRA = [(ALL, "write"), (DISABLED, "read")]
+
+
 @pytest.mark.parametrize(
     ("module", "tier"),
-    [*CASES, (ALL, "write")],
-    ids=[*(f"{m}-{t}" for m, t in CASES), f"{ALL}-write"],
+    [*CASES, *EXTRA],
+    ids=[f"{m}-{t}" for m, t in (*CASES, *EXTRA)],
 )
 async def test_served_tools_match_the_snapshot(module: str, tier: str) -> None:
     tools, instructions = await _served(_modules(module, tier))
@@ -86,9 +113,9 @@ async def test_served_tools_match_the_snapshot(module: str, tier: str) -> None:
         (tools, SNAPSHOTS / f"{module}-{tier}.json"),
         (instructions, SNAPSHOTS / f"{module}-{tier}.instructions.txt"),
     ):
-        if os.environ.get("UPDATE_SNAPSHOTS") == "1":
+        if _updating():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")
         assert path.exists(), f"No snapshot {path.name}: run {UPDATE}"
         assert text == path.read_text(encoding="utf-8"), (
             f"{module} at {tier} serves something other than {path.name}. If that's intended, "
@@ -98,7 +125,7 @@ async def test_served_tools_match_the_snapshot(module: str, tier: str) -> None:
 
 def test_every_snapshot_is_a_case() -> None:
     """A snapshot left behind for a module or tier that's gone would pass unnoticed."""
-    names = [f"{m}-{t}" for m, t in CASES] + [f"{ALL}-write"]
+    names = [f"{m}-{t}" for m, t in (*CASES, *EXTRA)]
     expected = {f"{n}{suffix}" for n in names for suffix in (".json", ".instructions.txt")}
     found = {p.name for p in SNAPSHOTS.iterdir()}
     stale, missing = sorted(found - expected), sorted(expected - found)

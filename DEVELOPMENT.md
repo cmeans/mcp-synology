@@ -22,9 +22,10 @@ UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py  # R
 UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py              # Rewrite tests/ratchets.json
 ```
 
-A change to what clients see (a tool's description, schema or annotations, or the server
-instructions) fails `tests/test_list_tools_snapshot.py` until its snapshot is rewritten; the
-snapshot's diff in the PR shows the change. `tests/test_ratchets.py` fails on a function over
+With the default settings (and one case with modules turned off), a change to what clients
+see (a tool's description, schema or annotations, or the server instructions) fails
+`tests/test_list_tools_snapshot.py` until its snapshot is rewritten; the snapshot's diff in
+the PR shows the change. The snapshots hold POSIX paths, so that test skips on Windows. `tests/test_ratchets.py` fails on a function over
 complexity 10 or a file over 1,000 lines that isn't in `tests/ratchets.json`, or one that grew,
 and asks for an entry's lowering once it shrinks.
 
