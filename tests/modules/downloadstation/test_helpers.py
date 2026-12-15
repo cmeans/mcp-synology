@@ -205,7 +205,7 @@ class TestNormalizeDestination:
 
     @pytest.mark.parametrize("given", ["video/..\t/x", "video/.\t/x"])
     def test_a_dot_part_padded_with_any_whitespace_is_invalid(self, given: str) -> None:
-        # File Station's part rules (#510): whether DSM trims padding beside a dot is
+        # The shared part rules (#510): whether DSM trims padding beside a dot is
         # unprobed, so every padded form is refused, as there.
         with pytest.raises(ToolError, match="'.' and '..' parts"):
             normalize_destination(given, operation="Edit download")

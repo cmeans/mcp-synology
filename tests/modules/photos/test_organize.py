@@ -158,7 +158,7 @@ class TestFolder:
     @pytest.mark.parametrize(
         ("name", "problem"),
         [
-            # File Station's new-name rules (#510). DSM keeps each of these as given (vdsm,
+            # The shared new-name rules (#510). DSM keeps each of these as given (vdsm,
             # DSM 7.1, 7.2.2, 7.3.2 and 7.4.1); a leading space was stripped before.
             (" x", "starts or ends with whitespace"),
             ("x ", "starts or ends with whitespace"),
