@@ -1,6 +1,7 @@
-"""The one check of a paging or other ranged integer argument (`offset`, `limit`,
-`history_limit`), shared by every module (#910): refused before any DSM call, every module
-writing the refusal alike."""
+"""The one check of `offset`, `limit` and `history_limit` (#910), for every module that refuses
+a value out of range: Photos, Download Station, Storage and Surveillance Station, each before
+the tool sends a request of its own. File Station refuses none: it reads a negative offset as 0
+(#389) and ``limit=0`` as all."""
 
 from __future__ import annotations
 

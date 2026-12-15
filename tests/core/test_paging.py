@@ -14,8 +14,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.downloadstation.tasks import list_downloads
 from mcp_synology.modules.photos.browse import list_photo_collections, list_photos
+from mcp_synology.modules.storage.disks import get_disk
+from mcp_synology.modules.storage.snapshots import list_snapshots
+from mcp_synology.modules.surveillance.logs import list_surveillance_logs
+from mcp_synology.modules.surveillance.recordings import list_camera_snapshots, list_recordings
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "mcp_synology"
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src" / "mcp_synology"
+SNAPSHOTS = ROOT / "tests" / "snapshots" / "list_tools"
 
 
 def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
@@ -59,62 +65,135 @@ class TestCheckRange:
         assert _error(exc)["suggestion"] == "Start at 0."
 
 
+_LATEST = "For the newest tasks, use sort_by='created' with offset=0."
+_PAGE = "Page through the queue with offset; the footer gives the next offset."
+
+# Each tool that refuses a paging value: its handler, the arguments it can't do without, its
+# operation's name, and each ranged argument's accepted range as the refusal writes it, the
+# values just outside it, and the suggestion.
+REFUSES: dict[str, tuple[Any, dict[str, Any], str, dict[str, tuple[str, list[int], Any]]]] = {
+    "get_disk": (
+        get_disk,
+        {"disk": "sda"},
+        "Get disk",
+        {"history_limit": ("1–100", [0, 101], None)},
+    ),
+    "list_camera_snapshots": (
+        list_camera_snapshots,
+        {},
+        "List camera snapshots",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "list_downloads": (
+        list_downloads,
+        {},
+        "List downloads",
+        {"offset": ("0 or more", [-1], _LATEST), "limit": ("1 or more", [0], _PAGE)},
+    ),
+    "list_photo_collections": (
+        list_photo_collections,
+        {"type": "album"},
+        "List photo collections",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–1,000", [0, 1_001], None)},
+    ),
+    "list_photos": (
+        list_photos,
+        {},
+        "List photos",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "list_recordings": (
+        list_recordings,
+        {},
+        "List recordings",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "list_snapshots": (
+        list_snapshots,
+        {},
+        "List snapshots",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "list_surveillance_logs": (
+        list_surveillance_logs,
+        {},
+        "List Surveillance Station logs",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+}
+
+# File Station refuses none: a negative offset is read as 0 (#389) and `limit=0` as all.
+REFUSES_NONE = {
+    ("list_files", "offset"),
+    ("list_files", "limit"),
+    ("list_recycle_bin", "offset"),
+    ("list_recycle_bin", "limit"),
+    ("search_files", "limit"),
+}
+
+
 @pytest.mark.parametrize(
-    ("call", "message", "suggestion"),
+    ("tool", "param", "value"),
     [
-        (
-            lambda c: list_downloads(c, offset=-1),
-            "List downloads failed: offset must be 0 or more.",
-            "For the newest tasks, use sort_by='created' with offset=0.",
-        ),
-        (
-            lambda c: list_downloads(c, limit=0),
-            "List downloads failed: limit must be 1 or more.",
-            "Page through the queue with offset; the footer gives the next offset.",
-        ),
-        (
-            lambda c: list_photos(c, offset=-1),
-            "List photos failed: offset must be 0 or more.",
-            None,
-        ),
-        (lambda c: list_photos(c, limit=501), "List photos failed: limit must be 1–500.", None),
-        (
-            lambda c: list_photo_collections(c, type="album", limit=0),
-            "List photo collections failed: limit must be 1–1,000.",
-            None,
-        ),
+        (tool, param, value)
+        for tool, (_, _, _, ranged) in REFUSES.items()
+        for param, (_, values, _) in ranged.items()
+        for value in values
     ],
 )
-async def test_each_module_refuses_through_the_shared_check(
-    call: Any, message: str, suggestion: str | None
+async def test_each_tool_refuses_through_the_shared_check(
+    tool: str, param: str, value: int
 ) -> None:
-    """Refused before any request: the client is a mock that fails on any use."""
-    client = MagicMock(side_effect=AssertionError("no request expected"))
+    """Refused, in the shared wording, before the tool sends a request of its own."""
+    handler, required, operation, ranged = REFUSES[tool]
+    accepted, _, suggestion = ranged[param]
+    client = MagicMock()
     with pytest.raises(ToolError) as exc:
-        await call(client)
+        await handler(client, **required, **{param: value})
     error = _error(exc)
-    assert error["message"] == message
+    assert error["message"] == f"{operation} failed: {param} must be {accepted}."
+    assert (error["param"], error["value"]) == (param, value)
     assert error.get("suggestion") == suggestion
-    client.request.assert_not_called()
+    assert client.mock_calls == []
 
 
 _RANGED = {"offset", "limit", "history_limit"}
 
 
+def test_every_paging_argument_is_covered() -> None:
+    """Every `offset`, `limit` or `history_limit` a tool serves is in `REFUSES`, whose test then
+    needs the shared check, or in `REFUSES_NONE`: a new tool's can't go unchecked unnoticed."""
+    served = json.loads(
+        (SNAPSHOTS / "all-modules-write.json").read_text(encoding="utf-8"),
+    )
+    tools = served["tools"] if isinstance(served, dict) else served
+    arguments = {
+        (tool["name"], param)
+        for tool in tools
+        for param in tool["inputSchema"].get("properties", {})
+        if param in _RANGED
+    }
+    refuses = {(tool, param) for tool, (_, _, _, ranged) in REFUSES.items() for param in ranged}
+    assert arguments == refuses | REFUSES_NONE
+
+
 def test_no_module_writes_its_own_paging_refusal() -> None:
-    """The guard: a refusal naming a paging argument (``param="offset"``, ``"limit"``,
-    ``"history_limit"``) is built only in `core/paging.py`. File Station clamps a negative
-    offset and reads ``limit=0`` as all (#389), so it refuses none."""
+    """No code under `modules/` defines a `check_range` or `check_paging` of its own, or builds a
+    refusal naming a paging argument as a literal (``param="offset"``)."""
     found = []
     for path in sorted((SRC / "modules").rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call):
-                continue
-            for kw in node.keywords:
-                if (
-                    kw.arg == "param"
+            where = f"{path.relative_to(SRC)}:{getattr(node, 'lineno', 0)}"
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+                node.name.strip("_") in {"check_range", "check_paging"}
+            ):
+                found.append(f"{where} def {node.name}")
+            if isinstance(node, ast.Call):
+                found += [
+                    f"{where} param={kw.value.value!r}"
+                    for kw in node.keywords
+                    if kw.arg == "param"
                     and isinstance(kw.value, ast.Constant)
                     and kw.value.value in _RANGED
-                ):
-                    found.append(f"{path.relative_to(SRC)}:{node.lineno} {kw.value.value}")
+                ]
     assert not found, f"Use core.paging.check_range instead: {found}"
