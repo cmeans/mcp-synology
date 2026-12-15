@@ -40,7 +40,7 @@ A thin async HTTP client that knows DSM request/response conventions but nothing
 - Escape text from the NAS where every reply is read (`_loads`, `formatting.escape_nas_text`, #604): a control character other than a tab, a line or paragraph separator, a bidi control or a tag character in any string DSM sends, keys included, becomes an escape (`\n`, `\u202e`), so a name can't write a line of its own into a reply, where it would read as the server's. It's one place for every module, as the MCP spec has servers sanitize tool outputs. The cost: an item named that way is shown escaped and can't be named or given by path in the tools (an ID still works) until it's renamed on the NAS. JSON nested in a DSM value (Storage's `app_args`) is escaped again where it's parsed, and a guard test (`tests/core/test_client.py`) fails on any other parse of a reply
 - Map error codes to typed Python exceptions (common codes shared across all APIs, plus API-specific codes)
 - Call `SYNO.API.Info` with `query=ALL` at startup; cache the result as a map of API name → `{path, minVersion, maxVersion}`
-- Auto-negotiate API versions: use the highest version supported by the target NAS
+- Auto-negotiate API versions: use the highest version supported by the target NAS, unless the call bounds or names one (Layer 2's API Versions)
 - Choose a connection per call (#222). DSM reloads its nginx whenever its web configuration changes (a package starts, stops or updates; a setting or certificate changes): on DSM 7.1, twice in the 13 s after Download Station starts. A request sent on a pooled keep-alive connection at the moment a reload closes it fails with `httpx.RemoteProtocolError` ("Server disconnected without sending a response"), and httpx resends only connection-setup failures. So **reads** (method `get*`, `list*`, `count*`, or exactly `query`, `status`, `me` or `info`) use the pooled connection and are resent once on a fresh connection after a dropped connection (`RemoteProtocolError`, `ReadError`, `WriteError`); **everything else** (writes, uploads, URI and file creates, downloads) uses a client that never reuses a connection, so it can't be caught by a reload and is never resent. A method not on the read list counts as a write, so a wrong guess costs a connection, never a repeated write. Both clients share one cookie jar. Measured on vdsm 7.1 with reloads forced about every 1.5 s during back-to-back reads: 5 drops in 8,968 calls before, 0 in 8,082 after (writes weren't timed under reloads; they're covered by design, since their connection is never reused).
 - Trust one certificate, chosen by `connection` (#577, `core/tls.py` `ssl_context`): httpx's CAs (certifi's, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set) with the host name checked (`verify_ssl: true`, the default), a CA file of the user's (`tls_ca_file`: only its certificates, each trusted as it is, a root, an intermediate or the NAS's own; no CA above the first certificate in the file the chain reaches as an issuer is checked; its context's handshake raises `NotSignedByCaFile` for a certificate they don't verify, which gets the warning a changed pin gets, `tls.untrusted_signer`, whatever its verify code: a code can't tell an attacker from a misconfiguration), or exactly one certificate by its SHA-256 (`tls_fingerprint`), which skips the CA and host-name checks: DSM's own certificate is self-signed and names only `synology`. The pinned context checks the fingerprint in its `SSLObject` and `SSLSocket` right after the handshake (`SSLContext.sslobject_class`, `sslsocket_class`), before a byte of a request is sent. DSM replaces its own certificate, key and Synology CA about two weeks before the certificate expires, a year after it was made (its weekly `synorenewdefaultcert` job; seen on vdsm 7.1 with the clock moved forward), so a pinned config meets a new certificate once a year: refused as `CertificateChanged`, naming both fingerprints and the SSH command that shows the NAS's own (`tls.nas_fingerprint_command(port)`, `openssl s_client` on the NAS, run as-is on vdsm DSM 7.1, 7.2.2, 7.3.2 and 7.4.1). `check` prints it as its one red line; a tool's reply carries it as `unavailable`, not retryable (calls waiting on the same failed re-login too: `errors.detached_copy` keeps the certificate failure as the copy's cause), except where a module catches the transport error itself (#886).
 
@@ -140,26 +140,15 @@ async def register(server, client, allowed_tools: set[str]):
 
 The server calls `register()` for each enabled module, passing only the tool names that passed permission filtering. The module registers `MCPServer` tool handlers for those tools.
 
-#### Version Dispatch Pattern
+#### API Versions
 
-For handling different Synology API versions within a module:
+Each call's version is chosen where it's made, in one of three ways. The examples below aren't every call: the call site is the record, and `List getinfo`'s are listed in full because #916 asks which are capped.
 
-```python
-class VersionedHandler:
-    def version(self, min_ver: int, max_ver: int | None = None):
-        """Register a handler for a version range."""
-        ...
+- **None named:** the call gets the highest version the NAS offers (`DsmClient.request`'s default, and `download`'s). For example File Station's `List list` and `list_share`, CreateFolder, Rename, DirSize (start, status, stop), `download_file`'s transfer and its existence check (`List getinfo`, #916), and `SYNO.DSM.Info getinfo` (core and System).
+- **Negotiated within bounds:** `DsmClient.negotiate_version(api, min_version=..., max_version=...)` gives the highest the NAS offers within them. For example File Station's CopyMove, Delete and Search, `file_task`'s status and stop, and every other `List getinfo` (`metadata.py`, and the path checks in `filestation/helpers.py`), each capped at v2; Download Station's DS2 `Task` and v1 `Task.edit`, and Storage's snapshot list, each exactly v2. Upload's cap at v2 is in `DsmClient.upload` itself.
+- **Named outright,** mostly the version a capture verified. For example `SYNO.API.Auth` login and logout (v6), File Station's `BackgroundTask list` (v2), Download Station's other v1 calls, System's `Core.System`, `Region.NTP` and `System.Status` (v1), Photos per call, Storage in `modules/storage/helpers.py`, and Surveillance Station in `modules/surveillance/helpers.py` `VERSIONS`.
 
-    async def __call__(self, negotiated_version: int, **kwargs):
-        """Dispatch to the best matching handler."""
-        ...
-```
-
-**Key design principle:** Different version handlers produce the SAME internal data model. Version dispatch handles differences in *how you talk to the API*; the module's data model is version-independent.
-
-- Single-version support is the easy path (most module authors start here)
-- Multi-version is opt-in per handler for broader NAS compatibility
-- The lower you go in version support, the wider the installed base you can serve
+CLAUDE.md's version pinning lists the pins and why. Where versions answer differently, the handler reads each shape into the same internal data model: version differences are about *how you talk to the API*, and the module's data model is version-independent. (A `VersionedHandler` decorator was sketched here for dispatching whole handlers by version; no module needed it, and #910 removed it.)
 
 ### Layer 3 — Server (`mcp_synology/server.py`)
 
