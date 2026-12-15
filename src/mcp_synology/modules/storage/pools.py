@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.formatting import format_key_value
+from mcp_synology.core.dsm_values import as_dict, dicts
+from mcp_synology.core.formatting import format_key_value, notes_block
 from mcp_synology.modules.storage.helpers import (
     Sections,
-    as_dict,
-    dicts,
     epoch_note,
     items,
     load_info,
-    notes_block,
     other_fields,
     percent,
     pool_label,

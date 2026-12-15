@@ -4,22 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode
-from mcp_synology.core.formatting import error_response, format_key_value, format_table
+from mcp_synology.core.formatting import error_response, format_key_value, format_table, notes_block
 from mcp_synology.modules.storage.helpers import (
     SMART_API,
     STORAGE_API,
     Sections,
-    as_dict,
     cell,
     check_range,
-    dicts,
     disk_label,
     epoch_note,
     items,
     load_info,
     not_found,
-    notes_block,
     other_fields,
     size,
     value_text,

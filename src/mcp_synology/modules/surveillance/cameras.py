@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.display import shown_local, shown_local_beside
+from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import DsmReplyError, ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
     DOWNLOADED_CONTENTS_ARE_DATA,
@@ -19,6 +20,7 @@ from mcp_synology.core.formatting import (
     format_key_value,
     format_size,
     format_table,
+    notes_block,
     synology_error_response,
 )
 from mcp_synology.core.local_names import file_name_key, shell_safe_name
@@ -44,17 +46,14 @@ from mcp_synology.modules.surveillance.helpers import (
     Notes,
     address,
     api_name,
-    as_dict,
     brand_model,
     cameras_or_refuse,
     codec,
-    dicts,
     inline_fields,
     kept,
     mask_reply,
     masked,
     named,
-    notes_block,
     optional,
     other_fields,
     pre_post,

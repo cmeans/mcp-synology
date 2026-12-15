@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from mcp_synology.core.dsm_values import dicts
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
-    RequestTooLongError,
     SynologyError,
 )
 from mcp_synology.core.formatting import (
@@ -27,6 +27,7 @@ from mcp_synology.core.formatting import (
     format_timestamp,
     synology_error_response,
 )
+from mcp_synology.core.transport_errors import failure
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -218,29 +219,6 @@ _NOT_SENT = (
     httpx.UnsupportedProtocol,
     httpx.LocalProtocolError,
 )
-
-
-def failure(e: SynologyError) -> str:
-    """'DSM error 117', or what came back instead of a DSM reply (a proxy's 502)."""
-    if e.code is not None:
-        return f"DSM error {e.code}"
-    if isinstance(e, DsmHttpError):
-        return f"HTTP {e.status}"
-    if isinstance(e, DsmReplyError):
-        return "no DSM reply"
-    if isinstance(e, RequestTooLongError):  # no DSM code, and not a DsmHttpError
-        return "HTTP 414"
-    return type(e).__name__
-
-
-def as_dict(value: object) -> dict[str, Any]:
-    """A dict DSM sent, or {} for anything else."""
-    return value if isinstance(value, dict) else {}
-
-
-def dicts(value: object) -> list[dict[str, Any]]:
-    """The dict items of a list DSM sent (anything else, or a non-list, is skipped)."""
-    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
 
 
 async def load_info(client: DsmClient, operation: str) -> dict[str, Any]:
@@ -447,10 +425,6 @@ def other_fields(
 def epoch_note(*texts: str) -> str:
     """EPOCH_NOTE, when any of ``texts`` shows an "about" time."""
     return "\n\n" + EPOCH_NOTE if any("about " in t for t in texts) else ""
-
-
-def notes_block(notes: list[str]) -> str:
-    return "\n".join(["", "Not shown:", *(f"  - {n}" for n in notes)]) if notes else ""
 
 
 # Spec open item 7: DSM's epoch times looked an hour off on a NAS on daylight saving time.

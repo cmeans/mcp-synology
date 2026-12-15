@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_synology.core.formatting import format_key_value, nested_json, weekly_plan_grid
+from mcp_synology.core.dsm_values import dicts
+from mcp_synology.core.formatting import (
+    format_key_value,
+    nested_json,
+    notes_block,
+    weekly_plan_grid,
+)
 from mcp_synology.modules.storage.helpers import (
     STORAGE_API,
     Sections,
-    dicts,
     epoch_note,
-    notes_block,
     value_text,
     when,
     yes_no,

@@ -18,16 +18,15 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.client import trace_calls
+from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, rewrapped_error, sentence
+from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.surveillance.cameras import move_code, preset_count
 from mcp_synology.modules.surveillance.helpers import (
     NOT_SENT,
-    as_dict,
     call,
     camera_label,
-    dicts,
-    failure,
     mask_reply,
     masked,
     raw_call,
