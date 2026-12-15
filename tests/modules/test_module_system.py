@@ -101,7 +101,7 @@ class TestValidateApiRequirements:
         issues = validate_api_requirements(reqs, self._sample_cache())
         assert issues == [
             "SYNO.FileStation.List goes up to v2 on this NAS, and the module sends v5: "
-            "some of its tools won't work."
+            "the module won't work."
         ]
 
     def test_optional_version_too_high(self) -> None:

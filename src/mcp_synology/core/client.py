@@ -16,7 +16,7 @@ import secrets
 import shutil
 import weakref
 import zlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
 from contextvars import ContextVar
 from http.cookiejar import CookieJar
 from typing import TYPE_CHECKING, Any, BinaryIO, Self
@@ -794,7 +794,7 @@ class DsmClient:
             logger.debug("%s: %s on a pooled connection; resending once", label, type(e).__name__)
             return await send(self._get_http_once())
 
-    async def query_api_info(self, log_apis: Iterable[str] = ()) -> dict[str, ApiInfoEntry]:
+    async def query_api_info(self, log_apis: list[str] | None = None) -> dict[str, ApiInfoEntry]:
         """Call SYNO.API.Info with query=ALL and populate the API cache.
 
         ``log_apis`` are the APIs logged at DEBUG with their versions, beside the login's (the
@@ -836,7 +836,7 @@ class DsmClient:
 
         logger.debug("API info cache populated: %d APIs available", len(self._api_cache))
         # Log only the APIs in use, not all 1,000 or so.
-        for name in sorted({"SYNO.API.Auth", *log_apis}):
+        for name in sorted({"SYNO.API.Auth", *(log_apis or [])}):
             entry = self._api_cache.get(name)
             if entry:
                 fmt_tag = f", format={entry.request_format}" if entry.request_format else ""

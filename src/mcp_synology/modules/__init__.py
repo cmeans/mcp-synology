@@ -114,8 +114,9 @@ class ApiRequirement:
     ``min_version`` is the highest version the module sends unconditionally (a newer version
     used only where the NAS offers it, such as Photos' ``Browse.Item`` v7, doesn't count).
     Required means the module's main tools need it; an API only some tools or optional
-    sections use is optional. ``tests/modules/test_required_apis.py`` checks each list against
-    the module's calls, its spec and DSM's captured API lists.
+    sections use is optional. ``tests/modules/test_required_apis.py`` checks each list's API names
+    against the names the code writes out at its calls, and against its spec and DSM's captured
+    API lists; ``min_version`` only for Photos' and Surveillance Station's written-out versions.
     """
 
     api_name: str
@@ -212,7 +213,8 @@ def validate_api_requirements(
         elif req.min_version > info.max_version:
             issues.append(
                 f"{req.api_name} goes up to v{info.max_version} on this NAS, and the module "
-                f"sends v{req.min_version}: some of its tools won't work."
+                f"sends v{req.min_version}: "
+                + ("some of its tools won't work." if req.optional else "the module won't work.")
             )
     return issues
 
@@ -223,8 +225,8 @@ def api_notices(info: ModuleInfo, api_cache: dict[str, ApiInfoEntry]) -> list[st
     needed = [r.api_name for r in info.required_apis if not r.optional]
     if info.package and needed and not any(api in api_cache for api in needed):
         return [
-            f"{info.package}'s APIs aren't on this NAS, so the module won't work: install "
-            f"{info.package} from Package Center, or take {info.name} out of the "
-            "config's modules."
+            f"{info.package}'s APIs aren't on this NAS, so the module won't work: check that "
+            f"{info.package} is installed and running (Package Center), or take {info.name} out "
+            "of the config's modules."
         ]
     return validate_api_requirements(info.required_apis, api_cache)

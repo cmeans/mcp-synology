@@ -1,7 +1,8 @@
 """Each module's ``required_apis`` is true (#910): what `mcp-synology check` reports.
 
-- **Called:** the list names exactly the DSM APIs the module's code can call, read from its
-  source (Photos' calls take a suffix, and a call without ``personal=True`` also reaches the
+- **Called:** the list names the DSM APIs the module's code writes out at its calls, read from
+  its source (a name or version passed through a variable, such as Photos' ``_by_ref`` tuples,
+  isn't seen; Photos' calls take a suffix, and a call without ``personal=True`` also reaches the
   ``SYNO.FotoTeam`` API; Surveillance Station's names come from ``VERSIONS``).
 - **Versions:** where the code names a version literally, ``min_version`` is the highest one it
   sends unconditionally (Photos and Surveillance Station; a version used only where the NAS
@@ -250,9 +251,9 @@ def test_a_package_not_installed_is_one_line(
 ) -> None:
     notices = api_requirement_notices(_config(module), _without(prefix, capture))
     assert notices == [
-        f"{module}: {package}'s APIs aren't on this NAS, so the module won't work: install "
-        f"{package} from Package Center, or take {module} out of the config's "
-        "modules."
+        f"{module}: {package}'s APIs aren't on this NAS, so the module won't work: check that "
+        f"{package} is installed and running (Package Center), or take {module} out of the "
+        "config's modules."
     ]
 
 
