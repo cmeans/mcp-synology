@@ -1,8 +1,6 @@
-"""Tests for modules/__init__.py — module system, permission tiers, versioned handlers."""
+"""Tests for modules/__init__.py — module system, permission tiers, API requirements."""
 
 from __future__ import annotations
-
-import pytest
 
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules import (
@@ -10,7 +8,6 @@ from mcp_synology.modules import (
     ModuleInfo,
     PermissionTier,
     ToolInfo,
-    VersionedHandler,
     filter_tools_by_permission,
     validate_api_requirements,
 )
@@ -104,53 +101,6 @@ class TestValidateApiRequirements:
         issues = validate_api_requirements(reqs, self._sample_cache())
         assert len(issues) == 1
         assert "v5" in issues[0]
-
-
-class TestVersionedHandler:
-    async def test_single_version(self) -> None:
-        handler = VersionedHandler()
-
-        @handler.version(1, 2)
-        async def handle_v1(**kwargs: object) -> str:
-            return "v1-2"
-
-        result = await handler(negotiated_version=1)
-        assert result == "v1-2"
-
-    async def test_dispatch_to_best_match(self) -> None:
-        handler = VersionedHandler()
-
-        @handler.version(1, 1)
-        async def handle_v1(**kwargs: object) -> str:
-            return "v1"
-
-        @handler.version(2, 3)
-        async def handle_v2_v3(**kwargs: object) -> str:
-            return "v2-3"
-
-        assert await handler(negotiated_version=1) == "v1"
-        assert await handler(negotiated_version=2) == "v2-3"
-        assert await handler(negotiated_version=3) == "v2-3"
-
-    async def test_no_matching_handler(self) -> None:
-        handler = VersionedHandler()
-
-        @handler.version(1, 2)
-        async def handle_v1(**kwargs: object) -> str:
-            return "v1"
-
-        with pytest.raises(ValueError, match="No handler"):
-            await handler(negotiated_version=5)
-
-    async def test_passes_kwargs(self) -> None:
-        handler = VersionedHandler()
-
-        @handler.version(1)
-        async def handle_v1(path: str = "") -> str:
-            return f"got:{path}"
-
-        result = await handler(negotiated_version=1, path="/video")
-        assert result == "got:/video"
 
 
 class TestModuleInfo:

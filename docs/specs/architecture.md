@@ -140,26 +140,9 @@ async def register(server, client, allowed_tools: set[str]):
 
 The server calls `register()` for each enabled module, passing only the tool names that passed permission filtering. The module registers `MCPServer` tool handlers for those tools.
 
-#### Version Dispatch Pattern
+#### API Versions
 
-For handling different Synology API versions within a module:
-
-```python
-class VersionedHandler:
-    def version(self, min_ver: int, max_ver: int | None = None):
-        """Register a handler for a version range."""
-        ...
-
-    async def __call__(self, negotiated_version: int, **kwargs):
-        """Dispatch to the best matching handler."""
-        ...
-```
-
-**Key design principle:** Different version handlers produce the SAME internal data model. Version dispatch handles differences in *how you talk to the API*; the module's data model is version-independent.
-
-- Single-version support is the easy path (most module authors start here)
-- Multi-version is opt-in per handler for broader NAS compatibility
-- The lower you go in version support, the wider the installed base you can serve
+Each call's version is chosen where it's made. `DsmClient.negotiate_version(api, min_version=..., max_version=...)` gives the highest version the NAS offers within those bounds (File Station, Download Station, and Storage's snapshot list); a call can also name its version outright, as Photos, Storage and Surveillance Station do for the versions their captures verified (Photos checks a newer version's features before using it) (`modules/surveillance/helpers.py` `VERSIONS`). CLAUDE.md's version pinning lists the pins and why. Where versions answer differently, the handler reads each shape into the same internal data model: version differences are about *how you talk to the API*, and the module's data model is version-independent. (A `VersionedHandler` decorator was sketched here for dispatching whole handlers by version; no module needed it, and #910 removed it.)
 
 ### Layer 3 — Server (`mcp_synology/server.py`)
 

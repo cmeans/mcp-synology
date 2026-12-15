@@ -749,11 +749,7 @@ def _output_paths(rel: str, tree: ast.Module) -> list[str]:
         here = f"{rel}:{node.lineno} {name}("
         if last in ("ToolError", "MCPError") and rel not in _ERRORS:
             found.append(here)
-        if (
-            (last.endswith("Handler") or last in _LOG_SETUP)
-            and rel != _LOGGING
-            and last != "VersionedHandler"
-        ):
+        if (last.endswith("Handler") or last in _LOG_SETUP) and rel != _LOGGING:
             found.append(here)
         if (
             name == "getattr"

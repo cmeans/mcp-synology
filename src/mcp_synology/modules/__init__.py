@@ -173,54 +173,6 @@ def default_annotations(tier: PermissionTier) -> ToolAnnotations:
     return ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
 
-class VersionedHandler:
-    """Decorator-based dispatch for handling different API versions.
-
-    Usage:
-        handler = VersionedHandler()
-
-        @handler.version(1, 1)
-        async def handle_v1(**kwargs):
-            ...
-
-        @handler.version(2, 3)
-        async def handle_v2_v3(**kwargs):
-            ...
-
-        # Dispatches to best match:
-        result = await handler(negotiated_version=2, **kwargs)
-    """
-
-    def __init__(self) -> None:
-        self._handlers: list[tuple[int, int, Any]] = []
-
-    def version(self, min_ver: int, max_ver: int | None = None) -> Any:
-        """Register a handler for a version range."""
-        effective_max = max_ver if max_ver is not None else min_ver
-
-        def decorator(func: Any) -> Any:
-            self._handlers.append((min_ver, effective_max, func))
-            return func
-
-        return decorator
-
-    async def __call__(self, negotiated_version: int, **kwargs: Any) -> Any:
-        """Dispatch to the best matching handler for the negotiated version."""
-        best_handler = None
-        best_max = -1
-
-        for min_ver, max_ver, handler in self._handlers:
-            if min_ver <= negotiated_version <= max_ver and max_ver > best_max:
-                best_max = max_ver
-                best_handler = handler
-
-        if best_handler is None:
-            msg = f"No handler registered for version {negotiated_version}"
-            raise ValueError(msg)
-
-        return await best_handler(**kwargs)
-
-
 def filter_tools_by_permission(
     tools: list[ToolInfo],
     tier: PermissionTier,
