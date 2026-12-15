@@ -1,4 +1,4 @@
-"""Tests for modules/__init__.py — module system, permission tiers, API requirements."""
+"""Tests for modules/__init__.py: module system, permission tiers, API requirements."""
 
 from __future__ import annotations
 
