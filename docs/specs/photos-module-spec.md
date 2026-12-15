@@ -630,7 +630,7 @@ Album 9 Trip 2024 is shared.
 | `folder_path` | `str` | No | — | Or its path; not with `folder_id`. |
 | `parent_id` | `int` | For `create`, one of these two | — | Parent folder ID. Required for `create`, the root too (`parent_path="/"`), so a lost parent can't create in the root (#615). |
 | `parent_path` | `str` | For `create`, one of these two | — | Or its path (`/` for the root); not with `parent_id`. |
-| `name` | `str` | No | — | New leaf name (`create`, `rename`). File Station's new-name rules apply (`refuse_bad_name`, #510): no `/`, NUL, `.` or `..`, control character (a tab inside is fine), direction-changing or line separator, invisible character where Unicode doesn't use one, or whitespace at either end. DSM keeps a name with ESC, a zero-width space, U+202E or a leading space as given, and refuses a trailing space, `#recycle`, `.`, `..` and `/` itself (606; vdsm, all four versions). |
+| `name` | `str` | No | — | New leaf name (`create`, `rename`). The shared new-name rules apply (`core/nas_paths.py` `refuse_bad_name`, #510): no `/`, NUL, `.` or `..`, control character (a tab inside is fine), direction-changing or line separator, invisible character where Unicode doesn't use one, or whitespace at either end. DSM keeps a name with ESC, a zero-width space, U+202E or a leading space as given, and refuses a trailing space, `#recycle`, `.`, `..` and `/` itself (606; vdsm, all four versions). |
 | `item_id` | `int` | No | — | `set_cover`. |
 | `space` | `str` | No | `"personal"` | `personal` or `shared`. |
 

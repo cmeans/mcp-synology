@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 
 from mcp_synology.core.display import shown, shown_beside
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
     error_response,
@@ -19,19 +20,17 @@ from mcp_synology.core.formatting import (
     format_timestamp,
     synology_error_response,
 )
+from mcp_synology.core.nas_paths import BIN_IS, bin_index, normalize_path
 from mcp_synology.modules.filestation.helpers import (
     doesnt_exist_text,
-    dsm_str,
     file_type_icon,
     folder_kind,
     matches_pattern,
     missing_paths_suggestion,
-    normalize_path,
     parse_human_size,
     parse_mtime,
     task_request,
 )
-from mcp_synology.modules.filestation.paths import BIN_IS, bin_index
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient

@@ -25,6 +25,7 @@ from mcp_synology.core.formatting import (
     unescaped_length,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
+from mcp_synology.core.nas_paths import BIN_IS, bin_index
 from mcp_synology.core.redaction import redact_title, redact_tracker, redact_uri, redact_urls
 from mcp_synology.modules.downloadstation.helpers import (
     STATUS_GROUPS,
@@ -42,7 +43,6 @@ from mcp_synology.modules.downloadstation.helpers import (
     task_size_unknown,
 )
 from mcp_synology.modules.downloadstation.sources import refuse_local_sources
-from mcp_synology.modules.filestation.paths import BIN_IS, bin_index
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.modules.filestation.paths import BIN_IS
+from mcp_synology.core.nas_paths import BIN_IS
 from mcp_synology.modules.filestation.search import search_files
 from tests.conftest import BASE_URL
 

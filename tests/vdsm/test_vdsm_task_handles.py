@@ -31,8 +31,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.auth import AuthManager
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import SynologyError
-from mcp_synology.modules.filestation.helpers import dsm_str
 from mcp_synology.modules.filestation.operations import (
     copy_files,
     delete_files,

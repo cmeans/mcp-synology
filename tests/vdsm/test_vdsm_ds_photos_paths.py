@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import SynologyError
 from mcp_synology.core.formatting import escape_controls
 from mcp_synology.modules.downloadstation.config import set_download_config
 from mcp_synology.modules.downloadstation.tasks import create_download, edit_download
-from mcp_synology.modules.filestation.helpers import dsm_str
 from mcp_synology.modules.photos.browse import list_photos
 from mcp_synology.modules.photos.helpers import Photos, Ref
 from mcp_synology.modules.photos.organize import photo_folder

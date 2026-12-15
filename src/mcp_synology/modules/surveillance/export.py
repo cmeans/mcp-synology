@@ -22,6 +22,7 @@ import httpx
 
 from mcp_synology.core.client import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
@@ -36,7 +37,6 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
-from mcp_synology.modules.filestation.helpers import dsm_str
 from mcp_synology.modules.surveillance.cameras import local_folder, local_name, refuse_existing
 from mcp_synology.modules.surveillance.helpers import (
     NOT_SENT,

@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.display import shown as shown_path
 from mcp_synology.core.display import shown_beside
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import AuthenticationError, ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
     error_response,
@@ -23,16 +24,15 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     then,
 )
+from mcp_synology.core.nas_paths import normalize_path
 from mcp_synology.modules.filestation.helpers import (
     FolderKind,
     correct_recycle_status_from_observation,
     doesnt_exist_text,
-    dsm_str,
     ensure_recycle_status,
     file_type_icon,
     folder_kind,
     missing_paths_suggestion,
-    normalize_path,
     path_exists,
     probe_recycle_status,
 )

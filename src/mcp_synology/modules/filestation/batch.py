@@ -37,10 +37,11 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.display import escaped_repr, shown
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import SynologyError
 from mcp_synology.core.formatting import ends_in_list, path_list, rewrapped_error, sentence, then
 from mcp_synology.modules.filestation import tasks as _tasks
-from mcp_synology.modules.filestation.helpers import dsm_str, never_sent
+from mcp_synology.modules.filestation.helpers import never_sent
 from mcp_synology.modules.filestation.tasks import (
     STOP_WAIT,
     Handle,

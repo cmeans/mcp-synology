@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from mcp_synology.modules.filestation.helpers import dsm_str
+from mcp_synology.core.dsm_values import dsm_str
 from tests.vdsm.golden_image import download_station_skip_reason, load_golden_meta
 from tests.vdsm.transport import MODES, RewritingTransport
 

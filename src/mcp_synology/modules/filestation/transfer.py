@@ -37,6 +37,7 @@ from mcp_synology.core.local_names import (
     shell_safe_name,
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
+from mcp_synology.core.nas_paths import normalize_path, refuse_bad_name
 from mcp_synology.modules.filestation.helpers import (
     NO_PERMISSION_CODES,
     UNDER_FILE_ADVICE,
@@ -45,11 +46,9 @@ from mcp_synology.modules.filestation.helpers import (
     entry_code,
     files_above,
     missing_paths_suggestion,
-    normalize_path,
     paths_isdir,
     under_file_text,
 )
-from mcp_synology.modules.filestation.paths import refuse_bad_name
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient, ProgressCallback

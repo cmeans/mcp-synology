@@ -11,7 +11,7 @@ from mcp_synology.core.formatting import (
     format_size,
     weekly_plan_grid,
 )
-from mcp_synology.modules.filestation.paths import BIN_IS, bin_index, check_parts
+from mcp_synology.core.nas_paths import BIN_IS, bin_index, check_parts
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -177,7 +177,7 @@ def normalize_destination(destination: str, *, operation: str, param: str = "des
 
     File Station shows paths as ``/share/...``; DS rejects that form (DSM 403
     "Destination doesn't exist" on create, error 100 on edit), so the ``/`` at either end is
-    dropped. Otherwise the path is taken exactly, by File Station's part rules (#510):
+    dropped. Otherwise the path is taken exactly, by the shared part rules (#510):
     `check_parts` drops only whitespace before a leading ``/`` and refuses a NUL (DSM cuts
     the path there: a task created or edited into ``x/foo<NUL>y`` went to ``x/foo``), an
     empty part (``//``) and a ``.`` or ``..`` part, padded too (#449). DS reaches a folder

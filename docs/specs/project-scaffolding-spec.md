@@ -32,7 +32,7 @@ mcp-synology/
 │               ├── search.py        # search_files
 │               ├── metadata.py      # get_file_info, get_dir_size
 │               ├── operations.py    # create_folder, rename, copy, move, delete, restore
-│               └── helpers.py       # Path normalization, size parsing, async polling
+│               └── helpers.py       # Size parsing, async polling
 │
 ├── tests/
 │   ├── conftest.py                  # Shared fixtures (mock client, sample configs)
@@ -47,7 +47,7 @@ mcp-synology/
 │           ├── test_search.py       # search_files (async polling, exclude_pattern)
 │           ├── test_metadata.py     # get_file_info, get_dir_size
 │           ├── test_operations.py   # create, rename, copy, move, delete, restore
-│           └── test_helpers.py      # Path normalization, size parsing
+│           └── test_helpers.py      # Size parsing, polling
 │
 ├── docs/
 │   └── specs/
@@ -78,7 +78,7 @@ mcp-synology/
 
 **Test files mirror module files:** `test_listing.py` tests `listing.py`, `test_operations.py` tests `operations.py`. Easy to find the tests for any code you're changing. Also prevents a single 800-line `test_filestation.py`.
 
-**`helpers.py` per module:** Path normalization, human-readable size parsing, async polling wrapper — shared across tools within a module but not core infrastructure. Keeps `core/` clean of module-specific logic.
+**`helpers.py` per module:** human-readable size parsing, async polling wrapper — shared across tools within a module but not core infrastructure. Keeps `core/` clean of module-specific logic. What more than one module uses lives in `core/` (path rules in `core/nas_paths.py`, #910).
 
 **`cli.py` separate from `server.py`:** The CLI handles argument parsing (click), config file discovery, and dispatching to subcommands. `server.py` handles MCP server initialization and module loading. Clean separation — `server.py` is testable without CLI concerns.
 
@@ -128,7 +128,7 @@ dependencies = [
     "keyring>=25.0",           # OS-native credential storage
     "pydantic>=2.14.2",        # Config and settings validation
     "click>=8.2.1",            # CLI framework (serve, setup, check)
-    "regex>=2026.9.29",        # Current Unicode properties for File Station's new-name rules
+    "regex>=2026.9.29",        # Current Unicode properties for the new-name rules
 ]
 
 [project.optional-dependencies]
@@ -374,7 +374,7 @@ jobs:
 - `rename`: bare name validation
 
 `test_helpers.py`:
-- Path normalization: leading `/`, shared folder validation
+- Path normalization (leading `/`): `tests/core/test_nas_paths.py` since #910
 - Human-readable size parsing: `"500MiB"`, `"2GiB"`, `"1.5TiB"` and the KB/MB/GB/TB spellings (same binary units), case insensitivity, decimals, error cases
 - Async polling wrapper: timeout, progress callback
 
@@ -458,7 +458,7 @@ and their rationale — don't reinvent or contradict them without discussion.
 
 ### Module Organization
 - Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations.py`
-- Module-specific helpers (path normalization, size parsing, async polling) in `helpers.py`
+- Module-specific helpers (size parsing, async polling) in `helpers.py`; path rules every module shares in `core/nas_paths.py`
 - Each module declares `MODULE_INFO` with `ModuleInfo` dataclass including API requirements and tool metadata
 
 ### Error Handling

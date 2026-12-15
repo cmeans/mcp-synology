@@ -39,7 +39,7 @@ from mcp_synology.core.errors import (
     SynologyError,
 )
 from mcp_synology.core.formatting import error_response
-from mcp_synology.modules.filestation.paths import check_parts
+from mcp_synology.core.nas_paths import check_parts
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -56,7 +56,7 @@ def relogin_cause(e: BaseException) -> str:
     file_task's ``_relogin_failed`` words it (#847): ``it took over 30.5 s``, the transport
     error, ``HTTP 502``, ``an answer that isn't DSM's`` or ``DSM error 407: …`` (pre-QA r12 on
     #638: one wording for every Photos reply)."""
-    from mcp_synology.modules.filestation.helpers import describe_transport_error
+    from mcp_synology.core.transport_errors import describe_transport_error
 
     cause = e.__cause__
     if isinstance(cause, httpx.TransportError):
@@ -328,7 +328,7 @@ FOLDER_ADVICE = "Pass a path starting with /, such as /Trips/2024."
 def check_folder_path(value: str, param: str = "folder", advice: str = FOLDER_ADVICE) -> str:
     """A Photos folder path as DSM's ``Browse.Folder`` takes it: ``/`` and the folders below.
 
-    Taken exactly, by File Station's part rules (#510): `check_parts` drops only whitespace
+    Taken exactly, by the shared part rules (#510): `check_parts` drops only whitespace
     before a leading ``/`` (and a trailing ``/``), and refuses a NUL (DSM cuts the path
     there: ``/x/foo<NUL>y`` resolved to ``/x/foo``), a character a reply shows escaped (#604),
     an empty part (``//``) and a ``.`` or ``..`` part (DSM answers 642 for those). Photos
@@ -545,7 +545,7 @@ class Photos:
         that ID only, and a path (digits too) that path only.
 
         Every folder argument comes through here, so the path rules live in one place
-        (#510): a path is taken exactly, by File Station's part rules (`check_folder_path`).
+        (#510): a path is taken exactly, by the shared part rules (`check_folder_path`).
         ``missing_advice`` replaces the not-found suggestion, for an argument that takes only
         a path (`photo_request`).
         """

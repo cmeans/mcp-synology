@@ -18,7 +18,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     unescaped_length,
 )
-from mcp_synology.modules.filestation.paths import refuse_bad_name
+from mcp_synology.core.nas_paths import refuse_bad_name
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
@@ -84,7 +84,7 @@ async def photo_folder(
             value=action,
             valid=list(_FOLDER_ACTIONS),
         )
-    # Taken exactly, by File Station's new-name rules (#510): DSM keeps a folder name with
+    # Taken exactly, by the shared new-name rules (#510): DSM keeps a folder name with
     # a control character, a direction-changing character, a zero-width space or a leading
     # space as given (vdsm DSM 7.1, 7.2.2, 7.3.2 and 7.4.1); it was stripped before.
     leaf = name or ""

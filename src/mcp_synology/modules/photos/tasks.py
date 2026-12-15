@@ -39,7 +39,7 @@ from mcp_synology.core.formatting import (
     path_list,
     synology_error_response,
 )
-from mcp_synology.modules.filestation.helpers import describe_transport_error
+from mcp_synology.core.transport_errors import describe_transport_error
 from mcp_synology.modules.photos.helpers import (
     Photos,
     ReadBackFailed,

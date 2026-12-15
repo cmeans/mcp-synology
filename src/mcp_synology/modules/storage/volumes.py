@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.formatting import format_key_value
-from mcp_synology.modules.filestation.helpers import dsm_str
 from mcp_synology.modules.storage.helpers import (
     STORAGE_API,
     Sections,
