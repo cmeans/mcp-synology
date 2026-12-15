@@ -19,12 +19,12 @@ import httpx
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, format_table
+from mcp_synology.core.paging import check_range
 from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.surveillance.helpers import (
     LOG_TIME,
     call,
     check_order,
-    check_range,
     mask_reply,
     masked,
     parse_nas_clock,

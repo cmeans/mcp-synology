@@ -662,18 +662,6 @@ async def resolve_cameras_and_list(
     return [by_id[str(i)] for i in dict.fromkeys(ids)], cams
 
 
-def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:
-    if isinstance(value, bool) or value < low or (high is not None and value > high):
-        accepted = f"{low}–{high:,}" if high is not None else f"{low} or more"
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{operation} failed: {param} must be {accepted}.",
-            retryable=False,
-            param=param,
-            value=value,
-        )
-
-
 # --- times ------------------------------------------------------------------------
 
 

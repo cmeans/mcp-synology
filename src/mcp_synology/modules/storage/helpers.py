@@ -233,19 +233,6 @@ def items(info: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return dicts(info.get(key))
 
 
-def check_range(operation: str, param: str, value: int, low: int, high: int | None) -> None:
-    """Refuse an out-of-range paging value before any DSM call, as Photos does."""
-    if value < low or (high is not None and value > high):
-        accepted = f"{low}–{high:,}" if high is not None else f"{low} or more"
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"{operation} failed: {param} must be {accepted}.",
-            retryable=False,
-            param=param,
-            value=value,
-        )
-
-
 def not_found(
     operation: str,
     kind: str,

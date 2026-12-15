@@ -22,7 +22,7 @@
     "src/mcp_synology/modules/downloadstation/sources.py::_check_uri": 31,
     "src/mcp_synology/modules/downloadstation/tasks.py::_read_tasks": 11,
     "src/mcp_synology/modules/downloadstation/tasks.py::create_download": 23,
-    "src/mcp_synology/modules/downloadstation/tasks.py::list_downloads": 16,
+    "src/mcp_synology/modules/downloadstation/tasks.py::list_downloads": 14,
     "src/mcp_synology/modules/filestation/__init__.py::register": 46,
     "src/mcp_synology/modules/filestation/batch.py::_run_item": 15,
     "src/mcp_synology/modules/filestation/batch.py::run_batch": 12,
@@ -85,13 +85,13 @@
     "src/mcp_synology/core/auth.py": 1099,
     "src/mcp_synology/core/client.py": 1810,
     "src/mcp_synology/core/config.py": 1933,
-    "src/mcp_synology/modules/downloadstation/tasks.py": 1309,
+    "src/mcp_synology/modules/downloadstation/tasks.py": 1308,
     "src/mcp_synology/modules/filestation/__init__.py": 1273,
     "src/mcp_synology/modules/filestation/operations.py": 2728,
     "src/mcp_synology/modules/filestation/tasks.py": 2203,
     "src/mcp_synology/modules/photos/__init__.py": 1255,
     "src/mcp_synology/modules/photos/helpers.py": 1036,
-    "src/mcp_synology/modules/surveillance/helpers.py": 1028,
+    "src/mcp_synology/modules/surveillance/helpers.py": 1016,
     "src/mcp_synology/server.py": 2252
   }
 }

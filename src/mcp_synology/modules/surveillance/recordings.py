@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.formatting import format_table
+from mcp_synology.core.paging import check_range
 from mcp_synology.modules.surveillance.helpers import (
     call,
     check_order,
-    check_range,
     duration,
     masked,
     parse_utc,
