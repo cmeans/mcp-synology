@@ -10,8 +10,9 @@ the same tiers.
 
     UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py
 
-The home folder and the platform are pinned: the suite gives each test its own temporary home
-(conftest's ``_fake_home``), and the instructions name the platform the server runs on.
+The home folder is pinned to ``/home/snapshot`` (over conftest's temporary one) and the platform
+label to Linux; the snapshots hold POSIX paths, so the file skips on Windows. They cover the
+default settings, plus one case with the other modules at ``enabled: false``.
 """
 
 from __future__ import annotations
