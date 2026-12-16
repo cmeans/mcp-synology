@@ -3,7 +3,7 @@
 Each test builds the real server, calls tools through an MCP client, and watches the HTTP
 requests and the replies. Nothing here names where a tool's function lives or how the state is
 held, so these tests stay as they are when registration is redesigned: one that fails then means
-the behavior changed. (They do name `search`, `metadata` and `tasks`, to give them a simulated
+the behavior changed. (They do name `search`, `metadata` and `polling`, to give them a simulated
 clock.)
 """
 
@@ -16,7 +16,8 @@ import pytest
 import respx
 from mcp.client import Client
 
-from mcp_synology.modules.filestation import MODULE_INFO, metadata, search, tasks
+from mcp_synology.modules.filestation import MODULE_INFO, metadata, search
+from mcp_synology.modules.filestation.tasks import polling
 from mcp_synology.server import create_server
 from tests.conftest import make_api_cache, make_test_config
 from tests.modules.filestation.fake_dsm import RUNNING, Call, FakeDsm, PathScript
@@ -284,7 +285,7 @@ class TestTwoServers:
     async def test_handed_off_tasks_are_not_shared(
         self, nas: Nas, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        VirtualClock(monkeypatch).patch_module(tasks)
+        VirtualClock(monkeypatch).patch_module(polling)
         nas.scripts["/s/a"] = PathScript(statuses=[RUNNING])
         async with connect(delete_timeout=10) as client, connect() as other:
             reply = await call(client, "delete_files", paths=["/s/a"])
@@ -491,7 +492,7 @@ class TestHandOff:
     ) -> None:
         args, name, source = HANDED_OFF[tool]
         clock = VirtualClock(monkeypatch)
-        clock.patch_module(tasks)
+        clock.patch_module(polling)
         nas.scripts[source] = PathScript(statuses=[RUNNING])
         # async_timeout isn't theirs: it changes nothing.
         settings = {"async_timeout": 99} if setting is None else {name: setting}
@@ -504,7 +505,7 @@ class TestHandOff:
         self, nas: Nas, monkeypatch: pytest.MonkeyPatch, tool: str
     ) -> None:
         args, _, source = HANDED_OFF[tool]
-        VirtualClock(monkeypatch).patch_module(tasks)
+        VirtualClock(monkeypatch).patch_module(polling)
         nas.scripts[source] = PathScript(statuses=[RUNNING])
         async with connect() as client:
             reply = await call(client, tool, **args)
@@ -517,7 +518,7 @@ class TestHandOff:
     ) -> None:
         """A re-login clears the caches, never the tasks handed off before it."""
         args, _, source = HANDED_OFF[tool]
-        VirtualClock(monkeypatch).patch_module(tasks)
+        VirtualClock(monkeypatch).patch_module(polling)
         nas.scripts[source] = PathScript(statuses=[RUNNING])
         async with connect() as client:
             reply = await call(client, tool, **args)

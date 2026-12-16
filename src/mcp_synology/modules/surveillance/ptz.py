@@ -54,7 +54,7 @@ DIRECTIONS = {"left": "ptzPan", "right": "ptzPan", "up": "ptzTilt", "down": "ptz
 MAX_STEPS = 10
 
 # Time limits (spec, Time limits): checks and moves start within 40 s of the call's start,
-# and each move is cut off at 15 s (tasks.STOP_WAIT's value). A 105's wording read gets only
+# and each move is cut off at 15 s (polling.STOP_WAIT's value). A 105's wording read gets only
 # what's left of the 55 s, and none once it's gone, so the handler ends within 55 s of its
 # start (QA r1 on #843). A session's first call logs in and lists the APIs before the handler
 # starts, each bounded by connection.timeout, as for every tool (pre-QA r3).

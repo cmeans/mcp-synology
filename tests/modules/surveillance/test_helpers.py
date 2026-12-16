@@ -165,7 +165,7 @@ def test_one_cut_off_for_every_write_sent_once() -> None:
 
 def test_the_cut_off_is_file_stations_stop_wait() -> None:
     """`REQUEST_CUTOFF` is File Station's stop wait (#845)."""
-    from mcp_synology.modules.filestation.tasks import STOP_WAIT
+    from mcp_synology.modules.filestation.tasks.polling import STOP_WAIT
     from mcp_synology.modules.surveillance.cutoff import REQUEST_CUTOFF
 
     assert REQUEST_CUTOFF == STOP_WAIT

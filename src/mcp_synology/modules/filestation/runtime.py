@@ -6,7 +6,9 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from mcp_synology.modules.filestation import TRANSFER_TIMEOUT, tasks
+from mcp_synology.modules.filestation import TRANSFER_TIMEOUT
+from mcp_synology.modules.filestation.tasks import running
+from mcp_synology.modules.filestation.tasks.records import TaskRecords
 from mcp_synology.modules.runtime import ModuleRuntime, module_local_roots
 
 if TYPE_CHECKING:
@@ -56,12 +58,12 @@ class FileStationRuntime(ModuleRuntime["FileStationSettings"]):
 
         # Handed-off tasks this server process knows about (#245), shared by the four
         # operations that hand off and file_task. A re-auth keeps them.
-        self.records = tasks.TaskRecords()
+        self.records = TaskRecords()
         # Discovery of tasks still running from before this process (#245): once, at the
         # first successful client; its note goes on the first reply after it. Only where
         # file_task exists, since the note tells the model to use it.
         self._discovery_pending = "file_task" in ctx.allowed_tools
-        self._discovery_note: tasks.DiscoveryNote | None = None
+        self._discovery_note: running.DiscoveryNote | None = None
 
     async def client(self) -> DsmClient:
         """The DSM client; the first success also runs running-task discovery."""
@@ -69,7 +71,7 @@ class FileStationRuntime(ModuleRuntime["FileStationSettings"]):
         if self._discovery_pending:
             self._discovery_pending = False
             try:
-                self._discovery_note = await tasks.discover_running_tasks(client, self.records)
+                self._discovery_note = await running.discover_running_tasks(client, self.records)
             except Exception as e:
                 # Never fail (or retry) the tool call over discovery.
                 logger.debug("Running-task discovery failed, ignoring: %s", e)

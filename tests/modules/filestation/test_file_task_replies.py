@@ -26,16 +26,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core import deadline
 from mcp_synology.core.errors import AuthenticationError, DsmHttpError
-from mcp_synology.modules.filestation import tasks
-from mcp_synology.modules.filestation.tasks import (
-    Handle,
-    StopNote,
-    TaskRecord,
-    TaskRecords,
-    file_task,
-    progress_mark,
-    progress_text,
-)
+from mcp_synology.modules.filestation.tasks import follow_up, progress
+from mcp_synology.modules.filestation.tasks.file_task import file_task
+from mcp_synology.modules.filestation.tasks.progress import progress_mark, progress_text
+from mcp_synology.modules.filestation.tasks.records import Handle, StopNote, TaskRecord, TaskRecords
 from tests.conftest import BASE_URL, make_api_cache, make_client
 from tests.test_hidden_characters import _in_ci
 from tests.virtual_clock import VirtualClock
@@ -342,7 +336,7 @@ def _note(record: TaskRecord | None) -> str:
 async def _run(scenario: Scenario, clock: VirtualClock, client: DsmClient) -> tuple[str, str]:
     """The reply, and what went with it."""
     start = clock.now()
-    tasks.time.time = lambda: NOW + clock.now() - start  # type: ignore[method-assign]
+    follow_up.time.time = lambda: NOW + clock.now() - start  # type: ignore[method-assign]
     records = TaskRecords(clock=lambda: clock.now() - start)
     record = RECORDS[scenario.record]()
     handle = Handle("copy", TASKID) if record is None else record.handle
@@ -373,7 +367,9 @@ async def _replies(monkeypatch: pytest.MonkeyPatch) -> str:
     """Every reply once, with the scenarios that give it."""
     clock = VirtualClock(monkeypatch)
     clock.patch_module(deadline)
-    monkeypatch.setattr(tasks, "time", types.SimpleNamespace(monotonic=clock.now, time=clock.now))
+    fake = types.SimpleNamespace(monotonic=clock.now, time=clock.now)
+    for module in (follow_up, progress):
+        monkeypatch.setattr(module, "time", fake)
     given: dict[str, list[str]] = {}
     async with make_client(make_api_cache()) as client:
         for scenario in _scenarios():

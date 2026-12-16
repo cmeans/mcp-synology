@@ -18,7 +18,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.filestation.operations import create_folder, delete_files
-from mcp_synology.modules.filestation.tasks import TaskRecords
+from mcp_synology.modules.filestation.tasks.records import TaskRecords
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

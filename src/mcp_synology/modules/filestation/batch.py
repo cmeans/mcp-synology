@@ -7,11 +7,11 @@ wasn't started. What differs between the tools (the checks before anything start
 parameters, how a finished status reads, the reply's wording) is an adapter's
 (``operations.py``'s ``DeleteAdapter`` and ``CopyMoveAdapter``).
 
-The CLAUDE.md task rules are kept here and in ``tasks.poll_task``: a task still running when the
-wait ends, or whose status read stalls, isn't answered, or isn't a DSM reply, is handed off and
-never stopped; only cancellation and a DSM error code stop it, and a finished Delete is never
-stopped; a 599 is read again (``poll_task``) and a lost item may be resolved by the adapter's
-check; no DSM request is sent between a hand-off and its reply.
+The CLAUDE.md task rules are kept here and in ``tasks/polling.py``'s ``poll_task``: a task still
+running when the wait ends, or whose status read stalls, isn't answered, or isn't a DSM reply, is
+handed off and never stopped; only cancellation and a DSM error code stop it, and a finished
+Delete is never stopped; a 599 is read again (``poll_task``) and a lost item may be resolved by
+the adapter's check; no DSM request is sent between a hand-off and its reply.
 
 Photos isn't run here: each Photos call is one DSM task for all its IDs, with its own API
 (``abort_task``, no 599, no records), so there is no per-item loop to share.
@@ -40,24 +40,28 @@ from mcp_synology.core.display import escaped_repr, shown
 from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import SynologyError
 from mcp_synology.core.formatting import ends_in_list, path_list, rewrapped_error, sentence, then
-from mcp_synology.modules.filestation import tasks as _tasks
 from mcp_synology.modules.filestation.helpers import never_sent
-from mcp_synology.modules.filestation.tasks import (
+from mcp_synology.modules.filestation.tasks import polling
+from mcp_synology.modules.filestation.tasks.polling import (
     STOP_WAIT,
-    Handle,
-    HandleKind,
-    Handoff,
-    MonotonicProgress,
-    ProgressCallback,
-    StopNote,
     StopResult,
-    TaskRecord,
-    TaskRecords,
     _stop_background_task,
     poll_task,
+)
+from mcp_synology.modules.filestation.tasks.progress import (
+    MonotonicProgress,
+    ProgressCallback,
     progress_mark,
     progress_text,
 )
+from mcp_synology.modules.filestation.tasks.records import (
+    Handle,
+    HandleKind,
+    StopNote,
+    TaskRecord,
+    TaskRecords,
+)
+from mcp_synology.modules.filestation.tasks.replies import Handoff
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -82,8 +86,8 @@ MIN_CHECK_WAIT = 1.0
 
 
 def _now() -> float:
-    # The task module's clock, which the tests' fake clock replaces.
-    return _tasks.monotonic()
+    # polling.py's clock, which the tests' fake clock replaces.
+    return polling.monotonic()
 
 
 @dataclass

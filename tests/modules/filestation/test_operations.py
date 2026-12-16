@@ -27,7 +27,7 @@ from mcp_synology.modules.filestation.operations import (
     rename,
     restore_from_recycle_bin,
 )
-from mcp_synology.modules.filestation.tasks import Handle, HandleKind, TaskRecords
+from mcp_synology.modules.filestation.tasks.records import Handle, HandleKind, TaskRecords
 from tests.conftest import BASE_URL
 from tests.modules.filestation.formatter import with_progress_so_far as _with_progress_so_far
 
@@ -2741,11 +2741,11 @@ class TestUnansweredStatus:
     ) -> None:
         """Each status request "takes" 10 s on a fake clock. With a 30 s timeout the old
         sleep-counting loop polled 60 times; the wall-clock deadline stops after 3."""
-        import mcp_synology.modules.filestation.tasks as ops
+        from mcp_synology.modules.filestation.tasks import polling
 
         now = [0.0]
-        monkeypatch.setattr(ops.time, "monotonic", lambda: now[0])
-        monkeypatch.setattr(ops.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(polling.time, "monotonic", lambda: now[0])
+        monkeypatch.setattr(polling.asyncio, "sleep", AsyncMock())
         methods: list[str] = []
 
         def side_effect(request: httpx.Request) -> httpx.Response:
@@ -2769,11 +2769,11 @@ class TestUnansweredStatus:
     async def test_handed_off_copy_names_paths_already_done(
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import mcp_synology.modules.filestation.tasks as ops
+        from mcp_synology.modules.filestation.tasks import polling
 
         now = [0.0]
-        monkeypatch.setattr(ops.time, "monotonic", lambda: now[0])
-        monkeypatch.setattr(ops.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(polling.time, "monotonic", lambda: now[0])
+        monkeypatch.setattr(polling.asyncio, "sleep", AsyncMock())
         methods: list[str] = []
 
         def side_effect(request: httpx.Request) -> httpx.Response:
@@ -3280,9 +3280,9 @@ class TestProgressAcrossPaths:
     async def test_delete_two_paths_progress_never_decreases(
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import mcp_synology.modules.filestation.tasks as tasks
+        from mcp_synology.modules.filestation.tasks import polling
 
-        monkeypatch.setattr(tasks.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(polling.asyncio, "sleep", AsyncMock())
         statuses = {
             "FileStation_A": iter(
                 [
@@ -3299,7 +3299,7 @@ class TestProgressAcrossPaths:
             ),
         }
         now = [0.0]
-        monkeypatch.setattr(tasks.time, "monotonic", lambda: now[0])
+        monkeypatch.setattr(polling.time, "monotonic", lambda: now[0])
 
         def side_effect(request: httpx.Request) -> httpx.Response:
             params = dict(request.url.params)
@@ -3356,7 +3356,8 @@ class TestDeleteSummaryRecycleProbe:
     async def test_file_task_final_result_survives_unanswered_probe(
         self, mock_client: DsmClient
     ) -> None:
-        from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+        from mcp_synology.modules.filestation.tasks.file_task import file_task
+        from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
         def side_effect(request: httpx.Request) -> httpx.Response:
             params = dict(request.url.params)
@@ -4730,9 +4731,9 @@ class TestDeleteFailurePartway:
 
 @pytest.fixture
 def no_poll_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    import mcp_synology.modules.filestation.tasks as tasks
+    from mcp_synology.modules.filestation.tasks import polling
 
-    monkeypatch.setattr(tasks.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(polling.asyncio, "sleep", AsyncMock())
 
 
 def _skipping_dsm(lookup: Any) -> Any:
@@ -4798,7 +4799,8 @@ async def test_file_task_keeps_a_finished_copys_result_when_the_lookup_fails(
     mock_client: DsmClient,
 ) -> None:
     """#588: the same lookup, from a follow-up."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("copy", "T_b")
@@ -5052,7 +5054,8 @@ async def test_a_hand_off_keeps_the_warning_through_file_task(
 ) -> None:
     """Pre-QA on #575: the record held one source, so the reply said Pass overwrite=true."""
     from mcp_synology.modules.filestation import operations
-    from mcp_synology.modules.filestation.tasks import Handle, TaskRecord, _final_text
+    from mcp_synology.modules.filestation.tasks.records import Handle, TaskRecord
+    from mcp_synology.modules.filestation.tasks.results import _final_text
 
     async def isdir(_client: object, _paths: list[str]) -> dict[str, bool]:
         return {"/v/b/x.txt": False}
@@ -5509,7 +5512,8 @@ async def test_a_skipped_copy_doesnt_say_still_at_the_source(
 async def test_file_task_final_result_names_what_was_skipped_earlier(
     mock_client: DsmClient,
 ) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5622,7 +5626,8 @@ async def test_a_skip_with_nothing_landed_offers_overwrite(
 
 @respx.mock
 async def test_a_stop_and_a_failed_final_keep_the_skip(mock_client: DsmClient) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5680,7 +5685,8 @@ async def test_a_later_destination_check_after_only_a_skip_goes_on(
 async def _final_with_skip(
     mock_client: DsmClient, kind: HandleKind, *, landed: list[str], skipped: list[str]
 ) -> str:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle(kind, "T_big")
@@ -5720,7 +5726,7 @@ async def test_a_copys_final_doesnt_say_still_at_the_source(mock_client: DsmClie
 
 def test_two_skipped_sources_of_one_name_get_the_warning() -> None:
     """A partly skipped folder landed some items, as `_skip_report` counts it."""
-    from mcp_synology.modules.filestation.tasks import skipped_line
+    from mcp_synology.modules.filestation.tasks.replies import skipped_line
 
     line = skipped_line(True, ["/v/a/n", "/v/b/n"])
     assert "Don't retry /v/b/n with overwrite=true" in line
@@ -5728,7 +5734,7 @@ def test_two_skipped_sources_of_one_name_get_the_warning() -> None:
 
 
 def test_a_later_call_on_the_same_task_keeps_the_record_s_lists() -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5775,10 +5781,11 @@ async def test_every_stop_reply_keeps_the_skip(
     replies: list[str],
     says: str,
 ) -> None:
-    import mcp_synology.modules.filestation.tasks as tasks
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks import follow_up
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
-    monkeypatch.setattr(tasks, "_LOST_TASK_WAIT", 0)
+    monkeypatch.setattr(follow_up, "_LOST_TASK_WAIT", 0)
     answers = {
         "running": httpx.Response(
             200, json={"success": True, "data": {"finished": False, "progress": 0.5, "total": 2}}
@@ -5819,7 +5826,7 @@ async def test_an_unseen_skipstatus_shape_counts_as_skipped(
 
 
 def test_a_later_call_adds_to_the_record_s_lists() -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5855,7 +5862,8 @@ async def test_a_final_with_no_record_of_a_skip_names_what_it_removed(
 
 @respx.mock
 async def test_a_stop_says_what_landed_too(mock_client: DsmClient) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5909,7 +5917,8 @@ async def test_a_restore_never_says_a_folder_was_emptied(
 async def test_a_stop_and_a_failed_final_say_what_was_done_with_no_skip(
     mock_client: DsmClient,
 ) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -5967,7 +5976,7 @@ async def test_a_hand_off_counts_the_task_it_hands_off_as_landing(
 
 
 def test_a_skip_is_listed_once_and_shows_odd_paths_safely() -> None:
-    from mcp_synology.modules.filestation.tasks import skipped_line
+    from mcp_synology.modules.filestation.tasks.replies import skipped_line
 
     line = skipped_line(True, ["/a/x", "/a/x", "/b/q\u200br"], ["/c/q\u200br"])
     assert "(not compared):\n  /a/x\n  " in line
@@ -5991,7 +6000,8 @@ def test_a_failure_survives_a_status_with_an_odd_path_or_destination() -> None:
 @respx.mock
 async def test_a_final_says_what_was_done_before_it(mock_client: DsmClient) -> None:
     """Pre-QA on #601: the status, stop and failed replies did, and the finished one didn't."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -6006,7 +6016,7 @@ async def test_a_final_says_what_was_done_before_it(mock_client: DsmClient) -> N
 
 def test_the_later_call_decides_whether_a_source_was_done_or_skipped() -> None:
     """Pre-QA on #601: merging records listed one source as both."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T")
@@ -6080,7 +6090,7 @@ async def test_a_task_running_elsewhere_doesnt_count_as_landing_here(
     ids=["empty", "blank", "none", "text", "absent"],
 )
 def test_the_generic_final_counts_a_skip_it_cant_read(skipstatus: Any, says: bool) -> None:
-    from mcp_synology.modules.filestation.tasks import _generic_final
+    from mcp_synology.modules.filestation.tasks.results import _generic_final
 
     text = _generic_final(Handle("move", "T"), {"finished": True, "skipstatus": skipstatus})
     assert ("Some items were skipped" in text) is says
@@ -6090,7 +6100,8 @@ def test_the_generic_final_counts_a_skip_it_cant_read(skipstatus: Any, says: boo
 async def test_a_status_on_a_copy_shows_odd_paths_safely_and_says_what_landed(
     mock_client: DsmClient,
 ) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("copy", "T_big")
@@ -6115,7 +6126,7 @@ async def test_a_status_on_a_copy_shows_odd_paths_safely_and_says_what_landed(
 
 
 def test_merged_records_keep_what_each_call_did() -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T")
@@ -6132,7 +6143,8 @@ async def test_a_final_warns_about_a_folder_named_like_a_skip_from_the_same_call
 ) -> None:
     """QA round 2 on #601: the same request warned with no hand-off, and offered overwrite=true
     with one, which could replace what the partly skipped folder moved there."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_n")
@@ -6153,7 +6165,7 @@ async def test_a_final_warns_about_a_folder_named_like_a_skip_from_the_same_call
 
 def test_a_skip_only_clashes_at_its_own_destination() -> None:
     """QA round 2 on #601: `A/x` skipped into /v/A isn't what `B/x` landed in /v/B."""
-    from mcp_synology.modules.filestation.tasks import skipped_line
+    from mcp_synology.modules.filestation.tasks.replies import skipped_line
 
     went = {"/v/#recycle/A/x": "/v/A", "/v/#recycle/B/x": "/v/B"}
     line = skipped_line(True, ["/v/#recycle/A/x"], ["/v/#recycle/B/x"], dest_of=went, dest="/v/B")
@@ -6169,7 +6181,8 @@ def test_a_skip_only_clashes_at_its_own_destination() -> None:
 @respx.mock
 async def test_a_merged_records_skip_says_where_it_was(mock_client: DsmClient) -> None:
     """QA round 2 on #601: a skip at /d2 read as one at the running task's /d1."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -6197,7 +6210,7 @@ async def test_a_merged_records_skip_says_where_it_was(mock_client: DsmClient) -
 
 
 def test_merged_records_keep_what_landed_for_each_call() -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T")
@@ -6290,7 +6303,7 @@ async def test_a_restores_skip_warns_the_same_when_it_was_handed_off(
     mock_client: DsmClient, no_poll_wait: None
 ) -> None:
     """Pre-QA on #601: finished, it warned; through `file_task`, it offered overwrite=true."""
-    from mcp_synology.modules.filestation.tasks import file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
 
     records = TaskRecords()
     item = "/s/#recycle/a/N"
@@ -6310,7 +6323,7 @@ async def test_a_later_call_meeting_a_running_task_says_where_its_skip_was(
     mock_client: DsmClient, no_poll_wait: None
 ) -> None:
     """QA round 2 on #601, through the real calls: a skip at /d2 read as one at the task's /d1."""
-    from mcp_synology.modules.filestation.tasks import file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
 
     records = TaskRecords()
     respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_dsm_for_each(running=("/s/big",)))
@@ -6372,7 +6385,8 @@ def test_a_failure_says_where_a_skip_went() -> None:
 async def test_a_final_doesnt_warn_about_a_skip_at_another_destination(
     mock_client: DsmClient,
 ) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_n")
@@ -6486,7 +6500,7 @@ def test_a_tasks_errors_list_says_where_earlier_items_went() -> None:
 
 
 def test_merging_records_the_later_call_says_where_a_source_went() -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T")
@@ -6498,7 +6512,7 @@ def test_merging_records_the_later_call_says_where_a_source_went() -> None:
 
 
 def test_a_source_that_went_elsewhere_stays_on_one_line() -> None:
-    from mcp_synology.modules.filestation.tasks import where_it_went
+    from mcp_synology.modules.filestation.tasks.replies import where_it_went
 
     assert where_it_went("/s/a", {}, "/d") == "/s/a"
     assert where_it_went("/s/a", {"/s/a": "/d"}, "/d") == "/s/a"
@@ -6508,7 +6522,8 @@ def test_a_source_that_went_elsewhere_stays_on_one_line() -> None:
 
 @respx.mock
 async def test_file_tasks_other_replies_say_where_a_source_went(mock_client: DsmClient) -> None:
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("move", "T_big")
@@ -6721,7 +6736,8 @@ async def test_a_failed_final_warns_about_what_its_record_says_landed(
     mock_client: DsmClient, failure: dict[str, Any]
 ) -> None:
     """Pre-QA on #601: `file_task`'s status warned, and its failed final said Pass."""
-    from mcp_synology.modules.filestation.tasks import TaskRecord, file_task
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+    from mcp_synology.modules.filestation.tasks.records import TaskRecord
 
     records = TaskRecords()
     handle = Handle("copy", "T_b")
@@ -7099,7 +7115,7 @@ async def test_two_parallel_calls_give_one_start_when_the_first_is_already_finis
 async def test_a_calls_tasks_are_forgotten_when_it_returns(
     mock_client: DsmClient, no_poll_wait: None
 ) -> None:
-    from mcp_synology.modules.filestation.tasks import _LANDINGS
+    from mcp_synology.modules.filestation.tasks.running import _LANDINGS
 
     with respx.mock:
         calls: list[dict[str, str]] = []
@@ -8528,7 +8544,7 @@ class TestBusyLanding:
     async def test_a_parallel_call_through_this_server(self, mock_client: DsmClient) -> None:
         """A copy another call through this server has started, or is about to, counts though
         DSM's list doesn't show it yet (as #597's landing check)."""
-        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+        from mcp_synology.modules.filestation.tasks.running import pending_landing, tracked_landings
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -8622,7 +8638,7 @@ class TestBusyLanding:
         """Pre-QA r1: this server's own tasks are read again after DSM's list, so a parallel copy
         that records its landing while that list is answered (and DSM's answer predates it)
         still counts."""
-        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+        from mcp_synology.modules.filestation.tasks.running import pending_landing, tracked_landings
 
         calls: list[dict[str, str]] = []
         base = _dsm_with_running(_a_task_landing("/x/y", "/z"), calls)
@@ -8736,7 +8752,7 @@ class TestBusyMoveSource:
 
     @respx.mock
     async def test_a_parallel_move_through_this_server(self, mock_client: DsmClient) -> None:
-        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+        from mcp_synology.modules.filestation.tasks.running import pending_landing, tracked_landings
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -8770,7 +8786,7 @@ class TestBusyMoveSource:
     ) -> None:
         """Pre-QA r1: a move of a source only a parallel call through this server is moving
         isn't handed back (find_running reads DSM's list alone), so it started a second move."""
-        from mcp_synology.modules.filestation.tasks import pending_landing, tracked_landings
+        from mcp_synology.modules.filestation.tasks.running import pending_landing, tracked_landings
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -8799,7 +8815,7 @@ class TestBusyMoveSource:
     async def test_a_parallel_move_dsm_lists_is_handed_back(self, mock_client: DsmClient) -> None:
         """Pre-QA r1: a parallel call's task that DSM already lists is checked as DSM's, so a
         second run of it is handed back (#245), not refused by that call's own record."""
-        from mcp_synology.modules.filestation.tasks import (
+        from mcp_synology.modules.filestation.tasks.running import (
             RunningTask,
             pending_landing,
             tracked_landings,

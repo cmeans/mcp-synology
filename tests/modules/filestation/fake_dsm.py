@@ -5,7 +5,7 @@ and each source path has a script: whether it exists, how its task's start answe
 of status reads, and whether a task for it is already running. Every request is recorded, so a
 test can say which were sent and in what order.
 
-The task clock is fake: `FakeClock.install` swaps ``tasks.time`` and ``tasks.asyncio.sleep`` for
+The task clock is fake: `FakeClock.install` swaps ``polling.time`` and ``polling.asyncio.sleep`` for
 ``poll_task`` only, so a wait of seconds takes none, and a sleep still yields to the event loop so
 cancellation can reach it.
 """
@@ -81,15 +81,15 @@ class FakeClock:
         await asyncio.sleep(0)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import polling
 
         fake_time = types.SimpleNamespace(monotonic=self.monotonic, time=self.time)
         fake_asyncio = types.SimpleNamespace(
             **{name: getattr(asyncio, name) for name in dir(asyncio) if not name.startswith("__")}
         )
         fake_asyncio.sleep = self.sleep
-        monkeypatch.setattr(tasks, "time", fake_time)
-        monkeypatch.setattr(tasks, "asyncio", fake_asyncio)
+        monkeypatch.setattr(polling, "time", fake_time)
+        monkeypatch.setattr(polling, "asyncio", fake_asyncio)
 
 
 class FakeDsm:

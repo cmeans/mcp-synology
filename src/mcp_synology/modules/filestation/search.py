@@ -208,7 +208,7 @@ async def _run_search(
         # Always clean up the task to avoid orphaned processes on the NAS.
         # Orphaned search tasks consume CPU indefinitely. Shielded: the MCP SDK cancels a
         # call through a level-triggered anyio scope, which would cancel the stop and clean
-        # requests again at their first await and leave the task running (as tasks.py
+        # requests again at their first await and leave the task running (as polling.py
         # shields a Delete or CopyMove stop).
         with anyio.CancelScope(shield=True):
             await _cleanup_search_task(client, taskid, version, logger)

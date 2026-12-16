@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 
 
 # The longest one request may take, its re-login included: File Station's stop wait
-# (`filestation/tasks.py` STOP_WAIT), which a test keeps equal. claude.ai stops waiting for a
-# tool call at 60 s.
+# (`filestation/tasks/polling.py` STOP_WAIT), which a test keeps equal. claude.ai stops waiting
+# for a tool call at 60 s.
 REQUEST_CUTOFF = 15.0
 
 

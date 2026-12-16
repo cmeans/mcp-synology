@@ -51,7 +51,7 @@ mcp-synology/
 │               ├── metadata.py      # get_file_info, get_dir_size
 │               ├── operations.py    # create_folder, rename, copy, move, delete, restore
 │               ├── transfer.py      # download_file, upload_file
-│               ├── tasks.py         # file_task, the records of handed-off tasks
+│               ├── tasks/           # file_task, the records of handed-off tasks
 │               ├── batch.py         # run_batch: the tasks of a delete, copy, move or restore
 │               ├── paths.py         # resolve_paths: every path argument's checks
 │               ├── helpers.py       # Size parsing, async polling

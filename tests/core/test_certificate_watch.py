@@ -17,7 +17,8 @@ from mcp_synology.core.certificate_watch import note_certificate_failure, watch_
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
-from mcp_synology.modules.filestation import metadata, search, tasks
+from mcp_synology.modules.filestation import metadata, search
+from mcp_synology.modules.filestation.tasks import follow_up, polling
 from mcp_synology.server import create_server
 from mcp_synology.server.errors import certificate_note, with_certificate_failure
 from mcp_synology.server.registry import _MODULE_REGISTRY
@@ -160,7 +161,7 @@ async def test_every_tool_explains_a_changed_certificate(
 ) -> None:
     (tmp_path / "f.jpg").write_bytes(b"x")
     clock = VirtualClock(monkeypatch)
-    for module in (search, metadata, tasks):
+    for module in (search, metadata, polling, follow_up):
         clock.patch_module(module)
     dsm = _client(monkeypatch)
 
@@ -190,7 +191,7 @@ async def test_a_task_started_before_it_keeps_its_handle(
         return "\n\nUPDATE NOTICE"
 
     monkeypatch.setattr("mcp_synology.server.updates.UpdateNotifier.take_update_notice", notice)
-    VirtualClock(monkeypatch).patch_module(tasks)
+    VirtualClock(monkeypatch).patch_module(polling)
     dsm = _client(monkeypatch)
 
     def answer(request: httpx.Request) -> httpx.Response:
