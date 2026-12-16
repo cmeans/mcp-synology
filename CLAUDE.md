@@ -172,7 +172,7 @@ A class of bug is fixed once, in one place, with a guard test that keeps it fixe
 
 ### Adding a new tool to an existing module
 0. Name it in at most 24 characters (`tests/test_tool_names.py` `MAX_TOOL_NAME`, #682). Claude's tool search refuses a tool whose full name is over 64 characters, and the client puts the server's name in front of ours (`mcp__remote-devices__<server>__<tool>` in Claude Desktop), so a longer name shortens every user's server name: the README states the limits, computed by that test
-1. Add handler in the appropriate domain file (`listing.py`, `search.py`, `metadata.py`, or `operations.py`)
+1. Add handler in the appropriate domain file (`listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py` or `tasks.py`)
 2. Add `ToolInfo` entry to `MODULE_INFO.tools` in the module's `__init__.py`
 3. Write the function clients call, with its parameters and their descriptions, in the file of the module's `tools/` named for its area (a module without `tools/` yet: in its `register()`), under `@registrar.tool("<name>")` (`modules/registrar.py` `ToolRegistrar`). `registrar.serve()` takes the description, annotations and title from the `ToolInfo`, serves the tools in `MODULE_INFO`'s order, leaves out a tool the tier doesn't allow, and refuses one listed but not registered. Guard: `tests/modules/test_registrar.py`. A parameter that's a numeric ID, a count, a name a number may stand for, or a local `dest_folder` takes its type or description from `modules/params.py` (a plain `int` reads `true` as 1). Guard against copies: `tests/modules/test_params.py`
 4. Use shared formatters for output
