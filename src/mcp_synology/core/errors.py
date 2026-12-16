@@ -111,7 +111,7 @@ class SynologyError(Exception):
     retryable: bool = False
     # A write's answer failed after it was sent, so DSM may already have done it: reported
     # as not retryable, with MAY_HAVE_APPLIED's advice (`synology_error_response`), whatever
-    # ``retryable`` says about the failure itself (#452; `client._may_have_applied`). A module
+    # ``retryable`` says about the failure itself (#452; `replies._may_have_applied`). A module
     # that knows its write is safe to repeat clears it, or reads ``retryable`` and
     # ``suggestion``, which stay as the failure gave them.
     may_have_applied: bool = False

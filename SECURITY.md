@@ -72,7 +72,7 @@ a private channel.
   exactly-one retry. The codes are defined in `errors.py` (the
   100-series lookup table and the `SessionExpiredError` exception
   produced by the `error_from_code()` factory). The retry path lives
-  in `client.py` (`_SESSION_ERROR_CODES` set plus the call sites that
+  in that package (`_SESSION_ERROR_CODES` in `transport.py` plus the call sites that
   consult it). Bypasses, missed retry sites, leaked credentials
   during re-auth, or re-auth-on-105 (permission-denied) regressions
   would be in scope.

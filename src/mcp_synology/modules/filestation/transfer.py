@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
-from mcp_synology.core.client import dsm_call_of, mark_transfer_error
+from mcp_synology.core.client.calls import dsm_call_of, mark_transfer_error
 from mcp_synology.core.display import shown, shown_beside, shown_local, shown_local_beside
 from mcp_synology.core.errors import (
     CHECK_COMMAND,

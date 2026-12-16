@@ -95,7 +95,7 @@ def _known_dsm_calls(request: pytest.FixtureRequest) -> Iterator[None]:
     """Fail a unit test that sends a DSM call `tests/core/dsm_calls.py` doesn't list (#452).
 
     Whether a call that failed may be sent again (`retryable`) is decided by its method's
-    name (`client.may_repeat`), so a new write whose name reads like a read would be called
+    name (`calls.may_repeat`), so a new write whose name reads like a read would be called
     retryable and no test would notice. Listed, each call is checked against `may_repeat`
     (`test_client.py` `TestMayRepeat.test_known_calls`); a new one fails here until it's
     put in READS or WRITES. vdsm and integration tests send whatever a real DSM needs.
