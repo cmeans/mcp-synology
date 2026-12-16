@@ -89,7 +89,7 @@ class CallDeadline:
         request with an expired session (``trace_calls``), the request wasn't carried out and
         hasn't been sent again, so it raises ``httpx.ConnectTimeout``: the caller's "couldn't be
         reached" handling applies, nothing done (pre-QA r5 on #638, as Surveillance Station's
-        ``_bounded`` tells them apart). A re-login that fails with no answer, a dropped
+        ``cutoff.bounded_call`` tells them apart). A re-login that fails with no answer, a dropped
         connection, a proxy's error or a page that isn't DSM's raises ``httpx.ConnectError`` the
         same way (pre-QA r6: at the default timeout httpx's own read timeout usually ends a hung
         login before the clock does), and so does a DSM error code from the login (402, 407:

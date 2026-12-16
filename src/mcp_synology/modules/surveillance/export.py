@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import logging
+import math
 import os
 import re
 import stat
@@ -38,7 +39,15 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.transport_errors import failure
+from mcp_synology.modules.surveillance import cutoff
 from mcp_synology.modules.surveillance.cameras import local_folder, local_name, refuse_existing
+from mcp_synology.modules.surveillance.cutoff import (
+    CutOffError,
+    LoginFailedError,
+    bounded_call,
+    lost_code,
+    refuse_permission_within,
+)
 from mcp_synology.modules.surveillance.helpers import (
     NOT_SENT,
     VERSIONS,
@@ -49,8 +58,6 @@ from mcp_synology.modules.surveillance.helpers import (
     check_camera_id,
     duration,
     parse_utc,
-    raw_call,
-    refuse_permission,
     require_installed,
     resolve_cameras_and_list,
     utc,
@@ -72,11 +79,10 @@ MAX_SECONDS_LIMIT = 900
 
 # Time limits (spec, step 3), from the call's start: the camera check, the lookup pages and
 # RangeExport start within PREPARE; no progress read starts after PROGRESS; RangeExport and
-# each progress read are cut off at REQUEST_CUTOFF. claude.ai stops waiting for a tool call
-# at 60 s.
+# each progress read are cut off at cutoff.REQUEST_CUTOFF (#845). claude.ai stops waiting for
+# a tool call at 60 s.
 PREPARE_DEADLINE = 30.0
 PROGRESS_DEADLINE = 45.0
-REQUEST_CUTOFF = 15.0
 # The guide asks for a progress read at least every 20 s to keep the export alive.
 POLL_INTERVAL = 2.0
 # Exports Surveillance Station reported failed, or whose file came back empty, by camera and
@@ -135,36 +141,6 @@ class _Job:
     def __str__(self) -> str:
         where = f"camera {self.label} from {utc(self.start)} to {utc(self.end)}"
         return where + ("" if self.dlid is None else f" (export {self.dlid} on the NAS)")
-
-
-class _CutOffError(Exception):
-    """A request cut off by its time limit; ``sent`` unless the cut came during a
-    re-login (spec, shared rules)."""
-
-    def __init__(self, sent: bool) -> None:
-        super().__init__("cut off")
-        self.sent = sent
-
-
-class _LoginFailedError(Exception):
-    """The request met an expired session and logging in again failed: DSM refused the
-    request itself, and it wasn't sent again (pre-QA r2). The login's error is the cause."""
-
-
-async def _bounded(client: DsmClient, short: str, method: str, params: dict[str, Any]) -> Any:
-    """One request cut off at ``REQUEST_CUTOFF``, its re-login included (``_CutOffError``);
-    an error raised while logging in again is a ``_LoginFailedError``."""
-    with trace_calls() as trace:
-        try:
-            with anyio.move_on_after(REQUEST_CUTOFF) as scope:
-                return await raw_call(client, short, method, params)
-        except Exception as e:
-            if trace.relogin:
-                raise _LoginFailedError from e
-            raise
-        if scope.cancelled_caught:
-            raise _CutOffError(sent=not trace.relogin)
-    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _refuse(message: str, *, param: str | None = None, suggestion: str | None = None) -> NoReturn:
@@ -226,8 +202,7 @@ async def _refuse_105(client: DsmClient, job: _Job | None, during: str) -> NoRet
     After the start it's logged as any later failure."""
     if job is not None:
         logger.warning("%s failed for %s: %s got DSM error 105", OP, job, during)
-    with anyio.move_on_after(REQUEST_CUTOFF):
-        await refuse_permission(client, OP)
+    await refuse_permission_within(client, OP, math.inf)
     error_response(
         ErrorCode.PERMISSION_DENIED,
         f"{OP} failed: {during} got DSM error 105 (permission denied)"
@@ -277,7 +252,7 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     _after_export(
         job,
         f"the session expired {during}, and logging in again failed ({_why(cause)})",
-        cause.error_code if isinstance(cause, SynologyError) else _lost_code(cause),
+        cause.error_code if isinstance(cause, SynologyError) else lost_code(cause),
         suggestion=" ".join(part for part in (hint, then) if part),
         finished=finished,
     )
@@ -344,11 +319,6 @@ def _overlapping(job: _Job) -> list[tuple[int, int, int]]:
         for key in _nas_failed
         if key[0] == job.cam_id and key[1] < job.end and job.start < key[2]
     ]
-
-
-def _lost_code(e: BaseException) -> ErrorCode:
-    """The code for a request that got no usable answer: ``timeout`` for a time-out."""
-    return ErrorCode.TIMEOUT if isinstance(e, httpx.TimeoutException) else ErrorCode.UNAVAILABLE
 
 
 def _range_text(start: int, end: int) -> str:
@@ -737,8 +707,8 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
     params = {"camId": cam_id, "fromTime": t_start, "toTime": t_end, "fileName": EXPORT_NAME}
     may_have = "it may have started an export"
     try:
-        data = await _bounded(client, "Recording", "RangeExport", params)
-    except _LoginFailedError as e:
+        data = await bounded_call(client, "Recording", "RangeExport", params)
+    except LoginFailedError as e:
         cause = e.__cause__
         assert cause is not None  # always raised from the login's error
         if isinstance(cause, SynologyError) and cause.code is not None:
@@ -747,17 +717,17 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
             raise cause from None  # anything else stays as it was raised
         why = failure(cause) if isinstance(cause, SynologyError) else type(cause).__name__
         error_response(
-            _lost_code(cause),
+            lost_code(cause),
             f"{OP} failed: the session had expired, and logging in again failed ({why}); "
             "the export wasn't started.",
             retryable=True,
             suggestion="Try again.",
         )
-    except _CutOffError as e:
+    except CutOffError as e:
         if not e.sent:
             error_response(
                 ErrorCode.TIMEOUT,
-                f"{OP} failed: logging in again took longer than {REQUEST_CUTOFF:.0f} s; "
+                f"{OP} failed: logging in again took longer than {cutoff.REQUEST_CUTOFF:.0f} s; "
                 "the export wasn't started.",
                 retryable=True,
                 suggestion="Try again.",
@@ -765,7 +735,7 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
         _after_export(
             job,
             f"Surveillance Station didn't answer the request to start the export within "
-            f"{REQUEST_CUTOFF:.0f} s; {may_have}",
+            f"{cutoff.REQUEST_CUTOFF:.0f} s; {may_have}",
             ErrorCode.TIMEOUT,
         )
     except SynologyError as e:
@@ -794,7 +764,7 @@ async def _start_export(client: DsmClient, job: _Job, cam_id: int) -> int:
         _after_export(
             job,
             f"no answer to the request to start the export ({type(e).__name__}); {may_have}",
-            _lost_code(e),
+            lost_code(e),
         )
     dlid = as_dict(data).get("dlid")
     if type(dlid) is not int:
@@ -855,22 +825,23 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
     params = {"dlid": job.dlid}
     during = "during a progress read"
     try:
-        return as_dict(await _bounded(client, "Recording", "GetRangeExportProgress", params))
-    except _LoginFailedError as e:
+        return as_dict(await bounded_call(client, "Recording", "GetRangeExportProgress", params))
+    except LoginFailedError as e:
         assert e.__cause__ is not None  # always raised from the login's error
         _relogin_failed(job, during, e.__cause__, finished=False)
-    except _CutOffError as e:
+    except CutOffError as e:
         if not e.sent:
             _after_export(
                 job,
                 f"the session expired {during}, and logging in again took longer than "
-                f"{REQUEST_CUTOFF:.0f} s",
+                f"{cutoff.REQUEST_CUTOFF:.0f} s",
                 ErrorCode.TIMEOUT,
                 suggestion=f"{_NEW_LOGIN}.",
             )
         _after_export(
             job,
-            f"Surveillance Station didn't answer a progress read within {REQUEST_CUTOFF:.0f} s",
+            "Surveillance Station didn't answer a progress read within "
+            f"{cutoff.REQUEST_CUTOFF:.0f} s",
             ErrorCode.TIMEOUT,
         )
     except SynologyError as e:
@@ -886,7 +857,7 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
         _after_export(
             job,
             f"a progress read got no answer ({type(e).__name__})",
-            _lost_code(e),
+            lost_code(e),
         )
 
 
@@ -962,7 +933,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
             _after_export(
                 job,
                 f"fetching the file got no answer ({type(e).__name__})",
-                _lost_code(e),
+                lost_code(e),
                 finished=True,
             )
         except OSError as e:
