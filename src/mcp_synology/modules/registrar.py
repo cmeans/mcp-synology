@@ -22,7 +22,8 @@ class ToolRegistrar:
     files each is written in.
 
     ``descriptions`` replaces ``MODULE_INFO``'s text for a tool whose description depends on
-    the settings."""
+    the settings: a name there that ``MODULE_INFO`` doesn't list is an error. So is a tool
+    ``MODULE_INFO`` lists twice."""
 
     def __init__(
         self,
@@ -35,6 +36,15 @@ class ToolRegistrar:
         self._tools = {tool.name: tool for tool in info.tools}
         self._descriptions = dict(descriptions or {})
         self._added: dict[str, Callable[..., Any]] = {}
+        self._served = False
+        if len(self._tools) < len(info.tools):
+            names = [tool.name for tool in info.tools]
+            twice = sorted({name for name in names if names.count(name) > 1})
+            msg = f"in MODULE_INFO more than once: {', '.join(twice)}"
+            raise ValueError(msg)
+        if unknown := self._descriptions.keys() - self._tools.keys():
+            msg = f"a description for a tool not in MODULE_INFO: {', '.join(sorted(unknown))}"
+            raise ValueError(msg)
 
     def tool(self, name: str) -> Callable[[_Tool], _Tool]:
         """Decorator: the function is the tool ``name``. A name ``MODULE_INFO`` doesn't list,
@@ -51,7 +61,10 @@ class ToolRegistrar:
 
     def serve(self) -> None:
         """Serve the tools added, leaving out those the tier doesn't allow. A tool of
-        ``MODULE_INFO`` that none of them is, is an error."""
+        ``MODULE_INFO`` that none of them is, is an error; so is a second call."""
+        if self._served:
+            msg = "serve() was already called"
+            raise ValueError(msg)
         if missing := self._tools.keys() - self._added.keys():
             msg = f"in MODULE_INFO but not registered: {', '.join(sorted(missing))}"
             raise ValueError(msg)
@@ -63,6 +76,7 @@ class ToolRegistrar:
                     description=self._descriptions.get(name, info.description),
                     annotations=info.annotations or default_annotations(info.permission_tier),
                 )(self._added[name])
+        self._served = True
 
     def without_parameters(
         self,
