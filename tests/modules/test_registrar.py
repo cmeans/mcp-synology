@@ -45,8 +45,9 @@ async def _noop() -> str:
 async def test_a_tool_is_served_as_module_info_describes_it() -> None:
     ctx = _ctx("list_things", "make_thing", "drop_thing")
     registrar = ToolRegistrar(ctx, INFO)
-    for name in ("list_things", "make_thing", "drop_thing"):
+    for name in ("drop_thing", "list_things", "make_thing"):  # served in MODULE_INFO's order
         registrar.tool(name)(_noop)
+    registrar.serve()
     served = {tool.name: tool for tool in await ctx.server.list_tools()}
     assert list(served) == ["list_things", "make_thing", "drop_thing"]
     assert served["list_things"].description == "List things."
@@ -69,13 +70,30 @@ async def test_a_tool_the_tier_doesnt_allow_isnt_served() -> None:
     registrar = ToolRegistrar(ctx, INFO)
     assert registrar.tool("make_thing")(_noop) is _noop
     registrar.without_parameters("drop_thing", AsyncMock(), AsyncMock())
-    assert await ctx.server.list_tools() == []
+    registrar.tool("list_things")(_noop)
+    registrar.serve()
+    assert [tool.name for tool in await ctx.server.list_tools()] == ["list_things"]
 
 
 @pytest.mark.parametrize("allowed", [(), ("lost_thing",)])
 def test_a_name_module_info_doesnt_list_is_an_error(allowed: tuple[str, ...]) -> None:
-    with pytest.raises(KeyError, match="lost_thing"):
+    with pytest.raises(ValueError, match="lost_thing is not in MODULE_INFO"):
         ToolRegistrar(_ctx(*allowed), INFO).tool("lost_thing")
+
+
+def test_a_tool_registered_twice_is_an_error() -> None:
+    registrar = ToolRegistrar(_ctx(), INFO)
+    registrar.tool("make_thing")(_noop)
+    with pytest.raises(ValueError, match="make_thing .*is registered twice"):
+        registrar.tool("make_thing")
+
+
+def test_a_tool_left_out_is_an_error() -> None:
+    """Whatever the tier allows, so a module that forgets one fails at once."""
+    registrar = ToolRegistrar(_ctx("list_things"), INFO)
+    registrar.tool("list_things")(_noop)
+    with pytest.raises(ValueError, match="not registered: drop_thing, make_thing$"):
+        registrar.serve()
 
 
 async def test_a_description_can_depend_on_the_settings() -> None:
@@ -83,6 +101,8 @@ async def test_a_description_can_depend_on_the_settings() -> None:
     registrar = ToolRegistrar(ctx, INFO, descriptions={"list_things": "List up to 5 things."})
     registrar.tool("list_things")(_noop)
     registrar.tool("make_thing")(_noop)
+    registrar.tool("drop_thing")(_noop)
+    registrar.serve()
     served = {tool.name: tool.description for tool in await ctx.server.list_tools()}
     assert served == {"list_things": "List up to 5 things.", "make_thing": "Make one."}
 
@@ -94,6 +114,8 @@ async def test_without_parameters_passes_the_client() -> None:
     client = AsyncMock(return_value="the client")
     registrar.without_parameters("list_things", client, first)
     registrar.without_parameters("make_thing", client, second)
+    registrar.tool("drop_thing")(_noop)
+    registrar.serve()
     assert "first" in str(await ctx.server.call_tool("list_things", {}))
     first.assert_awaited_once_with("the client")
     second.assert_not_awaited()

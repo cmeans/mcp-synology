@@ -407,7 +407,7 @@ def test_every_camera_file_name_is_checked_against_the_list() -> None:
     """Each call naming a camera's local file passes Camera List (``cams``), so a cleaned name
     matching another camera's falls back: a call without it would skip that check."""
     calls = []
-    for file in (SRC / "modules" / "surveillance").glob("*.py"):
+    for file in (SRC / "modules" / "surveillance").rglob("*.py"):
         for node in ast.walk(ast.parse(file.read_text("utf-8"))):
             if isinstance(node, ast.Call) and _named(node.func) in ("local_name", "image_name"):
                 last = node.args[3] if len(node.args) == 4 else None

@@ -111,7 +111,7 @@ def test_every_api_called_is_declared() -> None:
     ApiRequirement block), and each declared one is called: #440 QA found Setting.User
     missing."""
     used: set[str] = set()
-    for path in Path(photos_pkg.__file__ or "").parent.glob("*.py"):
+    for path in Path(photos_pkg.__file__ or "").parent.rglob("*.py"):
         if path.name == "__init__.py":
             continue
         text = path.read_text(encoding="utf-8")

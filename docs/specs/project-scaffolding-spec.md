@@ -32,7 +32,9 @@ mcp-synology/
 │               ├── search.py        # search_files
 │               ├── metadata.py      # get_file_info, get_dir_size
 │               ├── operations.py    # create_folder, rename, copy, move, delete, restore
-│               └── helpers.py       # Size parsing, async polling
+│               ├── helpers.py       # Size parsing, async polling
+│               ├── runtime.py       # What the tools share: waits, caches, handed-off tasks
+│               └── tools/           # Each tool's parameters and path checks, in files named as above
 │
 ├── tests/
 │   ├── conftest.py                  # Shared fixtures (mock client, sample configs)
@@ -473,7 +475,7 @@ and their rationale — don't reinvent or contradict them without discussion.
 - Test files mirror source files: `listing.py` → `test_listing.py`
 
 ## Common Tasks
-- Add a new File Station tool: add handler in the appropriate domain file, add to `MODULE_INFO.tools`, add tests
+- Add a new File Station tool: add handler in the appropriate domain file, the function clients call in `tools/<that file>`, its entry in `MODULE_INFO.tools`, and tests
 - Add a new module: create `modules/<name>/` with `__init__.py` (MODULE_INFO + register), add to config schema
 - Run all checks: `uv run ruff check src/ tests/ && uv run mypy src/ && uv run pytest -n auto`
 ```

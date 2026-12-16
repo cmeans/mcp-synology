@@ -97,17 +97,6 @@ MODULE_INFO = ModuleInfo(
             permission_tier=PermissionTier.READ,
         ),
         ToolInfo(
-            name="get_volume",
-            description=(
-                "Get everything about one volume: what list_volumes shows plus its space by "
-                "category (shared folders, snapshots, iSCSI LUNs, other), SSD TRIM support and "
-                "schedule, Btrfs deduplication (supported, last run and savings), space "
-                "reclamation state, the SSD cache attached to it, and every other field DSM "
-                "reports. Needs a DSM administrator account."
-            ),
-            permission_tier=PermissionTier.READ,
-        ),
-        ToolInfo(
             name="list_disks",
             description=(
                 "List the NAS's disks: bay, model, vendor, serial number, firmware, size, type "
@@ -116,17 +105,6 @@ MODULE_INFO = ModuleInfo(
                 "spare, SSD cache, or not in use). Shows a running S.M.A.R.T. or other disk test "
                 "with its progress. Needs a DSM administrator account. For one disk's S.M.A.R.T. "
                 "attributes, test history and health trend, use get_disk."
-            ),
-            permission_tier=PermissionTier.READ,
-        ),
-        ToolInfo(
-            name="get_disk",
-            description=(
-                "Get one disk's full health: everything list_disks shows, every S.M.A.R.T. "
-                "attribute (current, worst, threshold, raw value, status), the last quick and "
-                "extended S.M.A.R.T. test results, recent test history, the 12-month trend of bad "
-                "sectors, retries and SSD remaining life, any S.M.A.R.T. warnings, and its "
-                "write-cache setting. Needs a DSM administrator account."
             ),
             permission_tier=PermissionTier.READ,
         ),
@@ -168,6 +146,28 @@ MODULE_INFO = ModuleInfo(
                 "List storage attached to the NAS from outside: USB and eSATA drives (name, size, "
                 "file system, partitions, shared folder) and expansion units (model, status, "
                 "disks). Needs a DSM administrator account."
+            ),
+            permission_tier=PermissionTier.READ,
+        ),
+        ToolInfo(
+            name="get_volume",
+            description=(
+                "Get everything about one volume: what list_volumes shows plus its space by "
+                "category (shared folders, snapshots, iSCSI LUNs, other), SSD TRIM support and "
+                "schedule, Btrfs deduplication (supported, last run and savings), space "
+                "reclamation state, the SSD cache attached to it, and every other field DSM "
+                "reports. Needs a DSM administrator account."
+            ),
+            permission_tier=PermissionTier.READ,
+        ),
+        ToolInfo(
+            name="get_disk",
+            description=(
+                "Get one disk's full health: everything list_disks shows, every S.M.A.R.T. "
+                "attribute (current, worst, threshold, raw value, status), the last quick and "
+                "extended S.M.A.R.T. test results, recent test history, the 12-month trend of bad "
+                "sectors, retries and SSD remaining life, any S.M.A.R.T. warnings, and its "
+                "write-cache setting. Needs a DSM administrator account."
             ),
             permission_tier=PermissionTier.READ,
         ),
@@ -276,3 +276,5 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         client = await rt.client()
         return await list_snapshots(client, share, offset, limit)
+
+    registrar.serve()

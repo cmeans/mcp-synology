@@ -137,13 +137,21 @@ class ModuleInfo:
 
 ```python
 def register(ctx: RegisterContext) -> None:
+    rt = ModuleRuntime(ctx, ctx.settings_as(ThingSettings))
     registrar = ToolRegistrar(ctx, MODULE_INFO)
+    for area in (listing, operations):  # the module's tools/ files
+        area.register(rt, registrar)
+    registrar.serve()
 
+# tools/listing.py
+def register(rt, registrar) -> None:
     @registrar.tool("get_thing")
     async def tool_get_thing(...) -> str: ...
 ```
 
-The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO` and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
+File Station's tools are laid out this way; the other modules' are still written inside `register()` until #910 moves them.
+
+The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO`, serves the tools in that list's order, and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
 What a module's tools share is on one object that `register()` makes: a `ModuleRuntime` (`modules/runtime.py`, #910) with the DSM client, the module's settings and the local folders its tools may use. File Station's, `FileStationRuntime` (`filestation/runtime.py`), adds its waits, the recycle-bin status and shared-folder names (both cleared on a re-login), the records of handed-off tasks, and the one-time note about tasks already running. New shared state goes on the runtime, never at module level, where two servers in one process would share it.
 

@@ -101,6 +101,16 @@ MODULE_INFO = ModuleInfo(
             permission_tier=PermissionTier.READ,
         ),
         ToolInfo(
+            name="get_home_mode",
+            description=(
+                "Get Surveillance Station's Home Mode: whether it's on, its schedule and next "
+                "switch, what it changes while on (recording schedule, notifications, "
+                "streaming, action rules, which cameras), and the home location, geofence and "
+                "Wi-Fi network used to switch it by location."
+            ),
+            permission_tier=PermissionTier.READ,
+        ),
+        ToolInfo(
             name="get_camera",
             description=(
                 "Get everything about one camera: what list_cameras shows plus its live "
@@ -148,16 +158,6 @@ MODULE_INFO = ModuleInfo(
                 "and what happened (cameras connecting and disconnecting, recordings, settings "
                 "changes, sign-ins). Filter by level, camera, text and time range (the NAS's "
                 "clock, no zone). Needs a Surveillance Station privilege profile."
-            ),
-            permission_tier=PermissionTier.READ,
-        ),
-        ToolInfo(
-            name="get_home_mode",
-            description=(
-                "Get Surveillance Station's Home Mode: whether it's on, its schedule and next "
-                "switch, what it changes while on (recording schedule, notifications, "
-                "streaming, action rules, which cameras), and the home location, geofence and "
-                "Wi-Fi network used to switch it by location."
             ),
             permission_tier=PermissionTier.READ,
         ),
@@ -417,3 +417,5 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         client = await rt.client()
         return await move_camera(client, camera_id, action, direction, steps, preset_id)
+
+    registrar.serve()

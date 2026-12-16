@@ -1135,7 +1135,7 @@ async def test_hostile_spelling_matrix(
     """Every tool and path argument: a refusal naming the argument, or the exact path."""
     expected = _OVERRIDES.get((tool, param, spelling), SPELLINGS[spelling][_role_key(tool, role)])
     domain = AsyncMock(return_value="ok")
-    monkeypatch.setattr(f"mcp_synology.modules.filestation.{_DOMAIN[tool]}", domain)
+    monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{_DOMAIN[tool]}", domain)
     server, manager, ctx = _make_ctx(shared_paths=["/tmp"])
     manager.get_client = AsyncMock(return_value=_FakeClient({"/video/x", "/video/d"}))
     register(ctx)
@@ -1543,7 +1543,7 @@ class TestOnePathPerLine:
         # helpers #910 moved there from File Station.
         core = root.parent / "core"
         files = [
-            *sorted((root / "filestation").glob("*.py")),
+            *sorted((root / "filestation").rglob("*.py")),
             root / "photos" / "tasks.py",
             core / "display.py",
             core / "local_paths.py",
@@ -1597,7 +1597,7 @@ class TestOnePathPerLine:
         # helpers #910 moved there from File Station.
         core = root.parent / "core"
         files = [
-            *sorted((root / "filestation").glob("*.py")),
+            *sorted((root / "filestation").rglob("*.py")),
             root / "photos" / "tasks.py",
             core / "display.py",
             core / "local_paths.py",
@@ -2995,7 +2995,7 @@ class TestToolWiring:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         domain = AsyncMock(return_value="ok")
-        monkeypatch.setattr("mcp_synology.modules.filestation.operations.copy_files", domain)
+        monkeypatch.setattr("mcp_synology.modules.filestation.tools.operations.copy_files", domain)
         fn = await _tool("copy_files")
         await fn(ctx=_fake_mcp_ctx(), paths=["/video/sub/#recycle"], dest_folder="/video/d")
         domain.assert_awaited_once()

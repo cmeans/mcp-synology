@@ -336,7 +336,7 @@ def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
     """Every read that follows (by line) a write in a Photos function: (file, function,
     call, passed to read_back)."""
     found = []
-    for path in sorted(ROOT.glob("*.py")):
+    for path in sorted(ROOT.rglob("*.py")):
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(fn, ast.AsyncFunctionDef):
                 continue

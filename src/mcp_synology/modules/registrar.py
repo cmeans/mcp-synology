@@ -17,7 +17,9 @@ _Tool = TypeVar("_Tool", bound="Callable[..., Any]")
 
 
 class ToolRegistrar:
-    """Registers one module's tools on ``ctx.server``.
+    """Registers one module's tools on ``ctx.server``, in ``MODULE_INFO``'s order, once
+    ``register()`` calls ``serve()``: the order clients list them in, whichever of the module's
+    files each is written in.
 
     ``descriptions`` replaces ``MODULE_INFO``'s text for a tool whose description depends on
     the settings."""
@@ -32,20 +34,35 @@ class ToolRegistrar:
         self._ctx = ctx
         self._tools = {tool.name: tool for tool in info.tools}
         self._descriptions = dict(descriptions or {})
+        self._added: dict[str, Callable[..., Any]] = {}
 
     def tool(self, name: str) -> Callable[[_Tool], _Tool]:
-        """Decorator: serve the function as the tool ``name``, or leave it unregistered when the
-        tier doesn't allow it. A name ``MODULE_INFO`` doesn't list is a ``KeyError``, allowed
-        or not."""
-        info = self._tools[name]
-        if name not in self._ctx.allowed_tools:
-            return lambda function: function
-        return self._ctx.server.tool(
-            name=name,
-            title=info.title,
-            description=self._descriptions.get(name, info.description),
-            annotations=info.annotations or default_annotations(info.permission_tier),
-        )
+        """Decorator: the function is the tool ``name``. A name ``MODULE_INFO`` doesn't list,
+        or one added before, is an error, allowed by the tier or not."""
+        if name not in self._tools or name in self._added:
+            msg = f"{name} is not in MODULE_INFO, or is registered twice"
+            raise ValueError(msg)
+
+        def add(function: _Tool) -> _Tool:
+            self._added[name] = function
+            return function
+
+        return add
+
+    def serve(self) -> None:
+        """Serve the tools added, leaving out those the tier doesn't allow. A tool of
+        ``MODULE_INFO`` that none of them is, is an error."""
+        if missing := self._tools.keys() - self._added.keys():
+            msg = f"in MODULE_INFO but not registered: {', '.join(sorted(missing))}"
+            raise ValueError(msg)
+        for name, info in self._tools.items():
+            if name in self._ctx.allowed_tools:
+                self._ctx.server.tool(
+                    name=name,
+                    title=info.title,
+                    description=self._descriptions.get(name, info.description),
+                    annotations=info.annotations or default_annotations(info.permission_tier),
+                )(self._added[name])
 
     def without_parameters(
         self,

@@ -75,3 +75,5 @@ def register(ctx: RegisterContext) -> None:
     async def tool_get_resource_usage() -> str:
         client = await rt.client()
         return await get_resource_usage(client)
+
+    registrar.serve()
