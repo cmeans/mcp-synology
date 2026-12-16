@@ -853,8 +853,10 @@ the certificate doesn't verify at all: `mcp-synology check --config <file>` show
 its fingerprint and what to set ([docs/https.md](https.md)). With
 `connection.tls_ca_file` set, the message says your CAs refused it and that something
 may be pretending to be the NAS: compare the fingerprint with the NAS's own before
-changing anything. Some tools that catch
-connection errors themselves still report this as a lost connection (#886).
+changing anything. A tool that went on without the NAS, or had already done part of
+the work, reports that first and may call it a lost connection; the certificate's
+explanation follows it (an error's `suggestion`, or the end of the reply), and the error
+isn't retryable (#886).
 
 `search_files` answers `unavailable`, retryable, when DSM's search couldn't open a folder
 (#892): DSM answered the search with 600 "Search folder access denied", and then a check of
