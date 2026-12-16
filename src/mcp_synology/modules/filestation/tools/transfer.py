@@ -1,8 +1,8 @@
 """Tools that copy a file to or from this machine."""
 
 # No `from __future__ import annotations` here: a description names this config's allowed local
-# folders, known only inside register(), and the SDK reads each parameter's
-# Annotated[..., Field(description=...)] when its function is defined.
+# folders, known only inside register(), so each Annotated[..., Field(description=...)] has to be
+# built when its function is defined; the SDK reads it later, in registrar.serve().
 
 from typing import TYPE_CHECKING, Annotated
 

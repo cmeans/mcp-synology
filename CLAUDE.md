@@ -17,7 +17,7 @@ Layered design: core → modules → server/CLI.
 - **Server** (`src/mcp_synology/server.py`): MCP server (`MCPServer` subclass) initialization, module loading, startup
 - **CLI** (`src/mcp_synology/cli/`): click-based package with `serve`, `setup`, `check` subcommands
 
-Modules are domain-split: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `helpers.py` — grouped by what they do, not permission tier. `tools/` mirrors those names (File Station so far, #910): a tool's parameters, their descriptions and its path checks are in `tools/listing.py`, the work and its other checks in `listing.py`, and the tool's own description and annotations in `MODULE_INFO`.
+Modules are domain-split: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py`, `tasks.py`, `helpers.py` — grouped by what they do, not permission tier. `tools/` mirrors those names (File Station so far, #910): a tool's parameters, their descriptions and its path checks are in `tools/listing.py`, the work and its other checks in `listing.py`, and the tool's own description and annotations in `MODULE_INFO`.
 
 ## Design Specs
 

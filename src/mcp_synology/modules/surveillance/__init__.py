@@ -7,8 +7,9 @@ list_camera_alerts is held until an alert is captured.
 """
 
 # No `from __future__ import annotations` here: get_camera_image's folder description names
-# this config's allowed local folders, known only inside register(), and the SDK reads the
-# Annotated[..., Field(description=...)] metadata when each handler is defined.
+# this config's allowed local folders, known only inside register(), so its
+# Annotated[..., Field(description=...)] has to be built when the handler is defined; the SDK
+# reads it later, in registrar.serve().
 
 from typing import TYPE_CHECKING, Annotated, Literal
 

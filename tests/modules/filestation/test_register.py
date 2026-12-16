@@ -10,7 +10,7 @@ decorators but not the inner tool closures. These tests:
 3. Pull each tool function via server._tool_manager._tools[name].fn
 4. Mock the underlying domain function and invoke the tool, asserting the
    closure walked through `await rt.client()` and forwarded the
-   result through the module's `_reply()`
+   result through `rt.reply()`
 
 The tools that report progress (download_file, upload_file, and since #245
 copy_files, move_files, delete_files and restore_from_recycle_bin) take an extra
