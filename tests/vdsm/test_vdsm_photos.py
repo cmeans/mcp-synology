@@ -70,14 +70,14 @@ def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
 @pytest.fixture
 async def photos(nas_client: Any, dsm_version: str, photos_apis: None) -> DsmClient:
     client: DsmClient = nas_client[0]
-    reason = photos_skip_reason(load_golden_meta(dsm_version), client.api_cache)
+    reason = photos_skip_reason(load_golden_meta(dsm_version), client.apis)
     if reason is not None:
         pytest.skip(reason)
     return client
 
 
 def _is_191(client: DsmClient) -> bool:
-    info = client.api_cache.get("SYNO.Foto.Browse.Item")
+    info = client.apis.get("SYNO.Foto.Browse.Item")
     return info is not None and info.max_version >= 7
 
 
@@ -336,7 +336,7 @@ async def test_favorites_by_version(photos: DsmClient) -> None:
 
 async def test_no_photos_privilege(fresh_client: Any, dsm_version: str, photos_apis: None) -> None:
     client: DsmClient = fresh_client[0]
-    if photos_skip_reason(load_golden_meta(dsm_version), client.api_cache):
+    if photos_skip_reason(load_golden_meta(dsm_version), client.apis):
         pytest.skip("Synology Photos isn't in this golden image")
     with pytest.raises(ToolError) as exc:
         await list_photos(client)
@@ -727,7 +727,7 @@ async def test_upload_to_a_new_accounts_personal_root(
     from other tests): synouser, then the Photos privilege, as the bake does.
     """
     admin: DsmClient = admin_client[0]
-    if photos_skip_reason(load_golden_meta(dsm_version), admin.api_cache):
+    if photos_skip_reason(load_golden_meta(dsm_version), admin.apis):
         pytest.skip("Synology Photos isn't in this golden image")
     ssh_password = str(load_golden_meta(dsm_version)["admin_password"])
     user = f"t436{uuid.uuid4().hex[:6]}"

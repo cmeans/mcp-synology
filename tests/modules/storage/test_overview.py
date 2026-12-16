@@ -91,7 +91,7 @@ async def test_non_admin_is_refused() -> None:
 
 async def test_storage_manager_missing() -> None:
     def setup(_: Replay, client: Any) -> None:
-        del client._api_cache["SYNO.Storage.CGI.Storage"]
+        del client.apis["SYNO.Storage.CGI.Storage"]
 
     error = await run_error(get_storage_overview, setup=setup)
     assert error["code"] == "api_not_found"
@@ -146,7 +146,7 @@ async def test_running_scrubbing_without_a_task() -> None:
 
 async def test_an_absent_optional_api_is_noted() -> None:
     def setup(_: Replay, client: Any) -> None:
-        del client._api_cache["SYNO.Core.System.SystemHealth"]
+        del client.apis["SYNO.Core.System.SystemHealth"]
 
     text, _ = await run(get_storage_overview, setup=setup)
     assert "  - System health: not available on this NAS" in text

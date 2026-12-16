@@ -79,7 +79,7 @@ async def test_snapshot_list_v2_missing() -> None:
 
 async def test_snapshot_replication_missing() -> None:
     def setup(_: Replay, client: Any) -> None:
-        del client._api_cache["SYNO.Core.Share.Snapshot"]
+        del client.apis["SYNO.Core.Share.Snapshot"]
 
     error = await run_error(list_snapshots, setup=setup)
     assert error["code"] == "api_not_found"

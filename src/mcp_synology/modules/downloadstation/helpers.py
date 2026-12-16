@@ -337,7 +337,7 @@ async def ds_is_manager(client: DsmClient) -> bool | None:
     None when it can't be determined (API absent, call failed), so callers
     fall back to their pre-#123 behavior rather than failing.
     """
-    if "SYNO.DownloadStation.Info" not in client.api_cache:
+    if "SYNO.DownloadStation.Info" not in client.apis:
         return None
     try:
         data = await client.request("SYNO.DownloadStation.Info", "getinfo", version=1)

@@ -10,7 +10,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ValidationInfo, field_validator
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from mcp.server.mcpserver import MCPServer
 
@@ -230,7 +230,7 @@ def filter_tools_by_permission(
 
 def validate_api_requirements(
     requirements: list[ApiRequirement],
-    api_cache: dict[str, ApiInfoEntry],
+    apis: Mapping[str, ApiInfoEntry],
 ) -> list[str]:
     """What a module's requirements lack on this NAS, one line each; empty if nothing.
 
@@ -239,7 +239,7 @@ def validate_api_requirements(
     """
     issues: list[str] = []
     for req in requirements:
-        info = api_cache.get(req.api_name)
+        info = apis.get(req.api_name)
         if info is None:
             issues.append(
                 f"{req.api_name} isn't on this NAS: some tools, or parts of their replies, "
@@ -256,14 +256,14 @@ def validate_api_requirements(
     return issues
 
 
-def api_notices(info: ModuleInfo, api_cache: dict[str, ApiInfoEntry]) -> list[str]:
+def api_notices(info: ModuleInfo, apis: Mapping[str, ApiInfoEntry]) -> list[str]:
     """``validate_api_requirements`` for one module, but a package with none of its required
     APIs listed gets one line naming the package rather than one for each API."""
     needed = [r.api_name for r in info.required_apis if not r.optional]
-    if info.package and needed and not any(api in api_cache for api in needed):
+    if info.package and needed and not any(api in apis for api in needed):
         return [
             f"{info.package}'s APIs aren't on this NAS, so the module won't work: check that "
             f"{info.package} is installed and running (Package Center), or take {info.name} out "
             "of the config's modules."
         ]
-    return validate_api_requirements(info.required_apis, api_cache)
+    return validate_api_requirements(info.required_apis, apis)

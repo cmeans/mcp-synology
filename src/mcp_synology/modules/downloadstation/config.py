@@ -113,7 +113,7 @@ async def get_schedule(client: DsmClient) -> str:
 
     plan_unavailable: str | None = None
     plan: dict[str, object] = {}
-    if _SCHEDULER_DS2 not in client.api_cache:
+    if _SCHEDULER_DS2 not in client.apis:
         plan_unavailable = f"this NAS does not expose {_SCHEDULER_DS2}"
     else:
         try:
@@ -295,7 +295,7 @@ async def set_schedule(
     v1_names = list(v1_fields)
 
     if ds2_fields:
-        if _SCHEDULER_DS2 not in client.api_cache:
+        if _SCHEDULER_DS2 not in client.apis:
             error_response(
                 ErrorCode.API_NOT_FOUND,
                 f"Set schedule failed: the weekly plan and limited-speed rates need "

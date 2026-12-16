@@ -19,6 +19,7 @@ from mcp_synology.core.client.calls import (
     _is_read,
     may_repeat,
 )
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.client.replies import (
     _check_status,
     _may_have_applied,
@@ -40,7 +41,6 @@ from mcp_synology.core.errors import (
     errors_for_log,
 )
 from mcp_synology.core.redaction import redact_uri_list, redact_urls
-from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.core.tls import tls_failure
 
 logger = logging.getLogger(__name__)
@@ -177,7 +177,7 @@ class Transport:
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
         self._http_once: httpx.AsyncClient | None = None
-        self._api_cache: dict[str, ApiInfoEntry] = {}
+        self.apis = ApiCatalog()
         self._sid: str | None = None
         self._re_auth_callback: ReAuthCallback | None = None
         # One re-login at a time; a request that waited on it retries with the new
@@ -203,11 +203,6 @@ class Transport:
     def timeout(self) -> float:
         """The configured per-phase timeout (``connection.timeout``), in seconds."""
         return self._timeout
-
-    @property
-    def api_cache(self) -> dict[str, ApiInfoEntry]:
-        """The cached API info map."""
-        return self._api_cache
 
     @property
     def sid(self) -> str | None:
@@ -373,12 +368,11 @@ class Transport:
             logger.debug("%s: %s on a pooled connection; resending once", label, type(e).__name__)
             return await send(self._get_http_once())
 
-    async def query_api_info(self, log_apis: list[str] | None = None) -> dict[str, ApiInfoEntry]:
-        """Call SYNO.API.Info with query=ALL and populate the API cache.
+    async def query_api_info(self, log_apis: list[str] | None = None) -> ApiCatalog:
+        """Call SYNO.API.Info with query=ALL and fill ``apis``.
 
         ``log_apis`` are the APIs logged at DEBUG with their versions, beside the login's (the
-        enabled modules' list, from the server). Returns the cached mapping of API name ->
-        ApiInfoEntry.
+        enabled modules' list, from the server).
         """
         url = f"{self._base_url}/webapi/query.cgi"
         params = {
@@ -404,86 +398,10 @@ class Transport:
             raise error_from_code(code, "SYNO.API.Info")
 
         data: dict[str, Any] = body["data"]
-        self._api_cache = {}
-        for api_name, info in data.items():
-            self._api_cache[api_name] = ApiInfoEntry(
-                path=info["path"],
-                min_version=info.get("minVersion", 1),
-                max_version=info.get("maxVersion", 1),
-                request_format=info.get("requestFormat"),
-            )
-
-        logger.debug("API info cache populated: %d APIs available", len(self._api_cache))
-        # Log only the APIs in use, not all 1,000 or so.
-        for name in sorted({"SYNO.API.Auth", *(log_apis or [])}):
-            entry = self._api_cache.get(name)
-            if entry:
-                fmt_tag = f", format={entry.request_format}" if entry.request_format else ""
-                logger.debug(
-                    "  %s: path=%s, v%d-v%d%s",
-                    name,
-                    entry.path,
-                    entry.min_version,
-                    entry.max_version,
-                    fmt_tag,
-                )
-            else:
-                logger.debug("  %s: NOT AVAILABLE", name)
-
-        return self._api_cache
-
-    def negotiate_version(
-        self,
-        api_name: str,
-        min_version: int = 1,
-        max_version: int | None = None,
-    ) -> int:
-        """Pick the highest compatible API version.
-
-        Compares the requested version range with the NAS's supported range.
-        Returns the highest version supported by both sides.
-
-        Raises ApiNotFoundError if the API is not in the cache.
-        """
-        if api_name not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api_name}' not found on this NAS.",
-                code=102,
-                suggestion="Check that the required Synology package is installed.",
-            )
-
-        info = self._api_cache[api_name]
-        nas_max = info.max_version
-        nas_min = info.min_version
-
-        # Our desired range
-        our_max = max_version if max_version is not None else nas_max
-
-        # Negotiated version: highest that both sides support
-        negotiated = min(our_max, nas_max)
-
-        if negotiated < max(min_version, nas_min):
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api_name}': no compatible version. "
-                f"NAS supports v{nas_min}-v{nas_max}, we need v{min_version}+.",
-                code=104,
-                suggestion="Update DSM or use an older version of mcp-synology.",
-            )
-
-        logger.debug(
-            "Negotiated %s: v%d (NAS v%d-v%d, requested v%d-v%s)",
-            api_name,
-            negotiated,
-            nas_min,
-            nas_max,
-            min_version,
-            max_version or "max",
-        )
-        return negotiated
+        self.apis = ApiCatalog.from_reply(data)
+        logger.debug("API info cache populated: %d APIs available", len(self.apis))
+        self.apis.log(["SYNO.API.Auth", *(log_apis or [])])
+        return self.apis
 
     def _reauth_allowed(self, api: str) -> bool:
         """A session error may log in again and retry, except on SYNO.API.Auth itself: a
@@ -529,15 +447,7 @@ class Transport:
         """
 
         # Resolve API path and version
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
-
-        info = self._api_cache[api]
+        info = self.apis.require(api)
         resolved_version = version if version is not None else info.max_version
         url = f"{self._base_url}/webapi/{info.path}"
 
@@ -690,15 +600,7 @@ class Transport:
         """
         http = self._get_http_once()  # never reused (#222)
 
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
-
-        url = f"{self._base_url}/webapi/{self._api_cache[api].path}"
+        url = f"{self._base_url}/webapi/{self.apis.require(api).path}"
         form_data: dict[str, str] = {"api": api, "version": str(version), "method": method}
         if params:
             form_data.update(params)

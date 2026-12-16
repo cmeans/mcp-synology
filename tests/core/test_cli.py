@@ -21,6 +21,7 @@ from click.testing import CliRunner
 
 from mcp_synology import __version__
 from mcp_synology.cli import main
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.tls import Probe
 
 if TYPE_CHECKING:
@@ -1325,9 +1326,13 @@ class TestFetchDsmInfo:
                 }
             )
             async with DsmClient(base_url="http://nas:5000") as client:
-                client._api_cache = {
-                    "SYNO.DSM.Info": ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2),
-                }
+                client.apis = ApiCatalog(
+                    {
+                        "SYNO.DSM.Info": ApiInfoEntry(
+                            path="entry.cgi", min_version=1, max_version=2
+                        ),
+                    }
+                )
                 result = await client.fetch_dsm_info()
 
         assert result["hostname"] == "MyNAS"
@@ -1343,7 +1348,7 @@ class TestCheckLogin:
         fake_client.__aenter__ = AsyncMock(return_value=fake_client)
         fake_client.__aexit__ = AsyncMock(return_value=None)
         fake_client.query_api_info = AsyncMock(return_value=None)
-        fake_client.api_cache = {}
+        fake_client.apis = ApiCatalog({})
         return fake_client
 
     async def test_check_login_success(self) -> None:

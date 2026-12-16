@@ -170,9 +170,7 @@ class TestListShares:
         from mcp_synology.core.state import ApiInfoEntry
 
         for api in ("SYNO.Core.Share", "SYNO.Core.User.Home"):
-            mock_client._api_cache[api] = ApiInfoEntry(
-                path="entry.cgi", min_version=1, max_version=1
-            )
+            mock_client.apis[api] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=1)
 
         def side_effect(request: httpx.Request) -> httpx.Response:
             params = dict(request.url.params)

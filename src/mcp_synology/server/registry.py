@@ -14,6 +14,7 @@ from mcp_synology.modules import surveillance as _surveillance_mod
 from mcp_synology.modules import system as _system_mod
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from types import ModuleType
 
     from mcp_synology.core.config import AppConfig, ModuleConfig
@@ -65,7 +66,7 @@ def _module_plan(config: AppConfig) -> _ModulePlan:
     return plan
 
 
-def api_requirement_notices(config: AppConfig, api_cache: dict[str, ApiInfoEntry]) -> list[str]:
+def api_requirement_notices(config: AppConfig, apis: Mapping[str, ApiInfoEntry]) -> list[str]:
     """What each enabled module's ``required_apis`` lacks on this NAS, for `check` (#910): an
     API DSM doesn't list, or lists only below the version the module sends. ``SYNO.API.Info``
     is the same for every account, so this can't say whether this account may use one."""
@@ -74,7 +75,7 @@ def api_requirement_notices(config: AppConfig, api_cache: dict[str, ApiInfoEntry
     return [
         f"{name}: {issue}"
         for name, module, *_ in _module_plan(config)
-        for issue in api_notices(module.MODULE_INFO, api_cache)
+        for issue in api_notices(module.MODULE_INFO, apis)
     ]
 
 

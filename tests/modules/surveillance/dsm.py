@@ -31,6 +31,7 @@ import httpx
 import respx
 
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
 from tests.conftest import BASE_URL
 
@@ -168,7 +169,7 @@ async def run(
         setup(replay)
     with respx.mock:
         client = DsmClient(base_url=BASE_URL)
-        client._api_cache = api_cache(drop)
+        client.apis = ApiCatalog(api_cache(drop))
         respx.route(url__startswith=f"{BASE_URL}/webapi/").mock(side_effect=replay.handler)
         try:
             async with client:

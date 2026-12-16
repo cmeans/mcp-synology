@@ -188,7 +188,7 @@ async def slow_disks(client: DsmClient, info: dict[str, Any], optional: Sections
     """
     slow: dict[str, str] = {}
     disks = items(info, "disks")
-    if disks and SMART_API not in client._api_cache:
+    if disks and SMART_API not in client.apis:
         # One note, not one per disk: the API is missing for all of them.
         optional.notes.append("Low-performance-in-RAID flags: not available on this NAS")
         return slow

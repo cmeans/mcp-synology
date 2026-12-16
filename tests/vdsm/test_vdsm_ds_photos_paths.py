@@ -67,7 +67,7 @@ async def ds_client(
 async def photos(nas_client: Any, dsm_version: str, photos_apis: None) -> DsmClient:
     """The test user's client, once Photos is up (as test_vdsm_photos)."""
     client: DsmClient = nas_client[0]
-    reason = photos_skip_reason(load_golden_meta(dsm_version), client.api_cache)
+    reason = photos_skip_reason(load_golden_meta(dsm_version), client.apis)
     if reason is not None:
         pytest.skip(reason)
     return client

@@ -212,14 +212,7 @@ class Downloads(Transport):
         See ``download_binary()``. Returns total bytes written.
         """
         api = "SYNO.FileStation.Download"
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
-        resolved_version = version if version is not None else self._api_cache[api].max_version
+        resolved_version = version if version is not None else self.apis.require(api).max_version
         return await self.download_binary(
             api,
             "download",
@@ -322,15 +315,7 @@ class Downloads(Transport):
         """
         http = self._get_http_once()  # never reused (#222)
 
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
-
-        url = f"{self._base_url}/webapi/{self._api_cache[api].path}"
+        url = f"{self._base_url}/webapi/{self.apis.require(api).path}"
         req_params: dict[str, str] = {"api": api, "version": str(version), "method": method}
         req_params.update(params)
 

@@ -21,6 +21,7 @@ import httpx
 import respx
 
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
 from tests.conftest import BASE_URL
 
@@ -127,7 +128,7 @@ def binary(content: bytes, ctype: str = "image/jpeg") -> Callable[[dict[str, Any
 
 def make_client(capture: dict[str, Any] = CAPTURE_134) -> DsmClient:
     client = DsmClient(base_url=BASE_URL)
-    client._api_cache = api_cache(capture)
+    client.apis = ApiCatalog(api_cache(capture))
     client.sid = "sid"
     return client
 

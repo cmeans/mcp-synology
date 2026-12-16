@@ -262,23 +262,25 @@ class TestStaleConnection:
 class TestNegotiateVersion:
     def test_negotiate_picks_highest_compatible(self) -> None:
         client = _make_client(_default_cache())
-        version = client.negotiate_version("SYNO.API.Auth", min_version=3, max_version=6)
+        version = client.apis.negotiate_version("SYNO.API.Auth", min_version=3, max_version=6)
         assert version == 6
 
     def test_negotiate_nas_lower_than_requested(self) -> None:
         client = _make_client(_default_cache())
-        version = client.negotiate_version("SYNO.FileStation.List", min_version=1, max_version=5)
+        version = client.apis.negotiate_version(
+            "SYNO.FileStation.List", min_version=1, max_version=5
+        )
         assert version == 2  # NAS max is 2
 
     def test_negotiate_api_not_found(self) -> None:
         client = _make_client(_default_cache())
         with pytest.raises(ApiNotFoundError):
-            client.negotiate_version("SYNO.NonExistent.API")
+            client.apis.negotiate_version("SYNO.NonExistent.API")
 
     def test_negotiate_no_compatible_version(self) -> None:
         client = _make_client(_default_cache())
         with pytest.raises(ApiNotFoundError, match="no compatible"):
-            client.negotiate_version("SYNO.FileStation.List", min_version=5)
+            client.apis.negotiate_version("SYNO.FileStation.List", min_version=5)
 
 
 class TestRequest:

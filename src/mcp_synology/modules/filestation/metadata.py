@@ -100,7 +100,7 @@ async def get_file_info(
 
     # Pin to v2 for parallelism with Delete / CopyMove / Search. v3 doesn't
     # buy us anything for getinfo and adds risk of further multi-path quirks.
-    getinfo_version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    getinfo_version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     additional_param = '["' + '","'.join(additional) + '"]'
 
     files: list[dict[str, Any]] = []
@@ -286,7 +286,7 @@ def _status_errors_response(normalized: str, path: str, errors: list[Any]) -> No
 
 async def _getinfo_entry(client: DsmClient, normalized: str) -> dict[str, Any]:
     """getinfo's entry for the path, with its permissions (``{}`` if DSM gave none)."""
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     data = await client.request(
         "SYNO.FileStation.List",
         "getinfo",

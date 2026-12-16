@@ -406,7 +406,7 @@ async def _count_tasks(client: DsmClient) -> int:
     190 KB for 1,214 tasks, measured in #140).
     """
     try:
-        version = client.negotiate_version(
+        version = client.apis.negotiate_version(
             "SYNO.DownloadStation2.Task", min_version=2, max_version=2
         )
         data = await client.request(
@@ -615,7 +615,7 @@ async def _resolve_destination(
     destination is set; then the result says so. When the config can't be
     read, the request goes out unchanged.
     """
-    if "SYNO.DownloadStation.Info" not in client.api_cache:
+    if "SYNO.DownloadStation.Info" not in client.apis:
         return destination, ""
     try:
         config = await client.request("SYNO.DownloadStation.Info", "getconfig", version=1)
@@ -855,7 +855,7 @@ async def create_download(
 
     if username is None and password is None:
         try:
-            ds2_version = client.negotiate_version(
+            ds2_version = client.apis.negotiate_version(
                 "SYNO.DownloadStation2.Task", min_version=2, max_version=2
             )
         except ApiNotFoundError as e:
@@ -1215,7 +1215,7 @@ async def edit_download(
     # like the other version pins; a NAS whose Task API tops out at v1 gets
     # negotiate_version's clean 104 instead of a raw "method does not exist".
     try:
-        version = client.negotiate_version(
+        version = client.apis.negotiate_version(
             "SYNO.DownloadStation.Task", min_version=2, max_version=2
         )
     except ApiNotFoundError as e:

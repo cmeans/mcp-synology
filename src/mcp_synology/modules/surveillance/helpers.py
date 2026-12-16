@@ -403,14 +403,14 @@ def api_name(short: str) -> str:
 
 def require_installed(client: DsmClient, operation: str, api: str) -> None:
     """``api_not_found`` when Surveillance Station (or this API of it) isn't there."""
-    if INFO_API not in client._api_cache:
+    if INFO_API not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
             f"{operation} failed: Surveillance Station isn't installed on this NAS.",
             retryable=False,
             suggestion=NOT_INSTALLED,
         )
-    if api not in client._api_cache:
+    if api not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
             f"{operation} failed: {api} isn't available in this Surveillance Station.",
@@ -530,7 +530,7 @@ async def optional(
     isn't DSM's or no answer at all, None and a note (spec). After no answer (a timeout, a
     dropped or refused connection), the tool's later sections aren't asked: each would
     wait as long again (pre-QA r7, as Storage's sections)."""
-    if api_name(short) not in client._api_cache:
+    if api_name(short) not in client.apis:
         notes.append(f"{label}: not available in this Surveillance Station")
         return None
     if notes.skip:

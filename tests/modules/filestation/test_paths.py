@@ -24,6 +24,7 @@ import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core import display
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.errors import DsmHttpError, DsmReplyError, ErrorCode
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
 from mcp_synology.core.nas_paths import refuse_bad_name
@@ -46,7 +47,7 @@ from mcp_synology.modules.filestation.paths import (
     resolve_bin_items,
     resolve_paths,
 )
-from tests.conftest import BASE_URL
+from tests.conftest import BASE_URL, make_api_cache
 from tests.modules.filestation.formatter import with_progress_so_far as _with_progress_so_far
 from tests.modules.filestation.test_register import _fake_mcp_ctx, _make_ctx
 from tests.path_words import PATHLIKE_WORDS
@@ -509,15 +510,13 @@ class _FakeClient:
         self.codes = codes or {}
         self.methods = methods or {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.apis = ApiCatalog(make_api_cache())
 
     def destination_lock(self, _dest: str) -> asyncio.Lock:
         return asyncio.Lock()
 
     async def upload(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {"blSkip": True}
-
-    def negotiate_version(self, *_args: Any, **_kwargs: Any) -> int:
-        return 2
 
     async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
         params = kwargs.get("params") or {}

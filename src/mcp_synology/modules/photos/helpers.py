@@ -454,7 +454,7 @@ class Photos:
 
     def has(self, suffix: str, version: int = 1, *, personal: bool = False) -> bool:
         """Whether the NAS registers ``suffix`` at ``version`` or later."""
-        info = self.client.api_cache.get(self.api(suffix, personal=personal))
+        info = self.client.apis.get(self.api(suffix, personal=personal))
         return info is not None and info.max_version >= version
 
     def require_v7(self, what: str, *, param: str | None = None) -> None:
@@ -475,7 +475,7 @@ class Photos:
         """Send one JSON call as a form POST with JSON-encoded values; ``read_timeout`` as
         ``DsmClient.request`` takes it."""
         api = self.api(suffix, personal=personal)
-        if api not in self.client.api_cache:
+        if api not in self.client.apis:
             from mcp_synology.core.errors import ApiNotFoundError
 
             what = "Shared Space" if api.startswith("SYNO.FotoTeam") else "Synology Photos"

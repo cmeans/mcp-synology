@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def _install_utilization_api(client: DsmClient) -> None:
-    client._api_cache["SYNO.Core.System.Utilization"] = ApiInfoEntry(
+    client.apis["SYNO.Core.System.Utilization"] = ApiInfoEntry(
         path="entry.cgi", min_version=1, max_version=3
     )
 

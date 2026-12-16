@@ -88,7 +88,7 @@ async def call(
     105 is ``permission_denied`` naming the administrator requirement; 121 is
     ``not_supported``.
     """
-    if api not in client._api_cache:
+    if api not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
             f"{operation} failed: {api} isn't available on this NAS.",
@@ -167,7 +167,7 @@ class Sections:
         A refusal (105; ``USB list`` also answers 404 to a non-admin) still fails the
         whole tool: the account isn't an administrator.
         """
-        if api not in client._api_cache:
+        if api not in client.apis:
             self.notes.append(f"{label}: not available on this NAS")
             return None
         if self.stalled:

@@ -69,7 +69,7 @@ async def _fetch(
     Only a refusal (105, 1006) means "needs an administrator": a proxy error or a
     missing API is something else, and the reply mustn't send the user to an admin.
     """
-    if api not in client._api_cache:
+    if api not in client.apis:
         return {}, False
     try:
         data = await client.request(api, method, version=version)

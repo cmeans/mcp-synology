@@ -31,6 +31,7 @@ mcp-synology/
 │       │   ├── client/              # DSM API client (async httpx)
 │       │   │   ├── __init__.py      # DsmClient
 │       │   │   ├── calls.py         # Which calls only read, and which are safe to repeat
+│       │   │   ├── catalog.py       # ApiCatalog: the NAS's APIs and the version to use
 │       │   │   ├── replies.py       # Reading DSM's answers
 │       │   │   ├── transport.py     # The HTTP clients, the session and re-login, JSON calls
 │       │   │   ├── uploads.py

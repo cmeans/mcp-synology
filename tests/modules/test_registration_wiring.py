@@ -17,6 +17,7 @@ import respx
 from mcp.client import Client
 
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules import surveillance
 from mcp_synology.modules.photos import tasks as photo_tasks
@@ -82,7 +83,7 @@ async def test_allowed_local_paths(
         r.api_name: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=9)
         for r in surveillance.MODULE_INFO.required_apis
     }
-    dsm._api_cache = {**make_api_cache(), **api_cache(), **cameras}
+    dsm.apis = ApiCatalog({**make_api_cache(), **api_cache(), **cameras})
     use_client(monkeypatch, dsm)
     own = {"allowed_local_paths": [str(inside)]} if where != "shared" else {}
     shared_folder = inside if where == "shared" else other
@@ -124,7 +125,7 @@ async def test_the_nas_and_its_network_as_download_sources(
 ) -> None:
     """``connection.host`` and ``allow_local_addresses`` reach create_download."""
     dsm = DsmClient(base_url=BASE_URL)
-    dsm._api_cache = make_api_cache()
+    dsm.apis = ApiCatalog(make_api_cache())
     use_client(monkeypatch, dsm)
     route = respx.route().mock(return_value=httpx.Response(200, json={"success": False}))
     host = {"host": "nas.example.com", "port": 5000}

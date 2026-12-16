@@ -143,7 +143,7 @@ def _load_avg(cpu: dict[str, Any], key: str) -> str:
 
 async def get_resource_usage(client: DsmClient) -> str:
     """Get live system resource utilization."""
-    if "SYNO.Core.System.Utilization" not in client._api_cache:
+    if "SYNO.Core.System.Utilization" not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
             "Resource usage failed: SYNO.Core.System.Utilization API not available.",

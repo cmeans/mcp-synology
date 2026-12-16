@@ -9,6 +9,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.display import ends_a_sentence, json_quoted, shown
 from mcp_synology.core.errors import ApiNotFoundError, DsmHttpError, SynologyError
 from mcp_synology.modules.photos.helpers import (
@@ -150,7 +151,7 @@ class TestCall:
 
     async def test_missing_api_names_the_package(self) -> None:
         client = make_client()
-        client._api_cache = {}
+        client.apis = ApiCatalog({})
         with pytest.raises(ApiNotFoundError) as exc:
             await Photos(client, "shared", "Op").call("Browse.Item", "list")
         assert "Shared Space" in (exc.value.suggestion or "")

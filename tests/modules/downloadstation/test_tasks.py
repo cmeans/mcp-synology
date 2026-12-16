@@ -184,7 +184,7 @@ class TestListDownloads:
 
     @respx.mock
     async def test_info_api_absent_lists_without_note(self, mock_client: DsmClient) -> None:
-        del mock_client.api_cache[INFO]
+        del mock_client.apis[INFO]
         get_route(TASK, "list", version=1).respond(json=captured("task_list_v1"))
         result = await list_downloads(mock_client)
         assert "capture-magnet" in result
@@ -254,7 +254,7 @@ class TestListDownloadsPaging:
 
     @respx.mock
     async def test_ds2_absent_counts_with_v1(self, mock_client: DsmClient) -> None:
-        del mock_client.api_cache[TASK2]
+        del mock_client.apis[TASK2]
         _manager()
         _v1_list(limit="2").respond(json=_page(2))
         count = _v1_list(limit="-1").respond(json=_page(7))
@@ -743,7 +743,7 @@ class TestCreateDownloadUri:
     @respx.mock
     async def test_falls_back_to_v1_when_ds2_absent(self, mock_client: DsmClient) -> None:
         _has_default()
-        del mock_client.api_cache[TASK2]
+        del mock_client.apis[TASK2]
         v1 = post_route(TASK, "create", version=1).respond(json=captured("v1_task_create_url"))
         await create_download(mock_client, uri="magnet:?xt=a")
         assert v1.called
@@ -751,9 +751,7 @@ class TestCreateDownloadUri:
     @respx.mock
     async def test_falls_back_to_v1_when_ds2_task_is_v1_only(self, mock_client: DsmClient) -> None:
         _has_default()
-        mock_client.api_cache[TASK2] = mock_client.api_cache[TASK2].model_copy(
-            update={"max_version": 1}
-        )
+        mock_client.apis[TASK2] = mock_client.apis[TASK2].model_copy(update={"max_version": 1})
         v1 = post_route(TASK, "create", version=1).respond(json=captured("v1_task_create_url"))
         await create_download(mock_client, uri="magnet:?xt=a")
         assert v1.called
@@ -843,7 +841,7 @@ class TestCreateDownloadUri:
     @respx.mock
     async def test_v1_fallback_error_is_surfaced(self, mock_client: DsmClient) -> None:
         _has_default()
-        del mock_client.api_cache[TASK2]
+        del mock_client.apis[TASK2]
         post_route(TASK, "create", version=1).respond(json=err(403))
         with pytest.raises(ToolError, match="Destination doesn't exist"):
             await create_download(mock_client, uri="magnet:?xt=a", destination="nope")
@@ -1046,7 +1044,7 @@ class TestCreateDownloadDestination:
 
     @respx.mock
     async def test_info_api_absent_is_unchanged(self, mock_client: DsmClient) -> None:
-        del mock_client.api_cache[INFO]
+        del mock_client.apis[INFO]
         route = post_route(TASK2, "create", version=2).respond(json=captured("ds2_task_create_url"))
         await create_download(mock_client, uri="magnet:?xt=a", destination="writable")
         assert _form(route.calls.last.request)["destination"] == '"writable"'
@@ -1250,7 +1248,7 @@ class TestCreateDownloadFile:
         """v1 multipart upload fails with 101 on DSM 7.2.2 in every variant
         (#123 bug 6), so there is deliberately no v1 fallback for files."""
         _has_default()
-        del mock_client.api_cache[TASK2]
+        del mock_client.apis[TASK2]
         torrent = tmp_path / "x.torrent"
         torrent.write_bytes(b"x")
         with pytest.raises(ToolError) as exc:
@@ -2851,7 +2849,7 @@ class TestEditDownload:
     @respx.mock
     async def test_v1_create_403_is_not_found_too(self, mock_client: DsmClient) -> None:
         _has_default()
-        del mock_client.api_cache[TASK2]
+        del mock_client.apis[TASK2]
         post_route(TASK, "create", version=1).respond(json=err(403))
         with pytest.raises(ToolError) as exc:
             await create_download(mock_client, uri="magnet:?xt=a", destination="nope")
@@ -2859,9 +2857,7 @@ class TestEditDownload:
         assert envelope["code"] == "not_found" and envelope["param"] == "destination"
 
     async def test_nas_with_task_v1_only_gets_clear_error(self, mock_client: DsmClient) -> None:
-        mock_client.api_cache[TASK] = mock_client.api_cache[TASK].model_copy(
-            update={"max_version": 1}
-        )
+        mock_client.apis[TASK] = mock_client.apis[TASK].model_copy(update={"max_version": 1})
         with pytest.raises(ToolError, match="requires a newer Download Station"):
             await edit_download(mock_client, task_ids=["dbid_1"], destination="testshare")
 
