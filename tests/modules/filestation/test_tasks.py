@@ -3291,6 +3291,106 @@ class TestFileTask:
         )
         assert "Stop" not in message
 
+    @pytest.mark.parametrize(
+        ("on", "action", "ends"),
+        [("status", "stop", 15.5), ("stop", "stop", 15.5), ("status", "status", 45.0)],
+    )
+    @respx.mock
+    async def test_a_slow_relogin_is_cut_off_with_its_request(
+        self,
+        mock_client: DsmClient,
+        monkeypatch: pytest.MonkeyPatch,
+        on: str,
+        action: str,
+        ends: float,
+    ) -> None:
+        """#850: a login inside a request took its own time, 30 s or more, past the stop's 45 s
+        and an MCP client's 60 s. The call stops waiting for it, and the login goes on."""
+        from mcp_synology.core import deadline
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
+        logins: list[str] = []
+
+        async def login() -> None:
+            logins.append("started")
+            await asyncio.sleep(90)
+            mock_client.sid = "new"
+            logins.append("done")
+
+        mock_client.set_re_auth_callback(login)
+        calls: list[tuple[str, str]] = []
+        replies = {"status": _ok(RUNNING), "stop": _ok({})}
+        replies[on] = _err(119)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router(replies, calls))
+        started = clock.now()
+        records = TaskRecords()
+        records.add(TaskRecord(Handle("copy", "FileStation_C1"), ["/s/a"], dest="/s/d"))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client,
+                records=records,
+                handle="copy:FileStation_C1",
+                action=action,  # type: ignore[arg-type]
+            )
+        assert clock.now() - started == pytest.approx(ends, abs=0.1)
+        err = json.loads(str(exc.value))["error"]
+        assert err["code"] == "timeout"
+        assert err["retryable"] is True
+        if action == "stop":
+            assert (
+                "logging in again failed (it took over 15.5 s). Nothing was stopped."
+                in (err["message"])
+            )
+        else:
+            assert "logging in again took over 45 s" in err["message"]
+            assert "stop" not in err["message"].lower()
+        assert calls[-1][1] == on
+        record = records.get(Handle("copy", "FileStation_C1"))
+        assert record is not None and record.stop is None
+        await mock_client.finish_relogin()
+        assert logins == ["started", "done"]
+
+    @pytest.mark.parametrize("stalls", ["connecting", "answering"])
+    @respx.mock
+    async def test_a_stops_requests_are_cut_off_by_the_clock(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch, stalls: str
+    ) -> None:
+        """#850: connecting and reading each had 15 s, and a resend had them again. Connecting
+        ends at its own timeout (nothing was sent); anything longer at the cut-off."""
+        from mcp_synology.core import deadline
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
+
+        async def reply(request: httpx.Request) -> httpx.Response:
+            if request.url.params["method"] == "status":
+                return _ok(RUNNING)
+            if stalls == "connecting":
+                await asyncio.sleep(request.extensions["timeout"]["connect"])
+                raise httpx.ConnectTimeout("")
+            await asyncio.sleep(90)  # connected late, then no answer: httpx counts each apart
+            raise AssertionError("not cut off")
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=reply)
+        started = clock.now()
+        stop = file_task(
+            mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+        )
+        if stalls == "connecting":
+            with pytest.raises(ToolError, match="Nothing was stopped"):
+                await stop
+            assert clock.now() - started == pytest.approx(15.0, abs=0.1)
+        else:
+            assert "DSM hasn't confirmed it yet" in await stop
+            assert clock.now() - started == pytest.approx(15.5, abs=0.1)
+
     @pytest.mark.parametrize("on", ["status", "stop"])
     @respx.mock
     async def test_a_refused_relogin_on_the_stop_isnt_a_refused_stop(

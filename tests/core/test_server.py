@@ -608,7 +608,36 @@ class TestSharedClientManagerLifecycle:
         manager._auth.logout = AsyncMock()
         manager._client = MagicMock()
         manager._client.__aexit__ = AsyncMock()
+        manager._client.finish_relogin = AsyncMock()
         return manager
+
+    async def test_aclose_logs_out_the_session_a_relogin_is_getting(self) -> None:
+        """#850: a re-login outlives the call that started it, so one may be under way at
+        shutdown: the session it gets is the one to log out, not the expired one."""
+        from tests.conftest import make_api_cache, make_client
+
+        manager = SharedClientManager(make_test_config())
+        client = make_client(make_api_cache())
+        await client.__aenter__()
+        client.sid = "expired"
+
+        async def login() -> None:
+            await asyncio.sleep(0.01)
+            client.sid = "new"
+
+        client.set_re_auth_callback(login)
+        caller = asyncio.create_task(client._re_authenticate(119, "X", "expired"))
+        await asyncio.sleep(0)
+        caller.cancel()
+        ended: list[str | None] = []
+
+        async def logout(**_: Any) -> None:
+            ended.append(client.sid)
+
+        manager._client = client
+        manager._auth = MagicMock(logout=logout)
+        await manager.aclose()
+        assert ended == ["new"]
 
     async def test_aclose_logs_out_and_closes_the_client(self) -> None:
         manager = self._manager_with_session()

@@ -19,8 +19,14 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, get_args
 import anyio
 import httpx
 
-from mcp_synology.core.client.calls import trace_calls
-from mcp_synology.core.deadline import CALL_DEADLINE, MIN_READ, REQUEST_WAIT, CallDeadline
+from mcp_synology.core.deadline import (
+    CALL_DEADLINE,
+    CUT_GRACE,
+    MIN_READ,
+    REQUEST_WAIT,
+    CallDeadline,
+    during_relogin,
+)
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import (
@@ -40,6 +46,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     then,
 )
+from mcp_synology.core.relogin import relogin_failure
 from mcp_synology.core.transport_errors import (
     SHORT_REQUEST_414,
     STOP_MAY_HAVE_WORKED,
@@ -1507,43 +1514,22 @@ def _unreadable(
     )
 
 
-def _relogin_failed(
-    handle: Handle, exc: httpx.TransportError | SynologyError, *, request: str
-) -> NoReturn:
+def _relogin_failed(handle: Handle, exc: httpx.TransportError, *, request: str) -> NoReturn:
     """Raise the error for a stop whose ``request`` (status or stop) met an expired session and
     whose re-login then failed (QA r1 on #847): DSM refused the request before acting on it, so
     nothing was stopped, and a stop sent now would meet the same expired session and log in
     again, past an MCP client's 60 s."""
-    busy = True  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
-    retryable = True
-    advice = getattr(exc, "suggestion", None)
-    if isinstance(exc, httpx.TransportError):
-        why = describe_transport_error(exc)
-    elif isinstance(exc, DsmHttpError):
-        why = f"HTTP {exc.status}"
-        busy, retryable = exc.status >= 500, exc.retryable
-    elif isinstance(exc, DsmReplyError):
-        why = "an answer that isn't DSM's"
-        busy, retryable = False, exc.retryable
-    elif isinstance(exc, RequestTooLongError):
-        why = "HTTP 414"  # it has no DSM code (#852)
-        busy, retryable = False, False
-    else:
-        # A DSM error code from the login other than refused credentials (those raise
-        # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own
-        # text for the code, never a value from the request.
-        why = f"DSM error {exc.code}: {exc}"
-        busy, retryable = False, exc.retryable
+    failure = relogin_failure(exc)
     then = (
         "Try the stop again shortly: DSM may be busy."
-        if busy
+        if failure.busy
         else "Try the stop again once that's fixed."
     )
     error_response(
-        ErrorCode.TIMEOUT if isinstance(exc, httpx.TimeoutException) else ErrorCode.UNAVAILABLE,
+        failure.code,
         f"Stop task failed: the session had expired when the {request} request for `{handle}` "
-        f"was sent, and logging in again failed ({why}). Nothing was stopped.",
-        retryable=retryable,
+        f"was sent, and logging in again failed ({failure.why}). Nothing was stopped.",
+        retryable=failure.retryable,
         param="handle",
         value=str(handle),
         # The login error's own advice first, as _unreadable does (pre-QA r6 on #847): a 402's
@@ -1551,7 +1537,7 @@ def _relogin_failed(
         suggestion=" ".join(
             part
             for part in (
-                advice,
+                failure.hint,
                 then,
                 "Call file_task with this handle to see whether the task is still running.",
             )
@@ -1626,9 +1612,9 @@ async def _file_task_reply(
     version = client.apis.negotiate_version(parsed.api, max_version=2)
     taskid = dsm_str(parsed.taskid)
 
-    # A stop ends by STOP_DEADLINE from here, however slow DSM is (#630); a status check
-    # keeps the client's own timeout for its status read, and its summary gets what's left of
-    # the same deadline (#638).
+    # The call ends by STOP_DEADLINE from here, however slow DSM is (#630). Each of a stop's
+    # requests is capped at STOP_WAIT; a status check's read keeps the client's own timeout,
+    # cut off at the deadline (#850), and its summary gets what's left (#638).
     call = CallDeadline(STOP_DEADLINE)
     deadline = call if action == "stop" else None
 
@@ -1638,6 +1624,22 @@ async def _file_task_reply(
     def wait_left() -> float:
         """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears."""
         return max(MIN_READ, min(STOP_WAIT, time_left()))
+
+    async def ask(method: str, *, login_error: bool = False) -> Any:
+        """One request about the task, cut off by the clock, so connecting, a resend and a
+        re-login inside it count too (#850): during a stop at ``wait_left()``, in a status call
+        at the call's deadline. A re-login that fails is raised as the login's own error;
+        with ``login_error`` as ``cut`` marks it (``during_relogin``)."""
+        wait = wait_left() if deadline is not None else None
+        request = client.request(
+            parsed.api, method, version=version, params={"taskid": taskid}, read_timeout=wait
+        )
+        try:
+            return await call.cut(request, None if wait is None else wait + CUT_GRACE)
+        except httpx.TransportError as e:
+            if during_relogin(e) and e.__cause__ is not None and not login_error:
+                raise e.__cause__ from None
+            raise
 
     async def final_in_time(status: dict[str, Any]) -> str:
         """``_final_text`` within what's left of the call's deadline (QA round 1 on #632; a
@@ -1674,26 +1676,7 @@ async def _file_task_reply(
         started = time.monotonic()
         for read in range(reads):
             try:
-                with trace_calls() as trace:
-                    try:
-                        data: dict[str, Any] = await client.request(
-                            parsed.api,
-                            "status",
-                            version=version,
-                            params={"taskid": taskid},
-                            read_timeout=wait_left() if deadline is not None else None,
-                        )
-                    except (httpx.TransportError, SynologyError) as e:
-                        # Credentials DSM refused give their own error (AuthenticationError).
-                        if (
-                            unread_sends
-                            and trace.relogin
-                            and not isinstance(e, AuthenticationError)
-                        ):
-                            # The session expired and logging in again failed: a stop would
-                            # meet the same session and log in again (QA r1 on #847).
-                            _relogin_failed(parsed, e, request="status")
-                        raise
+                data: dict[str, Any] = await ask("status", login_error=unread_sends)
                 if not isinstance(data, dict):
                     if unread_sends and time_left() >= _STOP_FLOOR:
                         # DSM itself answered, so a stop reaches it (#643).
@@ -1732,6 +1715,11 @@ async def _file_task_reply(
                 await asyncio.sleep(_LOST_TASK_WAIT)
                 continue
             except httpx.TransportError as e:
+                if unread_sends and during_relogin(e):
+                    # The session expired and logging in again failed (credentials DSM refused
+                    # give their own error): a stop would meet the same session and log in
+                    # again (QA r1 on #847).
+                    _relogin_failed(parsed, e, request="status")
                 stopping = action == "stop"
                 if unread_sends and time_left() >= _STOP_FLOOR:
                     how = "couldn't reach DSM" if _not_reached(e) else "got no answer"
@@ -1849,24 +1837,7 @@ async def _file_task_reply(
         QA r1 and pre-QA r5 on #847), so no later reply holds off another stop."""
         sent = (time.time(), records.now())  # the note's time is when the stop went (#657)
         try:
-            with trace_calls() as trace:
-                try:
-                    await client.request(
-                        parsed.api,
-                        "stop",
-                        version=version,
-                        params={"taskid": taskid},
-                        read_timeout=wait_left(),
-                    )
-                except (httpx.TransportError, SynologyError) as e:
-                    # Credentials DSM refused give their own error (AuthenticationError), and a
-                    # login's 599 isn't the task's (QA r2 on #847).
-                    if trace.relogin and not isinstance(e, AuthenticationError):
-                        # DSM refused the stop with a session error and logging in again
-                        # failed: the stop wasn't carried out, and a login timeout isn't a slow
-                        # stop (QA r1 on #847). Nothing to note.
-                        _relogin_failed(parsed, e, request="stop")
-                    raise
+            await ask("stop", login_error=True)
         except httpx.ReadTimeout as e:
             if after_5xx:
                 logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
@@ -1913,6 +1884,11 @@ async def _file_task_reply(
                 return e.code
             synology_error_response("Stop task", e)
         except httpx.TransportError as e:
+            if during_relogin(e):
+                # DSM refused the stop with a session error and logging in again failed: the
+                # stop wasn't carried out, and a login timeout isn't a slow stop (QA r1 on #847).
+                # Nothing to note.
+                _relogin_failed(parsed, e, request="stop")
             # A connection that couldn't be opened never carried the stop (as in Photos'
             # photo_task): nothing to note, and nothing was stopped.
             lost = _not_reached(e)
@@ -1954,13 +1930,7 @@ async def _file_task_reply(
                 unknown = "there was no time left to check its status"
                 break
             try:
-                data = await client.request(
-                    parsed.api,
-                    "status",
-                    version=version,
-                    params={"taskid": taskid},
-                    read_timeout=wait_left(),
-                )
+                data = await ask("status")
                 if not isinstance(data, dict):
                     raise DsmReplyError(f"{parsed.api} status: the reply's data isn't an object.")
                 now = data

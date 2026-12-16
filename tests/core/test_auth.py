@@ -1899,29 +1899,31 @@ class TestWaitersShareAFailedLogin:
             )
             assert all(isinstance(r, httpx.ConnectError) for r in results)
             assert calls == [1]
-            # QA round 2: the kept failure holds no frames (the login's password), and each
-            # waiter gets its own copy rather than one object every raise adds to.
-            stored = client._login_failure
-            assert stored is not None and stored.__traceback__ is None
+            # QA round 2: the client keeps no failure (its frames hold the login's password), and
+            # each waiter gets its own copy rather than one object every raise adds to.
+            assert client._relogin is None
             assert len({id(r) for r in results}) == 5
             with pytest.raises(httpx.ConnectError):  # a later call tries afresh
                 await client._re_authenticate(119, "SYNO.FileStation.List", "old-sid")
             assert calls == [1, 1]
 
-    async def test_a_kept_transport_error_holds_no_password(self) -> None:
+    async def test_a_waiters_transport_error_holds_no_password(self) -> None:
         """An httpx error carries its request, and the login POST's body holds the
-        password; the kept copy's request has none (pre-QA on QA round 2, #461)."""
+        password; a waiter's copy has none (pre-QA on QA round 2, #461)."""
         login = httpx.Request("POST", "https://nas:5001/webapi/entry.cgi", data={"passwd": "Hx7q"})
 
         async def failing_reauth() -> None:
+            await asyncio.sleep(0)
             raise httpx.ConnectError("refused", request=login)
 
         async with _make_client() as client:
             client.set_re_auth_callback(failing_reauth)
             client.sid = "old-sid"
-            with pytest.raises(httpx.ConnectError):
-                await client._re_authenticate(119, "SYNO.FileStation.List", "old-sid")
-            kept = client._login_failure
+            _, kept = await asyncio.gather(
+                client._re_authenticate(119, "SYNO.FileStation.List", "old-sid"),
+                client._re_authenticate(119, "SYNO.FileStation.List", "old-sid"),
+                return_exceptions=True,
+            )
             assert isinstance(kept, httpx.ConnectError)
             assert b"Hx7q" not in kept.request.read()
             assert (kept.request.method, kept.request.url) == (login.method, login.url)
@@ -1949,32 +1951,90 @@ class TestWaitersShareAFailedLogin:
         )
         assert "secret-ish" not in caplog.text
 
-    async def test_a_canceled_login_leaves_waiters_to_try(self) -> None:
-        # An earlier failure is not handed to requests that waited on a later, canceled
-        # attempt: they log in themselves.
-        calls: list[str] = []
-        started = asyncio.Event()
+    async def test_a_later_request_doesnt_get_an_earlier_failure(self) -> None:
+        calls: list[int] = []
 
         async def reauth() -> None:
-            calls.append("try")
+            calls.append(1)
             if len(calls) == 1:
                 raise httpx.ConnectError("refused")
-            if len(calls) == 2:
-                started.set()
-                await asyncio.sleep(10)
 
         async with _make_client() as client:
             client.set_re_auth_callback(reauth)
             client.sid = "old-sid"
             with pytest.raises(httpx.ConnectError):
                 await client._re_authenticate(119, "X", "old-sid")
-            second = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
-            await started.wait()
-            third = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+            await client._re_authenticate(119, "X", "old-sid")
+        assert calls == [1, 1]
+
+
+class TestTheReloginOutlivesItsCaller:
+    """#850: a caller cut off or canceled during a re-login ended the login for every request
+    waiting on it. Each then logged in again, and DSM kept the session nobody used."""
+
+    @staticmethod
+    def _slow(client: DsmClient, go: asyncio.Event) -> list[int]:
+        calls: list[int] = []
+
+        async def reauth() -> None:
+            calls.append(1)
+            await go.wait()
+            client.sid = "new-sid"
+
+        client.set_re_auth_callback(reauth)
+        client.sid = "old-sid"
+        return calls
+
+    @pytest.mark.parametrize("how", ["cut", "within", "cancel"])
+    async def test_the_others_get_its_session(self, how: str) -> None:
+        from mcp_synology.core.deadline import CallDeadline
+
+        go = asyncio.Event()
+        async with _make_client() as client:
+            calls = self._slow(client, go)
+            login = client._re_authenticate(119, "X", "old-sid")
+            if how == "cancel":
+                first = asyncio.create_task(login)
+                await asyncio.sleep(0)
+            else:
+                first = asyncio.create_task(getattr(CallDeadline(0.01), how)(login))
+                await asyncio.sleep(0)
+            waiting = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
             await asyncio.sleep(0)
-            second.cancel()
-            await third  # not the earlier ConnectError: it logs in itself
-        assert calls == ["try", "try", "try"]
+            if how == "cancel":
+                first.cancel()
+            with pytest.raises((asyncio.CancelledError, TimeoutError, httpx.ReadTimeout)):
+                await first
+            # One that meets the expired session after the first left joins the login too.
+            late = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+            await asyncio.sleep(0)
+            go.set()
+            await asyncio.gather(waiting, late)
+            assert client.sid == "new-sid"
+        assert calls == [1]
+
+    async def test_a_login_nobody_waits_for_is_still_used(self) -> None:
+        go = asyncio.Event()
+        async with _make_client() as client:
+            calls = self._slow(client, go)
+            first = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+            await asyncio.sleep(0)
+            first.cancel()
+            go.set()
+            await client.finish_relogin()
+            assert client.sid == "new-sid"
+            await client._re_authenticate(119, "X", "old-sid")  # the session it got is used
+        assert calls == [1]
+
+    async def test_closing_the_client_ends_it(self) -> None:
+        async with _make_client() as client:
+            self._slow(client, asyncio.Event())
+            waiting = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+            await asyncio.sleep(0)
+        with pytest.raises(SynologyError) as ended:  # not a CancelledError nobody asked for
+            await waiting
+        assert ended.value.code == 119
+        assert client._relogin is None
 
 
 @pytest.mark.parametrize(
