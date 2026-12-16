@@ -21,7 +21,7 @@ import anyio
 import anyio.to_thread
 import httpx
 
-from mcp_synology.core.client import trace_calls
+from mcp_synology.core.client.calls import trace_calls
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import (

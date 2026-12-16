@@ -28,7 +28,9 @@
 
 Shared infrastructure used by all modules.
 
-#### DSM API Client (`core/client.py`)
+#### DSM API Client (`core/client/`)
+
+`DsmClient` (`__init__.py`) is what everything else uses. It's `Uploads` and `Downloads` (`uploads.py`, `downloads.py`) over one `Transport` (`transport.py`: the HTTP clients, the session and re-login, the API versions and the JSON calls). `replies.py` reads DSM's answers, and `calls.py` says which calls only read, which are safe to repeat and which one an error came from.
 
 A thin async HTTP client that knows DSM request/response conventions but nothing about specific APIs (File Station, Download Station, etc.).
 

@@ -96,7 +96,7 @@ async def test_cut_returns_an_answer_in_time() -> None:
 async def test_cut_during_a_relogin_is_a_request_never_sent() -> None:
     """Pre-QA r5 on #638: cut off while logging in again after DSM refused the request, it
     wasn't carried out: ConnectTimeout, which callers read as nothing done."""
-    from mcp_synology.core.client import _CALL_TRACE
+    from mcp_synology.core.client.calls import _CALL_TRACE
 
     async def relogging() -> None:
         trace = _CALL_TRACE.get()
@@ -109,7 +109,7 @@ async def test_cut_during_a_relogin_is_a_request_never_sent() -> None:
 
 
 async def test_cut_after_a_relogin_ended_is_no_answer() -> None:
-    from mcp_synology.core.client import _CALL_TRACE
+    from mcp_synology.core.client.calls import _CALL_TRACE
 
     async def resent() -> None:
         trace = _CALL_TRACE.get()

@@ -52,7 +52,8 @@ from mcp_synology.modules.filestation.helpers import (
 )
 
 if TYPE_CHECKING:
-    from mcp_synology.core.client import DsmClient, ProgressCallback
+    from mcp_synology.core.client import DsmClient
+    from mcp_synology.core.client.downloads import ProgressCallback
     from mcp_synology.modules.filestation.paths import ResolvedPath
 
 logger = logging.getLogger(__name__)

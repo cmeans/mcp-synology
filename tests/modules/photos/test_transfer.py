@@ -2078,7 +2078,9 @@ class TestRetryAdvice:
             # The real client: DSM sends a length, and the local disk has less free.
             fake.on("SYNO.Foto.Download", "download", 1, binary(b"x"), binary(b"y"))
             free = MagicMock(free=0)
-            patcher = patch("mcp_synology.core.client.shutil.disk_usage", return_value=free)
+            patcher = patch(
+                "mcp_synology.core.client.downloads.shutil.disk_usage", return_value=free
+            )
         elif isinstance(answer, str):
             fake.on("SYNO.Foto.Download", "download", 1, binary(b"x"), binary(b"y"))
             code = errno.ENOSPC if answer == "enospc" else errno.EACCES

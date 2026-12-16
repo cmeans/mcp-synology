@@ -332,7 +332,8 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
 _MAX_NAME_BYTES = 255
 
 
-# core/client.py's size check, as `expected_size=1` meets an empty body (TestRound16 holds it).
+# core/client/downloads.py's size check, as `expected_size=1` meets an empty body (TestRound16
+# holds it).
 _EMPTY_BODY = "the answer was 0 bytes"
 
 

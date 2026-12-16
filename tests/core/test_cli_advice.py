@@ -34,7 +34,7 @@ from mcp_synology.core.auth import (
     refusal_advice,
     resolve_credentials,
 )
-from mcp_synology.core.client import _NOT_A_REPLY, _check_status
+from mcp_synology.core.client.replies import _NOT_A_REPLY, _check_status
 from mcp_synology.core.config import (
     AppConfig,
     discover_config_path,

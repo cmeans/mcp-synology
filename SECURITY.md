@@ -67,7 +67,7 @@ a private channel.
   `MCPSynology_{instance_id}_{unique_id}` session-name format, and
   the lazy-keepalive design.
 - Session-error retry logic in the DSM client
-  (`src/mcp_synology/core/client.py` + `src/mcp_synology/core/errors.py`)
+  (`src/mcp_synology/core/client/` + `src/mcp_synology/core/errors.py`)
   — DSM error codes 106 / 107 / 119 trigger transparent re-auth and
   exactly-one retry. The codes are defined in `errors.py` (the
   100-series lookup table and the `SessionExpiredError` exception
@@ -85,7 +85,7 @@ a private channel.
   component is validated against the cached share list; bypasses that
   let a tool reach outside a share would be in scope.
 - Argument-injection or unsafe parameter encoding in
-  `src/mcp_synology/core/client.py` — comma/backslash escaping in
+  `src/mcp_synology/core/client/` — comma/backslash escaping in
   multi-path params, query-string construction for DSM API calls.
 - MCP tool exposure issues — tools that should be gated by the
   permission tier (READ vs WRITE) but are unconditionally registered,

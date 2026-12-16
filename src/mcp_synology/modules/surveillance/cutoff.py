@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import httpx
 
-from mcp_synology.core.client import trace_calls
+from mcp_synology.core.client.calls import trace_calls
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.modules.surveillance import helpers
 

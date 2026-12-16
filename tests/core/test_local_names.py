@@ -360,7 +360,7 @@ WRITE_SITES = {
 # Temporary files beside a destination already named above: the server's own names.
 TEMP_FILES = {
     ("core/fs.py", "atomic_write_text"),  # <name>.tmp
-    ("core/client.py", "_download_binary"),  # .mcp-synology-<random>.part
+    ("core/client/downloads.py", "_download_binary"),  # .mcp-synology-<random>.part
 }
 
 

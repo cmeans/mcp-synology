@@ -37,7 +37,7 @@ CAPTURES = Path(__file__).parent / "fixtures" / "api_info"
 _API = re.compile(r"SYNO\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*")
 
 # File Station's upload and download go through `DsmClient.upload` and `DsmClient.download`
-# (core/client.py), which name the API themselves.
+# (core/client/), which name the API themselves.
 _THROUGH_THE_CLIENT = {
     "filestation": {"upload": "SYNO.FileStation.Upload", "download": "SYNO.FileStation.Download"}
 }

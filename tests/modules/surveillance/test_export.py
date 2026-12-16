@@ -11,7 +11,8 @@ import anyio
 import httpx
 import pytest
 
-from mcp_synology.core.client import CallTrace, DsmClient, trace_calls
+from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.calls import CallTrace, trace_calls
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -1144,12 +1145,12 @@ class TestPreQaRound3:
 
 class TestCallTrace:
     def test_unset_outside_the_block(self) -> None:
-        from mcp_synology.core import client
+        from mcp_synology.core.client import calls
 
         with trace_calls() as trace:
             assert isinstance(trace, CallTrace) and trace.relogin is False
-            assert client._CALL_TRACE.get() is trace
-        assert client._CALL_TRACE.get() is None
+            assert calls._CALL_TRACE.get() is trace
+        assert calls._CALL_TRACE.get() is None
 
 
 class TestSetting:
@@ -1317,7 +1318,7 @@ class TestQaRound1:
         """#851: the login error's own advice first, then what a new call does; retryable
         only where that offers one more try without a fix first (spec, step 3). #894: no bare
         "Try again", the login advice's own included."""
-        from mcp_synology.core.client import _check_status, _read_json
+        from mcp_synology.core.client.replies import _check_status, _read_json
         from mcp_synology.core.errors import error_from_code
 
         label = "SYNO.API.Auth/login"
@@ -1388,7 +1389,7 @@ class TestQaRound1:
         code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
         through. Built from auth.py's constants, so a change to them fails here."""
         from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
-        from mcp_synology.core.client import _undecodable
+        from mcp_synology.core.client.replies import _undecodable
         from mcp_synology.core.errors import (
             AuthenticationError,
             CredentialHostError,
