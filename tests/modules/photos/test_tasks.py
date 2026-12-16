@@ -294,6 +294,57 @@ class TestCopyMove:
                 await call
         assert fake.one(INFO, "abort_task").params == {"id": [5]}
 
+    @pytest.mark.parametrize("operation", ["copy", "move", "delete"])
+    @respx.mock
+    async def test_a_call_canceled_during_the_start_stops_the_task(
+        self, operation: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#394 C3: DSM had started the task, but its ID hadn't arrived, so nothing stopped it."""
+        fake = FakePhotos().on(ITEM, "get", 2, _items(12)).on(FOLDER, "get", 2, _DEST)
+        fake.on(FILE, operation, 1, captured("bg-copy")).on(INFO, "abort_task", 1, {})
+        install(fake)
+        client = make_client()
+        sent, release = asyncio.Event(), asyncio.Event()
+        real = client.request
+
+        async def held(api: str, method: str, *args: Any, **kwargs: Any) -> Any:
+            answer = await real(api, method, *args, **kwargs)
+            if method == operation:
+                sent.set()
+                await release.wait()
+            return answer
+
+        monkeypatch.setattr(client, "request", held)
+        async with client, asyncio.timeout(5):
+            call = asyncio.ensure_future(
+                delete_photos(client, ids=[12])
+                if operation == "delete"
+                else copy_or_move(client, operation=operation, ids=[12], destination_id=14)
+            )
+            await sent.wait()
+            call.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await call
+        assert fake.one(INFO, "abort_task").params == {"id": [5]}
+        assert not fake.of(INFO, "get_status")
+
+    @respx.mock
+    async def test_a_stop_dsm_never_answers_is_cut_off(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A canceled call waits for the stop, shielded, so it has a limit of its own."""
+        monkeypatch.setattr(tasks, "REQUEST_WAIT", 0.01)
+
+        class Silent:
+            async def call(self, *args: Any, **kwargs: Any) -> Any:
+                await asyncio.sleep(60)
+
+        async with asyncio.timeout(5):
+            assert await tasks._abort(Silent(), 5) is False  # type: ignore[arg-type]
+        assert "Couldn't stop Photos task 5: TimeoutError" in caplog.text
+
     @respx.mock
     async def test_unexpected_status_reply_hands_off(self) -> None:
         """Any other unexpected answer hands the task off rather than losing it."""

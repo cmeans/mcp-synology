@@ -10,6 +10,9 @@ answer, an HTTP error status, a reply that isn't DSM's (a reverse proxy's 502/50
 login page, #282) or any other unexpected answer hands off too: the task is most likely
 still running. A DSM error code on a status request stops the task, and so does
 cancellation, as File Station's background tasks (CLAUDE.md, background task cleanup).
+
+Not run through File Station's ``batch.run_batch`` (#512): that runs a task for each path and
+reports on them together, and here one task takes all of a call's items.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import anyio
 import httpx
 
-from mcp_synology.core.deadline import CUT_GRACE, CallDeadline, during_relogin
+from mcp_synology.core.deadline import CUT_GRACE, REQUEST_WAIT, CallDeadline, during_relogin
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -41,6 +44,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.relogin import relogin_failure
+from mcp_synology.core.task_start import start_task
 from mcp_synology.core.transport_errors import (
     SHORT_REQUEST_414,
     STOP_MAY_HAVE_WORKED,
@@ -92,6 +96,28 @@ def parse_handle(operation: str, text: str) -> int:
     return int(match.group(1))
 
 
+async def _start(ph: Photos, operation: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Start a copy, move or delete: DSM's ``task_info``. A call canceled meanwhile stops what
+    it started (#394 C3)."""
+
+    async def stop(data: dict[str, Any]) -> None:
+        task_id = int(data["task_info"]["id"])
+        stopped = await _abort(ph, task_id)
+        logger.warning(
+            "Photos %s started as the call was canceled: %s was %sstopped",
+            operation,
+            handle_of(task_id),
+            "" if stopped else "not confirmed ",
+        )
+
+    data = await start_task(
+        ph.call("BackgroundTask.File", operation, params),
+        stop,
+        what=f"{ph.api('BackgroundTask.File')} {operation}",
+    )
+    return dict(data["task_info"])
+
+
 async def _status(ph: Photos, task_id: int) -> dict[str, Any] | None:
     data = await ph.call("BackgroundTask.Info", "get_status", {"id": [task_id]}, personal=True)
     listed = data.get("list", [])
@@ -125,9 +151,11 @@ async def _wait(
 
 
 async def _abort(ph: Photos, task_id: int) -> bool:
-    """Stop a task; whether DSM confirmed it. Failures are logged, never raised."""
+    """Stop a task; whether DSM confirmed it. Failures are logged, never raised. Cut off at
+    ``REQUEST_WAIT``, as File Station's stops are: a canceled call waits for it, shielded."""
     try:
-        await ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True)
+        with anyio.fail_after(REQUEST_WAIT):
+            await ph.call("BackgroundTask.Info", "abort_task", {"id": [task_id]}, personal=True)
     except Exception as e:  # never let a failed stop replace the error being reported
         logger.warning("Couldn't stop Photos task %s: %s", task_id, type(e).__name__)
         return False
@@ -342,8 +370,7 @@ async def copy_or_move(
             # items, "not_existed"). extra_info names the source library as the web client
             # sends it: a JSON string, encoded again like every other value.
             params["extra_info"] = json.dumps({"version": 2, "source_library": _LIBRARY[src]})
-        data = await source.call("BackgroundTask.File", operation, params)
-        task = data["task_info"]
+        task = await _start(source, operation, params)
         verb = "copying" if operation == "copy" else "moving"
         status, why = await _wait(source, task, timeout)
         what = _what(len(found), len(moved))
@@ -395,10 +422,8 @@ async def _recycle_note(ph: Photos) -> str:
 async def _run_delete(
     ph: Photos, item_ids: list[int], folder_ids: list[int], timeout: float, what: str
 ) -> list[str]:
-    data = await ph.call(
-        "BackgroundTask.File", "delete", {"item_id": item_ids, "folder_id": folder_ids}
-    )
-    status, why = await _wait(ph, data["task_info"], timeout)
+    task = await _start(ph, "delete", {"item_id": item_ids, "folder_id": folder_ids})
+    status, why = await _wait(ph, task, timeout)
     if why is not None:
         return [f"Delete of {what}: " + _handoff("deleting", status, why)]
     lines = [f"Deleted {what} in the {space_label(ph.space)}; {await _recycle_note(ph)}."]

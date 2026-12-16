@@ -223,3 +223,56 @@ async def test_canceled_dir_size_is_stopped(
     with pytest.raises(SynologyError) as exc:
         await task_request(client, "SYNO.FileStation.DirSize", "status", seen[0])
     assert exc.value.code == 599
+
+
+@pytest.mark.parametrize(
+    ("api", "cleanup"),
+    [
+        ("SYNO.FileStation.Search", ["stop", "clean"]),
+        ("SYNO.FileStation.DirSize", ["stop"]),
+    ],
+)
+async def test_a_call_canceled_during_its_start_stops_the_task(
+    nas_client: Any, monkeypatch: pytest.MonkeyPatch, api: str, cleanup: list[str]
+) -> None:
+    """#394: DSM has started the task, but the call is canceled before its ID arrives. The
+    answer is held until after the cancel, then the task it names is stopped."""
+    from mcp_synology.core.dsm_values import dsm_str
+    from mcp_synology.modules.filestation import metadata, search
+
+    client = nas_client[0]
+    started, release = asyncio.Event(), asyncio.Event()
+    taskids: list[str] = []
+    accepted: list[tuple[str, str]] = []
+    real = client.request
+
+    async def spy(called: str, method: str, *args: Any, **kwargs: Any) -> Any:
+        answer = await real(called, method, *args, **kwargs)
+        if called == api and method == "start":
+            taskids.append(answer["taskid"])
+            started.set()
+            await release.wait()
+        elif called == api:
+            accepted.append((method, kwargs["params"]["taskid"]))
+        return answer
+
+    monkeypatch.setattr(client, "request", spy)
+
+    async def run() -> None:
+        if api == "SYNO.FileStation.Search":
+            await search.search_files(client, folder_path="/testshare", pattern="*")
+        else:
+            await metadata.get_dir_size(client, path="/testshare")
+
+    async def answer_later() -> None:
+        await asyncio.sleep(0.3)
+        release.set()
+
+    with anyio.fail_after(120):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(run)
+            await started.wait()
+            later = asyncio.ensure_future(answer_later())
+            tg.cancel_scope.cancel()
+        await later
+    assert accepted == [(method, dsm_str(taskids[0])) for method in cleanup]

@@ -27,7 +27,7 @@
     "src/mcp_synology/modules/filestation/helpers.py::ensure_known_shares": 11,
     "src/mcp_synology/modules/filestation/listing.py::_search_recycle_bin": 21,
     "src/mcp_synology/modules/filestation/listing.py::list_files": 23,
-    "src/mcp_synology/modules/filestation/metadata.py::get_dir_size": 18,
+    "src/mcp_synology/modules/filestation/metadata.py::get_dir_size": 17,
     "src/mcp_synology/modules/filestation/metadata.py::get_file_info": 13,
     "src/mcp_synology/modules/filestation/operations/copy_move_results.py::_skip_report": 18,
     "src/mcp_synology/modules/filestation/operations/delete.py::_delete_summary": 26,
