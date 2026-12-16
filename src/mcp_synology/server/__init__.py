@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,10 +26,11 @@ from mcp_synology.server.instructions import (
     _surveillance_notice,
     _withheld_tools_notice,
 )
-from mcp_synology.server.manager import SharedClientManager, _startup_update_notice
+from mcp_synology.server.manager import SharedClientManager
 from mcp_synology.server.protocol import _SynologyServer
 from mcp_synology.server.registry import _module_plan, _writes_registered
 from mcp_synology.server.replies import _scrubbed
+from mcp_synology.server.updates import UpdateNotifier
 from mcp_synology.server.validation import (
     _unknown_keys,
     module_settings,
@@ -136,21 +136,20 @@ def create_server(config: AppConfig) -> MCPServer:
     # A security release the last check found goes in the instructions too, so the model
     # knows from the first message (#314). Added to a replacement file as well: it isn't
     # documentation the user wrote, and it's the only channel a no-tool chat has.
-    startup_update = _startup_update_notice(config)
-    if startup_update:
-        version, notice = startup_update
-        instructions += f"\n\nUPDATE AVAILABLE:\n{notice}"
-        manager._security_said = (version, time.time())
+    updates = UpdateNotifier(config)
+    if security_notice := updates.startup_notice():
+        instructions += f"\n\nUPDATE AVAILABLE:\n{security_notice}"
 
     # Once, on the whole text: the user's own text, the notices and the update notice (#514).
     instructions = _scrubbed(instructions, "instructions", "the server")
 
     @asynccontextmanager
     async def _lifespan(_server: MCPServer[Any]) -> AsyncIterator[None]:
-        manager.start_update_check()
+        updates.start_update_check()
         try:
             yield None
         finally:
+            updates.stop()
             await manager.aclose()
 
     server = _SynologyServer(
@@ -160,7 +159,7 @@ def create_server(config: AppConfig) -> MCPServer:
         version=__version__,
         lifespan=_lifespan,
     )
-    server.update_notices = manager
+    server.update_notices = updates
 
     logger.debug("Creating MCP server")
 

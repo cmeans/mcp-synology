@@ -20,7 +20,8 @@ mcp-synology/
 │       │   ├── replies.py           # The reply label and the masking of credentials
 │       │   ├── errors.py            # Replies to a network failure, an untrusted certificate or a failed transfer
 │       │   ├── instructions.py      # The instructions clients get
-│       │   ├── manager.py           # The shared DSM client and the update check
+│       │   ├── manager.py           # The shared DSM client
+│       │   ├── updates.py           # The background update check and its notice
 │       │   ├── registry.py          # The known modules, and those a config enables
 │       │   ├── validation.py        # Config checks beyond its own fields
 │       │   └── icons.py

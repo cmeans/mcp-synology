@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-import mcp_synology.server.manager as srv
-from mcp_synology.server.manager import SharedClientManager
+import mcp_synology.server.updates as srv
+from mcp_synology.server.updates import UpdateNotifier
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ async def test_a_notice_delivered_during_a_check_is_not_queued_again(
     the re-check must count that delivery, or the next call says it again."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
     gate = threading.Event()
     n = [0]
 
@@ -52,21 +52,21 @@ async def test_a_notice_delivered_during_a_check_is_not_queued_again(
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=fake_refresh),
         patch("mcp_synology.cli.version.claim_announcement", return_value=True),
     ):
-        manager.start_update_check()
-        await manager._bg_task
-        assert manager._update_notice
+        notifier.start_update_check()
+        await notifier._bg_task
+        assert notifier._update_notice
         clock[0] += 2 * 86400  # client idle two days, then a chat
         # tool call 1
-        manager.recheck_if_stale()
+        notifier.recheck_if_stale()
         await asyncio.sleep(0.05)  # the tool's DSM call
-        delivered.append(await manager.take_update_notice())
+        delivered.append(await notifier.take_update_notice())
         gate.set()
-        await manager._bg_task
+        await notifier._bg_task
         # tool call 2, a minute later
         clock[0] += 60
-        manager.recheck_if_stale()
+        notifier.recheck_if_stale()
         await asyncio.sleep(0)
-        delivered.append(await manager.take_update_notice())
+        delivered.append(await notifier.take_update_notice())
     assert [bool(d) for d in delivered] == [True, False], "said on two calls a minute apart"
 
 
@@ -104,15 +104,15 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     t = threading.Thread(target=holder, daemon=True)
     t.start()
     held.wait()
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
-    manager.start_update_check()
-    await manager._bg_task
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
+    notifier.start_update_check()
+    await notifier._bg_task
     caplog.set_level(logging.DEBUG, logger="mcp_synology.server")
     for _ in range(6):
         clock[0] += 3601
         await asyncio.sleep(0.3)
-        manager.recheck_if_stale()
-        await manager._bg_task
+        notifier.recheck_if_stale()
+        await notifier._bg_task
     busy = ex._work_queue.qsize(), len(ex._threads)
     # Can a tool's to_thread still run?
     try:
@@ -124,8 +124,8 @@ async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     release.set()
     # Let the released thread finish while this test's patches (HOME, the state path, the
     # network) are still in place, then shut the executor down (#787 pre-QA r6).
-    assert manager._check_future is not None
-    await manager._check_future
+    assert notifier._check_future is not None
+    await notifier._check_future
     t.join(5)
     ex.shutdown(wait=True)
     assert ok, f"default executor saturated by checks stuck on the lock: {busy}"
@@ -150,20 +150,20 @@ async def test_a_check_that_fails_after_its_wait_logs_no_asyncio_error(
         go.wait(5)
         raise OSError("No space left on device")
 
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     with (
         caplog.at_level(logging.DEBUG),
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=slow_then_fail),
     ):
-        manager.start_update_check()
-        await manager._bg_task
+        notifier.start_update_check()
+        await notifier._bg_task
         go.set()
-        future = manager._check_future
+        future = notifier._check_future
         assert future is not None
         while not future.done():
             await asyncio.sleep(0.01)
         await asyncio.sleep(0)  # done callbacks run
-        manager._check_future = None
+        notifier._check_future = None
         del future
         gc.collect()
     assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
@@ -178,7 +178,7 @@ async def test_a_security_notice_delivered_is_said_again_a_day_later(
     pre-QA r6; pins `>= started`)."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
 
     def refresh() -> tuple[str, bool, dict[str, object]]:
         return (
@@ -196,13 +196,13 @@ async def test_a_security_notice_delivered_is_said_again_a_day_later(
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=refresh),
         patch("mcp_synology.cli.version.claim_announcement", return_value=True),
     ):
-        manager.start_update_check()
-        await manager._bg_task
-        said.append(bool(await manager.take_update_notice()))
+        notifier.start_update_check()
+        await notifier._bg_task
+        said.append(bool(await notifier.take_update_notice()))
         clock[0] += 86400 + 60
-        manager.recheck_if_stale()
-        await manager._bg_task
-        said.append(bool(await manager.take_update_notice()))
+        notifier.recheck_if_stale()
+        await notifier._bg_task
+        said.append(bool(await notifier.take_update_notice()))
     assert said == [True, True], said
 
 
@@ -217,23 +217,23 @@ async def test_a_check_canceled_at_shutdown_that_fails_later_logs_no_asyncio_err
         go.wait(5)
         raise OSError("No space left on device")
 
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     with (
         caplog.at_level(logging.DEBUG),
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=slow_then_fail),
     ):
-        manager.start_update_check()
+        notifier.start_update_check()
         await asyncio.sleep(0.05)
-        await manager.aclose()  # the lifespan's teardown
+        notifier.stop()  # the lifespan's teardown
         go.set()
-        future = manager._check_future
+        future = notifier._check_future
         assert future is not None
         while not future.done():
             await asyncio.sleep(0.01)
         await asyncio.sleep(0)
         # Drop every reference, the canceled task's frame included, so the future is
         # collected here, where an unretrieved error would be logged.
-        del future, manager
+        del future, notifier
         gc.collect()
     assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
 
@@ -245,7 +245,7 @@ async def test_a_notice_of_another_version_delivered_during_a_check_doesnt_count
     newer security release found by that check is still queued (#787 pre-QA r7)."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
     versions = iter(["9.9.8", "9.9.9"])
     gate = threading.Event()
     n = [0]
@@ -266,15 +266,15 @@ async def test_a_notice_of_another_version_delivered_during_a_check_doesnt_count
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=refresh),
         patch("mcp_synology.cli.version.claim_announcement", return_value=True),
     ):
-        manager.start_update_check()
-        await manager._bg_task
+        notifier.start_update_check()
+        await notifier._bg_task
         clock[0] += 2 * 86400
-        manager.recheck_if_stale()
+        notifier.recheck_if_stale()
         await asyncio.sleep(0.05)
-        first = await manager.take_update_notice()  # 9.9.8's, during the 9.9.9 check
+        first = await notifier.take_update_notice()  # 9.9.8's, during the 9.9.9 check
         gate.set()
-        await manager._bg_task
-        second = await manager.take_update_notice()
+        await notifier._bg_task
+        second = await notifier.take_update_notice()
     assert "9.9.8" in first, first
     assert "9.9.9" in second, second
 
@@ -284,13 +284,13 @@ async def test_a_check_that_fails_in_its_wait_logs_it_once(
 ) -> None:
     """A check failing inside its 10 s wait is logged once, not also as failing after the
     wait ended (#787 pre-QA r8)."""
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     with (
         caplog.at_level(logging.DEBUG, logger="mcp_synology.server"),
         patch("mcp_synology.cli.version.refresh_update_check", side_effect=OSError("disk full")),
     ):
-        manager.start_update_check()
-        await manager._bg_task
+        notifier.start_update_check()
+        await notifier._bg_task
         await asyncio.sleep(0)
     assert "Update check failed" in caplog.text
     assert "after its wait ended" not in caplog.text, caplog.text
@@ -299,23 +299,23 @@ async def test_a_check_that_fails_in_its_wait_logs_it_once(
 async def test_the_connection_key_is_worked_out_once_at_startup() -> None:
     """The key reads the file system, so it's worked out when the check starts, not on a
     tool call, and only once (#787 pre-QA r7, r8)."""
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     calls: list[int] = []
-    real = manager._work_out_connection_key
+    real = notifier._work_out_connection_key
 
     def counted() -> str:
         calls.append(1)
         return real()
 
     with (
-        patch.object(manager, "_work_out_connection_key", side_effect=counted),
+        patch.object(notifier, "_work_out_connection_key", side_effect=counted),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, {})),
     ):
-        manager.start_update_check()
+        notifier.start_update_check()
         assert calls == [1]  # before any tool call
-        await manager._bg_task
-        manager._connection_key()
-        manager._connection_key()
+        await notifier._bg_task
+        notifier._connection_key()
+        notifier._connection_key()
     assert calls == [1]
 
 
@@ -324,9 +324,13 @@ async def test_a_check_finishing_during_a_claim_keeps_its_own_notice(cancel: boo
     """An ordinary 9.9.1 notice is being claimed when a check finds security release 9.9.2.
     The 9.9.1 delivery isn't recorded with 9.9.2's fields, and a canceled delivery doesn't
     put the old text over the new notice (#787 pre-QA r9)."""
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
-    manager._update_notice = "ordinary 9.9.1 notice"
-    manager._pending_version, manager._pending_security, manager._pending_at = "9.9.1", False, 1.0
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier._update_notice = "ordinary 9.9.1 notice"
+    notifier._pending_version, notifier._pending_security, notifier._pending_at = (
+        "9.9.1",
+        False,
+        1.0,
+    )
     gate, entered = threading.Event(), threading.Event()
 
     def claim(_version: str, _connection: str) -> bool:
@@ -343,33 +347,33 @@ async def test_a_check_finishing_during_a_claim_keeps_its_own_notice(cancel: boo
         patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
     ):
-        task = asyncio.create_task(manager.take_update_notice())
+        task = asyncio.create_task(notifier.take_update_notice())
         while not entered.is_set():
             await asyncio.sleep(0.01)
-        await manager._update_check_once()  # a check finishing during the claim
+        await notifier._update_check_once()  # a check finishing during the claim
         if cancel:
             task.cancel()
         gate.set()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-    assert manager._security_said is None or manager._security_said[0] != "9.9.1"
-    assert manager._pending_version == "9.9.2"
-    assert manager._update_notice is not None and "9.9.2" in manager._update_notice
+    assert notifier._security_said is None or notifier._security_said[0] != "9.9.1"
+    assert notifier._pending_version == "9.9.2"
+    assert notifier._update_notice is not None and "9.9.2" in notifier._update_notice
 
 
 async def test_a_key_that_cant_be_worked_out_doesnt_stop_the_check(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The startup warm-up of the connection's key never stops the server (#787 pre-QA r9)."""
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     with (
         caplog.at_level(logging.DEBUG, logger="mcp_synology.server"),
-        patch.object(manager, "_work_out_connection_key", side_effect=ValueError("bad path")),
+        patch.object(notifier, "_work_out_connection_key", side_effect=ValueError("bad path")),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, {})),
     ):
-        manager.start_update_check()
-        assert manager._bg_task is not None
-        await manager._bg_task
+        notifier.start_update_check()
+        assert notifier._bg_task is not None
+        await notifier._bg_task
     assert "Couldn't work out the connection's key yet" in caplog.text
 
 
@@ -378,16 +382,16 @@ async def test_an_old_failure_stamp_beside_a_fresh_answer_isnt_a_failure() -> No
     that state isn't read as failed, so servers don't re-check hourly (#787 pre-QA r9)."""
     import time as real_time
 
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     now = real_time.time()
     state = {
         "last_version_check": srv._iso(now - 2 * 3600),
         "version_check_failed_at": srv._iso(now - 65 * 60),
     }
     with patch("mcp_synology.cli.version.refresh_update_check", return_value=(None, False, state)):
-        manager.start_update_check()
-        await manager._bg_task
-    assert manager._check_failed is False
+        notifier.start_update_check()
+        await notifier._bg_task
+    assert notifier._check_failed is False
 
 
 async def test_a_security_notice_requeued_during_its_claim_is_said_once(
@@ -398,11 +402,11 @@ async def test_a_security_notice_requeued_during_its_claim_is_said_once(
     r10)."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
-    manager._update_notice = "security 9.9.2 notice"
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier._update_notice = "security 9.9.2 notice"
     queued_at = clock[0] - 2 * 86400
-    manager._pending_version, manager._pending_security = "9.9.2", True
-    manager._pending_at = queued_at
+    notifier._pending_version, notifier._pending_security = "9.9.2", True
+    notifier._pending_at = queued_at
     gate, entered = threading.Event(), threading.Event()
 
     def claim(_version: str, _connection: str) -> bool:
@@ -419,24 +423,28 @@ async def test_a_security_notice_requeued_during_its_claim_is_said_once(
         patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
     ):
-        task = asyncio.create_task(manager.take_update_notice())
+        task = asyncio.create_task(notifier.take_update_notice())
         while not entered.is_set():
             await asyncio.sleep(0.01)
-        await manager._update_check_once()  # queues 9.9.2 again, during the claim
+        await notifier._update_check_once()  # queues 9.9.2 again, during the claim
         gate.set()
         first = await task
-        second = await manager.take_update_notice()
+        second = await notifier.take_update_notice()
     assert "9.9.2" in first
     assert second == "", second
-    assert manager._security_said == ("9.9.2", queued_at)
+    assert notifier._security_said == ("9.9.2", queued_at)
 
 
 async def test_a_canceled_claim_doesnt_restore_a_notice_another_call_delivered() -> None:
     """Call A is claiming 9.9.2 when a check queues 9.9.2 again; call B delivers that copy;
     then A is canceled. A doesn't put 9.9.2 back for a third call (#787 pre-QA r10)."""
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
-    manager._update_notice = "ordinary 9.9.2 notice"
-    manager._pending_version, manager._pending_security, manager._pending_at = "9.9.2", False, 1.0
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier._update_notice = "ordinary 9.9.2 notice"
+    notifier._pending_version, notifier._pending_security, notifier._pending_at = (
+        "9.9.2",
+        False,
+        1.0,
+    )
     gate, entered = threading.Event(), threading.Event()
     calls = [0]
 
@@ -455,16 +463,16 @@ async def test_a_canceled_claim_doesnt_restore_a_notice_another_call_delivered()
         ),
         patch("mcp_synology.cli.version._should_announce", return_value=True),
     ):
-        a = asyncio.create_task(manager.take_update_notice())
+        a = asyncio.create_task(notifier.take_update_notice())
         while not entered.is_set():
             await asyncio.sleep(0.01)
-        await manager._update_check_once()  # queues 9.9.2 again
-        b = await manager.take_update_notice()  # call B delivers it
+        await notifier._update_check_once()  # queues 9.9.2 again
+        b = await notifier.take_update_notice()  # call B delivers it
         a.cancel()
         gate.set()
         with contextlib.suppress(asyncio.CancelledError):
             await a
-        c = await manager.take_update_notice()
+        c = await notifier.take_update_notice()
     assert "9.9.2" in b
     assert c == "", c
 
@@ -491,10 +499,10 @@ async def test_a_security_notice_being_claimed_isnt_queued_for_another_call(
     queue it, so call B can't say it too (#787 pre-QA r11)."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
-    manager._update_notice = "security 9.9.2 notice"
-    manager._pending_version, manager._pending_security = "9.9.2", True
-    manager._pending_at = clock[0] - 2 * 86400
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier._update_notice = "security 9.9.2 notice"
+    notifier._pending_version, notifier._pending_security = "9.9.2", True
+    notifier._pending_at = clock[0] - 2 * 86400
     gate, entered, claim = _blocking_claim()
     state = {
         "latest_is_security": True,
@@ -505,11 +513,11 @@ async def test_a_security_notice_being_claimed_isnt_queued_for_another_call(
         patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
     ):
-        a = asyncio.create_task(manager.take_update_notice())
+        a = asyncio.create_task(notifier.take_update_notice())
         while not entered.is_set():
             await asyncio.sleep(0.01)
-        await manager._update_check_once()
-        b = await manager.take_update_notice()
+        await notifier._update_check_once()
+        b = await notifier.take_update_notice()
         gate.set()
         said_a = await a
     assert "9.9.2" in said_a
@@ -524,10 +532,10 @@ async def test_an_older_claim_doesnt_record_over_a_newer_notice(
     (#787 pre-QA r11)."""
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True, update_notices="all"))
-    manager._update_notice = "security 9.9.1 notice"
-    manager._pending_version, manager._pending_security = "9.9.1", True
-    manager._pending_at = clock[0] - 86400
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True, update_notices="all"))
+    notifier._update_notice = "security 9.9.1 notice"
+    notifier._pending_version, notifier._pending_security = "9.9.1", True
+    notifier._pending_at = clock[0] - 86400
     gate, entered, claim = _blocking_claim()
     state = {
         "latest_is_security": True,
@@ -538,15 +546,15 @@ async def test_an_older_claim_doesnt_record_over_a_newer_notice(
         patch("mcp_synology.cli.version.claim_announcement", side_effect=claim),
         patch("mcp_synology.cli.version.refresh_update_check", return_value=("9.9.2", True, state)),
     ):
-        a = asyncio.create_task(manager.take_update_notice())
+        a = asyncio.create_task(notifier.take_update_notice())
         while not entered.is_set():
             await asyncio.sleep(0.01)
-        await manager._update_check_once()  # queues 9.9.2
-        b = await manager.take_update_notice()
+        await notifier._update_check_once()  # queues 9.9.2
+        b = await notifier.take_update_notice()
         gate.set()
         await a
     assert "9.9.2" in b
-    assert manager._security_said is not None and manager._security_said[0] == "9.9.2"
+    assert notifier._security_said is not None and notifier._security_said[0] == "9.9.2"
 
 
 async def test_a_check_failing_as_its_wait_is_canceled_logs_no_asyncio_error(
@@ -558,20 +566,20 @@ async def test_a_check_failing_as_its_wait_is_canceled_logs_no_asyncio_error(
     future: asyncio.Future[Any] = loop.create_future()
     held = [future]  # cleared before collecting, so the patch doesn't keep it alive
     monkeypatch.setattr(loop, "run_in_executor", lambda _executor, _fn: held[0])
-    manager = SharedClientManager(make_test_config(check_for_updates=True))
+    notifier = UpdateNotifier(make_test_config(check_for_updates=True))
     with caplog.at_level(logging.DEBUG):
-        manager.start_update_check()
+        notifier.start_update_check()
         for _ in range(5):
             await asyncio.sleep(0)
-        task = manager._bg_task
+        task = notifier._bg_task
         assert task is not None and not task.done()
         future.set_exception(OSError("No space left on device"))
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await asyncio.sleep(0)
-        manager._check_future = None
+        notifier._check_future = None
         held.clear()
-        del future, task, manager
+        del future, task, notifier
         gc.collect()
     assert not [r for r in caplog.records if r.name == "asyncio"], caplog.text
