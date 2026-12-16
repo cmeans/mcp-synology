@@ -1528,7 +1528,7 @@ class TestToolErrorDetail:
     async def test_a_file_station_transfer_timeout_names_its_own_setting(
         self, call: str, setting: str
     ) -> None:
-        # #784: it advised connection.timeout, which a transfer doesn't use.
+        # #784: it advised connection.timeout, which a transfer uses only to connect (#874).
         err = self._structured(await self._call(self._transfer_error(call, httpx.WriteTimeout(""))))
         assert err["code"] == "timeout"
         suggestion = err["suggestion"]

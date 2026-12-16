@@ -179,9 +179,9 @@ _TRANSFERS = {
 
 
 def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
-    """Advice for a network error on a file transfer (#784): it waits per step (connecting,
-    sending, receiving, DSM's answer) on its own timeout (``wait``), never
-    ``connection.timeout``, and an upload may have left part of the file behind."""
+    """Advice for a network error on a file transfer (#784): it waits per step (sending,
+    receiving, DSM's answer) on its own timeout (``wait``), and ``connection.timeout`` only
+    bounds connecting (#874); an upload may have left part of the file behind."""
     # No connection was made, so nothing was sent (#784 pre-QA r1-r3), each with its own
     # action: a pool timeout means every connection was busy, not that the NAS is down (#442).
     nothing = "No connection to DSM was made, so nothing was transferred."

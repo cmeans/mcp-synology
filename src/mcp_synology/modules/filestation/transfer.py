@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
+from mcp_synology.core.client import dsm_call_of, mark_transfer_error
 from mcp_synology.core.display import shown, shown_beside, shown_local, shown_local_beside
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
@@ -179,7 +180,8 @@ async def upload_file(
 
     # With overwrite, whether a file of that name was there, so the reply can say it was
     # replaced (#620, 0.11.0rc3 live test: an overwrite read like a plain upload). Only a hint:
-    # a lookup that fails says so (QA round 1 on #623), and never stops the upload.
+    # a lookup that fails says so (QA round 1 on #623), and doesn't stop the upload, unless it
+    # couldn't connect in time (#874).
     replaced = False
     unchecked = False
     if overwrite:
@@ -189,6 +191,7 @@ async def upload_file(
             kinds = await paths_isdir(client, [f"{dest}/{effective_name}"])
             replaced = kinds.get(f"{dest}/{effective_name}") is False
         except Exception as e:  # noqa: BLE001 - only the reply's wording depends on it
+            _end_if_unreachable(e, timeout)
             logger.debug("Couldn't check for an existing %s: %s", effective_name, e)
             unchecked = True
 
@@ -263,6 +266,16 @@ async def upload_file(
         )
 
     return result
+
+
+def _end_if_unreachable(lookup: Exception, timeout: float) -> None:
+    """Ends the call when the lookup before a transfer couldn't connect in time: the transfer
+    would only wait as long again, 60 s in all at the defaults (pre-QA r1 on #874). Marked as
+    the transfer's own error (``timeout`` is its limit), so the reply says nothing was
+    transferred (pre-QA r2). Any other failure of the lookup doesn't stop the transfer."""
+    if isinstance(lookup, httpx.ConnectTimeout):
+        mark_transfer_error(lookup, dsm_call_of(lookup) or "", timeout)
+        raise lookup
 
 
 def _already_there(dest_file: Path, *, raced: bool, chosen: bool) -> NoReturn:
@@ -379,7 +392,8 @@ async def download_file(
 
     # Pre-flight disk space check using NAS file metadata.
     # Best-effort: if the API call fails, skip the check and let the
-    # download proceed (client.download() also checks Content-Length).
+    # download proceed (client.download() also checks Content-Length),
+    # unless it couldn't connect in time (#874).
     # It also tells a missing file apart: DSM answers the download of one with an HTTP
     # 502 and its own error page (DSM 7.1 and 7.2.2, #292), the same status a proxy
     # gives for a server error (#324). So does a path the user can't read, and a share's
@@ -401,6 +415,7 @@ async def download_file(
         if files and isinstance(files[0], dict):
             entry = files[0]
     except Exception as e:  # noqa: BLE001
+        _end_if_unreachable(e, timeout)
         logger.debug("Pre-flight getinfo failed: %s", e)
         unanswered = isinstance(e, httpx.TransportError | DsmReplyError) or (
             isinstance(e, DsmHttpError) and e.status >= 500

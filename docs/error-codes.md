@@ -669,9 +669,9 @@ Common causes:
   Other tools name the DSM call, e.g. "DSM didn't answer
   SYNO.FileStation.List/list_share in time" (an `unavailable` error, "The
   connection to DSM failed during …", if the connection dropped).
-- A file transfer stalled (#784): `upload_file` and `download_file` don't use
-  `connection.timeout`. Each wait of the transfer (connecting, sending, receiving,
-  DSM's answer) is bounded by File Station's `upload_timeout` or `download_timeout`
+- A file transfer stalled (#784): `upload_file` and `download_file` use
+  `connection.timeout` only to connect (#874). Each later wait (sending, receiving,
+  DSM's answer, and a proxy's answer to its CONNECT, #928) is bounded by File Station's `upload_timeout` or `download_timeout`
   (300 s by default; the message gives the value in force), not the whole
   transfer. After an upload that timed out or dropped, check the destination
   folder before retrying: part of the file may be there. When no connection was
@@ -679,7 +679,7 @@ Common causes:
   didn't open one, such as a 407 or a 502 answer to its CONNECT), nothing was
   transferred. (Photos' `upload_photos` and `download_photos` report a
   stalled item on its own row and stop the call.) Surveillance Station's
-  `get_camera_image` is answered the same way, each wait bounded at 30 s, which
+  `get_camera_image` is answered the same way, each wait after connecting bounded at 30 s, which
   isn't a setting; nothing is saved. `download_recording` reports its own: once
   Surveillance Station may have started preparing the export, a failure is retryable
   exactly when its suggestion offers one more try: the tool only reads, and a new call

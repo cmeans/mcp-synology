@@ -320,8 +320,8 @@ def _preset(preset: dict[str, Any]) -> str:
 # --- get_camera_image -------------------------------------------------------------------
 
 QUALITIES = {"high": 0, "balanced": 1, "low": 2}
-# Each wait for the image (connecting, each read of its body), as File Station's and
-# Photos' downloads bound theirs (#784): a camera that doesn't answer fails in 30 s. A
+# Each read of the image, and connecting unless connection.timeout is shorter (#874), as File
+# Station's and Photos' downloads bound theirs (#784): a camera that doesn't answer fails in 30 s. A
 # slow but steady image isn't cut off; nothing bounds the whole transfer (pre-QA r8).
 _IMAGE_TIMEOUT = 30.0
 _WINDOWS_CHARS = set('<>:"|?*') | {chr(c) for c in range(1, 32)}

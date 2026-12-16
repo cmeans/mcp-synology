@@ -78,7 +78,7 @@
   "lines": {
     "src/mcp_synology/cli/setup.py": 1224,
     "src/mcp_synology/core/auth.py": 1099,
-    "src/mcp_synology/core/client.py": 1810,
+    "src/mcp_synology/core/client.py": 1819,
     "src/mcp_synology/core/config.py": 1933,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1308,
     "src/mcp_synology/modules/filestation/operations.py": 2727,

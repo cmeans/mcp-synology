@@ -495,8 +495,8 @@ _DSM_TRANSFER_ATTR = "mcp_synology_transfer"
 
 def mark_transfer_error(exc: BaseException, call: str, timeout: float) -> None:
     """Record that a network error happened on a file transfer (an upload or a download),
-    on which call, and the transfer's own timeout, which bounds each of its waits in place of
-    ``connection.timeout`` (#784)."""
+    on which call, and the transfer's own timeout, which bounds each wait to send or receive in
+    place of ``connection.timeout`` (#784)."""
     setattr(exc, _DSM_CALL_ATTR, call)
     setattr(exc, _DSM_TRANSFER_ATTR, float(timeout))
 
@@ -782,6 +782,14 @@ class DsmClient:
             msg = "DsmClient must be used as an async context manager."
             raise RuntimeError(msg)
         return self._http_once
+
+    def _transfer_timeouts(self, seconds: float) -> httpx.Timeout:
+        """A file transfer's own limit on each wait to send or receive. Getting a connection
+        keeps the client's (unless the transfer's is shorter): an unreachable NAS could
+        take the whole ``upload_timeout`` or ``download_timeout`` to fail (#874). A proxy's
+        answer to CONNECT isn't covered (#928)."""
+        connect = min(self._timeout, seconds)
+        return httpx.Timeout(seconds, connect=connect, pool=connect)
 
     async def _send_read(
         self, label: str, send: Callable[[httpx.AsyncClient], Awaitable[httpx.Response]]
@@ -1261,7 +1269,7 @@ class DsmClient:
                 headers=headers,
                 data=form_data,
                 files={file_field: (filename, fh, content_type)},
-                timeout=httpx.Timeout(timeout),
+                timeout=self._transfer_timeouts(timeout),
             )
         except httpx.TransportError as e:
             mark_transfer_error(e, f"{api}/{method}", timeout)
@@ -1379,7 +1387,7 @@ class DsmClient:
                     headers=headers,
                     data=form_data,
                     files={"torrent": (filename, fh, "application/x-bittorrent")},
-                    timeout=httpx.Timeout(timeout),
+                    timeout=self._transfer_timeouts(timeout),
                 ),
             )
         finally:
@@ -1463,7 +1471,8 @@ class DsmClient:
         _is_retry: bool = False,
     ) -> int:
         """``_download_binary``, with a network error marked as a transfer's (#784): its
-        timeout is ``timeout`` (a module's download setting), not ``connection.timeout``."""
+        timeout is ``timeout`` (a module's download setting); ``connection.timeout`` only bounds
+        connecting (#874)."""
         try:
             return await self._download_binary(
                 api,
@@ -1596,7 +1605,7 @@ class DsmClient:
             url,
             params=req_params,
             headers={**headers, "Accept-Encoding": "identity"},
-            timeout=httpx.Timeout(timeout),
+            timeout=self._transfer_timeouts(timeout),
         ) as resp:
             # Check for HTTP-level errors (502, 404, etc.) before reading body.
             # Some DSM errors come back as HTTP errors rather than JSON envelopes.

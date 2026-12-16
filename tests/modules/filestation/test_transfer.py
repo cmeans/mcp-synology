@@ -22,6 +22,7 @@ from mcp_synology.modules.filestation.transfer import (
     download_file,
     upload_file,
 )
+from mcp_synology.server.errors import _transport_error_response
 from tests.conftest import BASE_URL, skip_unless_the_locale_can_encode
 
 # Root ignores file permission bits, so chmod can't provoke these errors there
@@ -418,6 +419,55 @@ class TestUploadFile:
 
 
 _OCTET = "application/octet-stream"
+
+
+@pytest.mark.parametrize("tool", ["upload", "download"])
+@respx.mock
+async def test_an_unreachable_nas_is_waited_for_once(
+    tool: str, mock_client: DsmClient, tmp_path: Path
+) -> None:
+    """Pre-QA on #874: the check before the transfer took a whole connection.timeout, its failure
+    was dropped, and the transfer waited again (r1). The reply is a transfer's: nothing was
+    transferred, not a busy NAS (r2)."""
+    (tmp_path / "a.txt").write_text("x")
+    route = respx.route(url__startswith=BASE_URL).mock(side_effect=httpx.ConnectTimeout(""))
+    with pytest.raises(httpx.ConnectTimeout) as raised:
+        if tool == "upload":
+            file = str(tmp_path / "a.txt")
+            await upload_file(mock_client, local_path=file, dest_folder="/v", overwrite=True)
+        else:
+            await download_file(mock_client, path="/v/b.txt", dest_folder=str(tmp_path))
+    assert route.call_count == 1
+    with pytest.raises(ToolError) as reply:
+        _transport_error_response(raised.value)
+    suggestion = json.loads(str(reply.value))["error"]["suggestion"]
+    assert "nothing was transferred" in suggestion and "busy" not in suggestion
+
+
+@pytest.mark.parametrize("tool", ["upload", "download"])
+@respx.mock
+async def test_a_lookup_that_isnt_answered_doesnt_stop_the_transfer(
+    tool: str, mock_client: DsmClient, tmp_path: Path
+) -> None:
+    """Only a lookup that couldn't connect ends the call (#874): a busy NAS took the connection,
+    and may still do the transfer."""
+    (tmp_path / "a.txt").write_text("x")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("method") == "getinfo":
+            raise httpx.ReadTimeout("")
+        if tool == "upload":
+            return httpx.Response(200, json={"success": True, "data": {}})
+        return httpx.Response(200, content=b"x", headers={"content-type": _OCTET})
+
+    respx.route(url__startswith=BASE_URL).mock(side_effect=answer)
+    if tool == "upload":
+        file = str(tmp_path / "a.txt")
+        result = await upload_file(mock_client, local_path=file, dest_folder="/v", overwrite=True)
+        assert "Uploaded a.txt" in result
+    else:
+        await download_file(mock_client, path="/v/b.txt", dest_folder=str(tmp_path))
+        assert (tmp_path / "b.txt").read_bytes() == b"x"
 
 
 class TestDownloadFile:
