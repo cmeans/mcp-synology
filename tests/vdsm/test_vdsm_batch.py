@@ -10,7 +10,7 @@
   of this user is left running that nothing knows of.
 
 The tree is 300,000 empty files, as in ``test_vdsm_task_handles.py``. Run on every DSM version CI
-runs (``--dsm-version``; see CLAUDE.md).
+runs (``--dsm-version``; see this folder's CLAUDE.md).
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_batch.py
 """

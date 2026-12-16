@@ -188,7 +188,7 @@ Since bake v9, the bake installs the update in the Update column (`DsmVersionInf
 
 ## Design Docs
 
-Detailed specs live in `docs/specs/`. These were the original design documents — the code is authoritative where they diverge (e.g., DSM API version pinning, the transport each call uses, and search behavior were discovered during live testing and are documented in `CLAUDE.md`).
+Detailed specs live in `docs/specs/`. These were the original design documents — the code is authoritative where they diverge (e.g., DSM API version pinning, the transport each call uses, and search behavior were discovered during live testing and are documented in `src/mcp_synology/core/CLAUDE.md` and `src/mcp_synology/modules/filestation/CLAUDE.md`).
 
 - `architecture.md` — layered architecture, auth strategy, session lifecycle
 - `filestation-module-spec.md` — all 15 File Station tools (7 READ + 8 WRITE)
@@ -197,4 +197,4 @@ Detailed specs live in `docs/specs/`. These were the original design documents �
 
 ## Architecture
 
-See `CLAUDE.md` for detailed conventions around type safety, async patterns, error handling, DSM API client behavior, and the module registration system.
+See `CLAUDE.md` for the conventions every change follows, and the `CLAUDE.md` in a folder for its detail: `src/mcp_synology/core/` for the DSM API client, `src/mcp_synology/modules/` for how a module is laid out and registered.

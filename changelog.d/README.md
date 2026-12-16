@@ -1,7 +1,7 @@
 # CHANGELOG fragments
 
 Every PR adds its CHANGELOG entry here as a file of its own, never in `CHANGELOG.md` (#731).
-The release PR assembles them into the version's notes and deletes them (CLAUDE.md,
+The release PR assembles them into the version's notes and deletes them (`docs/releasing.md`,
 "Bumping the version for a release"), so two PRs never edit the same lines.
 
 - **Name:** `<PR number>.<added|changed|fixed>.md`, one file per category. For a PR's second

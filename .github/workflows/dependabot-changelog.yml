@@ -2,7 +2,7 @@ name: Dependabot CHANGELOG
 
 # Adds a CHANGELOG fragment (changelog.d/<PR>.changed.md, #731) to
 # Dependabot-authored PRs so they satisfy the project rule documented in
-# CLAUDE.md § "Adding a CHANGELOG entry on every PR" without manual
+# docs/releasing.md § "Adding a CHANGELOG entry on every PR" without manual
 # intervention. The release PR assembles fragments into the notes.
 #
 # Triggered on pull_request_target so the workflow runs in the base

@@ -20,7 +20,7 @@ _DSM_CALL_ATTR = "mcp_synology_dsm_call"
 # keep the pooled connection and are resent once on a fresh one; anything else goes on a
 # connection that's never reused. A method not recognized here counts as a write, so a
 # wrong guess costs a connection, never a repeated write.
-# Keep in sync with CLAUDE.md (DSM API Client) and docs/specs/architecture.md.
+# Keep in sync with core/CLAUDE.md (DSM API client) and docs/specs/architecture.md.
 _READ_PREFIXES = ("get", "list", "count")
 
 

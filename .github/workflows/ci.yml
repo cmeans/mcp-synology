@@ -81,7 +81,7 @@ jobs:
             uv run --locked --only-group changelog python scripts/changelog_fragments.py check
           fi
       - name: Build the next release's notes (draft) and check how they render
-        # towncrier and its dependencies pinned, the same as the release step (CLAUDE.md): a new
+        # towncrier and its dependencies pinned, the same as the release step (docs/releasing.md): a new
         # Jinja2 on the day would otherwise change the draft and the release build apart.
         run: |
           uvx --from towncrier==26.9.0 --with click==8.5.1 --with jinja2==3.1.6 --with markupsafe==3.0.4 towncrier build --draft --version 0.0.0 --date 2000-01-01 > "$RUNNER_TEMP/notes.md"

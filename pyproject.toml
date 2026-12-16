@@ -98,6 +98,8 @@ replacement = '](https://github.com/cmeans/mcp-synology/blob/v$HFPR_VERSION/\1)'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcp_synology"]
+# Notes for whoever changes the code, not for who installs it.
+exclude = ["CLAUDE.md"]
 artifacts = [
     "src/mcp_synology/instructions/*.md",
     "src/mcp_synology/icons/*.svg",
@@ -146,9 +148,9 @@ addopts = "-m 'not integration and not vdsm' --cov=mcp_synology --cov-fail-under
 
 # CHANGELOG fragments (#731): each PR writes its entry as changelog.d/<PR>.<type>.md and the
 # release PR assembles them into the version's notes with
-# `uvx --from towncrier==26.9.0 --with ... towncrier build --version <version> --yes` (CLAUDE.md
-# gives the dependencies' pins). towncrier runs through uvx, so it isn't a project dependency. scripts/changelog_fragments.py checks the names
-# and content (a misnamed file would otherwise be dropped from the notes) and that a PR adds one.
+# `uvx --from towncrier==26.9.0 --with ... towncrier build --version <version> --yes`
+# (docs/releasing.md gives the dependencies' pins). towncrier runs through uvx, so it isn't a
+# project dependency. scripts/changelog_fragments.py checks the names and content (a misnamed file would otherwise be dropped from the notes) and that a PR adds one.
 [tool.towncrier]
 directory = "changelog.d"
 filename = "CHANGELOG.md"

@@ -411,7 +411,8 @@ async def test_matrix(
             text = ""  # the server's usual error, raised as it came
 
     broken: set[str] = set()
-    # Stops only on cancellation or a DSM error code, never after a hand-off (CLAUDE.md, #245).
+    # Stops only on cancellation or a DSM error code, never after a hand-off
+    # (filestation/CLAUDE.md, #245).
     stops = len(dsm.stops())
     if stops != (1 if scenario in (*_POLL_ERRORS, "cancel_mid_poll") else 0):
         broken.add("stops")

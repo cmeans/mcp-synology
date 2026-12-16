@@ -4246,7 +4246,7 @@ async def test_file_task_shows_paths_safely(
     reply: httpx.Response,
     shows: str,
 ) -> None:
-    """Replies quote what would otherwise hide a character (CLAUDE.md, `shown`)."""
+    """Replies quote what would otherwise hide a character (filestation/CLAUDE.md, `shown`)."""
     from mcp_synology.modules.filestation.tasks import follow_up
     from mcp_synology.modules.filestation.tasks.file_task import file_task
 

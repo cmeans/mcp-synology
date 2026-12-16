@@ -7,11 +7,12 @@ wasn't started. What differs between the tools (the checks before anything start
 parameters, how a finished status reads, the reply's wording) is an adapter's
 (``operations/``'s ``DeleteAdapter`` and ``CopyMoveAdapter``).
 
-The CLAUDE.md task rules are kept here and in ``tasks/polling.py``'s ``poll_task``: a task still
-running when the wait ends, or whose status read stalls, isn't answered, or isn't a DSM reply, is
-handed off and never stopped; only cancellation and a DSM error code stop it, and a finished
-Delete is never stopped; a 599 is read again (``poll_task``) and a lost item may be resolved by
-the adapter's check; no DSM request is sent between a hand-off and its reply.
+The task rules in this folder's CLAUDE.md are kept here and in ``tasks/polling.py``'s
+``poll_task``: a task still running when the wait ends, or whose status read stalls, isn't
+answered, or isn't a DSM reply, is handed off and never stopped; only cancellation and a DSM error
+code stop it, and a finished Delete is never stopped; a 599 is read again (``poll_task``) and a
+lost item may be resolved by the adapter's check; no DSM request is sent between a hand-off and
+its reply.
 
 Photos isn't run here: each Photos call is one DSM task for all its IDs, with its own API
 (``abort_task``, no 599, no records), so there is no per-item loop to share.

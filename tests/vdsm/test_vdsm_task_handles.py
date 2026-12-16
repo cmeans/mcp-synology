@@ -12,7 +12,7 @@ slower per file (300,000 files took 90-105 s to copy and 50-70 s to move or
 restore, depending on the DSM version, #132), so their trees are a quarter of
 that, 75,000 files.
 Either way a 2 s wait always hands off, with time left for the follow-ups. Run on
-every DSM version CI runs (``--dsm-version``; see CLAUDE.md).
+every DSM version CI runs (``--dsm-version``; see this folder's CLAUDE.md).
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_task_handles.py
 """

@@ -9,7 +9,7 @@ pattern File Station's ``file_task`` uses (#245). A status request that gets no
 answer, an HTTP error status, a reply that isn't DSM's (a reverse proxy's 502/504 or
 login page, #282) or any other unexpected answer hands off too: the task is most likely
 still running. A DSM error code on a status request stops the task, and so does
-cancellation, as File Station's background tasks (CLAUDE.md, background task cleanup).
+cancellation, as File Station's background tasks (filestation/CLAUDE.md, background task cleanup).
 
 Not run through File Station's ``batch.run_batch`` (#512): that runs a task for each path and
 reports on them together, and here one task takes all of a call's items.
@@ -133,8 +133,8 @@ async def _wait(
     ``"timeout"``, or what went wrong with a status request: no answer (a transport
     error), a proxy's HTTP error or page (#282), which is how a proxy reports the same
     stall, or any other unexpected answer. The task is most likely still running, so it
-    isn't lost. As File Station's ``poll_task``, apart from its 599 (CLAUDE.md, background
-    task cleanup): a DSM error code on a status request stops the task, and the error
+    isn't lost. As File Station's ``poll_task``, apart from its 599 (filestation/CLAUDE.md,
+    background task cleanup): a DSM error code on a status request stops the task, and the error
     (re-raised) says whether it was stopped; so does cancellation, which then propagates.
     """
     task_id = int(task["id"])
