@@ -459,6 +459,12 @@ class TestGlobalStateLock:
         answers = [PermissionError(13, "Permission denied"), None, None]
         with patch("fcntl.flock", side_effect=answers):
             assert v.claim_announcement("9.9.9", _C) is True
+        monkeypatch.setattr(v, "CLAIM_WAIT", 0)  # one that lasts may be a real refusal
+        with (
+            patch("fcntl.flock", side_effect=PermissionError(13, "Permission denied")),
+            pytest.raises(PermissionError, match="Permission denied"),
+        ):
+            v.claim_announcement("9.9.9", _C)
 
 
 class TestRefreshUpdateCheck:
@@ -625,7 +631,7 @@ class TestRefreshUpdateCheck:
     def test_an_automatic_upgrade_reads_the_state_it_finds(
         self, state: dict[str, Any], expected: str | None
     ) -> None:
-        """Pre-QA r2 on #875: each of these left automatic upgrade off."""
+        """Pre-QA r2 on #875: three of these left automatic upgrade off."""
         now = datetime.now(tz=UTC).isoformat()
         state = {k: now if x == "{now}" else x for k, x in state.items()}
         if isinstance(answer := state.get("pypi_answer"), dict) and answer["at"] == "{now}":

@@ -387,8 +387,10 @@ def _with_global_state_lock(wait: float | None = None) -> Iterator[None]:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             # PermissionError: some systems answer a taken lock with EACCES (Python's fcntl docs).
-            except (BlockingIOError, PermissionError):
+            except (BlockingIOError, PermissionError) as e:
                 if time.monotonic() >= deadline:
+                    if isinstance(e, PermissionError):
+                        raise  # or a real refusal: the system's own reason
                     raise TimeoutError(
                         errno.ETIMEDOUT,
                         "another mcp-synology process has it locked",
@@ -552,8 +554,8 @@ def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict
 def upgrade_to() -> str | None:
     """The version an automatic upgrade would install, or None. Unlike the notices it goes by
     PyPI's last answer, not the newest version ever seen: a release withdrawn since can't be
-    installed, and each try would overwrite the version ``--revert`` goes back to. While PyPI
-    isn't answering there's nothing to install from either (pre-QA r1 on #875)."""
+    installed, and each try would overwrite the version ``--revert`` goes back to. After a
+    daily check PyPI didn't answer there's nothing to install from either (pre-QA r1 on #875)."""
     latest, _, state = refresh_update_check()
     if "version_check_failed_at" in state and not _answered_today(state):
         return None
