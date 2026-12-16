@@ -17,13 +17,20 @@ import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core import display
+from mcp_synology.core.errors import ApiNotFoundError, SessionExpiredError, SynologyError
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, ESCAPED_NAME_ADVICE
 from mcp_synology.modules.filestation.transfer import (
     download_file,
+    send_file,
     upload_file,
 )
 from mcp_synology.server.errors import _transport_error_response
-from tests.conftest import BASE_URL, skip_unless_the_locale_can_encode
+from tests.conftest import (
+    BASE_URL,
+    make_api_cache,
+    make_client,
+    skip_unless_the_locale_can_encode,
+)
 
 # Root ignores file permission bits, so chmod can't provoke these errors there
 # (common in containers). Without the skip, the upload test reads the file,
@@ -1479,7 +1486,7 @@ class TestDownloadFile:
                 str(tmp_path / ".mcp-synology-0123456789abcdef.part"),
             )
 
-        monkeypatch.setattr(mock_client, "download", _raise_enospc)
+        monkeypatch.setattr(mock_client, "download_binary", _raise_enospc)
 
         with pytest.raises(ToolError) as exc_info:
             await download_file(
@@ -1508,7 +1515,7 @@ class TestDownloadFile:
         async def _raise_eacces(*args: object, **kwargs: object) -> int:
             raise OSError(errno.EACCES, "Permission denied")
 
-        monkeypatch.setattr(mock_client, "download", _raise_eacces)
+        monkeypatch.setattr(mock_client, "download_binary", _raise_eacces)
 
         with pytest.raises(ToolError) as exc_info:
             await download_file(
@@ -1620,7 +1627,7 @@ class TestDownloadFile:
         async def _raise(*args: object, **kwargs: object) -> int:
             raise OSError(errno.EACCES, "Permission denied", tmp_name, str(tmp_path / "f.mkv"))
 
-        monkeypatch.setattr(mock_client, "download", _raise)
+        monkeypatch.setattr(mock_client, "download_binary", _raise)
         with pytest.raises(ToolError) as exc_info:
             await download_file(mock_client, path="/video/f.mkv", dest_folder=str(tmp_path))
 
@@ -2112,7 +2119,7 @@ class TestLocalPathsShown:
         )
         error = PermissionError(13, "Permission denied", str(local))
         with (
-            patch.object(mock_client, "upload", side_effect=error),
+            patch.object(mock_client, "upload_multipart", side_effect=error),
             pytest.raises(ToolError) as exc,
         ):
             await upload_file(mock_client, local_path=str(local), dest_folder="/video/up")
@@ -2161,7 +2168,7 @@ class TestLocalPathsShown:
         )
         for code, start in [(errno.ENOSPC, "No space left"), (errno.EACCES, "Failed to write")]:
             with (
-                patch.object(mock_client, "download", side_effect=OSError(code, "nope")),
+                patch.object(mock_client, "download_binary", side_effect=OSError(code, "nope")),
                 pytest.raises(ToolError) as exc,
             ):
                 await download_file(
@@ -2343,3 +2350,160 @@ class TestLocalPathsShown:
                         if bare(value, local) and not (raw is False and call in _LOCAL_SHOWN):
                             found.add((module, where, ast.unparse(value)))
         assert found <= allowed, sorted(found - allowed)
+
+
+class TestSendFile:
+    """``send_file``: the File Station multipart POST. #211 covered the overwrite
+    field through upload_file; these test the call itself, including the re-auth retry
+    (the gap #200 pointed at)."""
+
+    @staticmethod
+    def _field(body: bytes, name: str, value: str) -> bool:
+        return f'name="{name}"\r\n\r\n{value}\r\n'.encode() in body
+
+    @respx.mock
+    async def test_multipart_shape(self, tmp_path: Path) -> None:
+        client = make_client(make_api_cache())
+        client.sid = "the-sid"
+        local = tmp_path / "report.txt"
+        local.write_bytes(b"hello")
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {"blSkip": False, "file": "report.txt"}}
+        )
+        async with client:
+            data = await send_file(client, "/video/in", local, "report.txt")
+        assert data == {"blSkip": False, "file": "report.txt"}
+        request = route.calls.last.request
+        # The session goes as the id cookie (#176), never in the form.
+        assert not request.url.params
+        assert request.headers["cookie"] == "id=the-sid"
+        body = request.content
+        assert b'name="_sid"' not in body
+        for name, value in [
+            ("api", "SYNO.FileStation.Upload"),
+            ("version", "2"),
+            ("method", "upload"),
+            ("path", "/video/in"),
+            ("create_parents", "true"),
+        ]:
+            assert self._field(body, name, value), name
+        assert b'name="file"; filename="report.txt"' in body
+        assert b"\r\n\r\nhello\r\n" in body
+
+    @respx.mock
+    @pytest.mark.parametrize("overwrite", [False, True])
+    async def test_overwrite_sent_only_when_true(self, tmp_path: Path, overwrite: bool) -> None:
+        """DSM reads overwrite=false as "skip" and answers success (#195)."""
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {}}
+        )
+        async with client:
+            await send_file(client, "/video", local, "a.txt", overwrite=overwrite)
+        body = route.calls.last.request.content
+        assert (b'name="overwrite"' in body) is overwrite
+        if overwrite:
+            assert self._field(body, "overwrite", "true")
+
+    @respx.mock
+    @pytest.mark.parametrize("overwrite", [False, True])
+    async def test_session_error_retries_once_with_the_file_and_overwrite_intact(
+        self, tmp_path: Path, overwrite: bool
+    ) -> None:
+        """The retry reopens the file (the first handle is closed) and keeps the same
+        overwrite handling, so a retried upload can't turn into a silent skip."""
+        client = make_client(make_api_cache())
+        client.sid = "old_sid"
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"payload")
+        reauths = 0
+
+        async def fake_reauth() -> None:
+            nonlocal reauths
+            reauths += 1
+            client.sid = "new_sid"
+
+        client.set_re_auth_callback(fake_reauth)
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=[
+                httpx.Response(200, json={"success": False, "error": {"code": 119}}),
+                httpx.Response(200, json={"success": True, "data": {"blSkip": False}}),
+            ]
+        )
+        async with client:
+            data = await send_file(client, "/video", local, "a.txt", overwrite=overwrite)
+        assert data == {"blSkip": False}
+        assert reauths == 1
+        first, second = (c.request for c in route.calls)
+        assert first.headers["cookie"] == "id=old_sid"
+        assert second.headers["cookie"] == "id=new_sid"
+        for request in (first, second):
+            assert b"\r\n\r\npayload\r\n" in request.content
+            assert (b'name="overwrite"' in request.content) is overwrite
+
+    @respx.mock
+    async def test_session_error_on_the_retry_is_not_retried_again(self, tmp_path: Path) -> None:
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        reauths = 0
+
+        async def fake_reauth() -> None:
+            nonlocal reauths
+            reauths += 1
+
+        client.set_re_auth_callback(fake_reauth)
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 106}}
+        )
+        async with client:
+            with pytest.raises(SessionExpiredError):
+                await send_file(client, "/video", local, "a.txt")
+        assert reauths == 1
+        assert route.call_count == 2
+
+    @respx.mock
+    async def test_failed_reauth_raises_the_login_error(self, tmp_path: Path) -> None:
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        failure = SynologyError("login failed")
+
+        async def failing_reauth() -> None:
+            raise failure
+
+        client.set_re_auth_callback(failing_reauth)
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 106}}
+        )
+        async with client:
+            with pytest.raises(SynologyError) as exc:
+                await send_file(client, "/video", local, "a.txt")
+        assert exc.value is failure
+        assert route.call_count == 1
+
+    @respx.mock
+    async def test_file_exists_raises_typed_error(self, tmp_path: Path) -> None:
+        from mcp_synology.core.errors import SynologyFileExistsError
+
+        client = make_client(make_api_cache())
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 414}}
+        )
+        async with client:
+            with pytest.raises(SynologyFileExistsError):
+                await send_file(client, "/video", local, "a.txt")
+
+    async def test_upload_api_absent_raises_api_not_found(self, tmp_path: Path) -> None:
+        cache = make_api_cache()
+        del cache["SYNO.FileStation.Upload"]
+        client = make_client(cache)
+        local = tmp_path / "a.txt"
+        local.write_bytes(b"a")
+        async with client:
+            with pytest.raises(ApiNotFoundError):
+                await send_file(client, "/video", local, "a.txt")

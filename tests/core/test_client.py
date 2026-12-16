@@ -32,6 +32,45 @@ _make_client = make_client
 _default_cache = make_minimal_api_cache
 
 
+async def _upload(client: DsmClient, dest: str, local: Path, name: str) -> dict[str, Any]:
+    """An upload as File Station sends it."""
+    return await client.upload_multipart(
+        "SYNO.FileStation.Upload",
+        "upload",
+        2,
+        {"path": dest, "create_parents": "true"},
+        file_path=local,
+        filename=name,
+    )
+
+
+async def _create(client: DsmClient, local: Path, *, timeout: float = 300.0) -> dict[str, Any]:
+    """A create from a file, as Download Station sends it."""
+    return await client.upload_multipart(
+        "SYNO.DownloadStation2.Task",
+        "create",
+        2,
+        {"type": '"file"', "file": '["torrent"]'},
+        file_path=local,
+        filename=local.name,
+        file_field="torrent",
+        creates=True,
+        timeout=timeout,
+    )
+
+
+async def _download(client: DsmClient, path: str, dest: Path, **options: Any) -> int:
+    """A download as File Station sends it."""
+    return await client.download_binary(
+        "SYNO.FileStation.Download",
+        "download",
+        2,
+        {"path": path, "mode": "download"},
+        dest,
+        **options,
+    )
+
+
 class TestQueryApiInfo:
     @respx.mock
     async def test_query_api_info_success(self) -> None:
@@ -211,7 +250,6 @@ class TestStaleConnection:
         [
             "request_form_post",
             "upload_multipart",
-            "create_download_task_with_file",
             "_download_binary",  # download_binary's body (#784: the wrapper marks errors)
         ],
     )
@@ -577,7 +615,7 @@ class TestHttpErrorStatus:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(status_code=500)
         async with client:
             with pytest.raises(DsmHttpError) as exc:
-                await client.upload("/video", local, "a.txt")
+                await _upload(client, "/video", local, "a.txt")
         assert str(exc.value) == "SYNO.FileStation.Upload/upload: DSM answered HTTP 500."
         self._assert_no_url(exc.value, "SIDSECRET")
 
@@ -689,7 +727,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=_bad_gzip())
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.upload("/video", local, "a.txt")
+                await _upload(client, "/video", local, "a.txt")
         self._check(exc.value, "SYNO.FileStation.Upload/upload", retryable=False)
         assert exc.value.may_have_applied is True  # one flag for both ways (#452)
 
@@ -717,7 +755,7 @@ class TestAnUndecodableBodyIsNotADsmReply:
         dest.write_bytes(b"the user's file")
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.download("/video/movie.mkv", dest, overwrite=True)
+                await _download(client, "/video/movie.mkv", dest, overwrite=True)
         self._check(exc.value, "SYNO.FileStation.Download/download")
         assert dest.read_bytes() == b"the user's file"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]
@@ -774,7 +812,7 @@ class TestACompressedDownloadIsChecked:
         dest = tmp_path / "movie.mkv"
         dest.write_bytes(b"the user's file")
         async with client:
-            await client.download("/video/movie.mkv", dest, overwrite=True, chunk_size=chunk_size)
+            await _download(client, "/video/movie.mkv", dest, overwrite=True, chunk_size=chunk_size)
         return dest, route
 
     @respx.mock
@@ -1080,7 +1118,7 @@ class TestNotADsmReply:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=self._PAGE)
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.upload("/video", local, "a.txt")
+                await _upload(client, "/video", local, "a.txt")
         self._check(exc.value, "SYNO.FileStation.Upload/upload", "text/html")
 
     @respx.mock
@@ -1105,7 +1143,7 @@ class TestNotADsmReply:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(return_value=self._PAGE)
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.create_download_task_with_file(file_path=torrent, filename="x.torrent")
+                await _create(client, torrent)
         self._check(exc.value, "SYNO.DownloadStation2.Task/create", "text/html", retryable=False)
         assert (exc.value.suggestion or "").startswith("DSM may still have applied the request")
 
@@ -1121,7 +1159,7 @@ class TestNotADsmReply:
     @staticmethod
     async def _download(client: DsmClient, api: str, dest: Path) -> int:
         if api == "SYNO.FileStation.Download":
-            return await client.download("/video/movie.mkv", dest)
+            return await _download(client, "/video/movie.mkv", dest)
         return await client.download_binary(api, "get", 2, {"id": "1"}, dest)
 
     @respx.mock
@@ -1213,7 +1251,7 @@ class TestNotADsmReply:
         client = make_client(make_api_cache())
         async with client:
             client.set_re_auth_callback(reauth)
-            written = await client.download("/video/movie.mkv", tmp_path / "movie.mkv")
+            written = await _download(client, "/video/movie.mkv", tmp_path / "movie.mkv")
         assert reauths == [True]
         assert written == 4
         assert (tmp_path / "movie.mkv").read_bytes() == b"DATA"
@@ -1232,7 +1270,7 @@ class TestNotADsmReply:
         async with client:
             client.set_re_auth_callback(reauth)
             with pytest.raises(DsmHttpError):
-                await client.download("/video/movie.mkv", tmp_path / "movie.mkv")
+                await _download(client, "/video/movie.mkv", tmp_path / "movie.mkv")
         assert not (tmp_path / "movie.mkv").exists()
 
     @respx.mock
@@ -1244,7 +1282,7 @@ class TestNotADsmReply:
         )
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.download("/video/missing.mkv", tmp_path / "x")
+                await _download(client, "/video/missing.mkv", tmp_path / "x")
         assert exc.value.code == 408
         assert not (tmp_path / "x").exists()
 
@@ -1348,7 +1386,7 @@ class TestDownloadIsTheFile:
         client = make_client(make_api_cache())
         async with client:
             client.set_re_auth_callback(reauth)
-            written = await client.download("/video/movie.mkv", dest)
+            written = await _download(client, "/video/movie.mkv", dest)
         assert reauths == [True]
         assert (written, dest.read_bytes()) == (4, b"DATA")
         assert [p.name for p in tmp_path.iterdir()] == ["movie.mkv"]
@@ -1374,7 +1412,7 @@ class TestDownloadIsTheFile:
         async with client:
             client.set_re_auth_callback(reauth)
             with pytest.raises(DsmReplyError):
-                await client.download("/video/movie.mkv", dest, expected_size=1000)
+                await _download(client, "/video/movie.mkv", dest, expected_size=1000)
         self._untouched(tmp_path, dest)
 
     @respx.mock
@@ -1409,7 +1447,7 @@ class TestDownloadIsTheFile:
         )
         client = make_client(make_api_cache())
         async with client:
-            assert await client.download("/video/notes.txt", tmp_path / "notes.txt") == len(body)
+            assert await _download(client, "/video/notes.txt", tmp_path / "notes.txt") == len(body)
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -1431,12 +1469,12 @@ class TestDownloadIsTheFile:
         async with client:
             if ok:
                 assert (
-                    await client.download("/video/movie.mkv", dest, expected_size=1000) == written
+                    await _download(client, "/video/movie.mkv", dest, expected_size=1000) == written
                 )
                 assert dest.read_bytes() == b"y" * written
                 return
             with pytest.raises(DsmReplyError) as exc:
-                await client.download("/video/movie.mkv", dest, expected_size=1000)
+                await _download(client, "/video/movie.mkv", dest, expected_size=1000)
         assert str(exc.value) == (
             f"SYNO.FileStation.Download/download: the answer was {written:,} bytes for a file "
             "DSM reported as 1,000 bytes; nothing was saved."
@@ -1477,7 +1515,7 @@ class TestDownloadIsTheFile:
         dest = tmp_path / "a.txt"
         client = make_client(make_api_cache())
         async with client:
-            assert await client.download("/video/a.txt", dest, expected_size=5000) == 5000
+            assert await _download(client, "/video/a.txt", dest, expected_size=5000) == 5000
         assert dest.read_bytes() == data
 
     @staticmethod
@@ -1505,11 +1543,11 @@ class TestDownloadIsTheFile:
         async with client:
             if sniffed:
                 with pytest.raises(SynologyError) as exc:
-                    await client.download("/video/x.txt", dest)
+                    await _download(client, "/video/x.txt", dest)
                 assert exc.value.code == 105
                 assert not dest.exists()
             else:
-                assert await client.download("/video/x.txt", dest) == size
+                assert await _download(client, "/video/x.txt", dest) == size
                 assert dest.read_bytes() == body
 
     @respx.mock
@@ -1522,7 +1560,7 @@ class TestDownloadIsTheFile:
         )
         client = make_client(make_api_cache())
         async with client:
-            assert await client.download("/video/x", tmp_path / "x") == len(body)
+            assert await _download(client, "/video/x", tmp_path / "x") == len(body)
 
 
 class TestRequestPostForm:
@@ -1662,7 +1700,7 @@ class TestTransportErrorNamesTheCall:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ConnectError("refused"))
         async with client:
             with pytest.raises(httpx.ConnectError) as exc:
-                await client.upload("/video", local, "a.txt")
+                await _upload(client, "/video", local, "a.txt")
         assert dsm_call_of(exc.value) == "SYNO.FileStation.Upload/upload"
 
     def test_untagged(self) -> None:
@@ -1936,304 +1974,6 @@ class TestReauthProxyErrors:
         assert exc.value.suggestion == "Run setup."
 
 
-class TestCreateDownloadTaskWithFile:
-    """Multipart torrent upload via SYNO.DownloadStation2.Task.create (#123 bug 6:
-    the v1 multipart path returns 101 on DSM 7.2.2 in every variant)."""
-
-    @pytest.mark.parametrize(
-        ("failure", "code"),
-        [
-            (httpx.ReadTimeout("slow"), "timeout"),
-            (httpx.ConnectTimeout(""), "timeout"),
-            (httpx.ConnectError(""), "unavailable"),
-        ],
-    )
-    @respx.mock
-    async def test_transport_failure_raises_structured_non_retryable_error(
-        self, tmp_path: Path, failure: Exception, code: str
-    ) -> None:
-        """#154: like URI create, a torrent upload that fails in transport must
-        not escape as a raw (possibly empty) httpx error or invite a retry."""
-        client = make_client(make_api_cache())
-        torrent = tmp_path / "x.torrent"
-        torrent.write_bytes(b"x")
-        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=failure)
-        async with client:
-            with pytest.raises(SynologyError) as exc:
-                await client.create_download_task_with_file(file_path=torrent, filename="x.torrent")
-        assert exc.value.error_code.value == code
-        assert exc.value.retryable is False
-        assert str(exc.value)  # never empty, unlike ConnectTimeout('')
-        assert "check" in (exc.value.suggestion or "")
-
-    @respx.mock
-    async def test_http_5xx_raises_structured_non_retryable_error(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        torrent = tmp_path / "x.torrent"
-        torrent.write_bytes(b"x")
-        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(status_code=502)
-        async with client:
-            with pytest.raises(SynologyError) as exc:
-                await client.create_download_task_with_file(file_path=torrent, filename="x.torrent")
-        assert exc.value.error_code.value == "unavailable"
-        assert exc.value.retryable is False
-        assert "502" in str(exc.value)
-
-    @respx.mock
-    async def test_ds2_multipart_shape(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        client.sid = "the-sid"
-        torrent = tmp_path / "ubuntu.torrent"
-        torrent.write_bytes(b"d4:infod6:lengthi100eee")
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": True, "data": {"list_id": [], "task_id": ["dbid_1"]}}
-        )
-        async with client:
-            data = await client.create_download_task_with_file(
-                file_path=torrent, filename="ubuntu.torrent", destination="writable"
-            )
-        assert data == {"list_id": [], "task_id": ["dbid_1"]}
-        request = route.calls.last.request
-        assert not request.url.params
-        assert request.headers["cookie"] == "id=the-sid"
-        body = request.content
-        for name, value in [
-            ("api", b"SYNO.DownloadStation2.Task"),
-            ("version", b"2"),
-            ("method", b"create"),
-            ("type", b'"file"'),
-            ("file", b'["torrent"]'),
-            ("destination", b'"writable"'),
-            ("create_list", b"false"),
-            ("size", str(torrent.stat().st_size).encode()),
-        ]:
-            assert f'name="{name}"\r\n\r\n'.encode() + value in body, name
-        assert b'name="torrent"; filename="ubuntu.torrent"' in body
-        # DSM reads multipart fields in order; the file part must be last.
-        assert body.rindex(b'name="torrent"') > body.rindex(b'name="size"')
-
-    @respx.mock
-    async def test_destination_omitted_when_not_given(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        torrent = tmp_path / "x.torrent"
-        torrent.write_bytes(b"x")
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": True, "data": {"list_id": [], "task_id": ["dbid_2"]}}
-        )
-        async with client:
-            await client.create_download_task_with_file(file_path=torrent, filename="x.torrent")
-        assert b'name="destination"' not in route.calls.last.request.content
-
-    async def test_ds2_task_absent_raises_api_not_found(self, tmp_path: Path) -> None:
-        cache = make_api_cache()
-        del cache["SYNO.DownloadStation2.Task"]
-        client = make_client(cache)
-        torrent = tmp_path / "x.torrent"
-        torrent.write_bytes(b"x")
-        async with client:
-            with pytest.raises(ApiNotFoundError):
-                await client.create_download_task_with_file(file_path=torrent, filename="x.torrent")
-
-    @respx.mock
-    async def test_dsm_error_raises_typed_exception(self, tmp_path: Path) -> None:
-        from mcp_synology.core.downloadstation_errors import DownloadStationError
-
-        client = make_client(make_api_cache())
-        torrent = tmp_path / "bad.torrent"
-        torrent.write_bytes(b"not a torrent")
-        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": False, "error": {"code": 400}}
-        )
-        async with client:
-            with pytest.raises(DownloadStationError, match="upload"):
-                await client.create_download_task_with_file(
-                    file_path=torrent, filename="bad.torrent"
-                )
-
-    @respx.mock
-    async def test_session_error_triggers_one_reauth_retry(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        torrent = tmp_path / "fine.torrent"
-        torrent.write_bytes(b"d4:infod6:lengthi100eee")
-        reauths = 0
-
-        async def fake_reauth() -> None:
-            nonlocal reauths
-            reauths += 1
-            client.sid = "new_sid"
-
-        client.set_re_auth_callback(fake_reauth)
-        respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(
-            side_effect=[
-                httpx.Response(200, json={"success": False, "error": {"code": 106}}),
-                httpx.Response(200, json={"success": True, "data": {"task_id": ["dbid_3"]}}),
-            ]
-        )
-        async with client:
-            data = await client.create_download_task_with_file(
-                file_path=torrent, filename="fine.torrent"
-            )
-        assert data == {"task_id": ["dbid_3"]}
-        assert reauths == 1
-
-
-class TestUpload:
-    """DsmClient.upload(): the File Station multipart POST. #211 covered the overwrite
-    field through upload_file; these test the client itself, including the re-auth retry
-    (the gap #200 pointed at)."""
-
-    @staticmethod
-    def _field(body: bytes, name: str, value: str) -> bool:
-        return f'name="{name}"\r\n\r\n{value}\r\n'.encode() in body
-
-    @respx.mock
-    async def test_multipart_shape(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        client.sid = "the-sid"
-        local = tmp_path / "report.txt"
-        local.write_bytes(b"hello")
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": True, "data": {"blSkip": False, "file": "report.txt"}}
-        )
-        async with client:
-            data = await client.upload("/video/in", local, "report.txt")
-        assert data == {"blSkip": False, "file": "report.txt"}
-        request = route.calls.last.request
-        # The session goes as the id cookie (#176), never in the form.
-        assert not request.url.params
-        assert request.headers["cookie"] == "id=the-sid"
-        body = request.content
-        assert b'name="_sid"' not in body
-        for name, value in [
-            ("api", "SYNO.FileStation.Upload"),
-            ("version", "2"),
-            ("method", "upload"),
-            ("path", "/video/in"),
-            ("create_parents", "true"),
-        ]:
-            assert self._field(body, name, value), name
-        assert b'name="file"; filename="report.txt"' in body
-        assert b"\r\n\r\nhello\r\n" in body
-
-    @respx.mock
-    @pytest.mark.parametrize("overwrite", [False, True])
-    async def test_overwrite_sent_only_when_true(self, tmp_path: Path, overwrite: bool) -> None:
-        """DSM reads overwrite=false as "skip" and answers success (#195)."""
-        client = make_client(make_api_cache())
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"a")
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": True, "data": {}}
-        )
-        async with client:
-            await client.upload("/video", local, "a.txt", overwrite=overwrite)
-        body = route.calls.last.request.content
-        assert (b'name="overwrite"' in body) is overwrite
-        if overwrite:
-            assert self._field(body, "overwrite", "true")
-
-    @respx.mock
-    @pytest.mark.parametrize("overwrite", [False, True])
-    async def test_session_error_retries_once_with_the_file_and_overwrite_intact(
-        self, tmp_path: Path, overwrite: bool
-    ) -> None:
-        """The retry reopens the file (the first handle is closed) and keeps the same
-        overwrite handling, so a retried upload can't turn into a silent skip."""
-        client = make_client(make_api_cache())
-        client.sid = "old_sid"
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"payload")
-        reauths = 0
-
-        async def fake_reauth() -> None:
-            nonlocal reauths
-            reauths += 1
-            client.sid = "new_sid"
-
-        client.set_re_auth_callback(fake_reauth)
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(
-            side_effect=[
-                httpx.Response(200, json={"success": False, "error": {"code": 119}}),
-                httpx.Response(200, json={"success": True, "data": {"blSkip": False}}),
-            ]
-        )
-        async with client:
-            data = await client.upload("/video", local, "a.txt", overwrite=overwrite)
-        assert data == {"blSkip": False}
-        assert reauths == 1
-        first, second = (c.request for c in route.calls)
-        assert first.headers["cookie"] == "id=old_sid"
-        assert second.headers["cookie"] == "id=new_sid"
-        for request in (first, second):
-            assert b"\r\n\r\npayload\r\n" in request.content
-            assert (b'name="overwrite"' in request.content) is overwrite
-
-    @respx.mock
-    async def test_session_error_on_the_retry_is_not_retried_again(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"a")
-        reauths = 0
-
-        async def fake_reauth() -> None:
-            nonlocal reauths
-            reauths += 1
-
-        client.set_re_auth_callback(fake_reauth)
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": False, "error": {"code": 106}}
-        )
-        async with client:
-            with pytest.raises(SessionExpiredError):
-                await client.upload("/video", local, "a.txt")
-        assert reauths == 1
-        assert route.call_count == 2
-
-    @respx.mock
-    async def test_failed_reauth_raises_the_login_error(self, tmp_path: Path) -> None:
-        client = make_client(make_api_cache())
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"a")
-        failure = SynologyError("login failed")
-
-        async def failing_reauth() -> None:
-            raise failure
-
-        client.set_re_auth_callback(failing_reauth)
-        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": False, "error": {"code": 106}}
-        )
-        async with client:
-            with pytest.raises(SynologyError) as exc:
-                await client.upload("/video", local, "a.txt")
-        assert exc.value is failure
-        assert route.call_count == 1
-
-    @respx.mock
-    async def test_file_exists_raises_typed_error(self, tmp_path: Path) -> None:
-        from mcp_synology.core.errors import SynologyFileExistsError
-
-        client = make_client(make_api_cache())
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"a")
-        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": False, "error": {"code": 414}}
-        )
-        async with client:
-            with pytest.raises(SynologyFileExistsError):
-                await client.upload("/video", local, "a.txt")
-
-    async def test_upload_api_absent_raises_api_not_found(self, tmp_path: Path) -> None:
-        cache = make_api_cache()
-        del cache["SYNO.FileStation.Upload"]
-        client = make_client(cache)
-        local = tmp_path / "a.txt"
-        local.write_bytes(b"a")
-        async with client:
-            with pytest.raises(ApiNotFoundError):
-                await client.upload("/video", local, "a.txt")
-
-
 class TestGeneralTransfers:
     """``upload_multipart()`` and ``download_binary()``: the File Station transfers
     generalized for Synology Photos (#258), with File Station's own wrappers above."""
@@ -2299,7 +2039,7 @@ class TestGeneralTransfers:
             ("name", '"2024.jpg"'),
             ("target_folder_id", "7"),
         ]:
-            assert TestUpload._field(body, name, value), name
+            assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in body, name
         assert b'name="file"; filename="2024.jpg"' in body
 
     @respx.mock
@@ -2360,7 +2100,7 @@ class TestGeneralTransfers:
                     "SYNO.DownloadStation2.Task", "create", 2, {"type": '"url"'}
                 )
             elif path == "torrent":
-                await client.create_download_task_with_file(torrent, "a.torrent")
+                await _create(client, torrent)
             else:
                 await client.download_binary(
                     "SYNO.Foto.Thumbnail", "get", 2, {"id": "1"}, tmp_path / "t.jpg"
@@ -2486,9 +2226,7 @@ class TestGeneralTransfers:
                         timeout=transfer,
                     )
                 elif call == "torrent":
-                    await client.create_download_task_with_file(
-                        file_path=local, filename="a.torrent", timeout=transfer
-                    )
+                    await _create(client, local, timeout=transfer)
                 else:
                     await client.download_binary(
                         "SYNO.Foto.Thumbnail", "get", 2, {}, tmp_path / "t", timeout=transfer
@@ -2927,7 +2665,7 @@ class TestAWriteDsmMayHaveDone:
         respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(502, text="Bad Gateway")
         async with client:
             with pytest.raises(SynologyError) as exc:
-                await client.upload("/video", local, "a.txt")
+                await _upload(client, "/video", local, "a.txt")
         assert exc.value.may_have_applied is True
         assert self._reported(exc.value)["retryable"] is False
 

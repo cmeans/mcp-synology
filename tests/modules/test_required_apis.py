@@ -36,12 +36,6 @@ SRC = ROOT / "src" / "mcp_synology" / "modules"
 CAPTURES = Path(__file__).parent / "fixtures" / "api_info"
 _API = re.compile(r"SYNO\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*")
 
-# File Station's upload and download go through `DsmClient.upload` and `DsmClient.download`
-# (core/client/), which name the API themselves.
-_THROUGH_THE_CLIENT = {
-    "filestation": {"upload": "SYNO.FileStation.Upload", "download": "SYNO.FileStation.Download"}
-}
-
 # Photos' upload and downloads take the API by `ph.api(...)` and send it themselves, with the
 # version beside it (transfer.py).
 _PHOTOS_API_VERSIONS = {"Download": 1, "Thumbnail": 2, "Upload.Item": 1}
@@ -83,13 +77,6 @@ def _literal_apis(module: str) -> set[str]:
             and id(node) not in listed
             and isinstance(node.value, str)
             and _API.fullmatch(node.value)
-        }
-        found |= {
-            _THROUGH_THE_CLIENT[module][node.func.attr]
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _THROUGH_THE_CLIENT.get(module, {})
         }
     return found
 

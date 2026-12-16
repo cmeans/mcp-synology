@@ -44,6 +44,7 @@ from mcp_synology.modules.downloadstation.helpers import (
     task_size_unknown,
 )
 from mcp_synology.modules.downloadstation.sources import refuse_local_sources
+from mcp_synology.modules.downloadstation.torrent import create_with_file
 
 logger = logging.getLogger(__name__)
 
@@ -831,11 +832,7 @@ async def create_download(
             )
         destination, note = await _resolve_destination(client, destination)
         try:
-            data = await client.create_download_task_with_file(
-                file_path=path,
-                filename=path.name,
-                destination=destination,
-            )
+            data = await create_with_file(client, path, destination=destination)
         except SynologyError as e:
             _create_failed(f"Create download ({shown(path.name)})", e, destination)
         task_ids = [str(t) for t in data.get("task_id", [])]

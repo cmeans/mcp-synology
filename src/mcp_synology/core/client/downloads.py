@@ -195,37 +195,6 @@ def _publish_download(tmp_file: Path, dest_file: Path, *, overwrite: bool) -> No
 class Downloads(Transport):
     """Downloading a file."""
 
-    async def download(
-        self,
-        path: str,
-        dest_file: Path,
-        *,
-        version: int | None = None,
-        timeout: float = 300.0,
-        chunk_size: int = 65536,
-        progress_callback: ProgressCallback | None = None,
-        overwrite: bool = True,
-        expected_size: int | None = None,
-    ) -> int:
-        """Download a file from the NAS via SYNO.FileStation.Download (GET, binary).
-
-        See ``download_binary()``. Returns total bytes written.
-        """
-        api = "SYNO.FileStation.Download"
-        resolved_version = version if version is not None else self.apis.require(api).max_version
-        return await self.download_binary(
-            api,
-            "download",
-            resolved_version,
-            {"path": path, "mode": "download"},
-            dest_file,
-            timeout=timeout,
-            chunk_size=chunk_size,
-            progress_callback=progress_callback,
-            overwrite=overwrite,
-            expected_size=expected_size,
-        )
-
     async def download_binary(
         self,
         api: str,
