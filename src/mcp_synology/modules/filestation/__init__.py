@@ -5,8 +5,6 @@
 # Annotated[..., Field(description=...)] metadata, so it must be built when each
 # handler is defined (rc6 live test; see core.local_paths.roots_for_description).
 
-import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from mcp.server.mcpserver import (
@@ -20,6 +18,7 @@ from mcp_synology.core.local_paths import (
     check_local_path_entries,
     check_resolvable,
     has_control_character,
+    roots_for_description,
 )
 from mcp_synology.modules import (
     ApiRequirement,
@@ -31,10 +30,7 @@ from mcp_synology.modules import (
 from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
-    from mcp_synology.core.client import DsmClient
     from mcp_synology.modules import RegisterContext
-
-logger = logging.getLogger(__name__)
 
 # Annotations for tools that need explicit overrides
 _ANNO_IDEMPOTENT = ToolAnnotations(
@@ -348,7 +344,6 @@ MODULE_INFO = ModuleInfo(
 
 def register(ctx: "RegisterContext") -> None:
     """Register File Station tools with the MCP server."""
-    from mcp_synology.core import local_paths
     from mcp_synology.core.errors import ErrorCode
     from mcp_synology.core.formatting import error_response
     from mcp_synology.modules.filestation.listing import (
@@ -370,104 +365,18 @@ def register(ctx: "RegisterContext") -> None:
         resolve_bin_items,
         resolve_paths,
     )
+    from mcp_synology.modules.filestation.runtime import FileStationRuntime
     from mcp_synology.modules.filestation.search import search_files
     from mcp_synology.modules.filestation.tasks import (
-        DiscoveryNote,
         ProgressCallback,
-        TaskRecords,
-        discover_running_tasks,
         file_task,
         parse_handle,
     )
     from mcp_synology.modules.filestation.transfer import download_file, upload_file
 
-    settings = ctx.settings_as(FileStationSettings)
-    indicator = settings.file_type_indicator
-    search_timeout = float(settings.search_timeout or settings.async_timeout)
-    # Delete/copy/move/restore wait this long, then hand the task off to run on (#245).
-    # 30 s unless set; capped at 10 minutes, below known client timeouts (a client's
-    # timeout arrives as a cancel, which stops the task). async_timeout doesn't apply.
-    delete_wait = min(float(settings.delete_timeout or 30), 600.0)
-    copy_move_wait = min(float(settings.copy_move_timeout or 30), 600.0)
-    dir_size_timeout = float(settings.dir_size_timeout or settings.async_timeout)
-    upload_timeout = float(settings.upload_timeout or 300)
-    download_timeout = float(settings.download_timeout or 300)
-    # Expand ~ in local paths; NAS paths pass through unchanged
-    default_download_dir = (
-        str(Path(settings.default_download_dir).expanduser())
-        if settings.default_download_dir
-        else None
-    )
-    default_upload_dir = settings.default_upload_dir  # NAS path, no expansion
-    allowed_roots = local_paths.allowed_local_roots(
-        settings.allowed_local_paths,
-        default_download_dir,
-        shared_paths=ctx.allowed_local_paths,
-        module="filestation",
-    )
-    local_folders = local_paths.roots_for_description(allowed_roots)
-    search_poll_interval = settings.search_poll_interval
-    hide_recycle = settings.hide_recycle_in_listings
-
-    # Closure-shared cache of per-share recycle-bin enabled-ness. Populated
-    # lazily by `ensure_recycle_status` on first observation per share, and
-    # cleared on session re-auth so admin-side toggles get picked up next
-    # time. See helpers.py for the probe and self-correct logic. Closes #37.
-    recycle_status: dict[str, bool] = {}
-    hostname = ctx.display_name
-    manager = ctx.manager
-
-    # Subscribe a cache-invalidator that fires after every successful
-    # AuthManager re-auth. Safe to call before the AuthManager exists —
-    # SharedClientManager queues the callback and flushes on first
-    # `get_client`.
-    manager.subscribe_on_reauth(recycle_status.clear)
-
-    # Shared-folder names for path validation (#160): filled on first use, reloaded once
-    # when a path names a share it doesn't hold, and cleared on re-auth.
-    known_shares: set[str] = set()
-    manager.subscribe_on_reauth(known_shares.clear)
-
+    rt = FileStationRuntime(ctx, ctx.settings_as(FileStationSettings))
+    local_folders = roots_for_description(rt.local_roots)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
-
-    # Handed-off tasks this server process knows about (#245), shared by the four
-    # operations that hand off and file_task.
-    records = TaskRecords()
-    # Discovery of tasks still running from before this process (#245): once, at the
-    # first successful client; its note goes on the first reply after it. Only where
-    # file_task exists, since the note tells the model to use it.
-    discovery: dict[str, DiscoveryNote | bool | None] = {
-        "pending": "file_task" in ctx.allowed_tools,
-        "note": None,
-    }
-
-    async def _fs_client() -> "DsmClient":
-        """The DSM client; the first success also runs running-task discovery."""
-        client = await manager.get_client()
-        if discovery["pending"]:
-            discovery["pending"] = False
-            try:
-                discovery["note"] = await discover_running_tasks(client, records)
-            except Exception as e:
-                # Never fail (or retry) the tool call over discovery.
-                logger.debug("Running-task discovery failed, ignoring: %s", e)
-        return client
-
-    def _reply(result: str, *, skip: str | None = None, listed: bool = False) -> str:
-        """The tool result plus, once, the discovery note.
-
-        A file_task reply leaves out the task it's about (``skip``), so the note doesn't
-        repeat it right below, and a file_task list (``listed``) already shows them all.
-        The update notice is added for every module by the server's ``call_tool`` (#314).
-        """
-        text = result
-        pending = discovery["note"]
-        if isinstance(pending, DiscoveryNote):
-            discovery["note"] = None
-            note = None if listed else pending.text(skip=skip)
-            if note is not None:
-                text += f"\n\n---\n{note}"
-        return text
 
     def _progress_cb(mcp_ctx: Context) -> ProgressCallback:
         """Forward a task's progress (with its message) to the client."""
@@ -486,15 +395,15 @@ def register(ctx: "RegisterContext") -> None:
         ] = "name",
         sort_direction: Annotated[str, Field(description="`asc` (default) or `desc`.")] = "asc",
     ) -> str:
-        client = await _fs_client()
-        return _reply(
+        client = await rt.client()
+        return rt.reply(
             await list_shares(
                 client,
                 sort_by=sort_by,
                 sort_direction=sort_direction,
-                recycle_bin_status=recycle_status,
-                hostname=hostname,
-                file_type_indicator=indicator,
+                recycle_bin_status=rt.recycle_status,
+                hostname=rt.display_name,
+                file_type_indicator=rt.settings.file_type_indicator,
             )
         )
 
@@ -533,9 +442,9 @@ def register(ctx: "RegisterContext") -> None:
             int, Field(description="Most items to return; `0` returns them all.")
         ] = 200,
     ) -> str:
-        client = await _fs_client()
-        [path] = await resolve_paths(client, known_shares, "list_files", "path", [path])
-        return _reply(
+        client = await rt.client()
+        [path] = await resolve_paths(client, rt.known_shares, "list_files", "path", [path])
+        return rt.reply(
             await list_files(
                 client,
                 path=path,
@@ -545,8 +454,8 @@ def register(ctx: "RegisterContext") -> None:
                 sort_direction=sort_direction,
                 offset=offset,
                 limit=limit,
-                hide_recycle=hide_recycle,
-                file_type_indicator=indicator,
+                hide_recycle=rt.settings.hide_recycle_in_listings,
+                file_type_indicator=rt.settings.file_type_indicator,
             )
         )
 
@@ -588,9 +497,9 @@ def register(ctx: "RegisterContext") -> None:
             Field(description="Items to skip; a reply with more says which offset is next."),
         ] = 0,
     ) -> str:
-        client = await _fs_client()
-        [share] = await resolve_paths(client, known_shares, "list_recycle_bin", "share", [share])
-        return _reply(
+        client = await rt.client()
+        [share] = await resolve_paths(client, rt.known_shares, "list_recycle_bin", "share", [share])
+        return rt.reply(
             await list_recycle_bin(
                 client,
                 share=share,
@@ -599,8 +508,8 @@ def register(ctx: "RegisterContext") -> None:
                 sort_direction=sort_direction,
                 limit=limit,
                 offset=offset,
-                file_type_indicator=indicator,
-                recycle_bin_status=recycle_status,
+                file_type_indicator=rt.settings.file_type_indicator,
+                recycle_bin_status=rt.recycle_status,
             )
         )
 
@@ -680,11 +589,11 @@ def register(ctx: "RegisterContext") -> None:
             Field(description="Most results to return; the reply says when there are more."),
         ] = 500,
     ) -> str:
-        client = await _fs_client()
+        client = await rt.client()
         [folder_path] = await resolve_paths(
-            client, known_shares, "search_files", "folder_path", [folder_path]
+            client, rt.known_shares, "search_files", "folder_path", [folder_path]
         )
-        return _reply(
+        return rt.reply(
             await search_files(
                 client,
                 folder_path=folder_path,
@@ -698,9 +607,9 @@ def register(ctx: "RegisterContext") -> None:
                 exclude_pattern=exclude_pattern,
                 recursive=recursive,
                 limit=limit,
-                file_type_indicator=indicator,
-                timeout=search_timeout,
-                poll_interval=search_poll_interval,
+                file_type_indicator=rt.settings.file_type_indicator,
+                timeout=rt.search_timeout,
+                poll_interval=rt.settings.search_poll_interval,
             )
         )
 
@@ -721,9 +630,9 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = None,
     ) -> str:
-        client = await _fs_client()
-        resolved = await resolve_paths(client, known_shares, "get_file_info", "paths", paths)
-        return _reply(await get_file_info(client, paths=resolved, additional=additional))
+        client = await rt.client()
+        resolved = await resolve_paths(client, rt.known_shares, "get_file_info", "paths", paths)
+        return rt.reply(await get_file_info(client, paths=resolved, additional=additional))
 
     @registrar.tool("get_dir_size")
     async def tool_get_dir_size(
@@ -732,10 +641,10 @@ def register(ctx: "RegisterContext") -> None:
             Field(description="The folder to measure (`/video/TV Shows`)."),
         ],
     ) -> str:
-        client = await _fs_client()
-        [path] = await resolve_paths(client, known_shares, "get_dir_size", "path", [path])
-        result = await get_dir_size(client, path=path, timeout=dir_size_timeout)
-        return _reply(result)
+        client = await rt.client()
+        [path] = await resolve_paths(client, rt.known_shares, "get_dir_size", "path", [path])
+        result = await get_dir_size(client, path=path, timeout=rt.dir_size_timeout)
+        return rt.reply(result)
 
     @registrar.tool("download_file")
     async def tool_download_file(
@@ -772,7 +681,7 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = False,
     ) -> str:
-        effective_dest = dest_folder or default_download_dir
+        effective_dest = dest_folder or rt.default_download_dir
         if not effective_dest:
             # A structured error, so a client checking isError doesn't read it as success
             # (#194).
@@ -788,22 +697,22 @@ def register(ctx: "RegisterContext") -> None:
                 ),
             )
 
-        client = await _fs_client()
-        [path] = await resolve_paths(client, known_shares, "download_file", "path", [path])
+        client = await rt.client()
+        [path] = await resolve_paths(client, rt.known_shares, "download_file", "path", [path])
 
         async def _progress(current: int, total: int | None) -> None:
             await report_progress(ctx, float(current), float(total) if total else None)
 
-        return _reply(
+        return rt.reply(
             await download_file(
                 client,
                 path=path,
                 dest_folder=effective_dest,
                 filename=filename,
                 overwrite=overwrite,
-                timeout=download_timeout,
+                timeout=rt.download_timeout,
                 progress_callback=_progress,
-                allowed_roots=allowed_roots,
+                allowed_roots=rt.local_roots,
             )
         )
 
@@ -829,12 +738,12 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = True,
     ) -> str:
-        client = await _fs_client()
+        client = await rt.client()
         folders = await resolve_paths(
-            client, known_shares, "create_folder", "paths", paths, creates_parents=force_parent
+            client, rt.known_shares, "create_folder", "paths", paths, creates_parents=force_parent
         )
         result = await create_folder(client, paths=folders, force_parent=force_parent)
-        return _reply(result)
+        return rt.reply(result)
 
     @registrar.tool("rename")
     async def tool_rename(
@@ -854,9 +763,9 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ],
     ) -> str:
-        client = await _fs_client()
-        [target] = await resolve_paths(client, known_shares, "rename", "path", [path])
-        return _reply(await rename(client, path=target, new_name=new_name))
+        client = await rt.client()
+        [target] = await resolve_paths(client, rt.known_shares, "rename", "path", [path])
+        return rt.reply(await rename(client, path=target, new_name=new_name))
 
     @registrar.tool("copy_files")
     async def tool_copy_files(
@@ -878,21 +787,21 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = False,
     ) -> str:
-        client = await _fs_client()
-        sources = await resolve_paths(client, known_shares, "copy_files", "paths", paths)
+        client = await rt.client()
+        sources = await resolve_paths(client, rt.known_shares, "copy_files", "paths", paths)
         [dest] = await resolve_paths(
-            client, known_shares, "copy_files", "dest_folder", [dest_folder]
+            client, rt.known_shares, "copy_files", "dest_folder", [dest_folder]
         )
         # The landing checks run first thing in the operation, on the same lists (#684).
-        return _reply(
+        return rt.reply(
             await copy_files(
                 client,
                 paths=sources,
                 paths_arg=paths,
                 dest_folder=dest,
                 overwrite=overwrite,
-                timeout=copy_move_wait,
-                records=records,
+                timeout=rt.copy_move_wait,
+                records=rt.records,
                 on_progress=_progress_cb(ctx),
             )
         )
@@ -917,21 +826,21 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = False,
     ) -> str:
-        client = await _fs_client()
-        sources = await resolve_paths(client, known_shares, "move_files", "paths", paths)
+        client = await rt.client()
+        sources = await resolve_paths(client, rt.known_shares, "move_files", "paths", paths)
         [dest] = await resolve_paths(
-            client, known_shares, "move_files", "dest_folder", [dest_folder]
+            client, rt.known_shares, "move_files", "dest_folder", [dest_folder]
         )
         # The landing checks run first thing in the operation, on the same lists (#684).
-        return _reply(
+        return rt.reply(
             await move_files(
                 client,
                 paths=sources,
                 paths_arg=paths,
                 dest_folder=dest,
                 overwrite=overwrite,
-                timeout=copy_move_wait,
-                records=records,
+                timeout=rt.copy_move_wait,
+                records=rt.records,
                 on_progress=_progress_cb(ctx),
             )
         )
@@ -958,16 +867,16 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = True,
     ) -> str:
-        client = await _fs_client()
-        targets = await resolve_paths(client, known_shares, "delete_files", "paths", paths)
-        return _reply(
+        client = await rt.client()
+        targets = await resolve_paths(client, rt.known_shares, "delete_files", "paths", paths)
+        return rt.reply(
             await delete_files(
                 client,
                 paths=targets,
                 recursive=recursive,
-                recycle_bin_status=recycle_status,
-                timeout=delete_wait,
-                records=records,
+                recycle_bin_status=rt.recycle_status,
+                timeout=rt.delete_wait,
+                records=rt.records,
                 on_progress=_progress_cb(ctx),
             )
         )
@@ -1016,7 +925,7 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = True,
     ) -> str:
-        effective_dest = dest_folder or default_upload_dir
+        effective_dest = dest_folder or rt.settings.default_upload_dir
         if not effective_dest:
             # Structured, like every other refusal from this tool (#194).
             error_response(
@@ -1031,12 +940,12 @@ def register(ctx: "RegisterContext") -> None:
                 ),
             )
 
-        client = await _fs_client()
+        client = await rt.client()
         # Name the setting when the path came from it, not an argument the caller
         # never passed (QA round 1 on #470).
         [upload_dest] = await resolve_paths(
             client,
-            known_shares,
+            rt.known_shares,
             "upload_file",
             "dest_folder",
             [effective_dest],
@@ -1050,7 +959,7 @@ def register(ctx: "RegisterContext") -> None:
         async def _progress(current: int, total: int | None) -> None:
             await report_progress(ctx, float(current), float(total) if total else None)
 
-        return _reply(
+        return rt.reply(
             await upload_file(
                 client,
                 local_path=local_path,
@@ -1058,9 +967,9 @@ def register(ctx: "RegisterContext") -> None:
                 filename=filename,
                 overwrite=overwrite,
                 create_parents=create_parents,
-                timeout=upload_timeout,
+                timeout=rt.upload_timeout,
                 progress_callback=_progress,
-                allowed_roots=allowed_roots,
+                allowed_roots=rt.local_roots,
             )
         )
 
@@ -1107,9 +1016,9 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         # The items are relative to the bin (or full paths into it), so the operation
         # resolves them on the checked share (`resolve_bin_items`, #510).
-        client = await _fs_client()
+        client = await rt.client()
         [bin_share] = await resolve_paths(
-            client, known_shares, "restore_from_recycle_bin", "share", [share]
+            client, rt.known_shares, "restore_from_recycle_bin", "share", [share]
         )
         # Before any other request; the operation resolves them the same way.
         items = resolve_bin_items(bin_share, paths)
@@ -1117,7 +1026,7 @@ def register(ctx: "RegisterContext") -> None:
             (
                 await resolve_paths(
                     client,
-                    known_shares,
+                    rt.known_shares,
                     "restore_from_recycle_bin",
                     "dest_folder",
                     [dest_folder],
@@ -1130,15 +1039,15 @@ def register(ctx: "RegisterContext") -> None:
             refuse_restore_into_a_bin(paths, items, bin_share.strip("/"))
         # The landing checks run first thing in the operation, each item to dest or back to
         # the folder it was deleted from (#684).
-        return _reply(
+        return rt.reply(
             await restore_from_recycle_bin(
                 client,
                 share=bin_share,
                 paths=paths,
                 dest_folder=dest,
                 overwrite=overwrite,
-                timeout=copy_move_wait,
-                records=records,
+                timeout=rt.copy_move_wait,
+                records=rt.records,
                 on_progress=_progress_cb(ctx),
             )
         )
@@ -1158,9 +1067,9 @@ def register(ctx: "RegisterContext") -> None:
             Literal["status", "stop"], Field(description="`status` (default) or `stop`.")
         ] = "status",
     ) -> str:
-        client = await _fs_client()
-        result = await file_task(client, records=records, handle=handle, action=action)
+        client = await rt.client()
+        result = await file_task(client, records=rt.records, handle=handle, action=action)
         if handle is None:
-            return _reply(result, listed=True)
+            return rt.reply(result, listed=True)
         # file_task has validated the handle by now.
-        return _reply(result, skip=str(parse_handle(handle)))
+        return rt.reply(result, skip=str(parse_handle(handle)))

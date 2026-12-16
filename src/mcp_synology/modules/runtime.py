@@ -1,0 +1,52 @@
+"""What one module's tools share on one server (#910, Phase 2)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
+
+from mcp_synology.core.local_paths import allowed_local_roots
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from mcp_synology.core.client import DsmClient
+    from mcp_synology.modules import RegisterContext
+
+
+class _LocalFiles(Protocol):
+    """Settings of a module whose tools read or write local files."""
+
+    allowed_local_paths: list[str] | None
+
+
+_Settings = TypeVar("_Settings")
+_LocalSettings = TypeVar("_LocalSettings", bound=_LocalFiles)
+
+
+class ModuleRuntime(Generic[_Settings]):
+    """Made once by a module's ``register()`` and used by its tools: the DSM client, the
+    module's settings and the local folders its tools may use. State the tools share goes on a
+    subclass, never at module level, where two servers in one process would share it."""
+
+    def __init__(
+        self, ctx: RegisterContext, settings: _Settings, *, local_roots: Sequence[Path] = ()
+    ) -> None:
+        self.settings = settings
+        self.local_roots = list(local_roots)
+        self._manager = ctx.manager
+
+    async def client(self) -> DsmClient:
+        """The connection's DSM client, logged in."""
+        return await self._manager.get_client()
+
+
+def local_files_runtime(
+    ctx: RegisterContext, settings: _LocalSettings, module: str
+) -> ModuleRuntime[_LocalSettings]:
+    """The runtime of a module whose tools use local files: the folders allowed are the
+    module's own and the shared ones (#257)."""
+    roots = allowed_local_roots(
+        settings.allowed_local_paths, shared_paths=ctx.allowed_local_paths, module=module
+    )
+    return ModuleRuntime(ctx, settings, local_roots=roots)

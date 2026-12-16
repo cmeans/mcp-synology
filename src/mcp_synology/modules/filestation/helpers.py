@@ -332,9 +332,9 @@ def matches_pattern(filename: str, pattern: str) -> bool:
 
 # Closes #37. Lazy per-share recycle-bin probe + observation-based self-correction.
 #
-# `recycle_status` is a closure-captured `dict[str, bool]` shared across every
-# tool handler in the filestation module (see modules/filestation/__init__.py
-# where it's created and threaded through the `recycle_bin_status=` kwarg).
+# `recycle_status` is a `dict[str, bool]` shared across every tool handler in the
+# filestation module: `FileStationRuntime.recycle_status` (runtime.py), passed to them
+# as `recycle_bin_status=`.
 # Before this helper landed, the dict was created empty and never populated:
 # every share looked like recycle-on by default, so `delete_files` always told
 # the user their files were recoverable from `#recycle` even when the share

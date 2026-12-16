@@ -33,6 +33,7 @@ import pytest
 import yaml
 
 from mcp_synology.modules import PermissionTier
+from mcp_synology.modules.filestation.runtime import FileStationRuntime
 from mcp_synology.server import _MODULE_REGISTRY
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
@@ -52,7 +53,7 @@ _YAML_BLOCK = re.compile(r"```yaml\n(.*?)```", re.S)
 _DEFAULT_CELL = re.compile(r"^\| `([a-z_]+)` \| ([^|]+) \|", re.M)
 
 # Settings whose schema default is None and that the module resolves to something
-# else (filestation/__init__.py, register(); test_resolved_defaults_match_the_code
+# else (filestation/runtime.py, FileStationRuntime; test_resolved_defaults_match_the_code
 # reads them there). Any other None default is described in words ("your Downloads
 # folder", "none"), never as a value.
 _RESOLVED_DEFAULTS: dict[tuple[str, str], object] = {
@@ -191,7 +192,7 @@ def test_section_defaults(module: str) -> None:
 
 
 def test_resolved_defaults_match_the_code() -> None:
-    source = inspect.getsource(_MODULE_REGISTRY["filestation"].register)
+    source = inspect.getsource(FileStationRuntime)
     for (_, field), value in _RESOLVED_DEFAULTS.items():
         fallback = f"settings.{value}" if isinstance(value, str) else str(value)
         assert f"settings.{field} or {fallback})" in source, field

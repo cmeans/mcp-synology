@@ -68,7 +68,7 @@ async def test_a_tool_the_tier_doesnt_allow_isnt_served() -> None:
     ctx = _ctx("list_things")
     registrar = ToolRegistrar(ctx, INFO)
     assert registrar.tool("make_thing")(_noop) is _noop
-    registrar.without_parameters("drop_thing", AsyncMock())
+    registrar.without_parameters("drop_thing", AsyncMock(), AsyncMock())
     assert await ctx.server.list_tools() == []
 
 
@@ -91,8 +91,9 @@ async def test_without_parameters_passes_the_client() -> None:
     ctx = _ctx("list_things", "make_thing")
     registrar = ToolRegistrar(ctx, INFO)
     first, second = AsyncMock(return_value="first"), AsyncMock(return_value="second")
-    registrar.without_parameters("list_things", first)
-    registrar.without_parameters("make_thing", second)
+    client = AsyncMock(return_value="the client")
+    registrar.without_parameters("list_things", client, first)
+    registrar.without_parameters("make_thing", client, second)
     assert "first" in str(await ctx.server.call_tool("list_things", {}))
     first.assert_awaited_once_with("the client")
     second.assert_not_awaited()
@@ -119,4 +120,19 @@ def test_every_module_registers_through_the_registrar() -> None:
                     found.append(f"{name} {owner}.{node.attr}")
             if isinstance(node, ast.Name) and node.id == "default_annotations":
                 found.append(f"{name} {node.id}")
-    assert found == ["filestation/__init__.py ctx.allowed_tools"]
+    assert found == ["filestation/runtime.py ctx.allowed_tools"]
+
+
+def test_a_module_gets_its_client_only_from_its_runtime() -> None:
+    """The guard: under `modules/`, only `runtime.py` uses a `.manager` or `.get_client`, apart
+    from File Station's runtime, which has its caches cleared on a re-login. A tool that went
+    around its runtime would skip what `client()` adds, as File Station's search for running
+    tasks."""
+    found = [
+        f"{path.relative_to(MODULES)} {ast.unparse(node)}"
+        for path in sorted(MODULES.rglob("*.py"))
+        if path != MODULES / "runtime.py"
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute) and node.attr in ("manager", "get_client")
+    ]
+    assert found == ["filestation/runtime.py ctx.manager"] * 2

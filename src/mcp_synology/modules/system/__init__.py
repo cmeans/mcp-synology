@@ -11,6 +11,7 @@ from mcp_synology.modules import (
     ToolInfo,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
+from mcp_synology.modules.runtime import ModuleRuntime
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -61,16 +62,16 @@ def register(ctx: RegisterContext) -> None:
     from mcp_synology.modules.system.info import get_system_info
     from mcp_synology.modules.system.utilization import get_resource_usage
 
-    manager = ctx.manager
+    rt = ModuleRuntime(ctx, None)
 
     registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     @registrar.tool("get_system_info")
     async def tool_get_system_info() -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_system_info(client)
 
     @registrar.tool("get_resource_usage")
     async def tool_get_resource_usage() -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_resource_usage(client)

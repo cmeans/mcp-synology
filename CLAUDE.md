@@ -182,7 +182,7 @@ A class of bug is fixed once, in one place, with a guard test that keeps it fixe
 ### Adding a new module
 1. Create `modules/{name}/` package with `__init__.py`, domain files
 2. Define `MODULE_INFO` with `ApiRequirement` list (every DSM API the code calls; required only when the module's main tools need it; `min_version` the highest version sent unconditionally), `ToolInfo` list, and optional `settings_schema`, a subclass of `modules.ModuleSettings`
-3. Implement `register(ctx: RegisterContext)` — see `modules/system/` for a minimal example
+3. Implement `register(ctx: RegisterContext)` (see `modules/system/` for a minimal example): it makes one `ModuleRuntime` (`modules/runtime.py`; `local_files_runtime` when the tools use local files), which the tools take the DSM client, settings and allowed local folders from. State the tools share goes on a subclass, as `filestation/runtime.py` `FileStationRuntime` does, never at module level
 4. Import and add to `_MODULE_REGISTRY` in `server.py`
 5. Add module name to example configs and integration test config
 6. Add the module to `.importlinter`'s independence contract (`tests/test_import_contracts.py` fails until it's there) and rewrite the list_tools snapshots (`UPDATE_SNAPSHOTS=1`), which then include it
