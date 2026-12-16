@@ -32,7 +32,13 @@ mcp-synology/
 │               ├── search.py        # search_files
 │               ├── metadata.py      # get_file_info, get_dir_size
 │               ├── operations.py    # create_folder, rename, copy, move, delete, restore
-│               └── helpers.py       # Size parsing, async polling
+│               ├── transfer.py      # download_file, upload_file
+│               ├── tasks.py         # file_task, the records of handed-off tasks
+│               ├── batch.py         # run_batch: the tasks of a delete, copy, move or restore
+│               ├── paths.py         # resolve_paths: every path argument's checks
+│               ├── helpers.py       # Size parsing, async polling
+│               ├── runtime.py       # What the tools share: waits, caches, handed-off tasks
+│               └── tools/           # Each tool's parameters and path checks, in the file named as its own above
 │
 ├── tests/
 │   ├── conftest.py                  # Shared fixtures (mock client, sample configs)
@@ -74,7 +80,7 @@ mcp-synology/
 
 **`src/` layout:** Standard Python packaging convention. Prevents accidental imports from the working directory during development. Matches clipboard-mcp and the official MCP Python server template.
 
-**Domain-based module split:** Tool handlers are grouped by *what they do*, not their permission tier. `listing.py` has the browsing tools, `search.py` has search, `metadata.py` has info/size queries, `operations.py` has all mutations. When you're working on search behavior, you open `search.py` — no mental mapping from "what tier is this?" to "which file?"
+**Domain-based module split:** Tool handlers are grouped by *what they do*, not their permission tier. `listing.py` has the browsing tools, `search.py` has search, `metadata.py` has info/size queries, `operations.py` has the changes made on the NAS (create, rename, copy, move, delete, restore), `transfer.py` has upload and download, `tasks.py` has `file_task`. When you're working on search behavior, you open `search.py` — no mental mapping from "what tier is this?" to "which file?"
 
 **Test files mirror module files:** `test_listing.py` tests `listing.py`, `test_operations.py` tests `operations.py`. Easy to find the tests for any code you're changing. Also prevents a single 800-line `test_filestation.py`.
 
@@ -457,7 +463,7 @@ and their rationale — don't reinvent or contradict them without discussion.
 - Formatters produce plain text optimized for LLM consumption
 
 ### Module Organization
-- Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations.py`
+- Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py`, `tasks.py`
 - Module-specific helpers (size parsing, async polling) in `helpers.py`; path rules every module shares in `core/nas_paths.py`
 - Each module declares `MODULE_INFO` with `ModuleInfo` dataclass including API requirements and tool metadata
 
@@ -473,8 +479,8 @@ and their rationale — don't reinvent or contradict them without discussion.
 - Test files mirror source files: `listing.py` → `test_listing.py`
 
 ## Common Tasks
-- Add a new File Station tool: add handler in the appropriate domain file, add to `MODULE_INFO.tools`, add tests
-- Add a new module: create `modules/<name>/` with `__init__.py` (MODULE_INFO + register), add to config schema
+- Add a new File Station tool: add handler in the appropriate domain file, the function clients call in `tools/<that file>`, its entry in `MODULE_INFO.tools`, and tests
+- Add a new module: create `modules/<name>/` with `__init__.py` (MODULE_INFO + register), domain files and `tools/` (a file for each domain file that has tools), add to config schema
 - Run all checks: `uv run ruff check src/ tests/ && uv run mypy src/ && uv run pytest -n auto`
 ```
 

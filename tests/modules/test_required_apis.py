@@ -60,7 +60,7 @@ def _declared(module: str) -> dict[str, tuple[int, bool]]:
 
 
 def _trees(module: str) -> list[ast.Module]:
-    return [ast.parse(p.read_text(encoding="utf-8")) for p in sorted((SRC / module).glob("*.py"))]
+    return [ast.parse(p.read_text(encoding="utf-8")) for p in sorted((SRC / module).rglob("*.py"))]
 
 
 def _literal_apis(module: str) -> set[str]:

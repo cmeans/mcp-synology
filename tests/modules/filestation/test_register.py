@@ -9,8 +9,8 @@ decorators but not the inner tool closures. These tests:
 2. Call register() with the full set of allowed tools
 3. Pull each tool function via server._tool_manager._tools[name].fn
 4. Mock the underlying domain function and invoke the tool, asserting the
-   closure walked through `await manager.get_client()` and forwarded the
-   result through the module's `_reply()`
+   closure walked through `await rt.client()` and forwarded the
+   result through `rt.reply()`
 
 The tools that report progress (download_file, upload_file, and since #245
 copy_files, move_files, delete_files and restore_from_recycle_bin) take an extra
@@ -187,7 +187,7 @@ class TestFilestationToolInvocation:
 
     async def test_list_shares_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.filestation.listing.list_shares"
+        target = "mcp_synology.modules.filestation.tools.listing.list_shares"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["list_shares"].fn()
@@ -197,7 +197,7 @@ class TestFilestationToolInvocation:
 
     async def test_list_files_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.filestation.listing.list_files"
+        target = "mcp_synology.modules.filestation.tools.listing.list_files"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["list_files"].fn(path="/share")
@@ -208,7 +208,7 @@ class TestFilestationToolInvocation:
         """The spec documents `additional` on get_file_info, and the handler takes
         it; #87 exposed it on three tools but missed this one."""
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.filestation.metadata.get_file_info"
+        target = "mcp_synology.modules.filestation.tools.metadata.get_file_info"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         await server._tool_manager._tools["get_file_info"].fn(paths=["/a"], additional=["size"])
@@ -256,7 +256,7 @@ class TestFilestationToolInvocation:
     async def test_list_recycle_bin_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.listing.list_recycle_bin"
+            monkeypatch, "mcp_synology.modules.filestation.tools.listing.list_recycle_bin"
         )
         register(ctx)
         result = await server._tool_manager._tools["list_recycle_bin"].fn(share="video")
@@ -265,7 +265,7 @@ class TestFilestationToolInvocation:
 
     async def test_search_files_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.filestation.search.search_files"
+        target = "mcp_synology.modules.filestation.tools.search.search_files"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["search_files"].fn(folder_path="/share")
@@ -275,7 +275,7 @@ class TestFilestationToolInvocation:
     async def test_get_file_info_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.metadata.get_file_info"
+            monkeypatch, "mcp_synology.modules.filestation.tools.metadata.get_file_info"
         )
         register(ctx)
         result = await server._tool_manager._tools["get_file_info"].fn(paths=["/share/x"])
@@ -285,7 +285,7 @@ class TestFilestationToolInvocation:
     async def test_get_dir_size_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.metadata.get_dir_size"
+            monkeypatch, "mcp_synology.modules.filestation.tools.metadata.get_dir_size"
         )
         register(ctx)
         result = await server._tool_manager._tools["get_dir_size"].fn(path="/share")
@@ -295,7 +295,7 @@ class TestFilestationToolInvocation:
     async def test_download_file_with_explicit_dest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.download_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.download_file"
         )
         register(ctx)
 
@@ -342,7 +342,7 @@ class TestFilestationToolInvocation:
             settings={"default_download_dir": "/var/incoming"},
         )
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.download_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.download_file"
         )
         register(ctx)
 
@@ -368,10 +368,10 @@ class TestFilestationToolInvocation:
             },
         )
         down = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.download_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.download_file"
         )
         up = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.upload_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.upload_file"
         )
         register(ctx)
         tools = server._tool_manager._tools
@@ -396,7 +396,7 @@ class TestFilestationToolInvocation:
         )
         server, _manager, ctx = _make_ctx(allowed={"download_file"})
         down = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.download_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.download_file"
         )
         register(ctx)
         fake_mcp_ctx = MagicMock()
@@ -426,7 +426,7 @@ class TestFilestationToolInvocation:
                 shared_paths=[str(tmp_path / "shared")],
             )
             down = self._capture_call(
-                monkeypatch, "mcp_synology.modules.filestation.transfer.download_file"
+                monkeypatch, "mcp_synology.modules.filestation.tools.transfer.download_file"
             )
             register(ctx)
             await server._tool_manager._tools["download_file"].fn(
@@ -442,7 +442,7 @@ class TestFilestationToolInvocation:
     async def test_create_folder_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.operations.create_folder"
+            monkeypatch, "mcp_synology.modules.filestation.tools.operations.create_folder"
         )
         register(ctx)
         result = await server._tool_manager._tools["create_folder"].fn(paths=["/share/new"])
@@ -451,7 +451,9 @@ class TestFilestationToolInvocation:
 
     async def test_rename_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
-        mock = self._capture_call(monkeypatch, "mcp_synology.modules.filestation.operations.rename")
+        mock = self._capture_call(
+            monkeypatch, "mcp_synology.modules.filestation.tools.operations.rename"
+        )
         register(ctx)
         result = await server._tool_manager._tools["rename"].fn(path="/share/old", new_name="new")
         assert "rename-result" in result
@@ -460,7 +462,7 @@ class TestFilestationToolInvocation:
     async def test_copy_files_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.operations.copy_files"
+            monkeypatch, "mcp_synology.modules.filestation.tools.operations.copy_files"
         )
         register(ctx)
         result = await server._tool_manager._tools["copy_files"].fn(
@@ -472,7 +474,7 @@ class TestFilestationToolInvocation:
     async def test_move_files_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.operations.move_files"
+            monkeypatch, "mcp_synology.modules.filestation.tools.operations.move_files"
         )
         register(ctx)
         result = await server._tool_manager._tools["move_files"].fn(
@@ -484,7 +486,7 @@ class TestFilestationToolInvocation:
     async def test_delete_files_invocation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.operations.delete_files"
+            monkeypatch, "mcp_synology.modules.filestation.tools.operations.delete_files"
         )
         register(ctx)
         result = await server._tool_manager._tools["delete_files"].fn(
@@ -496,7 +498,7 @@ class TestFilestationToolInvocation:
     async def test_upload_file_with_explicit_dest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.upload_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.upload_file"
         )
         register(ctx)
 
@@ -538,7 +540,7 @@ class TestFilestationToolInvocation:
             settings={"default_upload_dir": "/volume1/incoming"},
         )
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.transfer.upload_file"
+            monkeypatch, "mcp_synology.modules.filestation.tools.transfer.upload_file"
         )
         register(ctx)
         fake_mcp_ctx = MagicMock()
@@ -555,7 +557,8 @@ class TestFilestationToolInvocation:
     ) -> None:
         server, _manager, ctx = _make_ctx()
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.filestation.operations.restore_from_recycle_bin"
+            monkeypatch,
+            "mcp_synology.modules.filestation.tools.operations.restore_from_recycle_bin",
         )
         register(ctx)
         result = await server._tool_manager._tools["restore_from_recycle_bin"].fn(
@@ -642,7 +645,7 @@ async def test_tools_send_the_share_name_as_listed(
 
     monkeypatch.setattr("mcp_synology.modules.filestation.helpers.ensure_known_shares", listed)
     mock = AsyncMock(return_value="ok")
-    monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", mock)
+    monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", mock)
     server, _manager, ctx = _make_ctx(shared_paths=["/tmp"])
     register(ctx)
     fn = server._tool_manager._tools[tool].fn
@@ -795,7 +798,7 @@ class TestFilestationShareValidation:
         kwargs: dict[str, object],
     ) -> None:
         domain = AsyncMock(return_value="ran")
-        monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", domain)
+        monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", domain)
         server, _, ctx = self._ctx_with_shares("writable")
         register(ctx)
         fn = server._tool_manager._tools[tool].fn
@@ -827,7 +830,7 @@ class TestFilestationShareValidation:
         param: str,
     ) -> None:
         domain = AsyncMock(return_value="ran")
-        monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", domain)
+        monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", domain)
         server, _, ctx = self._ctx_with_shares("writable", "other")
         register(ctx)
         fn = server._tool_manager._tools[tool].fn
@@ -887,7 +890,9 @@ class TestFilestationShareValidation:
 
     async def test_known_share_reaches_the_tool(self, monkeypatch: pytest.MonkeyPatch) -> None:
         domain = AsyncMock(return_value="ran")
-        monkeypatch.setattr("mcp_synology.modules.filestation.operations.delete_files", domain)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tools.operations.delete_files", domain
+        )
         server, _, ctx = self._ctx_with_shares("writable")
         register(ctx)
         fn = server._tool_manager._tools["delete_files"].fn
@@ -950,7 +955,7 @@ class TestFileTaskAndHandoff:
         from mcp_synology.modules.filestation.tasks import TaskRecords
 
         mock = AsyncMock(return_value="<<file_task>>")
-        monkeypatch.setattr("mcp_synology.modules.filestation.tasks.file_task", mock)
+        monkeypatch.setattr("mcp_synology.modules.filestation.tools.tasks.file_task", mock)
         server, _manager, ctx = _make_ctx()
         register(ctx)
         fn = server._tool_manager._tools["file_task"].fn
@@ -968,9 +973,11 @@ class TestFileTaskAndHandoff:
         mocks = {}
         for name, (target, _) in WAIT_TOOLS.items():
             mocks[name] = AsyncMock(return_value="ok")
-            monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", mocks[name])
+            monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", mocks[name])
         file_task_mock = AsyncMock(return_value="ok")
-        monkeypatch.setattr("mcp_synology.modules.filestation.tasks.file_task", file_task_mock)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tools.tasks.file_task", file_task_mock
+        )
         server, _manager, ctx = _make_ctx()
         register(ctx)
         for name, (_, kwargs) in WAIT_TOOLS.items():
@@ -1010,9 +1017,9 @@ class TestFileTaskAndHandoff:
         mocks = {}
         for name, (target, _) in WAIT_TOOLS.items():
             mocks[name] = AsyncMock(return_value="ok")
-            monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", mocks[name])
+            monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", mocks[name])
         search = AsyncMock(return_value="ok")
-        monkeypatch.setattr("mcp_synology.modules.filestation.search.search_files", search)
+        monkeypatch.setattr("mcp_synology.modules.filestation.tools.search.search_files", search)
         server, _manager, ctx = _make_ctx(settings=settings)
         register(ctx)
         for name, (_, kwargs) in WAIT_TOOLS.items():
@@ -1027,7 +1034,7 @@ class TestFileTaskAndHandoff:
     ) -> None:
         target, kwargs = WAIT_TOOLS[name]
         mock = AsyncMock(return_value="ok")
-        monkeypatch.setattr(f"mcp_synology.modules.filestation.{target}", mock)
+        monkeypatch.setattr(f"mcp_synology.modules.filestation.tools.{target}", mock)
         server, _manager, ctx = _make_ctx()
         register(ctx)
         fake = _fake_mcp_ctx()
@@ -1066,7 +1073,7 @@ class TestDiscoveryAtFirstConnection:
     def _wire(manager: MagicMock, client: object, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
         manager.get_client = AsyncMock(return_value=client)
         shares = AsyncMock(return_value="SHARES")
-        monkeypatch.setattr("mcp_synology.modules.filestation.listing.list_shares", shares)
+        monkeypatch.setattr("mcp_synology.modules.filestation.tools.listing.list_shares", shares)
         return shares
 
     @respx.mock
@@ -1130,7 +1137,8 @@ class TestDiscoveryAtFirstConnection:
             )
         )
         monkeypatch.setattr(
-            "mcp_synology.modules.filestation.tasks.file_task", AsyncMock(return_value="STATUS")
+            "mcp_synology.modules.filestation.tools.tasks.file_task",
+            AsyncMock(return_value="STATUS"),
         )
         server, manager, ctx = _make_ctx()
         self._wire(manager, mock_client, monkeypatch)
@@ -1150,7 +1158,9 @@ class TestDiscoveryAtFirstConnection:
             )
         )
         file_task_mock = AsyncMock(return_value="ok")
-        monkeypatch.setattr("mcp_synology.modules.filestation.tasks.file_task", file_task_mock)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tools.tasks.file_task", file_task_mock
+        )
         server, manager, ctx = _make_ctx()
         manager.get_client = AsyncMock(return_value=mock_client)
         register(ctx)
@@ -1242,7 +1252,9 @@ class TestShareRootDeleteRefused:
             "mcp_synology.modules.filestation.helpers._refresh_known_shares", refresh
         )
         delete = AsyncMock(return_value="[+] Deleted")
-        monkeypatch.setattr("mcp_synology.modules.filestation.operations.delete_files", delete)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tools.operations.delete_files", delete
+        )
         server, manager, ctx = _make_ctx()
         manager.get_client = AsyncMock(return_value=MagicMock())
         register(ctx)
@@ -1298,7 +1310,9 @@ class TestShareRootDeleteRefused:
             AsyncMock(side_effect=lambda _c, p, _k, *_a, **_kw: list(p)),
         )
         delete = AsyncMock(return_value="[+] Deleted")
-        monkeypatch.setattr("mcp_synology.modules.filestation.operations.delete_files", delete)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tools.operations.delete_files", delete
+        )
         server, manager, ctx = _make_ctx()
         manager.get_client = AsyncMock(return_value=MagicMock())
         register(ctx)

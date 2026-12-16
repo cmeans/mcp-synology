@@ -540,3 +540,5 @@ def register(ctx: "RegisterContext") -> None:
             download_rate=download_rate,
             upload_rate=upload_rate,
         )
+
+    registrar.serve()

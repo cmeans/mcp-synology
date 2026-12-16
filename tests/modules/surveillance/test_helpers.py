@@ -122,7 +122,7 @@ def test_one_cut_off_for_every_write_sent_once() -> None:
     from mcp_synology.modules import surveillance
 
     found = []
-    for path in sorted(Path(surveillance.__file__).parent.glob("*.py")):
+    for path in sorted(Path(surveillance.__file__).parent.rglob("*.py")):
         if path.name == "cutoff.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))

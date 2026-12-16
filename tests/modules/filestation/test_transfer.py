@@ -2148,6 +2148,7 @@ class TestLocalPathsShown:
         # instructions' LOCAL PATHS).
         targets = {
             "modules/filestation/transfer.py": transfer,
+            "modules/filestation/tools/transfer.py": transfer | {"effective_dest"},
             "modules/photos/transfer.py": transfer,
             # `r` is each allowed folder (`for r in roots`): a raw `str(r)` is caught where it's
             # written (an f-string, a `path_list` item), not under another loop name.

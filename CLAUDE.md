@@ -17,7 +17,7 @@ Layered design: core → modules → server/CLI.
 - **Server** (`src/mcp_synology/server.py`): MCP server (`MCPServer` subclass) initialization, module loading, startup
 - **CLI** (`src/mcp_synology/cli/`): click-based package with `serve`, `setup`, `check` subcommands
 
-Modules are domain-split: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `helpers.py` — grouped by what they do, not permission tier.
+Modules are domain-split: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py`, `tasks.py`, `helpers.py` — grouped by what they do, not permission tier. `tools/` mirrors those names (File Station so far, #910): a tool's parameters, their descriptions and its path checks are in `tools/listing.py`, the work and its other checks in `listing.py`, and the tool's own description and annotations in `MODULE_INFO`.
 
 ## Design Specs
 
@@ -172,17 +172,17 @@ A class of bug is fixed once, in one place, with a guard test that keeps it fixe
 
 ### Adding a new tool to an existing module
 0. Name it in at most 24 characters (`tests/test_tool_names.py` `MAX_TOOL_NAME`, #682). Claude's tool search refuses a tool whose full name is over 64 characters, and the client puts the server's name in front of ours (`mcp__remote-devices__<server>__<tool>` in Claude Desktop), so a longer name shortens every user's server name: the README states the limits, computed by that test
-1. Add handler in the appropriate domain file (`listing.py`, `search.py`, `metadata.py`, or `operations.py`)
+1. Add handler in the appropriate domain file (`listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py` or `tasks.py`)
 2. Add `ToolInfo` entry to `MODULE_INFO.tools` in the module's `__init__.py`
-3. Register it in `register()` with `@registrar.tool("<name>")` (`modules/registrar.py` `ToolRegistrar`), which takes the description, annotations and title from the `ToolInfo` and skips a tool the tier doesn't allow. Guard: `tests/modules/test_registrar.py`. A parameter that's a numeric ID, a count, a name a number may stand for, or a local `dest_folder` takes its type or description from `modules/params.py` (a plain `int` reads `true` as 1). Guard against copies: `tests/modules/test_params.py`
+3. Write the function clients call, with its parameters and their descriptions, in the file of the module's `tools/` named for its area (a module without `tools/` yet: in its `register()`), under `@registrar.tool("<name>")` (`modules/registrar.py` `ToolRegistrar`). `registrar.serve()` takes the description, annotations and title from the `ToolInfo`, serves the tools in `MODULE_INFO`'s order, leaves out a tool the tier doesn't allow, and refuses one listed but not registered. Guard: `tests/modules/test_registrar.py`. A parameter that's a numeric ID, a count, a name a number may stand for, or a local `dest_folder` takes its type or description from `modules/params.py` (a plain `int` reads `true` as 1). Guard against copies: `tests/modules/test_params.py`
 4. Use shared formatters for output
 5. Add tests with mocked DSM responses in the matching test file. A DSM API the module didn't call before, or a higher version of one, goes in `required_apis` and its spec's block: `tests/modules/test_required_apis.py` checks each list's API names against the code, the spec and DSM's captured API lists (`tests/modules/fixtures/api_info`), and `min_version` only for Photos' and Surveillance Station's literal versions; a name or version passed through a variable (Photos' `_by_ref` tuples, a constant, a name built from parts, `personal` given as a variable) isn't seen: those, another module's `min_version`, and which APIs are optional are kept true by review
 6. Rewrite the list_tools snapshots (`UPDATE_SNAPSHOTS=1`, above) and check their diff shows only the new tool, plus its module's tool count in the other modules' instructions and, for a WRITE tool, the Withheld list in its module's read-tier instructions
 
 ### Adding a new module
-1. Create `modules/{name}/` package with `__init__.py`, domain files
+1. Create `modules/{name}/` package with `__init__.py`, domain files, and `tools/` with a file for each of those that has tools
 2. Define `MODULE_INFO` with `ApiRequirement` list (every DSM API the code calls; required only when the module's main tools need it; `min_version` the highest version sent unconditionally), `ToolInfo` list, and optional `settings_schema`, a subclass of `modules.ModuleSettings`
-3. Implement `register(ctx: RegisterContext)` (see `modules/system/` for a minimal example): it makes one `ModuleRuntime` (`modules/runtime.py`; `local_files_runtime` when the tools use local files), which the tools take the DSM client, settings and allowed local folders from. State the tools share goes on a subclass, as `filestation/runtime.py` `FileStationRuntime` does, never at module level
+3. Implement `register(ctx: RegisterContext)` (see `modules/filestation/`): it makes one `ModuleRuntime` (`modules/runtime.py`; `local_files_runtime` when the tools use local files), which the tools take the DSM client, settings and allowed local folders from, passes it and a `ToolRegistrar` to each file of `tools/`, and ends with `registrar.serve()`. State the tools share goes on a subclass, as `filestation/runtime.py` `FileStationRuntime` does, never at module level
 4. Import and add to `_MODULE_REGISTRY` in `server.py`
 5. Add module name to example configs and integration test config
 6. Add the module to `.importlinter`'s independence contract (`tests/test_import_contracts.py` fails until it's there) and rewrite the list_tools snapshots (`UPDATE_SNAPSHOTS=1`), which then include it

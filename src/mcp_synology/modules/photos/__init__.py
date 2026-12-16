@@ -1159,3 +1159,5 @@ def register(ctx: "RegisterContext") -> None:
             space=space,
             timeout=rt.settings.task_timeout,
         )
+
+    registrar.serve()
