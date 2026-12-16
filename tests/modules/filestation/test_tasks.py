@@ -2433,7 +2433,7 @@ class TestFileTask:
     async def test_a_refused_stop_of_a_lost_task_clears_an_earlier_note(
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """QA round 1 on #660: after_refusal's 599 path kept the older note, whose time a later
+        """QA round 1 on #660: TaskStop.refused's 599 path kept the older note, whose time a later
         status call quoted as the latest stop."""
         from mcp_synology.modules.filestation.tasks import follow_up
         from mcp_synology.modules.filestation.tasks.file_task import file_task
@@ -3516,8 +3516,8 @@ class TestFileTask:
     async def test_no_stop_after_an_unread_status_with_no_time_left(
         self, mock_client: DsmClient, clock: list[float], read: str
     ) -> None:
-        """QA r1 on #847: wait_left()'s 1 s floor let a stop go after STOP_DEADLINE. A status read
-        that leaves less than _STOP_FLOOR of it sends nothing: the old error, "Nothing was
+        """QA r1 on #847: request_wait()'s 1 s floor let a stop go after STOP_DEADLINE. A status
+        read that leaves less than _STOP_FLOOR of it sends nothing: the old error, "Nothing was
         stopped."."""
         from mcp_synology.modules.filestation.tasks import follow_up
         from mcp_synology.modules.filestation.tasks.file_task import file_task
