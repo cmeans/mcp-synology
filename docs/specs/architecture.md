@@ -145,6 +145,8 @@ def register(ctx: RegisterContext) -> None:
 
 The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO` and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
+What a module's tools share is on one object that `register()` makes: a `ModuleRuntime` (`modules/runtime.py`, #910) with the DSM client, the module's settings and the local folders its tools may use. File Station's, `FileStationRuntime` (`filestation/runtime.py`), adds its waits, the recycle-bin status and shared-folder names (both cleared on a re-login), the records of handed-off tasks, and the one-time note about tasks already running. New shared state goes on the runtime, never at module level, where two servers in one process would share it.
+
 #### API Versions
 
 Each call's version is chosen where it's made, in one of three ways. The examples below aren't every call: the call site is the record, and `List getinfo`'s are listed in full because #916 asks which are capped.

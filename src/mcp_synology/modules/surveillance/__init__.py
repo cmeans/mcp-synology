@@ -16,7 +16,6 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, field_validator
 
 from mcp_synology.core.local_paths import (
-    allowed_local_roots,
     check_local_path_entries,
 )
 from mcp_synology.modules import (
@@ -28,6 +27,7 @@ from mcp_synology.modules import (
 )
 from mcp_synology.modules.params import WholeCount, WholeId, local_dest_folder
 from mcp_synology.modules.registrar import ToolRegistrar
+from mcp_synology.modules.runtime import local_files_runtime
 from mcp_synology.modules.surveillance.export import DEFAULT_MAX_SECONDS, MAX_SECONDS_LIMIT
 
 if TYPE_CHECKING:
@@ -221,13 +221,7 @@ def register(ctx: "RegisterContext") -> None:
         list_recordings,
     )
 
-    settings = ctx.settings_as(SurveillanceSettings)
-    local_roots = allowed_local_roots(
-        settings.allowed_local_paths,
-        shared_paths=ctx.allowed_local_paths,
-        module="surveillance",
-    )
-    manager = ctx.manager
+    rt = local_files_runtime(ctx, ctx.settings_as(SurveillanceSettings), MODULE_INFO.name)
     # The configured limit, in place of the default's text (spec).
     recording = next(t.description for t in MODULE_INFO.tools if t.name == "download_recording")
     registrar = ToolRegistrar(
@@ -236,7 +230,7 @@ def register(ctx: "RegisterContext") -> None:
         descriptions={
             "download_recording": recording.replace(
                 f"most {DEFAULT_MAX_SECONDS} seconds",
-                f"most {settings.max_recording_seconds} seconds",
+                f"most {rt.settings.max_recording_seconds} seconds",
             )
         },
     )
@@ -247,13 +241,13 @@ def register(ctx: "RegisterContext") -> None:
         "get_home_mode": get_home_mode,
     }
     for name, handler in simple.items():
-        registrar.without_parameters(name, handler)
+        registrar.without_parameters(name, rt.client, handler)
 
     @registrar.tool("get_camera")
     async def tool_get_camera(
         camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_camera(client, camera_id)
 
     @registrar.tool("list_recordings")
@@ -264,7 +258,7 @@ def register(ctx: "RegisterContext") -> None:
         limit: Annotated[int, Field(description="Most recordings to return (1–500).")] = 50,
         offset: Annotated[int, Field(description="Recordings to skip, for the next page.")] = 0,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_recordings(client, camera_ids, start, end, limit, offset)
 
     @registrar.tool("get_camera_image")
@@ -272,7 +266,7 @@ def register(ctx: "RegisterContext") -> None:
         camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
         dest_folder: Annotated[
             str | None,
-            Field(description=local_dest_folder(local_roots)),
+            Field(description=local_dest_folder(rt.local_roots)),
         ] = None,
         quality: Annotated[
             str, Field(description="`high`, `balanced` (default) or `low`.")
@@ -281,14 +275,14 @@ def register(ctx: "RegisterContext") -> None:
             bool, Field(description="Replace a local file with the same name.")
         ] = False,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_camera_image(
             client,
             camera_id,
             dest_folder=dest_folder,
             quality=quality,
             overwrite=overwrite,
-            allowed_roots=local_roots,
+            allowed_roots=rt.local_roots,
         )
 
     @registrar.tool("list_camera_snapshots")
@@ -302,7 +296,7 @@ def register(ctx: "RegisterContext") -> None:
         limit: Annotated[int, Field(description="Most snapshots to return (1–500).")] = 50,
         offset: Annotated[int, Field(description="Snapshots to skip, for the next page.")] = 0,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_camera_snapshots(client, camera_id, start, end, limit, offset)
 
     @registrar.tool("list_surveillance_logs")
@@ -341,7 +335,7 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = 0,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_surveillance_logs(
             client, level, camera_ids, keyword, start, end, limit, offset
         )
@@ -382,13 +376,13 @@ def register(ctx: "RegisterContext") -> None:
         ] = None,
         dest_folder: Annotated[
             str | None,
-            Field(description=local_dest_folder(local_roots)),
+            Field(description=local_dest_folder(rt.local_roots)),
         ] = None,
         overwrite: Annotated[
             bool, Field(description="Replace a local file with the same name.")
         ] = False,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await download_recording(
             client,
             recording_id=recording_id,
@@ -397,8 +391,8 @@ def register(ctx: "RegisterContext") -> None:
             end=end,
             dest_folder=dest_folder,
             overwrite=overwrite,
-            allowed_roots=local_roots,
-            max_seconds=settings.max_recording_seconds,
+            allowed_roots=rt.local_roots,
+            max_seconds=rt.settings.max_recording_seconds,
         )
 
     @registrar.tool("move_camera")
@@ -421,5 +415,5 @@ def register(ctx: "RegisterContext") -> None:
             Field(description="For preset: a preset's ID, as get_camera shows it."),
         ] = None,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await move_camera(client, camera_id, action, direction, steps, preset_id)

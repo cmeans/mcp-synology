@@ -15,7 +15,6 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, field_validator
 
 from mcp_synology.core.local_paths import (
-    allowed_local_roots,
     check_local_path_entries,
     roots_for_description,
 )
@@ -28,6 +27,7 @@ from mcp_synology.modules import (
 )
 from mcp_synology.modules.params import NumberIsText, WholeId, local_dest_folder
 from mcp_synology.modules.registrar import ToolRegistrar
+from mcp_synology.modules.runtime import local_files_runtime
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -384,13 +384,7 @@ def register(ctx: "RegisterContext") -> None:
     from mcp_synology.modules.photos.browse import get_photo, list_photo_collections, list_photos
     from mcp_synology.modules.photos.transfer import download_photos
 
-    settings = ctx.settings_as(PhotosSettings)
-    local_roots = allowed_local_roots(
-        settings.allowed_local_paths,
-        shared_paths=ctx.allowed_local_paths,
-        module="photos",
-    )
-    manager = ctx.manager
+    rt = local_files_runtime(ctx, ctx.settings_as(PhotosSettings), MODULE_INFO.name)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     @registrar.tool("list_photos")
@@ -461,7 +455,7 @@ def register(ctx: "RegisterContext") -> None:
         offset: Annotated[int, Field(description=(_OFFSET))] = 0,
         limit: Annotated[int, Field(description=("Most items to return, 1-500."))] = 50,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_photos(
             client,
             space=space,
@@ -525,7 +519,7 @@ def register(ctx: "RegisterContext") -> None:
         offset: Annotated[int, Field(description=(_OFFSET))] = 0,
         limit: Annotated[int, Field(description=("Most entries to return, 1-1,000."))] = 100,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_photo_collections(
             client,
             type=type,
@@ -546,7 +540,7 @@ def register(ctx: "RegisterContext") -> None:
             bool, Field(description=("Also show each item's full EXIF table."))
         ] = False,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_photo(client, ids=ids, space=space, exif=exif)
 
     @registrar.tool("download_photos")
@@ -554,7 +548,7 @@ def register(ctx: "RegisterContext") -> None:
         ids: Annotated[list[PhotoId], Field(description=("1-50 item IDs from list_photos."))],
         dest_folder: Annotated[
             str | None,
-            Field(description=local_dest_folder(local_roots)),
+            Field(description=local_dest_folder(rt.local_roots)),
         ] = None,
         size: Annotated[
             str,
@@ -576,7 +570,7 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = False,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await download_photos(
             client,
             ids=ids,
@@ -584,7 +578,7 @@ def register(ctx: "RegisterContext") -> None:
             size=size,
             space=space,
             overwrite=overwrite,
-            allowed_roots=local_roots,
+            allowed_roots=rt.local_roots,
         )
 
     @registrar.tool("photo_album")
@@ -635,7 +629,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.albums import photo_album
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await photo_album(
             client,
             action=action,
@@ -696,7 +690,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.albums import photo_share_link
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await photo_share_link(
             client,
             action=action,
@@ -740,7 +734,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import photo_folder
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await photo_folder(
             client,
             action=action,
@@ -767,7 +761,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import tag_photos
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await tag_photos(client, action=action, ids=ids, tags=tags, space=space)
 
     @registrar.tool("edit_photo")
@@ -809,7 +803,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import edit_photo
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await edit_photo(
             client,
             ids=ids,
@@ -844,7 +838,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import edit_person
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await edit_person(
             client,
             action=action,
@@ -897,7 +891,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import photo_request
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await photo_request(
             client,
             action=action,
@@ -934,7 +928,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.organize import merge_people
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await merge_people(
             client,
             target_id=target_id,
@@ -962,7 +956,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.albums import delete_photo_albums
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await delete_photo_albums(client, album_ids=album_ids, album_names=album_names)
 
     @registrar.tool("upload_photos")
@@ -971,7 +965,7 @@ def register(ctx: "RegisterContext") -> None:
             list[str],
             Field(
                 description=(
-                    f"1-50 local files inside {roots_for_description(local_roots)}, or below it."
+                    f"1-50 local files inside {roots_for_description(rt.local_roots)}, or below it."
                 )
             ),
         ],
@@ -1006,7 +1000,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.transfer import upload_photos
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await upload_photos(
             client,
             local_paths=local_paths,
@@ -1016,8 +1010,8 @@ def register(ctx: "RegisterContext") -> None:
             on_duplicate=on_duplicate,
             album_id=album_id,
             album_name=album_name,
-            allowed_roots=local_roots,
-            budget=settings.task_timeout,
+            allowed_roots=rt.local_roots,
+            budget=rt.settings.task_timeout,
         )
 
     for operation in ("copy", "move"):
@@ -1083,7 +1077,7 @@ def register(ctx: "RegisterContext") -> None:
             ) -> str:
                 from mcp_synology.modules.photos.tasks import copy_or_move
 
-                client = await manager.get_client()
+                client = await rt.client()
                 return await copy_or_move(
                     client,
                     operation=operation,
@@ -1095,7 +1089,7 @@ def register(ctx: "RegisterContext") -> None:
                     space=space,
                     dest_space=dest_space,
                     on_conflict=on_conflict,
-                    timeout=settings.task_timeout,
+                    timeout=rt.settings.task_timeout,
                 )
 
             return tool_copy_or_move
@@ -1125,7 +1119,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.tasks import photo_task
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await photo_task(client, handle=handle, action=action)
 
     @registrar.tool("delete_photos")
@@ -1135,8 +1129,8 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.tasks import delete_photos
 
-        client = await manager.get_client()
-        return await delete_photos(client, ids=ids, space=space, timeout=settings.task_timeout)
+        client = await rt.client()
+        return await delete_photos(client, ids=ids, space=space, timeout=rt.settings.task_timeout)
 
     @registrar.tool("delete_photo_folders")
     async def tool_delete_photo_folders(
@@ -1157,11 +1151,11 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.photos.tasks import delete_photo_folders
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await delete_photo_folders(
             client,
             folder_ids=folder_ids,
             folder_paths=folder_paths,
             space=space,
-            timeout=settings.task_timeout,
+            timeout=rt.settings.task_timeout,
         )

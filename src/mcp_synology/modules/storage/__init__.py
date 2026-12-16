@@ -19,6 +19,7 @@ from mcp_synology.modules import (
     ToolInfo,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
+from mcp_synology.modules.runtime import ModuleRuntime
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -196,7 +197,7 @@ def register(ctx: "RegisterContext") -> None:
     from mcp_synology.modules.storage.snapshots import list_snapshots
     from mcp_synology.modules.storage.volumes import get_volume, list_volumes
 
-    manager = ctx.manager
+    rt = ModuleRuntime(ctx, None)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     # Tools without parameters: each reads the NAS once per call.
@@ -211,7 +212,7 @@ def register(ctx: "RegisterContext") -> None:
         "list_external_storage": list_external_storage,
     }
     for name, handler in simple.items():
-        registrar.without_parameters(name, handler)
+        registrar.without_parameters(name, rt.client, handler)
 
     @registrar.tool("get_volume")
     async def tool_get_volume(
@@ -224,7 +225,7 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ],
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_volume(client, volume)
 
     @registrar.tool("get_disk")
@@ -242,7 +243,7 @@ def register(ctx: "RegisterContext") -> None:
             int, Field(description="How many recent test-history entries to show (1–100).")
         ] = 10,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_disk(client, disk, history_limit)
 
     @registrar.tool("list_snapshots")
@@ -273,5 +274,5 @@ def register(ctx: "RegisterContext") -> None:
             ),
         ] = 50,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_snapshots(client, share, offset, limit)

@@ -16,7 +16,6 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, StrictBool, field_validator
 
 from mcp_synology.core.local_paths import (
-    allowed_local_roots,
     check_local_path_entries,
     roots_for_description,
 )
@@ -28,6 +27,7 @@ from mcp_synology.modules import (
     ToolInfo,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
+from mcp_synology.modules.runtime import local_files_runtime
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -254,15 +254,7 @@ def register(ctx: "RegisterContext") -> None:
         list_downloads,
     )
 
-    settings = ctx.settings_as(DownloadStationSettings)
-    # Folders create_download may read torrent files from (#257).
-    local_roots = allowed_local_roots(
-        settings.allowed_local_paths,
-        shared_paths=ctx.allowed_local_paths,
-        module="downloadstation",
-    )
-    manager = ctx.manager
-
+    rt = local_files_runtime(ctx, ctx.settings_as(DownloadStationSettings), MODULE_INFO.name)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     @registrar.tool("list_downloads")
@@ -292,7 +284,7 @@ def register(ctx: "RegisterContext") -> None:
         ] = 0,
         limit: Annotated[int, Field(description="Most tasks to return, 1 or more.")] = 25,
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await list_downloads(
             client,
             status_filter=status_filter,
@@ -305,22 +297,22 @@ def register(ctx: "RegisterContext") -> None:
     async def tool_get_download_info(
         task_id: Annotated[str, Field(description="One task ID (`dbid_…`), from list_downloads.")],
     ) -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_download_info(client, task_id=task_id)
 
     @registrar.tool("get_download_stats")
     async def tool_get_download_stats() -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_download_stats(client)
 
     @registrar.tool("get_download_config")
     async def tool_get_download_config() -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_download_config(client)
 
     @registrar.tool("get_schedule")
     async def tool_get_schedule() -> str:
-        client = await manager.get_client()
+        client = await rt.client()
         return await get_schedule(client)
 
     @registrar.tool("create_download")
@@ -341,7 +333,7 @@ def register(ctx: "RegisterContext") -> None:
             Field(
                 description=(
                     "Path on this machine to a `.torrent` or `.nzb` file, inside "
-                    f"{roots_for_description(local_roots)}, or below it. Pass this or `uri`, "
+                    f"{roots_for_description(rt.local_roots)}, or below it. Pass this or `uri`, "
                     "not both."
                 )
             ),
@@ -366,7 +358,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.tasks import create_download
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await create_download(
             client,
             uri=uri,
@@ -374,9 +366,9 @@ def register(ctx: "RegisterContext") -> None:
             destination=destination,
             username=username,
             password=password,
-            local_roots=local_roots,
+            local_roots=rt.local_roots,
             nas_host=ctx.nas_host,
-            allow_local_addresses=settings.allow_local_addresses,
+            allow_local_addresses=rt.settings.allow_local_addresses,
         )
 
     @registrar.tool("delete_download")
@@ -397,7 +389,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.tasks import delete_download
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await delete_download(
             client,
             task_ids=task_ids,
@@ -412,7 +404,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.tasks import pause_download
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await pause_download(client, task_ids=task_ids)
 
     @registrar.tool("resume_download")
@@ -424,7 +416,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.tasks import resume_download
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await resume_download(client, task_ids=task_ids)
 
     @registrar.tool("edit_download")
@@ -444,7 +436,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.tasks import edit_download
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await edit_download(client, task_ids=task_ids, destination=destination)
 
     @registrar.tool("set_download_config")
@@ -497,7 +489,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.config import set_download_config
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await set_download_config(
             client,
             bt_max_download=bt_max_download,
@@ -539,7 +531,7 @@ def register(ctx: "RegisterContext") -> None:
     ) -> str:
         from mcp_synology.modules.downloadstation.config import set_schedule
 
-        client = await manager.get_client()
+        client = await rt.client()
         return await set_schedule(
             client,
             enabled=enabled,

@@ -2186,8 +2186,7 @@ async def _delete_summary(
     # via `ensure_recycle_status` so the dict stays empty until we actually need
     # the answer; pre-#37 the dict was never populated and every share was
     # incorrectly reported as recycle-on. The dict is shared across all tool
-    # handlers (closure-captured in modules/filestation/__init__.py) and cleared
-    # on session re-auth (see `_register_recycle_status_invalidator` in __init__).
+    # handlers and cleared on session re-auth (`FileStationRuntime.recycle_status`).
     shares_with_recycle: set[str] = set()
     shares_without_recycle: set[str] = set()
     shares_unknown: set[str] = set()  # DSM didn't answer

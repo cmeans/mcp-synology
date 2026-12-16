@@ -47,12 +47,17 @@ class ToolRegistrar:
             annotations=info.annotations or default_annotations(info.permission_tier),
         )
 
-    def without_parameters(self, name: str, handler: Callable[[DsmClient], Awaitable[str]]) -> None:
-        """Serve ``handler``, which needs only the client, as the tool ``name``."""
-        manager = self._ctx.manager
+    def without_parameters(
+        self,
+        name: str,
+        client: Callable[[], Awaitable[DsmClient]],
+        handler: Callable[[DsmClient], Awaitable[str]],
+    ) -> None:
+        """Serve ``handler``, which needs only the client, as the tool ``name``. ``client`` is
+        the runtime's ``ModuleRuntime.client``."""
 
         async def tool() -> str:
-            return await handler(await manager.get_client())
+            return await handler(await client())
 
         tool.__name__ = f"tool_{name}"
         self.tool(name)(tool)
