@@ -27,7 +27,7 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 
 from mcp_synology.modules import RegisterContext
-from mcp_synology.server import _MODULE_REGISTRY
+from mcp_synology.server.registry import _MODULE_REGISTRY
 
 SPEC_DIR = Path(__file__).resolve().parent.parent / "docs" / "specs"
 SPECS = {
@@ -181,10 +181,10 @@ def test_params_none() -> None:
 
 
 def test_only_tools_that_take_free_text_have_those_argument_names() -> None:
-    """#604: `server._FREE_TEXT_ARGUMENTS` (`description`, `uri`) are exempt from the argument
+    """#604: `arguments._FREE_TEXT_ARGUMENTS` (`description`, `uri`) are exempt from the argument
     check in every tool, so a new tool taking one must be checked for echoing it raw before
     it joins this list."""
-    from mcp_synology.server import _FREE_TEXT_ARGUMENTS
+    from mcp_synology.server.arguments import _FREE_TEXT_ARGUMENTS
 
     taking = {
         (name, param)

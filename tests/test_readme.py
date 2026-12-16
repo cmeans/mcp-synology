@@ -34,7 +34,7 @@ import yaml
 
 from mcp_synology.modules import PermissionTier
 from mcp_synology.modules.filestation.runtime import FileStationRuntime
-from mcp_synology.server import _MODULE_REGISTRY
+from mcp_synology.server.registry import _MODULE_REGISTRY
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 

@@ -27,7 +27,8 @@ from typing import Any
 import pytest
 from mcp.client import Client
 
-from mcp_synology.server import _MODULE_REGISTRY, create_server
+from mcp_synology.server import create_server
+from mcp_synology.server.registry import _MODULE_REGISTRY
 from tests.conftest import make_test_config
 from tests.test_hidden_characters import _HIDDEN, _in_ci
 

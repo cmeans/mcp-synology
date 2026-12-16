@@ -35,11 +35,11 @@ from mcp_synology.core.config import (
 from mcp_synology.modules import ModuleSettings, RegisterContext
 from mcp_synology.modules.filestation import FileStationSettings
 from mcp_synology.modules.photos import PhotosSettings
-from mcp_synology.server import (
-    _MODULE_REGISTRY,
+from mcp_synology.server import create_server
+from mcp_synology.server.registry import _MODULE_REGISTRY
+from mcp_synology.server.validation import (
     _is_same_file,
     config_notices,
-    create_server,
     module_settings,
     validate_config,
 )
@@ -1918,7 +1918,7 @@ class TestRound1OnPr541:
             [
                 sys.executable,
                 "-c",
-                "import sys; from mcp_synology.server import validate_config; "
+                "import sys; from mcp_synology.server.validation import validate_config; "
                 "validate_config(sys.argv[1]); print('ok')",
                 str(path),
             ],

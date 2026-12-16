@@ -1,4 +1,4 @@
-"""Tests for server.py — server creation and tool registration."""
+"""Tests for the server/ package: server creation and tool registration."""
 
 from __future__ import annotations
 
@@ -27,21 +27,23 @@ from mcp_synology.core.formatting import forges
 from mcp_synology.modules import PermissionTier
 from mcp_synology.modules.photos import MODULE_INFO as PHOTOS_INFO
 from mcp_synology.modules.photos.helpers import FOLDER_PARAMS
-from mcp_synology.server import (
-    _BASE_INSTRUCTIONS,
-    _MODULE_INSTRUCTIONS,
-    _MODULE_REGISTRY,
-    _MODULE_WRITE_INSTRUCTIONS,
-    REPLY_LABEL,
-    SharedClientManager,
+from mcp_synology.server import create_server
+from mcp_synology.server.arguments import (
     _compact_schema,
     _refuse_text_the_sdk_would_parse,
     _sdk_parses,
-    _strip_html_comments,
-    _SynologyServer,
-    config_notices,
-    create_server,
 )
+from mcp_synology.server.instructions import (
+    _BASE_INSTRUCTIONS,
+    _MODULE_INSTRUCTIONS,
+    _MODULE_WRITE_INSTRUCTIONS,
+    _strip_html_comments,
+)
+from mcp_synology.server.manager import SharedClientManager
+from mcp_synology.server.protocol import _SynologyServer
+from mcp_synology.server.registry import _MODULE_REGISTRY
+from mcp_synology.server.replies import REPLY_LABEL
+from mcp_synology.server.validation import config_notices
 from tests.conftest import BASE_URL, make_test_config
 
 _MODULES_DIR = Path(__file__).parents[2] / "src" / "mcp_synology" / "modules"
@@ -64,7 +66,7 @@ class TestCreateServer:
         """Pre-QA r5 on #766: `connection.host` goes through RegisterContext to the check."""
         from unittest.mock import AsyncMock, MagicMock
 
-        from mcp_synology.server import SharedClientManager
+        from mcp_synology.server.manager import SharedClientManager
 
         monkeypatch.setattr(SharedClientManager, "get_client", AsyncMock(return_value=MagicMock()))
         config = make_test_config(
@@ -453,19 +455,19 @@ class TestFileStationSettings:
 
 class TestPlatformLabel:
     def test_macos(self) -> None:
-        from mcp_synology.server import _platform_label
+        from mcp_synology.server.icons import _platform_label
 
         with patch("platform.system", return_value="Darwin"):
             assert _platform_label() == "macOS"
 
     def test_linux(self) -> None:
-        from mcp_synology.server import _platform_label
+        from mcp_synology.server.icons import _platform_label
 
         with patch("platform.system", return_value="Linux"):
             assert _platform_label() == "Linux"
 
     def test_windows(self) -> None:
-        from mcp_synology.server import _platform_label
+        from mcp_synology.server.icons import _platform_label
 
         with patch("platform.system", return_value="Windows"):
             assert _platform_label() == "Windows"
@@ -746,8 +748,8 @@ class TestSharedClientManagerLifecycle:
         fake_auth.login = AsyncMock(return_value="sid-123")
 
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client),
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch("mcp_synology.server.manager.DsmClient", return_value=fake_client),
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
         ):
             client = await manager.get_client()
 
@@ -772,8 +774,10 @@ class TestSharedClientManagerLifecycle:
         fake_auth.login = AsyncMock(return_value="sid")
 
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client) as dsm_client_cls,
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch(
+                "mcp_synology.server.manager.DsmClient", return_value=fake_client
+            ) as dsm_client_cls,
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
         ):
             await manager.get_client()
         kwargs = dsm_client_cls.call_args.kwargs
@@ -798,8 +802,8 @@ class TestSharedClientManagerLifecycle:
         fake_auth.login = AsyncMock(return_value="sid")
 
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client),
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch("mcp_synology.server.manager.DsmClient", return_value=fake_client),
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
         ):
             await manager.get_client()
         assert manager._bg_task is None
@@ -930,9 +934,9 @@ class TestSharedClientManagerLifecycle:
     ) -> None:
         import anyio
 
-        import mcp_synology.server as server_mod
+        from mcp_synology.server import manager as manager_mod
 
-        monkeypatch.setattr(server_mod, "LOGOUT_TIMEOUT", 0.05)
+        monkeypatch.setattr(manager_mod, "LOGOUT_TIMEOUT", 0.05)
         manager = self._manager_with_session()
         client = manager._client
 
@@ -1235,7 +1239,7 @@ class TestSharedClientManagerLifecycle:
         assert "next check on a tool call from 2026-11-30T12:00:00+00:00" in caplog.text
 
     def test_a_corrupt_timestamp_reads_as_unknown(self) -> None:
-        from mcp_synology.server import _iso
+        from mcp_synology.server.manager import _iso
 
         assert _iso(253402351199 + 86400) == "unknown"
 
@@ -1431,8 +1435,8 @@ class TestSharedClientManagerSubscribeOnReauth:
         fake_auth.add_on_reauth_callback = MagicMock(side_effect=forwarded_callbacks.append)
 
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client),
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch("mcp_synology.server.manager.DsmClient", return_value=fake_client),
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
         ):
             await manager.get_client()
 
@@ -1454,8 +1458,8 @@ class TestSharedClientManagerSubscribeOnReauth:
         fake_auth.add_on_reauth_callback = MagicMock()
 
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client),
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch("mcp_synology.server.manager.DsmClient", return_value=fake_client),
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
         ):
             await manager.get_client()
 
@@ -1606,8 +1610,8 @@ class TestSharedClientManagerUnreachableNas:
         fake_auth = MagicMock()
         fake_auth.login = AsyncMock(side_effect=AuthenticationError("bad password"))
         with (
-            patch("mcp_synology.server.DsmClient", return_value=fake_client),
-            patch("mcp_synology.server.AuthManager", return_value=fake_auth),
+            patch("mcp_synology.server.manager.DsmClient", return_value=fake_client),
+            patch("mcp_synology.server.manager.AuthManager", return_value=fake_auth),
             pytest.raises(AuthenticationError),
         ):
             await manager.get_client()
@@ -2554,7 +2558,7 @@ class TestIdParameters:
 
         server = create_server(make_test_config(modules=ALL_MODULES))
         with (
-            patch("mcp_synology.server.SharedClientManager.get_client", AsyncMock()),
+            patch("mcp_synology.server.manager.SharedClientManager.get_client", AsyncMock()),
             patch("mcp_synology.modules.photos.tools.albums.delete_photo_albums", fake),
         ):
             async with Client(server) as client:
@@ -3787,7 +3791,7 @@ class TestArgumentsThatCouldForgeAReplyLine:
         """Pre-QA on #604: a password with a control character was echoed, and logged."""
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _refuse_forging_arguments
+        from mcp_synology.server.arguments import _refuse_forging_arguments
 
         with pytest.raises(ToolError) as refused:
             _refuse_forging_arguments({"password": "MARKPW\x7fz"})
@@ -3795,7 +3799,7 @@ class TestArgumentsThatCouldForgeAReplyLine:
         assert "`password`" in str(refused.value)
 
     def test_a_tab_a_description_and_ordinary_text_pass(self) -> None:
-        from mcp_synology.server import _refuse_forging_arguments
+        from mcp_synology.server.arguments import _refuse_forging_arguments
 
         _refuse_forging_arguments(
             {
@@ -3833,7 +3837,7 @@ class TestArgumentsThatCouldForgeAReplyLine:
     def test_lists_and_nested_values_are_checked(self, arguments: dict[str, Any]) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _refuse_forging_arguments
+        from mcp_synology.server.arguments import _refuse_forging_arguments
 
         with pytest.raises(ToolError, match="invalid_parameter"):
             _refuse_forging_arguments(arguments)

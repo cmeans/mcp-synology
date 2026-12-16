@@ -47,7 +47,7 @@ def use_client(monkeypatch: pytest.MonkeyPatch, client: DsmClient) -> None:
     async def get_client(_: object) -> DsmClient:
         return client
 
-    monkeypatch.setattr("mcp_synology.server.SharedClientManager.get_client", get_client)
+    monkeypatch.setattr("mcp_synology.server.manager.SharedClientManager.get_client", get_client)
 
 
 async def call(client: Client, tool: str, **args: Any) -> str:

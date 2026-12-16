@@ -35,7 +35,7 @@ def check(config: str | None, verbose: bool) -> None:
 
     app_config = load_or_exit(config, configure_logging=not verbose)
 
-    from mcp_synology.server import config_notices
+    from mcp_synology.server.validation import config_notices
 
     for notice in config_notices(app_config):
         say(f"Warning: {notice}", fg="yellow", err=True)
@@ -210,14 +210,14 @@ def _asked_to_send(config: AppConfig, instance: str) -> bool:
 
 def _module_apis(config: AppConfig) -> list[str]:
     """The enabled modules' APIs, which the client logs at DEBUG with their versions."""
-    from mcp_synology.server import module_api_names
+    from mcp_synology.server.registry import module_api_names
 
     return module_api_names(config)
 
 
 def _report_api_requirements(config: AppConfig, api_cache: dict[str, ApiInfoEntry]) -> None:
     """Warn about each API an enabled module calls that this NAS doesn't offer (#910)."""
-    from mcp_synology.server import api_requirement_notices
+    from mcp_synology.server.registry import api_requirement_notices
 
     notices = api_requirement_notices(config, api_cache)
     for notice in notices:

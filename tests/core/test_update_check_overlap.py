@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-import mcp_synology.server as srv
-from mcp_synology.server import SharedClientManager
+import mcp_synology.server.manager as srv
+from mcp_synology.server.manager import SharedClientManager
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:

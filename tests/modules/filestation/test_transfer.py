@@ -2124,7 +2124,7 @@ class TestLocalPathsShown:
 
         What it sees, by each file's local-path names: an f-string field; a ``+``, ``%`` or
         ``.format()`` with text; a message argument (`path_list`, `refuse`, `error_response`'s
-        message, list items and generators in them); in `server.py` a dict's values; and
+        message, list items and generators in them); in `server/` a dict's values; and
         ``Path.home()``. What it can't see, and behavior tests hold instead (QA r1 on #712): a
         path carried through another variable (``shown_value = value``) or under a name not
         listed (a renamed loop variable)."""
@@ -2159,7 +2159,10 @@ class TestLocalPathsShown:
             "modules/surveillance/cameras.py": {"dest", "dest_folder", "local_dir"},
             "modules/surveillance/tools/cameras.py": {"dest_folder"},
             "modules/surveillance/tools/export.py": {"dest_folder"},
-            "server.py": {"r", "root"},
+            **{
+                p.relative_to(root).as_posix(): {"r", "root"}
+                for p in sorted((root / "server").glob("*.py"))
+            },
         }
         allowed: set[tuple[str, str, str]] = set()
 
@@ -2205,7 +2208,7 @@ class TestLocalPathsShown:
                     # A message argument (QA r1 on #712), positional or by keyword (QA r2):
                     # `path_list`'s heading and items, `refuse`'s text, `error_response`'s
                     # message and suggestion (not `value=`, which is the
-                    # caller's text as sent, nor `param=`), and in `server.py` a dict's values (the
+                    # caller's text as sent, nor `param=`), and in `server/` a dict's values (the
                     # instructions' template variables, such as LOCAL MACHINE's `home_dir`).
                     sent: list[ast.expr] = []
                     words = ("message", "suggestion", "what", "heading", "items")
@@ -2213,7 +2216,7 @@ class TestLocalPathsShown:
                         sent = [*node.args, *(k.value for k in node.keywords if k.arg in words)]
                     elif isinstance(node, ast.Call) and called(node) == "error_response":
                         sent = [*node.args[1:], *(k.value for k in node.keywords if k.arg in words)]
-                    elif isinstance(node, ast.Dict) and module == "server.py":
+                    elif isinstance(node, ast.Dict) and module.startswith("server/"):
                         sent = [v for v in node.values if v is not None]
                     for arg in sent:
                         if not isinstance(arg, ast.JoinedStr) and bare(arg, local):

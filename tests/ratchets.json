@@ -72,8 +72,8 @@
     "src/mcp_synology/modules/system/info.py::get_system_info": 33,
     "src/mcp_synology/modules/system/utilization.py::_format_memory": 12,
     "src/mcp_synology/modules/system/utilization.py::get_resource_usage": 11,
-    "src/mcp_synology/server.py::_SynologyServer._call_tool": 12,
-    "src/mcp_synology/server.py::create_server": 15
+    "src/mcp_synology/server/__init__.py::create_server": 15,
+    "src/mcp_synology/server/protocol.py::_SynologyServer._call_tool": 12
   },
   "lines": {
     "src/mcp_synology/cli/setup.py": 1224,
@@ -84,7 +84,6 @@
     "src/mcp_synology/modules/filestation/operations.py": 2727,
     "src/mcp_synology/modules/filestation/tasks.py": 2203,
     "src/mcp_synology/modules/photos/helpers.py": 1036,
-    "src/mcp_synology/modules/surveillance/helpers.py": 1016,
-    "src/mcp_synology/server.py": 2252
+    "src/mcp_synology/modules/surveillance/helpers.py": 1016
   }
 }

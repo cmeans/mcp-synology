@@ -2,7 +2,7 @@
 
 Text leaves the server three ways, and each has one function every write goes through:
 
-- **model-facing:** tool replies and errors (`server._SynologyServer.call_tool`), the server
+- **model-facing:** tool replies and errors (`protocol._SynologyServer.call_tool`), the server
   instructions (`create_server`) and progress messages (`core.formatting.report_progress`);
 - **terminal:** `cli.output.say`;
 - **logs:** `cli.logging_.RedactingFormatter`, on every handler the CLI sets up.
@@ -45,7 +45,9 @@ from mcp_synology.cli import logging_, main
 from mcp_synology.cli.output import say, visible
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, report_progress
-from mcp_synology.server import REPLY_LABEL, _SynologyServer, create_server
+from mcp_synology.server import create_server
+from mcp_synology.server.protocol import _SynologyServer
+from mcp_synology.server.replies import REPLY_LABEL
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
@@ -192,7 +194,7 @@ async def test_a_protocol_error_is_labeled() -> None:
 
 def test_an_input_request_is_scrubbed() -> None:
     """No tool asks for input today; an elicitation's text would reach the client as is."""
-    from mcp_synology.server import _scrubbed_model
+    from mcp_synology.server.replies import _scrubbed_model
 
     request = TextContent(type="text", text=f"Sign in at {LEAKS[0]}")
     assert CANARY not in _scrubbed_model(request, "t", "input request").text
@@ -270,7 +272,7 @@ async def test_a_protocol_errors_own_args_are_scrubbed(monkeypatch: pytest.Monke
 
 
 def test_a_url_elicitation_keeps_its_link() -> None:
-    from mcp_synology.server import _passed_through
+    from mcp_synology.server.replies import _passed_through
 
     link = "https://auth.example/connect?state=abc&token=T0K"
     assert _passed_through("url", {"mode": "url", "url": link})
@@ -603,7 +605,7 @@ def test_the_sdk_keeps_the_redacting_handlers(fresh_root_logging: None) -> None:
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 _TERMINAL = "mcp_synology/cli/output.py"
-_ERRORS = {"mcp_synology/core/formatting.py", "mcp_synology/server.py"}
+_ERRORS = {"mcp_synology/core/formatting.py", "mcp_synology/server/protocol.py"}
 _PROGRESS = "mcp_synology/core/formatting.py"
 _LOGGING = "mcp_synology/cli/logging_.py"
 

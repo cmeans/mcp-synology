@@ -25,7 +25,7 @@ import pytest
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules import validate_api_requirements
 from mcp_synology.modules.surveillance.helpers import SS, VERSIONS
-from mcp_synology.server import _MODULE_REGISTRY, api_requirement_notices
+from mcp_synology.server.registry import _MODULE_REGISTRY, api_requirement_notices
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
