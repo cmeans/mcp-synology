@@ -10,11 +10,13 @@ import secrets
 import shutil
 import zlib
 from collections.abc import AsyncIterator, Callable, Coroutine
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+import anyio.to_thread
 import httpx
 
 from mcp_synology.core.client.calls import _CALL_TRACE, dsm_call_of, mark_transfer_error
@@ -164,6 +166,16 @@ def _shown_encoding(encoding: str) -> str:
     if not unchecked:
         return "a list of codings"
     return unchecked[0] if unchecked[0] in _KNOWN_CODINGS else "one it can't name"
+
+
+def _create_file(path: Path) -> BinaryIO:
+    """``path`` opened for writing; an error if the name exists."""
+    return open(path, "xb")
+
+
+def _flush_to_disk(fh: BinaryIO) -> None:
+    fh.flush()
+    os.fsync(fh.fileno())
 
 
 def _publish_download(tmp_file: Path, dest_file: Path, *, overwrite: bool) -> None:
@@ -400,7 +412,8 @@ class Downloads(Transport):
             content_length = resp.headers.get("content-length")
             total_size: int | None = int(content_length) if content_length else None
             if total_size:
-                free_space = shutil.disk_usage(dest_file.parent).free
+                usage = await anyio.to_thread.run_sync(shutil.disk_usage, dest_file.parent)
+                free_space = usage.free
                 if total_size > free_space:
                     from mcp_synology.core.formatting import format_size
 
@@ -421,9 +434,13 @@ class Downloads(Transport):
                 _DOWNLOAD_TYPE_PREFIXES
             )
             envelope: dict[str, Any] | None = None
+            # The disk work runs in a worker thread: on the event loop, a slow disk or network
+            # folder held every other tool call (#910, N5). A cancellation waits for the step
+            # under way, so nothing writes to the temp file after its cleanup.
+            in_thread = anyio.to_thread.run_sync
             # Opened before the try: if the name somehow exists already, that isn't ours
             # to delete.
-            fh = open(tmp_file, "xb")  # noqa: SIM115 - closed below, before publishing
+            fh = await in_thread(_create_file, tmp_file)  # closed below, before publishing
             try:
                 with fh:
                     chunks = (
@@ -432,13 +449,12 @@ class Downloads(Transport):
                         else resp.aiter_bytes(chunk_size=chunk_size)
                     )
                     async for chunk in chunks:
-                        fh.write(chunk)
+                        await in_thread(fh.write, chunk)
                         bytes_written += len(chunk)
                         if progress_callback:
                             await progress_callback(bytes_written, total_size)
                     # On disk before the rename, so a power loss can't leave an empty file.
-                    fh.flush()
-                    os.fsync(fh.fileno())
+                    await in_thread(_flush_to_disk, fh)
                 if sniff and bytes_written <= _ENVELOPE_SNIFF_LIMIT:
                     envelope = _error_envelope(tmp_file.read_bytes())
                 if envelope is not None:
@@ -452,7 +468,9 @@ class Downloads(Transport):
                         total_size,
                         expected_size,
                     )
-                    _publish_download(tmp_file, dest_file, overwrite=overwrite)
+                    await in_thread(
+                        partial(_publish_download, tmp_file, dest_file, overwrite=overwrite)
+                    )
             except BaseException as e:
                 try:
                     tmp_file.unlink()
