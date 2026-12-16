@@ -162,7 +162,7 @@ class TestCli:
     def test_setup_discovery_malformed_yaml_clean_error(self, tmp_path: Path) -> None:
         """setup (no -c) with a malformed discovered config should exit cleanly.
 
-        Exercises the discovery path in setup.py that uses load_config(None).
+        Exercises the discovery path in setup/command.py that uses load_config(None).
         Uses MCP_SYNOLOGY_CONFIG to force discovery to point at the bad file.
         """
         config_file = tmp_path / "discovered.yaml"
@@ -265,7 +265,7 @@ def test_non_mapping_config_reports_clean_error(tmp_path: Path, command: str, co
 class TestSetupList:
     def test_list_no_configs(self, tmp_path: Path) -> None:
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "nonexistent"):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "nonexistent"):
             result = runner.invoke(main, ["setup", "--list"])
         assert result.exit_code == 0
         assert "No configurations found" in result.output
@@ -283,7 +283,7 @@ class TestSetupList:
             "    enabled: true\n"
         )
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["setup", "--list"])
         assert result.exit_code == 0
         assert "my-nas.yaml" in result.output
@@ -292,7 +292,7 @@ class TestSetupList:
 
     def test_list_short_flag(self, tmp_path: Path) -> None:
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "nonexistent"):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "nonexistent"):
             result = runner.invoke(main, ["setup", "-l"])
         assert result.exit_code == 0
         assert "No configurations found" in result.output
@@ -300,7 +300,7 @@ class TestSetupList:
     def test_list_empty_directory(self, tmp_path: Path) -> None:
         """Config dir exists but has no .yaml files."""
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["setup", "--list"])
         assert result.exit_code == 0
         assert "No configurations found" in result.output
@@ -310,7 +310,7 @@ class TestSetupList:
         bad_file = tmp_path / "broken.yaml"
         bad_file.write_text("{{{{invalid yaml")
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["setup", "--list"])
         assert result.exit_code == 0
         assert "broken.yaml" in result.output
@@ -324,7 +324,7 @@ class TestSetupList:
                 "modules:\n  filestation:\n    enabled: true\n"
             )
         runner = CliRunner()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["setup", "--list"])
         assert "nas-a.yaml" in result.output
         assert "nas-b.yaml" in result.output
@@ -347,13 +347,13 @@ class TestSetupInteractive:
         # Input order: host, https(n), permission(read), alias(""),
         # username, password, hostname-confirm(y)
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -371,14 +371,14 @@ class TestSetupInteractive:
         config_dir = tmp_path / "config"
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.interactive.asyncio.run",
                 return_value={"success": True, "keyring_ok": True, "hostname": None},
             ),
             patch.dict(os.environ, clean_env, clear=True),
@@ -401,14 +401,14 @@ class TestSetupInteractive:
         config_dir = tmp_path / "config"
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.interactive.asyncio.run",
                 return_value={"success": True, "keyring_ok": True, "hostname": hostname},
             ),
             patch.dict(os.environ, clean_env, clear=True),
@@ -433,13 +433,13 @@ class TestSetupInteractive:
         connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
 
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -459,18 +459,18 @@ class TestSetupInteractive:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         probe_mock = probe if callable(probe) and not isinstance(probe, Probe) else None
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.interactive.asyncio.run",
                 return_value={"success": True, "keyring_ok": True},
             ),
             patch(
-                "mcp_synology.cli.setup._probe_certificate",
+                "mcp_synology.cli.setup.certificate._probe_certificate",
                 side_effect=probe_mock,
                 return_value=None if probe_mock else probe,
             ) as probed,
@@ -583,18 +583,18 @@ class TestSetupInteractive:
         config_dir = tmp_path / "config"
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.interactive.asyncio.run",
                 return_value={"success": True, "keyring_ok": True},
             ),
             patch(
-                "mcp_synology.cli.setup._probe_certificate",
+                "mcp_synology.cli.setup.certificate._probe_certificate",
                 return_value=Probe(False, "ab" * 32, "self-signed certificate", self_signed=True),
             ),
             patch.dict(os.environ, clean_env, clear=True),
@@ -630,13 +630,13 @@ class TestSetupInteractive:
         }
 
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=False),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=False),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -663,13 +663,13 @@ class TestSetupInteractive:
         connect_result: dict[str, Any] = {"success": False}
 
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -698,8 +698,8 @@ class TestSetupWithConfig:
         )
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=None),
+            patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.credentials.asyncio.run", return_value=None),
         ):
             result = runner.invoke(
                 main,
@@ -725,8 +725,8 @@ class TestSetupWithConfig:
         )
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=None),
+            patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.credentials.asyncio.run", return_value=None),
         ):
             result = runner.invoke(
                 main,
@@ -739,7 +739,7 @@ class TestSetupWithConfig:
 
 class TestStoreKeyring:
     def test_store_keyring_success(self) -> None:
-        from mcp_synology.cli.setup import _store_keyring
+        from mcp_synology.cli.setup.keyring_entry import _store_keyring
 
         mock_kr = MagicMock()
         held: dict[str, str] = {}
@@ -753,7 +753,7 @@ class TestStoreKeyring:
         assert mock_kr.set_password.call_count == 3
 
     def test_store_keyring_failure(self) -> None:
-        from mcp_synology.cli.setup import _store_keyring
+        from mcp_synology.cli.setup.keyring_entry import _store_keyring
 
         mock_kr = MagicMock()
         mock_kr.set_password.side_effect = OSError("No backend")
@@ -779,13 +779,13 @@ class TestEmitClaudeDesktopSnippet:
         connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
 
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
         ):
@@ -810,13 +810,13 @@ class TestEmitClaudeDesktopSnippet:
         connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
 
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "darwin"),
         ):
@@ -1068,7 +1068,7 @@ class TestSetupConnectionFailures:
         )
 
     def test_connect_and_login_closed_port(self, capsys: pytest.CaptureFixture[str]) -> None:
-        from mcp_synology.cli.setup import _connect_and_login
+        from mcp_synology.cli.setup.login import _connect_and_login
 
         port = _closed_port()
         with pytest.raises(SystemExit) as exc:
@@ -1079,7 +1079,7 @@ class TestSetupConnectionFailures:
         assert f"Can't connect to http://127.0.0.1:{port}" in capsys.readouterr().err
 
     def test_setup_login_closed_port(self, capsys: pytest.CaptureFixture[str]) -> None:
-        from mcp_synology.cli.setup import _setup_login
+        from mcp_synology.cli.setup.login import _setup_login
 
         port = _closed_port()
         with pytest.raises(SystemExit) as exc:
@@ -1106,7 +1106,7 @@ class TestSetupConnectionFailures:
         expected: str,
     ) -> None:
         """QA R1 on #210: both setup connect paths report a non-DSM server cleanly."""
-        from mcp_synology.cli import setup
+        from mcp_synology.cli.setup import login
 
         respx.get("http://127.0.0.1:5000/webapi/query.cgi").mock(return_value=response)
         args = (
@@ -1115,7 +1115,7 @@ class TestSetupConnectionFailures:
             else ("x", "y", lambda _token: True)
         )
         with pytest.raises(SystemExit) as exc:
-            asyncio.run(getattr(setup, which)(self._config(5000), *args))
+            asyncio.run(getattr(login, which)(self._config(5000), *args))
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert f"Error: http://127.0.0.1:5000 {expected}" in err

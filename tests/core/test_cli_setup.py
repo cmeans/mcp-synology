@@ -1,6 +1,6 @@
-"""Tests for cli/setup.py — interactive setup, credential flow, 2FA bootstrap.
+"""Tests for cli/setup/ — interactive setup, credential flow, 2FA bootstrap.
 
-cli/setup.py was at 63% (86/233 missing) after PR #16. The remaining gaps
+cli/setup.py (one file then) was at 63% (86/233 missing) after PR #16. The remaining gaps
 are concentrated in three async helpers — `_attempt_login`, `_connect_and_login`,
 `_setup_login` — plus a handful of small error paths in the synchronous
 flow (`_setup_credential_flow`, `_setup_with_config`, the load_config
@@ -17,7 +17,7 @@ Strategy:
   and confirming the constructed `unix:path=/run/user/{uid}/bus` value
   appears in the snippet
 
-Coverage target per #14: cli/setup.py 63% → 90%+.
+Coverage target per #14: cli/setup 63% → 90%+.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from mcp_synology.cli import setup as setup_mod
 from mcp_synology.cli.main import main
+from mcp_synology.cli.setup import credentials, login
 from tests.conftest import skip_unless_the_locale_can_encode
 from tests.virtual_clock import VirtualClock
 
@@ -75,7 +75,7 @@ class TestAttemptLogin:
     async def test_login_success_no_2fa(self) -> None:
         request = AsyncMock(return_value={"sid": "test-sid-123"})
         client = self._make_client(request)
-        result = await setup_mod._attempt_login(client, "admin", "pw")
+        result = await login._attempt_login(client, "admin", "pw")
         assert result["success"] is True
         assert result["sid"] == "test-sid-123"
         assert client.sid == "test-sid-123"
@@ -85,7 +85,7 @@ class TestAttemptLogin:
 
         request = AsyncMock(side_effect=SynologyError("bad password", code=400))
         client = self._make_client(request)
-        result = await setup_mod._attempt_login(client, "admin", "pw")
+        result = await login._attempt_login(client, "admin", "pw")
         assert result["success"] is False
 
     async def test_login_2fa_required_then_success_with_device_token(self) -> None:
@@ -104,7 +104,7 @@ class TestAttemptLogin:
             runner = CliRunner()
             # Drive the OTP prompt — _attempt_login uses click.prompt internally
             with runner.isolation(input="123456\n"):
-                result = await setup_mod._attempt_login(client, "admin", "pw")
+                result = await login._attempt_login(client, "admin", "pw")
 
         assert result["success"] is True
         assert result["sid"] == "sid-after-2fa"
@@ -131,7 +131,7 @@ class TestAttemptLogin:
 
         runner = CliRunner()
         with runner.isolation(input="123456\n"):
-            result = await setup_mod._attempt_login(client, "admin", "pw")
+            result = await login._attempt_login(client, "admin", "pw")
 
         assert result["success"] is False
         assert "device_id" not in result
@@ -149,13 +149,13 @@ class TestAttemptLogin:
 
         runner = CliRunner()
         with runner.isolation(input="000000\n"):
-            result = await setup_mod._attempt_login(client, "admin", "pw")
+            result = await login._attempt_login(client, "admin", "pw")
         assert result["success"] is False
 
     async def test_login_oserror(self) -> None:
         request = AsyncMock(side_effect=OSError("connection refused"))
         client = self._make_client(request)
-        result = await setup_mod._attempt_login(client, "admin", "pw")
+        result = await login._attempt_login(client, "admin", "pw")
         assert result["success"] is False
 
 
@@ -185,7 +185,7 @@ class TestConnectAndLogin:
         )
         client = self._make_client_cm(request, {"hostname": "MyNAS", "version_string": "DSM 7.1"})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await setup_mod._connect_and_login(
+            result = await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         assert result["success"] is True
@@ -197,7 +197,7 @@ class TestConnectAndLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
         client = self._make_client_cm(request, {})  # empty dsm_info
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await setup_mod._connect_and_login(
+            result = await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         assert result["success"] is True
@@ -208,7 +208,7 @@ class TestConnectAndLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
         client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client) as dsm_client:
-            await setup_mod._connect_and_login(
+            await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         # Confirm https URL was constructed
@@ -222,7 +222,7 @@ class TestConnectAndLogin:
         request = AsyncMock(side_effect=SynologyError("bad creds", code=400))
         client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await setup_mod._connect_and_login(
+            result = await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         assert result["success"] is False
@@ -237,7 +237,7 @@ class TestConnectAndLogin:
         client = self._make_client_cm(request, {})
         client.fetch_dsm_info = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await setup_mod._connect_and_login(
+            result = await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         assert result["success"] is True
@@ -255,7 +255,7 @@ class TestConnectAndLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, SynologyError("gone", code=119)])
         client = self._make_client_cm(request, {"hostname": "MyNAS"})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await setup_mod._connect_and_login(
+            result = await login._connect_and_login(
                 config, "admin", "pw", lambda _device_id: True, verbose=False
             )
         assert result["success"] is True
@@ -283,23 +283,23 @@ class TestConnectAndLogin:
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
             if where == "dsm_info_fails":
                 client.fetch_dsm_info = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
-                await setup_mod._connect_and_login(
+                await login._connect_and_login(
                     config, "a", "pw", lambda _device_id: True, verbose=False
                 )
             else:
                 client.sid = "test-sid"
-                await setup_mod._setup_login(config, "a", "pw", lambda _device_id: True)
+                await login._setup_login(config, "a", "pw", lambda _device_id: True)
         assert clock.now() - start < 0.5
 
     async def test_connect_and_login_rejects_non_appconfig(self) -> None:
         with pytest.raises(RuntimeError, match="AppConfig"):
-            await setup_mod._connect_and_login("not a config", "u", "p", "s", verbose=False)
+            await login._connect_and_login("not a config", "u", "p", "s", verbose=False)
 
     async def test_connect_and_login_rejects_missing_connection(self) -> None:
         config = _make_test_app_config()
         config.connection = None  # type: ignore[assignment]
         with pytest.raises(RuntimeError, match="connection"):
-            await setup_mod._connect_and_login(config, "u", "p", "s", verbose=False)
+            await login._connect_and_login(config, "u", "p", "s", verbose=False)
 
 
 # ---------- _setup_login ----------
@@ -321,7 +321,7 @@ class TestSetupLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
         client = self._make_client_cm(request)
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await setup_mod._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
         # Login + logout: 2 requests
         assert request.await_count == 2
 
@@ -333,7 +333,7 @@ class TestSetupLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, httpx.ReadTimeout("slow")])
         client = self._make_client_cm(request)
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await setup_mod._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
         assert request.await_count == 2
 
     async def test_setup_login_failure_skips_logout(self) -> None:
@@ -343,19 +343,19 @@ class TestSetupLogin:
         request = AsyncMock(side_effect=SynologyError("nope", code=400))
         client = self._make_client_cm(request)
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await setup_mod._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
         # Only the login attempt was made; logout skipped because login failed
         assert request.await_count == 1
 
     async def test_setup_login_rejects_non_appconfig(self) -> None:
         with pytest.raises(RuntimeError, match="AppConfig"):
-            await setup_mod._setup_login("not a config", "u", "p", "s")
+            await login._setup_login("not a config", "u", "p", "s")
 
     async def test_setup_login_rejects_missing_connection(self) -> None:
         config = _make_test_app_config()
         config.connection = None  # type: ignore[assignment]
         with pytest.raises(RuntimeError, match="connection"):
-            await setup_mod._setup_login(config, "u", "p", "s")
+            await login._setup_login(config, "u", "p", "s")
 
 
 # ---------- _setup_credential_flow ----------
@@ -364,13 +364,13 @@ class TestSetupLogin:
 class TestSetupCredentialFlow:
     def test_rejects_non_appconfig(self) -> None:
         with pytest.raises(RuntimeError, match="AppConfig"):
-            setup_mod._setup_credential_flow("not a config", verbose=False)
+            credentials._setup_credential_flow("not a config", verbose=False)
 
     def test_rejects_missing_connection(self) -> None:
         config = _make_test_app_config()
         config.connection = None  # type: ignore[assignment]
         with pytest.raises(RuntimeError, match="connection"):
-            setup_mod._setup_credential_flow(config, verbose=False)
+            credentials._setup_credential_flow(config, verbose=False)
 
     def test_keyring_failure_returns_early(self, tmp_path: Path) -> None:
         """No keyring short-circuits before the asyncio.run(_setup_login) call."""
@@ -387,8 +387,8 @@ class TestSetupCredentialFlow:
         runner = CliRunner()
         with (
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=False),
-            patch("mcp_synology.cli.setup.asyncio.run") as run_mock,
+            patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=False),
+            patch("mcp_synology.cli.setup.credentials.asyncio.run") as run_mock,
         ):
             result = runner.invoke(
                 main,
@@ -431,13 +431,13 @@ class TestUsernameTheServerUses:
         runner = CliRunner()
         with (
             patch("mcp_synology.core.auth.no_keyring_here", return_value=False),
-            patch("mcp_synology.cli.setup._may_replace_entry", return_value=True),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True) as store,
+            patch("mcp_synology.cli.setup.credentials._may_replace_entry", return_value=True),
+            patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True) as store,
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.credentials.asyncio.run",
                 return_value={"success": True, "keyring_ok": True},
             ),
-            patch("mcp_synology.cli.setup._setup_login", new=MagicMock()) as login,
+            patch("mcp_synology.cli.setup.credentials._setup_login", new=MagicMock()) as login,
             patch.dict(os.environ, {**clean, **(env or {})}, clear=True),
         ):
             result = runner.invoke(main, ["setup", "-c", str(config_file)], input=typed)
@@ -527,18 +527,20 @@ class TestUsernameTheServerUses:
         clean = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "config"),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=False),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=False),
             # No login: the test is about the prompt (pre-QA r2 on #627: it reached the network).
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.interactive.asyncio.run",
                 return_value={"success": True, "keyring_ok": False},
             ),
-            patch("mcp_synology.cli.setup._connect_and_login", new=MagicMock()) as login,
+            patch(
+                "mcp_synology.cli.setup.interactive._connect_and_login", new=MagicMock()
+            ) as login,
             patch.dict(os.environ, {**clean, "SYNOLOGY_USERNAME": "carol"}, clear=True),
         ):
             result = runner.invoke(main, ["setup"], input="nas.local\nn\n\nread\n\nadmin\npw\n")
@@ -589,9 +591,9 @@ class TestSetupCommandErrorPaths:
         runner = CliRunner()
         with (
             patch("mcp_synology.core.config.loading.discover_config_path", return_value=good),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.asyncio.run",
+                "mcp_synology.cli.setup.credentials.asyncio.run",
                 return_value={"success": True, "keyring_ok": True},
             ),
             patch.dict(os.environ, clean_env, clear=True),
@@ -665,7 +667,7 @@ class TestSetupInteractiveValidationFailure:
         config_dir = tmp_path / "config"
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
@@ -685,12 +687,12 @@ class TestSetupInteractiveValidationFailure:
         config_dir = tmp_path / "config"
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=False),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=False),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
             result = runner.invoke(
@@ -716,14 +718,14 @@ class TestSetupInteractiveValidationFailure:
         stored: list[str] = []
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch(
-                "mcp_synology.cli.setup._store_keyring",
+                "mcp_synology.cli.setup.interactive._store_keyring",
                 side_effect=lambda service, *_: stored.append(service) and False,
             ),
             patch.dict(os.environ, self._clean_env(), clear=True),
@@ -745,12 +747,12 @@ class TestSetupInteractiveValidationFailure:
     def test_an_unbracketed_ipv6_host_gets_no_quotes_advice(self, tmp_path: Path) -> None:
         """Pre-QA r6 on #532: quotes are for the file's form, not an answer to a question."""
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "config"),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=False),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=False),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
             result = CliRunner().invoke(
@@ -764,14 +766,14 @@ class TestSetupInteractiveValidationFailure:
         config_dir = tmp_path / "config"
         stored: list[str] = []
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch(
-                "mcp_synology.cli.setup._store_keyring",
+                "mcp_synology.cli.setup.interactive._store_keyring",
                 side_effect=lambda service, *_: stored.append(service) and False,
             ),
             patch.dict(os.environ, self._clean_env(), clear=True),
@@ -805,13 +807,15 @@ class TestSetupInteractiveValidationFailure:
         verify = "n\n" if https == "y" else ""
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup._connect_and_login", side_effect=fake_connect),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch(
+                "mcp_synology.cli.setup.interactive._connect_and_login", side_effect=fake_connect
+            ),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
             result = runner.invoke(
@@ -846,13 +850,13 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
 
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
             patch("os.getuid", return_value=1234, create=True),
@@ -879,13 +883,13 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
 
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
         ):
@@ -922,13 +926,13 @@ class TestSetupAtomicConfigWrite:
 
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
+            patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
+            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -965,7 +969,7 @@ def test_list_never_shows_a_mistagged_password(tmp_path: Path) -> None:
     (config_dir / "a.yaml").write_text("schema_version: 1\nauth: {password: !!int Hunter2x}\n")
     (config_dir / "b.yaml").write_text("schema_version: 1\nauth: {password: !!bool Hunter2x}\n")
     (config_dir / "c.yaml").write_bytes(b"schema_version: 1\nauth: {password: Hunter2x\xff}\n")
-    with patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir):
+    with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir):
         result = CliRunner().invoke(main, ["setup", "--list"])
     assert result.exit_code == 0, result.output
     assert "hunter" not in result.output.casefold()
@@ -983,7 +987,7 @@ def test_list_gives_the_reason_a_file_cant_be_read(tmp_path: Path) -> None:
         "schema_version: 1\nauth:\n  password: Hunter2x\n  password: Spring2y\n"
     )
     (config_dir / "b.yaml").write_text("schema_version: 1\nauth: {password: !!int Hunter2x}\n")
-    with patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir):
+    with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir):
         result = CliRunner().invoke(main, ["setup", "--list"])
     assert result.exit_code == 0, result.output
     assert "a.yaml  (could not parse)" in result.output
@@ -1139,7 +1143,7 @@ def test_list_survives_a_config_folder_without_search_permission(
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(Path, "is_file", refused)
-    with patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir):
+    with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir):
         result = CliRunner().invoke(main, ["setup", "--list"])
     assert result.exit_code == 0, result.output
     assert "a.yaml  (could not parse)" in result.output
@@ -1162,7 +1166,7 @@ def test_list_shows_only_bare_hosts_and_text_names(tmp_path: Path) -> None:
         "schema_version: 1\nconnection: {host: nas}\ninstance_id: Bad ID\n"
     )
     (config_dir / "d.yaml").write_text("schema_version: 1\nconnection: {host: 12}\nalias: Office\n")
-    with patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir):
+    with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir):
         result = CliRunner().invoke(main, ["setup", "--list"])
     assert result.exit_code == 0, result.output
     assert "hunter" not in result.output.casefold()

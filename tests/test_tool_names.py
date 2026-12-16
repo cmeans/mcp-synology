@@ -20,7 +20,8 @@ import pytest
 from click.testing import CliRunner
 
 from mcp_synology.cli import main
-from mcp_synology.cli.setup import _emit_claude_desktop_snippet, _hostname_alias_fits
+from mcp_synology.cli.setup.interactive import _hostname_alias_fits
+from mcp_synology.cli.setup.snippet import _emit_claude_desktop_snippet
 from mcp_synology.server import create_server
 from mcp_synology.server.registry import _MODULE_REGISTRY, _module_plan
 from mcp_synology.server.validation import (
