@@ -2555,7 +2555,7 @@ class TestIdParameters:
         server = create_server(make_test_config(modules=ALL_MODULES))
         with (
             patch("mcp_synology.server.SharedClientManager.get_client", AsyncMock()),
-            patch("mcp_synology.modules.photos.albums.delete_photo_albums", fake),
+            patch("mcp_synology.modules.photos.tools.albums.delete_photo_albums", fake),
         ):
             async with Client(server) as client:
                 result = await client.call_tool(

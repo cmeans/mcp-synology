@@ -26,14 +26,17 @@ _LocalSettings = TypeVar("_LocalSettings", bound=_LocalFiles)
 
 class ModuleRuntime(Generic[_Settings]):
     """Made once by a module's ``register()`` and used by its tools: the DSM client, the
-    module's settings and the local folders its tools may use. State the tools share goes on a
-    subclass, never at module level, where two servers in one process would share it."""
+    module's settings, the local folders its tools may use, and the connection's display name
+    and NAS host. State the tools share goes on a subclass, never at module level, where two
+    servers in one process would share it."""
 
     def __init__(
         self, ctx: RegisterContext, settings: _Settings, *, local_roots: Sequence[Path] = ()
     ) -> None:
         self.settings = settings
         self.local_roots = list(local_roots)
+        self.display_name = ctx.display_name
+        self.nas_host = ctx.nas_host
         self._manager = ctx.manager
 
     async def client(self) -> DsmClient:

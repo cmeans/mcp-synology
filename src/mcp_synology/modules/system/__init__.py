@@ -59,21 +59,9 @@ MODULE_INFO = ModuleInfo(
 
 def register(ctx: RegisterContext) -> None:
     """Register system monitoring tools with the MCP server."""
-    from mcp_synology.modules.system.info import get_system_info
-    from mcp_synology.modules.system.utilization import get_resource_usage
+    from mcp_synology.modules.system.tools import reads
 
     rt = ModuleRuntime(ctx, None)
-
     registrar = ToolRegistrar(ctx, MODULE_INFO)
-
-    @registrar.tool("get_system_info")
-    async def tool_get_system_info() -> str:
-        client = await rt.client()
-        return await get_system_info(client)
-
-    @registrar.tool("get_resource_usage")
-    async def tool_get_resource_usage() -> str:
-        client = await rt.client()
-        return await get_resource_usage(client)
-
+    reads.register(rt, registrar)
     registrar.serve()

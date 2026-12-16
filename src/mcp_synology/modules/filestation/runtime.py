@@ -36,7 +36,6 @@ class FileStationRuntime(ModuleRuntime["FileStationSettings"]):
                 module="filestation",
             ),
         )
-        self.display_name = ctx.display_name
 
         self.search_timeout = float(settings.search_timeout or settings.async_timeout)
         # Delete/copy/move/restore wait this long, then hand the task off to run on (#245).

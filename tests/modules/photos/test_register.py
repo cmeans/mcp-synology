@@ -185,7 +185,7 @@ async def test_handlers_reach_the_client(tmp_path) -> None:  # type: ignore[no-u
 
 async def test_upload_budget_is_the_task_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """#416: upload_photos stops starting files after the configured task_timeout."""
-    from mcp_synology.modules.photos import transfer
+    from mcp_synology.modules.photos.tools import transfer
 
     seen: dict[str, object] = {}
 

@@ -45,7 +45,7 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         ("recordings", "list_recordings"),
         ("recordings", "list_camera_snapshots"),
     ]:
-        monkeypatch.setattr(f"{PKG}.{module}.{name}", recorder(name))
+        monkeypatch.setattr(f"{PKG}.tools.{module}.{name}", recorder(name))
 
     async def get_client(_: object) -> object:
         return SENTINEL
