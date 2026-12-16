@@ -1,7 +1,7 @@
 {
   "complexity": {
     "src/mcp_synology/cli/check.py::_check_login": 17,
-    "src/mcp_synology/cli/main.py::main": 13,
+    "src/mcp_synology/cli/main.py::main": 12,
     "src/mcp_synology/cli/setup.py::_attempt_login": 11,
     "src/mcp_synology/cli/setup.py::_list_configurations": 13,
     "src/mcp_synology/cli/setup.py::_setup_interactive": 24,

@@ -156,8 +156,8 @@ class UpdateNotifier:
         if self._check_finished is None or self._bg_task is None or not self._bg_task.done():
             return
         if self._check_future is not None and not self._check_future.done():
-            # A thread from a timed-out check is still blocked (most likely on global.yaml's
-            # lock): don't add another. Checks resume once it ends.
+            # A thread from a timed-out check is still blocked (a hung disk, say): don't add
+            # another. Checks resume once it ends.
             logger.debug("Update check skipped: the last one's thread is still running")
             return
         next_at = self._next_check_at(_VERSION_CHECK_INTERVAL)
@@ -230,7 +230,8 @@ class UpdateNotifier:
         Every server process checks on its own; the announcement is claimed under the
         global-state lock here, at delivery, so for each connection (#785) only the first
         process to deliver an ordinary release says it, once a week (a security release is
-        always claimed). A process that loses the claim says nothing.
+        always claimed). A process that loses the claim says nothing. A lock that isn't free
+        in about a second fails the claim, which keeps the notice for a later reply (#875).
         """
         from mcp_synology.cli.version import claim_announcement
 
@@ -343,9 +344,9 @@ class UpdateNotifier:
 
             started = time.time()
             # Kept, and waited for with asyncio.wait, which never cancels it: a timeout gives
-            # up waiting, but the thread may still be blocked (a global.yaml lock another
-            # process never releases), and recheck_if_stale won't start another beside it, so
-            # hourly re-checks can't pile up threads in the default executor (#787 pre-QA r5).
+            # up waiting, but the thread may still be blocked (a hung disk), and recheck_if_stale
+            # won't start another beside it, so hourly re-checks can't pile up threads in the
+            # default executor (#787 pre-QA r5).
             # Not asyncio.shield: on Python 3.14.4 (not 3.14.9) a shielded future failing after
             # its wait was canceled is logged at ERROR by shield itself (CI on #787).
             future = self._check_future = asyncio.ensure_future(loop.run_in_executor(None, _check))
@@ -411,10 +412,10 @@ class UpdateNotifier:
                     self._pending_security = security
                     self._pending_at = time.time()
         except TimeoutError:
-            # asyncio.timeout raises builtins.TimeoutError on 3.11+. Treat
-            # as a non-event for the user-facing flow — they just don't
-            # get an "update available" notice this session.
-            logger.debug("Update check timed out after 10s; skipping notice", exc_info=True)
+            # asyncio.timeout raises builtins.TimeoutError on 3.11+, as a state file another
+            # process keeps locked does (#875). Not an event for the user: they
+            # just don't get an "update available" notice this time.
+            logger.debug("Update check timed out; skipping notice", exc_info=True)
         except Exception:  # noqa: BLE001 - best-effort; see below
             # Closes #39: surfaces the actual exception under
             # `SYNOLOGY_LOG_LEVEL=debug`. Update check is best-effort, so

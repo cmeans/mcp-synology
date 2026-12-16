@@ -1775,7 +1775,7 @@ class TestMainGroupOptions:
     def test_check_update_no_newer_version(self) -> None:
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.main.refresh_update_check", return_value=(None, False, {})),
+            patch("mcp_synology.cli.main.upgrade_to", return_value=None),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
         ):
             result = runner.invoke(main, ["--check-update"])
@@ -1824,7 +1824,7 @@ class TestMainGroupOptions:
                 "mcp_synology.cli.version._load_global_state", return_value={"auto_upgrade": True}
             ),
             patch("mcp_synology.cli.version._save_global_state"),
-            patch("mcp_synology.cli.main._check_for_update", return_value="99.0.0") as check,
+            patch("mcp_synology.cli.main.upgrade_to", return_value="99.0.0") as check,
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
         ):
             runner.invoke(main, ["setup", "--help"])
@@ -1918,7 +1918,7 @@ class TestMainGroupOptions:
             ),
             patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
-            patch("mcp_synology.cli.main._check_for_update", return_value="9.9.9"),
+            patch("mcp_synology.cli.main.upgrade_to", return_value="9.9.9"),
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
             patch("mcp_synology.cli.check.asyncio.run", return_value=None),
         ):
@@ -1947,7 +1947,7 @@ class TestMainGroupOptions:
             ),
             patch("mcp_synology.cli.version._save_global_state"),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
-            patch("mcp_synology.cli.main._check_for_update", return_value=None),
+            patch("mcp_synology.cli.main.upgrade_to", return_value=None),
             patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
             patch("mcp_synology.cli.check.asyncio.run", return_value=None),
         ):

@@ -13,7 +13,6 @@ from mcp_synology.cli.logging_ import _init_early_logging
 from mcp_synology.cli.output import say
 from mcp_synology.cli.startup import load_or_exit
 from mcp_synology.cli.version import (
-    _check_for_update,
     _do_auto_upgrade,
     _do_revert,
     _get_current_version,
@@ -24,8 +23,23 @@ from mcp_synology.cli.version import (
     state_write_problem,
     update_notice,
     update_state,
+    upgrade_to,
 )
 from mcp_synology.core.installer import detect_installer
+
+
+def _auto_upgrade_if_newer() -> None:
+    """Upgrade when PyPI has a newer version; a state file that can't be used is a note, and
+    nothing is upgraded on a check that wasn't recorded (#455). PyPI is asked outside the
+    state's lock (#875)."""
+    try:
+        latest = upgrade_to()
+    except OSError as e:
+        problem = state_write_problem(e)
+        say(f"Note: couldn't check for an automatic upgrade ({problem}).", err=True)
+        return
+    if latest:
+        _do_auto_upgrade()
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]}, invoke_without_command=True)
@@ -119,15 +133,7 @@ def main(
         and ctx.invoked_subcommand != "serve"
         and detect_installer() != "uvx"
     ):
-        found: list[str | None] = []
-        checked, _ = update_state(
-            "check for an automatic upgrade",
-            lambda fresh: found.append(_check_for_update(fresh)),
-            tell=True,
-        )
-        latest = found[0] if checked and found else None
-        if latest:
-            _do_auto_upgrade()
+        _auto_upgrade_if_newer()
 
     if ctx.invoked_subcommand is None:
         say(ctx.get_help())

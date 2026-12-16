@@ -9,6 +9,7 @@ import logging
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,11 @@ logger = logging.getLogger(__name__)
 _PYPI_PACKAGE = "mcp-synology"
 _GITHUB_REPO = "cmeans/mcp-synology"
 _VERSION_CHECK_INTERVAL = 86400  # 24 hours
+# How long to wait for another process to let go of the state file (#875): whoever holds it
+# only reads and writes a small file, so past this something is stuck, and everything the
+# state is for can be skipped. A tool's reply waits on the claim, so that gets less.
+LOCK_WAIT = 5.0
+CLAIM_WAIT = 1.0
 # A version is announced at most once a week per connection (#785), a security release every
 # session until upgraded (#314). The release's CHANGELOG section starts with this.
 _ANNOUNCE_COOLDOWN = 7 * 86400
@@ -260,9 +266,10 @@ def claim_announcement(latest: str, connection: str) -> bool:
 
     Every server process checks for updates on its own; for one connection (#785), the
     process that claims the announcement first delivers it, and the others, within the
-    cooldown, don't. A security release is always claimed.
+    cooldown, don't. A security release is always claimed. Raises ``TimeoutError`` when the
+    lock isn't free within ``CLAIM_WAIT``.
     """
-    with _with_global_state_lock():
+    with _with_global_state_lock(CLAIM_WAIT):
         state = _load_global_state()
         if not _should_announce(state, latest, connection=connection):
             return False
@@ -345,7 +352,7 @@ def _save_global_state(state: dict[str, Any]) -> None:
 
 
 @contextlib.contextmanager
-def _with_global_state_lock() -> Iterator[None]:
+def _with_global_state_lock(wait: float | None = None) -> Iterator[None]:
     """Hold an exclusive lock around a load → mutate → save sequence on global.yaml.
 
     Save-side atomicity (`atomic_write_text` from PR #69) prevents torn writes,
@@ -354,6 +361,11 @@ def _with_global_state_lock() -> Iterator[None]:
     and the later writer's update overwrites the earlier writer's because each
     computed its new state from a stale read. The lock spans the whole critical
     section so callers (not the save function) hold it.
+
+    Waits up to ``wait`` seconds (``LOCK_WAIT`` by default) for another process to let go, then
+    raises ``TimeoutError``, an ``OSError`` as for a state file that can't be used (#875). It
+    waited with no limit, so a stuck process held up every command, ``serve``'s start included
+    (#455). Nothing slow, the network above all, belongs inside the lock.
 
     Windows lacks `fcntl`; fall through with no locking. The practical risk
     surface is single-user dev boxes (per #93).
@@ -368,7 +380,19 @@ def _with_global_state_lock() -> Iterator[None]:
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_path = lock_dir / "global.yaml.lock"
     with lock_path.open("a+") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        deadline = time.monotonic() + (LOCK_WAIT if wait is None else wait)
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        errno.ETIMEDOUT,
+                        "another mcp-synology process has it locked",
+                        str(lock_path),
+                    ) from None
+                time.sleep(0.02)
         try:
             yield
         finally:
@@ -433,34 +457,6 @@ def update_state(
         return False, _load_global_state()
 
 
-def _check_for_update(state: dict[str, Any], *, force: bool = False) -> str | None:
-    """Check PyPI for a newer version. Returns latest version string if newer, else None.
-
-    PyPI is asked at most once per ``_VERSION_CHECK_INTERVAL``, or hourly after it didn't
-    answer (unless ``force``); in between, the version it last reported is used. Used by
-    auto-upgrade, with the caller holding the state lock; the update notices use
-    ``refresh_update_check``, which also learns whether the release is a security release
-    and keeps the network out of the lock (#314).
-    """
-    if not force and not _check_due(state, datetime.now(tz=UTC).timestamp()):
-        return _cached_update(state)
-
-    latest = _get_latest_pypi_version()
-    if not latest:
-        # Not stamped: an offline check mustn't hold off the notices' check for a day.
-        state["version_check_failed_at"] = datetime.now(tz=UTC).isoformat()
-        return None
-    state["last_version_check"] = datetime.now(tz=UTC).isoformat()
-    state.pop("version_check_failed_at", None)
-
-    if state.get("latest_known_version") != latest:
-        state.pop("latest_is_security", None)
-    state["latest_known_version"] = latest
-    if not _is_newer(latest, _get_current_version()):
-        return None
-    return latest
-
-
 def _check_due(state: dict[str, Any], now: float) -> bool:
     """Whether to ask PyPI: once a day, or at most hourly after it didn't answer."""
     try:
@@ -516,6 +512,7 @@ def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict
         state = _load_global_state()
         if fetched:
             state["last_version_check"] = datetime.now(tz=UTC).isoformat()
+            state["pypi_version"] = fetched
             state.pop("version_check_failed_at", None)
         elif due and _check_due(state, datetime.now(tz=UTC).timestamp()):
             # Re-read under the lock: another process may have got PyPI's answer while this
@@ -539,6 +536,17 @@ def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict
         _save_global_state(state)
     latest = _cached_update(state)
     return latest, bool(latest and state.get("latest_is_security")), state
+
+
+def upgrade_to() -> str | None:
+    """The version an automatic upgrade would install, or None. Unlike the notices it goes by
+    PyPI's last answer, not the newest version ever seen: a release withdrawn since can't be
+    installed, and each try would overwrite the version ``--revert`` goes back to. While PyPI
+    isn't answering there's nothing to install from either (pre-QA r1 on #875)."""
+    latest, _, state = refresh_update_check()
+    if "version_check_failed_at" in state or state.get("pypi_version", latest) != latest:
+        return None
+    return latest
 
 
 def _do_auto_upgrade() -> bool:
