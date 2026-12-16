@@ -122,14 +122,14 @@ class ToolInfo:
 class ModuleInfo:
     name: str
     description: str
-    required_apis: list[ApiRequirement]
-    tools: list[ToolInfo]
+    required_apis: list[ApiRequirement] = field(default_factory=list)
+    tools: list[ToolInfo] = field(default_factory=list)
     settings_schema: type[ModuleSettings] | None = None
     package: str | None = None  # the DSM package its APIs come with, if not DSM itself
 ```
 
 **Purpose of declaring tools in metadata:**
-- Server can filter by permission tier BEFORE calling `register()` — tools below the allowed tier are never registered and are invisible to the LLM
+- Server can filter by permission tier BEFORE calling `register()` — tools above the allowed tier are never registered and are invisible to the LLM
 - Enables a future "list available modules and their tools" capability
 - `mcp-synology check` reports what an enabled module's `required_apis` lacks in the SYNO.API.Info list; the server neither skips a module nor fails at startup over it
 
@@ -151,7 +151,7 @@ def register(rt, registrar) -> None:
 
 File Station's tools are laid out this way; the other modules' are still written inside `register()` until #910 moves them.
 
-The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO`, serves the tools in that list's order, and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
+The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO`, serves the tools in that list's order, and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, rt.client, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
 What a module's tools share is on one object that `register()` makes: a `ModuleRuntime` (`modules/runtime.py`, #910) with the DSM client, the module's settings and the local folders its tools may use. File Station's, `FileStationRuntime` (`filestation/runtime.py`), adds its waits, the recycle-bin status and shared-folder names (both cleared on a re-login), the records of handed-off tasks, and the one-time note about tasks already running. New shared state goes on the runtime, never at module level, where two servers in one process would share it.
 
