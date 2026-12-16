@@ -1,8 +1,8 @@
 """Tests for cli/setup/ — interactive setup, credential flow, 2FA bootstrap.
 
 cli/setup.py (one file then) was at 63% (86/233 missing) after PR #16. The remaining gaps
-are concentrated in three async helpers — `_attempt_login`, `_connect_and_login`,
-`_setup_login` — plus a handful of small error paths in the synchronous
+are concentrated in two async helpers — `_attempt_login` and `log_in`
+— plus a handful of small error paths in the synchronous
 flow (`_setup_credential_flow`, `_setup_with_config`, the load_config
 validation-error branch in the `setup` command itself).
 
@@ -34,6 +34,7 @@ from click.testing import CliRunner
 
 from mcp_synology.cli.main import main
 from mcp_synology.cli.setup import credentials, login
+from mcp_synology.cli.setup.login import Login
 from tests.conftest import skip_unless_the_locale_can_encode
 from tests.virtual_clock import VirtualClock
 
@@ -76,8 +77,7 @@ class TestAttemptLogin:
         request = AsyncMock(return_value={"sid": "test-sid-123"})
         client = self._make_client(request)
         result = await login._attempt_login(client, "admin", "pw")
-        assert result["success"] is True
-        assert result["sid"] == "test-sid-123"
+        assert result == Login()
         assert client.sid == "test-sid-123"
 
     async def test_login_failure_non_2fa_error(self) -> None:
@@ -86,7 +86,7 @@ class TestAttemptLogin:
         request = AsyncMock(side_effect=SynologyError("bad password", code=400))
         client = self._make_client(request)
         result = await login._attempt_login(client, "admin", "pw")
-        assert result["success"] is False
+        assert result is None
 
     async def test_login_2fa_required_then_success_with_device_token(self) -> None:
         from mcp_synology.core.errors import SynologyError
@@ -106,10 +106,10 @@ class TestAttemptLogin:
             with runner.isolation(input="123456\n"):
                 result = await login._attempt_login(client, "admin", "pw")
 
-        assert result["success"] is True
-        assert result["sid"] == "sid-after-2fa"
+        assert result is not None
+        assert client.sid == "sid-after-2fa"
         # Handed back for the caller to store with the rest: a login writes nothing (#454).
-        assert result["device_id"] == "device-token-xyz"
+        assert result.device_id == "device-token-xyz"
         set_pw.assert_not_called()
         # Both requests issued, each as a POST so the password and OTP code stay
         # out of the URL (#235)
@@ -133,8 +133,7 @@ class TestAttemptLogin:
         with runner.isolation(input="123456\n"):
             result = await login._attempt_login(client, "admin", "pw")
 
-        assert result["success"] is False
-        assert "device_id" not in result
+        assert result is None
 
     async def test_login_2fa_then_failure(self) -> None:
         from mcp_synology.core.errors import SynologyError
@@ -150,19 +149,19 @@ class TestAttemptLogin:
         runner = CliRunner()
         with runner.isolation(input="000000\n"):
             result = await login._attempt_login(client, "admin", "pw")
-        assert result["success"] is False
+        assert result is None
 
     async def test_login_oserror(self) -> None:
         request = AsyncMock(side_effect=OSError("connection refused"))
         client = self._make_client(request)
         result = await login._attempt_login(client, "admin", "pw")
-        assert result["success"] is False
+        assert result is None
 
 
-# ---------- _connect_and_login ----------
+# ---------- log_in ----------
 
 
-class TestConnectAndLogin:
+class TestLogIn:
     @staticmethod
     def _make_client_cm(request_mock: AsyncMock, dsm_info: dict[str, str]) -> MagicMock:
         """Construct a fake DsmClient suitable for `async with DsmClient(...) as client`."""
@@ -175,7 +174,7 @@ class TestConnectAndLogin:
         client.__aexit__ = AsyncMock(return_value=None)
         return client
 
-    async def test_connect_and_login_success_with_hostname(self) -> None:
+    async def test_success_with_hostname(self) -> None:
         config = _make_test_app_config()
         request = AsyncMock(
             side_effect=[
@@ -185,49 +184,38 @@ class TestConnectAndLogin:
         )
         client = self._make_client_cm(request, {"hostname": "MyNAS", "version_string": "DSM 7.1"})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
-        assert result["success"] is True
-        assert result["hostname"] == "MyNAS"
-        assert result["dsm_version"] == "DSM 7.1"
+            result = await login.log_in(config, "admin", "pw", hostname=True)
+        assert result == Login(hostname="MyNAS")
 
-    async def test_connect_and_login_success_no_hostname(self) -> None:
+    async def test_success_no_hostname(self) -> None:
         config = _make_test_app_config()
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
         client = self._make_client_cm(request, {})  # empty dsm_info
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
-        assert result["success"] is True
-        assert "hostname" not in result
+            result = await login.log_in(config, "admin", "pw", hostname=True)
+        assert result == Login()
 
-    async def test_connect_and_login_https(self) -> None:
+    async def test_https(self) -> None:
         config = _make_test_app_config(host="nas.example.com", https=True)
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
         client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client) as dsm_client:
-            await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
+            await login.log_in(config, "admin", "pw", hostname=True)
         # Confirm https URL was constructed
         kwargs = dsm_client.call_args.kwargs
         assert kwargs["base_url"].startswith("https://")
 
-    async def test_connect_and_login_login_failure(self) -> None:
+    async def test_login_failure(self) -> None:
         from mcp_synology.core.errors import SynologyError
 
         config = _make_test_app_config()
         request = AsyncMock(side_effect=SynologyError("bad creds", code=400))
         client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
-        assert result["success"] is False
+            result = await login.log_in(config, "admin", "pw", hostname=True)
+        assert result is None
 
-    async def test_connect_and_login_logs_out_when_dsm_info_fails(self) -> None:
+    async def test_logs_out_when_dsm_info_fails(self) -> None:
         # #404: a transport error from fetch_dsm_info used to skip the logout. #454: it costs
         # only the alias suggestion, since the login worked.
         import httpx
@@ -237,17 +225,14 @@ class TestConnectAndLogin:
         client = self._make_client_cm(request, {})
         client.fetch_dsm_info = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
-        assert result["success"] is True
-        assert "hostname" not in result
+            result = await login.log_in(config, "admin", "pw", hostname=True)
+        assert result == Login()
         assert [c.args[:2] for c in request.await_args_list] == [
             ("SYNO.API.Auth", "login"),
             ("SYNO.API.Auth", "logout"),
         ]
 
-    async def test_connect_and_login_succeeds_when_logout_fails(self) -> None:
+    async def test_succeeds_when_logout_fails(self) -> None:
         # The login and DSM info worked; a failed logout only leaves the session to time out.
         from mcp_synology.core.errors import SynologyError
 
@@ -255,13 +240,18 @@ class TestConnectAndLogin:
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, SynologyError("gone", code=119)])
         client = self._make_client_cm(request, {"hostname": "MyNAS"})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            result = await login._connect_and_login(
-                config, "admin", "pw", lambda _device_id: True, verbose=False
-            )
-        assert result["success"] is True
-        assert result["hostname"] == "MyNAS"
+            result = await login.log_in(config, "admin", "pw", hostname=True)
+        assert result == Login(hostname="MyNAS")
 
-    @pytest.mark.parametrize("where", ["dsm_info_fails", "setup_login"])
+    @pytest.mark.parametrize("name", [5, None, ["MyNAS"], ""])
+    async def test_a_hostname_that_isnt_text_is_left_out(self, name: object) -> None:
+        config = _make_test_app_config()
+        request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
+        client = self._make_client_cm(request, {"hostname": name})  # type: ignore[dict-item]
+        with patch("mcp_synology.core.client.DsmClient", return_value=client):
+            assert await login.log_in(config, "admin", "pw", hostname=True) == Login()
+
+    @pytest.mark.parametrize("where", ["dsm_info_fails", "no_hostname"])
     async def test_logout_is_bounded(self, where: str, monkeypatch: pytest.MonkeyPatch) -> None:
         """QA round 1 on #459: a NAS that stopped answering held the logout for the
         client's whole timeout, doubling setup's wait. It's bounded by LOGOUT_TIMEOUT."""
@@ -283,79 +273,65 @@ class TestConnectAndLogin:
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
             if where == "dsm_info_fails":
                 client.fetch_dsm_info = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
-                await login._connect_and_login(
-                    config, "a", "pw", lambda _device_id: True, verbose=False
-                )
+                await login.log_in(config, "a", "pw", hostname=True)
             else:
                 client.sid = "test-sid"
-                await login._setup_login(config, "a", "pw", lambda _device_id: True)
+                await login.log_in(config, "a", "pw")
         assert clock.now() - start < 0.5
 
-    async def test_connect_and_login_rejects_non_appconfig(self) -> None:
-        with pytest.raises(RuntimeError, match="AppConfig"):
-            await login._connect_and_login("not a config", "u", "p", "s", verbose=False)
-
-    async def test_connect_and_login_rejects_missing_connection(self) -> None:
-        config = _make_test_app_config()
-        config.connection = None  # type: ignore[assignment]
-        with pytest.raises(RuntimeError, match="connection"):
-            await login._connect_and_login(config, "u", "p", "s", verbose=False)
-
-
-# ---------- _setup_login ----------
-
-
-class TestSetupLogin:
-    @staticmethod
-    def _make_client_cm(request_mock: AsyncMock) -> MagicMock:
-        client = MagicMock()
-        client.request = request_mock
-        client.sid = None
-        client.query_api_info = AsyncMock(return_value=None)
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=None)
-        return client
-
-    async def test_setup_login_success_logs_out(self) -> None:
+    async def test_an_interrupt_still_logs_out(self) -> None:
+        """#404: Ctrl-C while the hostname is read."""
         config = _make_test_app_config()
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
-        client = self._make_client_cm(request)
+        client = self._make_client_cm(request, {})
+        client.fetch_dsm_info = AsyncMock(side_effect=KeyboardInterrupt)
+        with (
+            patch("mcp_synology.core.client.DsmClient", return_value=client),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            await login.log_in(config, "admin", "pw", hostname=True)
+        assert request.await_args is not None
+        assert request.await_args.args[:2] == ("SYNO.API.Auth", "logout")
+
+    def test_the_device_token_isnt_in_the_repr(self) -> None:
+        assert "token" not in repr(Login(device_id="token", hostname="MyNAS"))
+
+    async def test_with_no_hostname_success_logs_out(self) -> None:
+        config = _make_test_app_config()
+        request = AsyncMock(side_effect=[{"sid": "test-sid"}, {}])
+        client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login.log_in(config, "admin", "pw")
         # Login + logout: 2 requests
         assert request.await_count == 2
 
-    async def test_setup_login_survives_a_failed_logout(self) -> None:
+    async def test_with_no_hostname_survives_a_failed_logout(self) -> None:
         # A timeout on the logout used to exit setup with a connection error (#404).
         import httpx
 
         config = _make_test_app_config()
         request = AsyncMock(side_effect=[{"sid": "test-sid"}, httpx.ReadTimeout("slow")])
-        client = self._make_client_cm(request)
+        client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login.log_in(config, "admin", "pw")
         assert request.await_count == 2
 
-    async def test_setup_login_failure_skips_logout(self) -> None:
+    async def test_with_no_hostname_failure_skips_logout(self) -> None:
         from mcp_synology.core.errors import SynologyError
 
         config = _make_test_app_config()
         request = AsyncMock(side_effect=SynologyError("nope", code=400))
-        client = self._make_client_cm(request)
+        client = self._make_client_cm(request, {})
         with patch("mcp_synology.core.client.DsmClient", return_value=client):
-            await login._setup_login(config, "admin", "pw", lambda _device_id: True)
+            await login.log_in(config, "admin", "pw")
         # Only the login attempt was made; logout skipped because login failed
         assert request.await_count == 1
 
-    async def test_setup_login_rejects_non_appconfig(self) -> None:
-        with pytest.raises(RuntimeError, match="AppConfig"):
-            await login._setup_login("not a config", "u", "p", "s")
-
-    async def test_setup_login_rejects_missing_connection(self) -> None:
+    async def test_rejects_missing_connection(self) -> None:
         config = _make_test_app_config()
         config.connection = None  # type: ignore[assignment]
         with pytest.raises(RuntimeError, match="connection"):
-            await login._setup_login(config, "u", "p", "s")
+            await login.log_in(config, "u", "p")
 
 
 # ---------- _setup_credential_flow ----------
@@ -373,7 +349,7 @@ class TestSetupCredentialFlow:
             credentials._setup_credential_flow(config, verbose=False)
 
     def test_keyring_failure_returns_early(self, tmp_path: Path) -> None:
-        """No keyring short-circuits before the asyncio.run(_setup_login) call."""
+        """No keyring short-circuits before the login."""
         config_file = tmp_path / "config.yaml"
         config_file.write_text(
             "schema_version: 1\n"
@@ -388,7 +364,7 @@ class TestSetupCredentialFlow:
         with (
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=False),
-            patch("mcp_synology.cli.setup.credentials.asyncio.run") as run_mock,
+            patch("mcp_synology.cli.setup.credentials.log_in") as log_in,
         ):
             result = runner.invoke(
                 main,
@@ -397,7 +373,7 @@ class TestSetupCredentialFlow:
             )
         assert result.exit_code == 0
         # Login should NOT have been attempted because there's no keyring to store it in
-        run_mock.assert_not_called()
+        log_in.assert_not_called()
 
 
 class TestUsernameTheServerUses:
@@ -434,10 +410,8 @@ class TestUsernameTheServerUses:
             patch("mcp_synology.cli.setup.credentials._may_replace_entry", return_value=True),
             patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True) as store,
             patch(
-                "mcp_synology.cli.setup.credentials.asyncio.run",
-                return_value={"success": True, "keyring_ok": True},
-            ),
-            patch("mcp_synology.cli.setup.credentials._setup_login", new=MagicMock()) as login,
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=Login())
+            ) as login,
             patch.dict(os.environ, {**clean, **(env or {})}, clear=True),
         ):
             result = runner.invoke(main, ["setup", "-c", str(config_file)], input=typed)
@@ -535,11 +509,7 @@ class TestUsernameTheServerUses:
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=False),
             # No login: the test is about the prompt (pre-QA r2 on #627: it reached the network).
             patch(
-                "mcp_synology.cli.setup.interactive.asyncio.run",
-                return_value={"success": True, "keyring_ok": False},
-            ),
-            patch(
-                "mcp_synology.cli.setup.interactive._connect_and_login", new=MagicMock()
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=Login())
             ) as login,
             patch.dict(os.environ, {**clean, "SYNOLOGY_USERNAME": "carol"}, clear=True),
         ):
@@ -593,8 +563,8 @@ class TestSetupCommandErrorPaths:
             patch("mcp_synology.core.config.loading.discover_config_path", return_value=good),
             patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.credentials.asyncio.run",
-                return_value={"success": True, "keyring_ok": True},
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login()),
             ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
@@ -799,9 +769,9 @@ class TestSetupInteractiveValidationFailure:
         change of `https` (QA round 1 on #532: a written 5001 would stay on plain HTTP)."""
         captured: list[Any] = []
 
-        async def fake_connect(app_config: Any, *_: Any) -> dict[str, Any]:
+        async def fake_login(app_config: Any, *_: Any, **__: Any) -> Login:
             captured.append(app_config)
-            return {"success": True, "keyring_ok": True}
+            return Login()
 
         config_dir = tmp_path / "config"
         verify = "n\n" if https == "y" else ""
@@ -813,9 +783,7 @@ class TestSetupInteractiveValidationFailure:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch(
-                "mcp_synology.cli.setup.interactive._connect_and_login", side_effect=fake_connect
-            ),
+            patch("mcp_synology.cli.setup.credentials.log_in", fake_login),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
             result = runner.invoke(
@@ -846,7 +814,7 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
             if not k.startswith("SYNOLOGY_") and k != "DBUS_SESSION_BUS_ADDRESS"
         }
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         runner = CliRunner()
         with (
@@ -856,7 +824,9 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
             patch("os.getuid", return_value=1234, create=True),
@@ -879,7 +849,7 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
         }
         clean_env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/custom/bus"
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         runner = CliRunner()
         with (
@@ -889,7 +859,9 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
         ):
@@ -922,7 +894,7 @@ class TestSetupAtomicConfigWrite:
             k: val for k, val in os.environ.items() if not k.startswith("SYNOLOGY_")
         }
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         runner = CliRunner()
         with (
@@ -932,7 +904,9 @@ class TestSetupAtomicConfigWrite:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(

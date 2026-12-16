@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -12,8 +13,8 @@ from mcp_synology.cli.check import exit_on_connection_failure
 from mcp_synology.cli.output import say
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
+    from mcp_synology.core.client import DsmClient
+    from mcp_synology.core.config.models import AppConfig
 
 logger = logging.getLogger(__name__)
 
@@ -39,20 +40,22 @@ def _login_failed(error: Exception) -> None:
         )
 
 
-async def _attempt_login(
-    client: Any,
-    username: str,
-    password: str,
-) -> dict[str, Any]:
-    """Attempt DSM login, handling 2FA if required. It writes nothing to the keyring.
+@dataclass(frozen=True)
+class Login:
+    """What a login DSM accepted gave. Empty too when none was sent, for want of a keyring."""
 
-    Returns dict with 'success' bool, and optionally 'sid' and, on 2FA success, 'device_id' for
-    the caller to store with the rest (#454).
-    """
+    # The 2FA device token, when a code was asked for. A secret: not in the repr.
+    device_id: str | None = field(default=None, repr=False)
+    hostname: str = ""
+
+
+async def _attempt_login(client: Any, username: str, password: str) -> Login | None:
+    """Attempt DSM login, handling 2FA if required. It writes nothing to the keyring: a new
+    device token is the caller's to store with the rest (#454). ``client`` has the session.
+    None when it failed, which has been said."""
     from mcp_synology.core.errors import NOT_DSM_HINT, DsmHttpError, DsmReplyError, SynologyError
 
-    result: dict[str, Any] = {"success": False}
-    device_id: Any = None
+    device_id: str | None = None
     needs_token = False
 
     try:
@@ -97,13 +100,13 @@ async def _attempt_login(
                 raise  # not DSM's answer: exit_on_connection_failure says so
             except (SynologyError, OSError) as e2:
                 _login_failed(e2)
-                return result
+                return None
         else:
             _login_failed(e)
-            return result
+            return None
     except OSError as e:
         _login_failed(e)
-        return result
+        return None
 
     # Without a session it isn't a login, whatever the reply says, so nothing gets stored (#454).
     sid = data.get("sid") if isinstance(data, dict) else None
@@ -113,7 +116,7 @@ async def _attempt_login(
             fg="red",
             err=True,
         )
-        return result
+        return None
     client.sid = sid
     if needs_token and not device_id:
         # An account known to need a code, with nothing that would let the server skip it. Client
@@ -126,116 +129,55 @@ async def _attempt_login(
             fg="red",
             err=True,
         )
-        return result
+        return None
     say("Login successful!", fg="green")
-    if device_id:
-        result["device_id"] = device_id
-    result["success"] = True
-    result["sid"] = sid
-    return result
+    return Login(device_id=device_id)
 
 
-async def _connect_and_login(
-    config: Any,
-    username: str,
-    password: str,
-    store: Callable[[str | None], bool],
-    verbose: bool,
-) -> dict[str, Any]:
-    """Connect to NAS, validate login, store the credentials, fetch hostname. Returns result dict.
+async def log_in(
+    config: AppConfig, username: str, password: str, *, hostname: bool = False
+) -> Login | None:
+    """Log in to the config's NAS and out again: what the login gave, or None when DSM refused
+    it, which has been said. Nothing is stored.
 
-    ``store`` runs right after the login succeeds. The hostname only suggests an alias, so a failed
-    read costs that and nothing else: the login worked, and its code is spent."""
+    ``hostname`` reads the NAS's name too. It only suggests an alias, so a failed read costs that
+    and nothing else: the login worked, and its code is spent."""
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config.models import AppConfig
 
-    if not isinstance(config, AppConfig):
-        raise RuntimeError("Expected AppConfig instance")
-    if config.connection is None:
+    connection = config.connection
+    if connection is None:
         raise RuntimeError("Config missing connection settings")
+    base_url = f"{'https' if connection.https else 'http'}://{connection.host}:{connection.port}"
 
-    protocol = "https" if config.connection.https else "http"
-    base_url = f"{protocol}://{config.connection.host}:{config.connection.port}"
-
-    result: dict[str, Any] = {"success": False}
-
-    with exit_on_connection_failure(base_url, config.connection.host, note="Nothing was changed."):
+    with exit_on_connection_failure(base_url, connection.host, note="Nothing was changed."):
         async with DsmClient(
             base_url=base_url,
-            verify_ssl=config.connection.verify_ssl,
-            tls_fingerprint=config.connection.tls_fingerprint,
-            tls_ca_file=config.connection.tls_ca_file,
-            timeout=config.connection.timeout,
+            verify_ssl=connection.verify_ssl,
+            tls_fingerprint=connection.tls_fingerprint,
+            tls_ca_file=connection.tls_ca_file,
+            timeout=connection.timeout,
         ) as client:
             await client.query_api_info()
-
-            login_result = await _attempt_login(client, username, password)
-            if not login_result["success"]:
-                if client.sid:
-                    await _logout(client)
-                return result
-
             # The logout runs whatever happens here, so a timeout, a dropped connection or an
             # interrupt doesn't leave the session open (#404).
             try:
-                result["keyring_ok"] = store(login_result.get("device_id"))
-                try:
-                    dsm_info = await client.fetch_dsm_info()
-                except Exception as e:  # noqa: BLE001 - a bad reply too; only the type is shown
-                    logger.debug("Hostname read failed", exc_info=True)
-                    say(f"Couldn't read the NAS's hostname ({type(e).__name__}).")
-                    dsm_info = {}
+                login = await _attempt_login(client, username, password)
+                if login is not None and hostname:
+                    login = replace(login, hostname=await _read_hostname(client))
+                return login
             finally:
-                await _logout(client)
-            nas_hostname = dsm_info.get("hostname") or ""
-            if nas_hostname:
-                result["hostname"] = nas_hostname
-            dsm_version = dsm_info.get("version_string", "")
-            if dsm_version:
-                result["dsm_version"] = dsm_version
-
-            result["success"] = True
-
-    return result
-
-
-async def _setup_login(
-    config: object, username: str, password: str, store: Callable[[str | None], bool]
-) -> dict[str, Any]:
-    """Attempt login during setup, handle 2FA if needed, then store the credentials."""
-    from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config.models import AppConfig
-
-    if not isinstance(config, AppConfig):
-        raise RuntimeError("Expected AppConfig instance")
-    if config.connection is None:
-        raise RuntimeError("Config missing connection settings")
-
-    protocol = "https" if config.connection.https else "http"
-    base_url = f"{protocol}://{config.connection.host}:{config.connection.port}"
-
-    with exit_on_connection_failure(base_url, config.connection.host, note="Nothing was changed."):
-        async with DsmClient(
-            base_url=base_url,
-            verify_ssl=config.connection.verify_ssl,
-            tls_fingerprint=config.connection.tls_fingerprint,
-            tls_ca_file=config.connection.tls_ca_file,
-            timeout=config.connection.timeout,
-        ) as client:
-            await client.query_api_info()
-
-            login_result = await _attempt_login(client, username, password)
-            if not login_result["success"]:
                 if client.sid:
                     await _logout(client)
-                return {"success": False}
 
-            # Logout, best effort as in _connect_and_login: the login worked (#404).
-            try:
-                keyring_ok = store(login_result.get("device_id"))
-            finally:
-                await _logout(client)
-            return {"success": True, "keyring_ok": keyring_ok}
+
+async def _read_hostname(client: DsmClient) -> str:
+    try:
+        name = (await client.fetch_dsm_info()).get("hostname")
+        return name if isinstance(name, str) else ""
+    except Exception as e:  # noqa: BLE001 - a bad reply too; only the type is shown
+        logger.debug("Hostname read failed", exc_info=True)
+        say(f"Couldn't read the NAS's hostname ({type(e).__name__}).")
+        return ""
 
 
 async def _logout(client: Any) -> None:

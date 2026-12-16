@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 from typing import TYPE_CHECKING, Any
@@ -16,101 +15,52 @@ from mcp_synology.cli.setup.certificate import _choose_certificate_trust
 from mcp_synology.cli.setup.credentials import (
     _ask_username,
     _echo_two_fa_advice,
-    _exit_nothing_changed,
+    _log_in_first,
 )
 from mcp_synology.cli.setup.folder import _shown_name
 from mcp_synology.cli.setup.keyring_entry import _may_replace_entry, _store_keyring
-from mcp_synology.cli.setup.login import _connect_and_login
 from mcp_synology.cli.setup.snippet import _emit_claude_desktop_snippet
 from mcp_synology.core.errors import CLI
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from mcp_synology.core.config.models import AppConfig
 
-def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
+
+def _setup_interactive(not_loaded: str | None = None) -> None:
     """Interactive setup when no config file is loaded. ``not_loaded`` says why one that's there
-    isn't."""
+    isn't.
+
+    Nothing is written until every question is answered and, when there's a keyring, DSM has
+    accepted the login (#536, #454). Then the config is written, and the keyring last (#877):
+    stopping before that leaves both as they were, and a config with no credentials stored is
+    one ``setup --config`` fixes.
+    """
+    from mcp_synology.core.config.discovery import quoted_path
+    from mcp_synology.core.config.warnings import warn_if_proxied
+
     if not_loaded:
         say(f"{not_loaded}\n\nTo make a new config at the home location instead:\n")
     else:
         say("No configuration file found. Let's create one.\n")
 
-    from mcp_synology.core.config.host import host_message, host_problems
-    from mcp_synology.core.config.models import alias_problem, instance_id_problem
-
-    # Prompt for connection details. The host is checked here, by the config's own rule,
-    # so a URL, port or user name gets advice and another try instead of a failure after
-    # every other prompt (#471).
-    while True:
-        host = click.prompt("NAS host (IP or hostname)")
-        problems = host_problems(
-            host,
-            port_setting="type the port at the DSM port question",
-            https_setting='answer yes to "Use HTTPS?"',
-            ipv6_form="[fd00::1]",
-            credentials_setting="are asked for after these questions",
-        )
-        if not problems:
-            break
-        say(f"  The host {host_message(problems, hidden_note=False)}", fg="red", err=True)
-    # HTTPS by default (#193): DSM serves it on 5001 out of the box.
-    use_https = click.confirm("Use HTTPS?", default=True)
-    if not use_https:
-        say(
-            "  Plain HTTP: your DSM password and session cross the network unencrypted. "
-            "Fine on a network you trust. To switch later: https://github.com/cmeans/mcp-synology/blob/main/docs/https.md",
-            fg="yellow",
-        )
-    # A NAS on a custom port couldn't be set up interactively (#504 item 1): the host
-    # takes no port, so it's asked for here, defaulting to DSM's.
-    default_port = 5001 if use_https else 5000
-    port = click.prompt("DSM port", default=default_port, type=click.IntRange(1, 65535))
+    host = _ask_host()
+    use_https, port = _ask_https_and_port()
     permission = click.prompt(
         "File Station permission",
         type=click.Choice(["read", "write"]),
         default="read",
     )
+    instance_id = _instance_id_for(host)
+    alias = _ask_alias()
 
-    # Derive instance_id for file naming
-    from mcp_synology.core.config.models import _derive_instance_id
-
-    instance_id = _derive_instance_id(host)
-    # An IPv6 address, or a name with characters outside a-z, 0-9 and hyphens, gives no
-    # usable ID: ask for one.
-    if instance_id_problem(instance_id):
-        say(
-            "  This host gives no usable instance ID (its first part has characters other "
-            "than letters a-z, digits and hyphens)."
-        )
-        while True:
-            instance_id = click.prompt(
-                "Instance ID (names this config; lowercase letters, digits and hyphens)"
-            ).lower()
-            if not (problem := instance_id_problem(instance_id)):
-                break
-            # The file's "leave it out to derive it" advice doesn't apply here: this host
-            # gives none (pre-QA r3).
-            say(f"  That instance ID {'is empty' if not instance_id.strip() else problem}.")
-
-    # Prompt for alias
-    while True:
-        alias_input = click.prompt(
-            "Alias (friendly name, optional)", default="", show_default=False
-        )
-        alias: str | None = alias_input.strip() or None
-        if alias is None or not (problem := alias_problem(alias)):
-            break
-        say(f"  That alias {problem}")
-
-    # Build config dict
     conn: dict[str, Any] = {"host": host}
-    if port != default_port:
+    if port != _default_port(use_https):
         conn["port"] = port
     if use_https:
         conn["https"] = True
         _choose_certificate_trust(host, port, conn)
-
     config_dict: dict[str, Any] = {
         "schema_version": 1,
         "instance_id": instance_id,
@@ -124,29 +74,14 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
     }
     if alias:
         config_dict["alias"] = alias
-
-    # Validate before writing
-    from pydantic import ValidationError
-
-    from mcp_synology.core.config.errors import format_validation_error
-    from mcp_synology.core.config.models import AppConfig
-    from mcp_synology.core.config.warnings import warn_if_proxied
-
-    try:
-        app_config = AppConfig(**config_dict)
-    except ValidationError as e:
-        # Screened like every config error: pydantic's own text quotes the input (#471).
-        say(f"Error: {format_validation_error(e)}", fg="red", err=True)
-        sys.exit(1)
-
+    app_config = _validated(config_dict)
     # This path doesn't go through load_config. Before the password is typed (#558).
     if app_config.connection is None:  # built from `conn` just above
         raise RuntimeError("Config missing connection settings")
     warn_if_proxied(app_config.connection)
 
-    # Nothing is written until these are answered (#536).
     service = f"mcp-synology/{instance_id}"
-    if not _may_replace_entry(service, host, app_config.connection.port, instance_id):
+    if not _may_replace_entry(service, host, port, instance_id):
         return
     config_path = folder._CONFIG_DIR / f"{instance_id}.yaml"
     if config_path.exists() and not click.confirm(
@@ -155,74 +90,25 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         say("Aborted.")
         return
 
-    # Prompt for credentials
     say()
     username = _ask_username(None)
     password = click.prompt("DSM password", hide_input=True)
+    login = _log_in_first(app_config, username, password, "Connecting to NAS...", hostname=True)
+    if not alias and _takes_hostname_as_alias(config_dict, login.hostname):
+        config_dict["alias"] = login.hostname
+        app_config = _validated(config_dict)
 
-    # Connect, validate login, fetch hostname. The keyring is written only once DSM accepts the
-    # login, so a mistyped password can't replace a working one (#454). Without a keyring the
-    # file is still what's needed: stopping here left the user with variables and no config (#481).
-    from mcp_synology.core.auth import no_keyring_here
-
-    connection_port = app_config.connection.port
-
-    def store(device_id: str | None) -> bool:
-        try:
-            return _store_keyring(service, username, password, host, connection_port, device_id)
-        except SystemExit:
-            say("No config was written.", err=True)
-            raise
-
-    nas_hostname = None
-    if no_keyring_here():
-        keyring_ok = store(None)
-    else:
-        say("\nConnecting to NAS...")
-        result = asyncio.run(_connect_and_login(app_config, username, password, store, verbose))
-        if not result["success"]:
-            _exit_nothing_changed()
-        keyring_ok = result["keyring_ok"]
-
-        # Suggest hostname as alias if we fetched one and user didn't set an alias
-        nas_hostname = result.get("hostname")
-    if (
-        isinstance(nas_hostname, str)
-        and nas_hostname
-        and not alias
-        and not alias_problem(nas_hostname)
-        and _hostname_alias_fits(config_dict, nas_hostname)
-    ):
-        use_hostname = click.confirm(
-            f'NAS reports hostname "{nas_hostname}". Use as alias?', default=True
-        )
-        if use_hostname:
-            alias = nas_hostname
-            config_dict["alias"] = alias
-            # Re-validate
-            app_config = AppConfig(**config_dict)
-
-    # Write config file atomically (closes #70)
-    from mcp_synology.core.fs import atomic_write_text
-
-    raw_yaml = yaml.dump(config_dict, default_flow_style=False, sort_keys=False)
-    header = "# Generated by mcp-synology setup\n"
+    _write_config(config_path, config_dict)
     try:
-        atomic_write_text(config_path, header + raw_yaml)
-    except OSError as e:
-        # This path can now be reached with no login first, as on Docker. An unwritable home
-        # stops earlier, at the state lock (#455).
+        keyring_ok = _store_keyring(service, username, password, host, port, login.device_id)
+    except SystemExit:
+        # It has said what's wrong and to run setup again.
         say(
-            f"Couldn't write {_shown_name(config_path)}: {e.strerror}. Fix the folder and run "
-            "this again.",
-            fg="red",
+            f"The config is written, so run it as: {CLI} setup --config {quoted_path(config_path)}",
             err=True,
         )
-        sys.exit(1)
-    say(f"\nConfig written to {config_path}")
+        raise
     # Discovery reads config.yaml, not this file, so a bare `check` wouldn't find it.
-    from mcp_synology.core.config.discovery import quoted_path
-
     lead = "To use it, name it" if keyring_ok else "With those variables set, test it"
     say(f"{lead}: {CLI} check --config {quoted_path(config_path)}")
 
@@ -236,6 +122,126 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         if keyring_ok
         else {"SYNOLOGY_USERNAME": username, "SYNOLOGY_PASSWORD": "<your password>"},
     )
+
+
+def _ask_host() -> str:
+    """The NAS's host, checked here by the config's own rule, so a URL, port or user name gets
+    advice and another try instead of a failure after every other prompt (#471)."""
+    from mcp_synology.core.config.host import host_message, host_problems
+
+    while True:
+        host = str(click.prompt("NAS host (IP or hostname)"))
+        problems = host_problems(
+            host,
+            port_setting="type the port at the DSM port question",
+            https_setting='answer yes to "Use HTTPS?"',
+            ipv6_form="[fd00::1]",
+            credentials_setting="are asked for after these questions",
+        )
+        if not problems:
+            return host
+        say(f"  The host {host_message(problems, hidden_note=False)}", fg="red", err=True)
+
+
+def _default_port(https: bool) -> int:
+    return 5001 if https else 5000
+
+
+def _ask_https_and_port() -> tuple[bool, int]:
+    # HTTPS by default (#193): DSM serves it on 5001 out of the box.
+    use_https = click.confirm("Use HTTPS?", default=True)
+    if not use_https:
+        say(
+            "  Plain HTTP: your DSM password and session cross the network unencrypted. "
+            "Fine on a network you trust. To switch later: https://github.com/cmeans/mcp-synology/blob/main/docs/https.md",
+            fg="yellow",
+        )
+    # A NAS on a custom port couldn't be set up interactively (#504 item 1): the host
+    # takes no port, so it's asked for here, defaulting to DSM's.
+    port = click.prompt("DSM port", default=_default_port(use_https), type=click.IntRange(1, 65535))
+    return use_https, port
+
+
+def _instance_id_for(host: str) -> str:
+    """The instance ID, which names the file: derived from the host, or asked for."""
+    from mcp_synology.core.config.models import _derive_instance_id, instance_id_problem
+
+    instance_id = _derive_instance_id(host)
+    if not instance_id_problem(instance_id):
+        return instance_id
+    # An IPv6 address, or a name with characters outside a-z, 0-9 and hyphens, gives no
+    # usable ID: ask for one.
+    say(
+        "  This host gives no usable instance ID (its first part has characters other "
+        "than letters a-z, digits and hyphens)."
+    )
+    while True:
+        instance_id = str(
+            click.prompt("Instance ID (names this config; lowercase letters, digits and hyphens)")
+        ).lower()
+        if not (problem := instance_id_problem(instance_id)):
+            return instance_id
+        # The file's "leave it out to derive it" advice doesn't apply here: this host
+        # gives none (pre-QA r3).
+        say(f"  That instance ID {'is empty' if not instance_id.strip() else problem}.")
+
+
+def _ask_alias() -> str | None:
+    from mcp_synology.core.config.models import alias_problem
+
+    while True:
+        answer = click.prompt("Alias (friendly name, optional)", default="", show_default=False)
+        alias: str | None = answer.strip() or None
+        if alias is None or not (problem := alias_problem(alias)):
+            return alias
+        say(f"  That alias {problem}")
+
+
+def _validated(config_dict: dict[str, Any]) -> AppConfig:
+    """The config, checked before anything is written. Exits when it's refused."""
+    from pydantic import ValidationError
+
+    from mcp_synology.core.config.errors import format_validation_error
+    from mcp_synology.core.config.models import AppConfig
+
+    try:
+        return AppConfig(**config_dict)
+    except ValidationError as e:
+        # Screened like every config error: pydantic's own text quotes the input (#471).
+        say(f"Error: {format_validation_error(e)}", fg="red", err=True)
+        sys.exit(1)
+
+
+def _takes_hostname_as_alias(config_dict: dict[str, Any], hostname: str) -> bool:
+    """Offer the NAS's own name as the alias, when it can be one."""
+    from mcp_synology.core.config.models import alias_problem
+
+    return bool(
+        hostname
+        and not alias_problem(hostname)
+        and _hostname_alias_fits(config_dict, hostname)
+        and click.confirm(f'NAS reports hostname "{hostname}". Use as alias?', default=True)
+    )
+
+
+def _write_config(config_path: Path, config_dict: dict[str, Any]) -> None:
+    """Write the config file atomically (closes #70). Exits when it can't."""
+    from mcp_synology.core.fs import atomic_write_text
+
+    raw_yaml = yaml.dump(config_dict, default_flow_style=False, sort_keys=False)
+    try:
+        atomic_write_text(config_path, "# Generated by mcp-synology setup\n" + raw_yaml)
+    except OSError as e:
+        # This path can now be reached with no login first, as on Docker. An unwritable home
+        # stops earlier, at the state lock (#455).
+        say(
+            f"Couldn't write {_shown_name(config_path)}: {e.strerror}. Nothing was changed. "
+            "Fix the folder and run this again.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+    say(f"\nConfig written to {config_path}")
 
 
 # An existing config bigger than this isn't read for the Overwrite question.

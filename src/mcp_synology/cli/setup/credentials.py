@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import click
 
 from mcp_synology.cli.logging_ import _configure_logging
 from mcp_synology.cli.output import say
 from mcp_synology.cli.setup.keyring_entry import _may_replace_entry, _store_keyring
-from mcp_synology.cli.setup.login import _setup_login
+from mcp_synology.cli.setup.login import Login, log_in
 from mcp_synology.core.errors import CLI
+
+if TYPE_CHECKING:
+    from mcp_synology.core.config.models import AppConfig
 
 
 def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
@@ -42,23 +45,10 @@ def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
     username = _ask_username(app_config.auth.username)
     password = click.prompt("DSM password", hide_input=True)
 
-    # The keyring is written only once DSM accepts the login (#454).
-    from mcp_synology.core.auth import no_keyring_here
-
-    def store(device_id: str | None) -> bool:
-        return _store_keyring(
-            service, username, password, connection.host, connection.port, device_id
-        )
-
-    if no_keyring_here():
-        keyring_ok = store(None)
-    else:
-        say("\nAttempting login...")
-        result = asyncio.run(_setup_login(app_config, username, password, store))
-        if not result["success"]:
-            _exit_nothing_changed()
-        keyring_ok = result["keyring_ok"]
-    if not keyring_ok:
+    login = _log_in_first(app_config, username, password, "Attempting login...")
+    if not _store_keyring(
+        service, username, password, connection.host, connection.port, login.device_id
+    ):
         from mcp_synology.core.config.discovery import quoted_path
         from mcp_synology.core.errors import CHECK_NO_FILE
 
@@ -72,6 +62,23 @@ def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
                 f"SYNOLOGY_PORT set, test it: {CHECK_NO_FILE}"
             )
         _echo_two_fa_advice()
+
+
+def _log_in_first(
+    config: AppConfig, username: str, password: str, lead: str, *, hostname: bool = False
+) -> Login:
+    """Check the credentials before they're stored, so a mistyped password can't replace a working
+    one (#454): what the login gave. Exits when DSM refuses them. With no keyring there's nowhere
+    to keep the result, so nothing is sent."""
+    from mcp_synology.core.auth import no_keyring_here
+
+    if no_keyring_here():
+        return Login()
+    say(f"\n{lead}")
+    login = asyncio.run(log_in(config, username, password, hostname=hostname))
+    if login is None:
+        _exit_nothing_changed()
+    return login
 
 
 def _echo_two_fa_advice() -> None:

@@ -21,6 +21,7 @@ from click.testing import CliRunner
 
 from mcp_synology import __version__
 from mcp_synology.cli import main
+from mcp_synology.cli.setup.login import Login, log_in
 from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.tls import Probe
 
@@ -342,7 +343,7 @@ class TestSetupInteractive:
             k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
         }
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True, "hostname": "MyNAS"}
+        connect_result = Login(hostname="MyNAS")
 
         # Input order: host, https(n), permission(read), alias(""),
         # username, password, hostname-confirm(y)
@@ -353,7 +354,9 @@ class TestSetupInteractive:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -378,8 +381,8 @@ class TestSetupInteractive:
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.interactive.asyncio.run",
-                return_value={"success": True, "keyring_ok": True, "hostname": None},
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login()),
             ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
@@ -393,10 +396,7 @@ class TestSetupInteractive:
         written = (config_dir / "192-168-1-50.yaml").read_text()
         assert "alias: Office" in written
 
-    @pytest.mark.parametrize("hostname", ["x\x1by", 5])
-    def test_interactive_setup_doesnt_offer_a_bad_hostname(
-        self, tmp_path: Path, hostname: object
-    ) -> None:
+    def test_interactive_setup_doesnt_offer_a_bad_hostname(self, tmp_path: Path) -> None:
         """QA round 1 on #541: taking the offer wrote a config that then refused to load."""
         config_dir = tmp_path / "config"
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
@@ -408,8 +408,8 @@ class TestSetupInteractive:
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.interactive.asyncio.run",
-                return_value={"success": True, "keyring_ok": True, "hostname": hostname},
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login(hostname="x\x1by")),
             ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
@@ -430,7 +430,7 @@ class TestSetupInteractive:
             k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
         }
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         with (
             patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
@@ -439,7 +439,9 @@ class TestSetupInteractive:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -466,8 +468,8 @@ class TestSetupInteractive:
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.interactive.asyncio.run",
-                return_value={"success": True, "keyring_ok": True},
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login()),
             ),
             patch(
                 "mcp_synology.cli.setup.certificate._probe_certificate",
@@ -590,8 +592,8 @@ class TestSetupInteractive:
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
             patch(
-                "mcp_synology.cli.setup.interactive.asyncio.run",
-                return_value={"success": True, "keyring_ok": True},
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login()),
             ),
             patch(
                 "mcp_synology.cli.setup.certificate._probe_certificate",
@@ -660,7 +662,7 @@ class TestSetupInteractive:
             k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
         }
 
-        connect_result: dict[str, Any] = {"success": False}
+        connect_result = None
 
         with (
             patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
@@ -669,7 +671,9 @@ class TestSetupInteractive:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = runner.invoke(
@@ -699,7 +703,7 @@ class TestSetupWithConfig:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.credentials.asyncio.run", return_value=None),
+            patch("mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=Login())),
         ):
             result = runner.invoke(
                 main,
@@ -726,7 +730,7 @@ class TestSetupWithConfig:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup.credentials._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.credentials.asyncio.run", return_value=None),
+            patch("mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=Login())),
         ):
             result = runner.invoke(
                 main,
@@ -776,7 +780,7 @@ class TestEmitClaudeDesktopSnippet:
         }
         clean_env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/user/1000/bus"
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         with (
             patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
@@ -785,7 +789,9 @@ class TestEmitClaudeDesktopSnippet:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "linux"),
         ):
@@ -807,7 +813,7 @@ class TestEmitClaudeDesktopSnippet:
             k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
         }
 
-        connect_result: dict[str, Any] = {"success": True, "keyring_ok": True}
+        connect_result = Login()
 
         with (
             patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
@@ -816,7 +822,9 @@ class TestEmitClaudeDesktopSnippet:
                 side_effect=FileNotFoundError,
             ),
             patch("mcp_synology.cli.setup.interactive._store_keyring", return_value=True),
-            patch("mcp_synology.cli.setup.interactive.asyncio.run", return_value=connect_result),
+            patch(
+                "mcp_synology.cli.setup.credentials.log_in", AsyncMock(return_value=connect_result)
+            ),
             patch.dict(os.environ, clean_env, clear=True),
             patch("sys.platform", "darwin"),
         ):
@@ -1067,23 +1075,10 @@ class TestSetupConnectionFailures:
             modules={"filestation": {"enabled": True}},
         )
 
-    def test_connect_and_login_closed_port(self, capsys: pytest.CaptureFixture[str]) -> None:
-        from mcp_synology.cli.setup.login import _connect_and_login
-
+    def test_log_in_closed_port(self, capsys: pytest.CaptureFixture[str]) -> None:
         port = _closed_port()
         with pytest.raises(SystemExit) as exc:
-            asyncio.run(
-                _connect_and_login(self._config(port), "x", "y", lambda _device_id: True, False)
-            )
-        assert exc.value.code == 1
-        assert f"Can't connect to http://127.0.0.1:{port}" in capsys.readouterr().err
-
-    def test_setup_login_closed_port(self, capsys: pytest.CaptureFixture[str]) -> None:
-        from mcp_synology.cli.setup.login import _setup_login
-
-        port = _closed_port()
-        with pytest.raises(SystemExit) as exc:
-            asyncio.run(_setup_login(self._config(port), "x", "y", lambda _token: True))
+            asyncio.run(log_in(self._config(port), "x", "y"))
         assert exc.value.code == 1
         assert f"Can't connect to http://127.0.0.1:{port}" in capsys.readouterr().err
 
@@ -1096,26 +1091,17 @@ class TestSetupConnectionFailures:
             (httpx.Response(414, text="x"), "answered HTTP 414 (Request-URI Too Large). Something"),
         ],
     )
-    @pytest.mark.parametrize("which", ["_connect_and_login", "_setup_login"])
     @respx.mock
     def test_server_that_is_not_dsm(
         self,
         capsys: pytest.CaptureFixture[str],
-        which: str,
         response: httpx.Response,
         expected: str,
     ) -> None:
-        """QA R1 on #210: both setup connect paths report a non-DSM server cleanly."""
-        from mcp_synology.cli.setup import login
-
+        """QA R1 on #210: setup reports a non-DSM server cleanly."""
         respx.get("http://127.0.0.1:5000/webapi/query.cgi").mock(return_value=response)
-        args = (
-            ("x", "y", lambda _device_id: True, False)
-            if which == "_connect_and_login"
-            else ("x", "y", lambda _token: True)
-        )
         with pytest.raises(SystemExit) as exc:
-            asyncio.run(getattr(login, which)(self._config(5000), *args))
+            asyncio.run(log_in(self._config(5000), "x", "y"))
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert f"Error: http://127.0.0.1:5000 {expected}" in err

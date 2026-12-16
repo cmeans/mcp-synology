@@ -27,6 +27,7 @@ from keyring.errors import KeyringLocked, PasswordSetError
 import mcp_synology
 from mcp_synology.cli.main import main
 from mcp_synology.cli.setup.keyring_entry import _variable_lines
+from mcp_synology.cli.setup.login import Login
 from mcp_synology.core.auth import (
     KEYRING,
     no_keyring_2fa_advice,
@@ -263,10 +264,9 @@ class TestNoCredentialsWithNoKeyring:
         assert "mcp-synology setup" not in (exc.value.suggestion or "")
 
 
-async def _logs_in(*args: Any, **_kwargs: Any) -> dict[str, Any]:
-    """Stands in for `_setup_login` or `_connect_and_login` when DSM accepts the login."""
-    store = next(arg for arg in args if callable(arg))
-    return {"success": True, "keyring_ok": store(None)}
+async def _logs_in(*_args: Any, **_kwargs: Any) -> Login:
+    """Stands in for `log_in` when DSM accepts the login."""
+    return Login()
 
 
 class _WriteFails(MemoryKeyring):
@@ -289,7 +289,7 @@ class TestSetupWithAKeyringThatFails:
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
             ),
-            patch("mcp_synology.cli.setup.interactive._connect_and_login", _logs_in),
+            patch("mcp_synology.cli.setup.credentials.log_in", _logs_in),
         ):
             return CliRunner().invoke(main, args, input=_ANSWERS).output
 
@@ -313,7 +313,7 @@ class TestSetupWithAKeyringThatFails:
         previous = keyring.get_keyring()
         keyring.set_keyring(_WriteFails())
         request.addfinalizer(lambda: keyring.set_keyring(previous))
-        with patch("mcp_synology.cli.setup.credentials._setup_login", _logs_in):
+        with patch("mcp_synology.cli.setup.credentials.log_in", _logs_in):
             result = CliRunner().invoke(main, ["setup", "--config", str(config)], input="me\nx\n")
         assert "Couldn't store these in the keyring (" in result.output
         assert "If this account uses 2FA" not in result.output
@@ -378,8 +378,8 @@ class TestSetupWithAKeyringThatWorks:
                 side_effect=FileNotFoundError,
             ),
             patch(
-                "mcp_synology.cli.setup.interactive._connect_and_login",
-                AsyncMock(return_value={"success": True, "keyring_ok": True}),
+                "mcp_synology.cli.setup.credentials.log_in",
+                AsyncMock(return_value=Login()),
             ),
         ):
             result = CliRunner().invoke(main, ["setup"], input=_ANSWERS)

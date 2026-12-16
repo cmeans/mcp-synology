@@ -57,9 +57,7 @@ def setup(config: str | None, list_configs: bool, verbose: bool) -> None:
         # `--version` included, loads the config code at import (`test_config_parity.py`).
         from mcp_synology.core.config.discovery import WorkingFolderConfigNotLoadedError
 
-        _setup_interactive(
-            verbose, str(e) if isinstance(e, WorkingFolderConfigNotLoadedError) else None
-        )
+        _setup_interactive(str(e) if isinstance(e, WorkingFolderConfigNotLoadedError) else None)
         return
 
     # Config file exists — do credential setup against it
