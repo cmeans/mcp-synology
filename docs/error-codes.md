@@ -931,7 +931,7 @@ the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused
 `photo_task` reports either case as "Photo task failed for `photos:<id>`: …",
 ending "The stop was requested; its status couldn't be read." after a stop that
 went through, or "The stop may or may not have taken effect." when the stop
-request itself failed; `photo_task` `action="clear"` says "Photo task failed: the
+request itself failed (neither is retryable, #848: check the task first); `photo_task` `action="clear"` says "Photo task failed: the
 clear request got no usable answer (…)", then whether anything was removed. A
 Photos copy, move or delete that's waiting hands the task off instead, saying what
 the NAS answered.

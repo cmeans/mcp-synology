@@ -62,6 +62,15 @@ def _items(*ids: int) -> dict[str, Any]:
 _DEST = {"folder": {"id": 14, "name": "/mcp-spec-capture/dest", "parent": 10}}
 
 
+def _keyring_gave_nothing() -> AuthenticationError:
+    """As core/auth.py words one: the only refused login that's retryable."""
+    error = AuthenticationError(
+        "No password.", suggestion="Try again shortly. If it keeps happening, run setup."
+    )
+    error.retryable = True
+    return error
+
+
 class TestCopyMove:
     @respx.mock
     async def test_a_destination_holding_the_space_marker_is_quoted(self) -> None:
@@ -737,6 +746,43 @@ class TestPhotoTask:
         if "DSM reply" in detail:  # the error's own hint comes first, as in file_task
             assert "reverse proxy" in err["suggestion"]
         assert len(fake.of(INFO, "abort_task")) == (action == "stop")
+
+    @pytest.mark.parametrize(
+        ("login", "advice"),
+        [
+            (DsmHttpError("bad gateway", 502, suggestion="Try again shortly."),
+             "Check the task before sending another stop. Call photo_task"),
+            (_keyring_gave_nothing(),
+             "Check the task before sending another stop. If it keeps happening, run setup. "
+             "Call photo_task"),
+            (None, "Call photo_task"),
+        ],
+        ids=["a proxy", "the keyring", "an expired session that stays"],
+    )  # fmt: skip
+    @respx.mock
+    async def test_a_stop_dsm_accepted_is_checked_before_another(
+        self, login: Exception | None, advice: str
+    ) -> None:
+        """#848: the status read after an accepted stop meets an expired session."""
+        expired = httpx.Response(200, json={"success": False, "error": {"code": 119}})
+        fake = FakePhotos().on(INFO, "abort_task", 1, {})
+        install(fake.on(INFO, "get_status", 1, lambda _p: expired))
+
+        async def log_in() -> None:
+            if login is not None:
+                raise login
+            client.sid = "new"
+
+        client = make_client()
+        client.set_re_auth_callback(log_in)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle="photos:5", action="stop")
+        err = _error(exc)
+        assert "The stop was requested; its status couldn't be read." in err["message"]
+        assert err["retryable"] is False
+        assert "Try again shortly" not in err["suggestion"]
+        assert advice in err["suggestion"]
 
     @respx.mock
     @pytest.mark.parametrize(

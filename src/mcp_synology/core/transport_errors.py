@@ -29,10 +29,9 @@ STOP_MAY_HAVE_WORKED = " The stop may or may not have taken effect."
 
 
 def check_before_another_stop(hint: str | None) -> str:
-    """``hint``, the error's own advice, after a stop DSM may have got."""
-    return (hint or "").replace(
-        "Try again shortly", "If the task is still running, try the stop again shortly"
-    )
+    """``hint``, the error's own advice, after a stop DSM got or may have got. It names no time
+    to try again: ``file_task`` holds off another stop for a while after one (#657)."""
+    return (hint or "").replace("Try again shortly", "Check the task before sending another stop")
 
 
 def describe_transport_error(exc: httpx.TransportError) -> str:

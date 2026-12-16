@@ -582,6 +582,7 @@ def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoR
     )
 
 
+_FOLLOW_UP = "Call photo_task with this handle to see whether the task is still running."
 # How the error ends when DSM accepted the stop and the status read after it failed.
 _STOP_REQUESTED = " The stop was requested; its status couldn't be read."
 
@@ -591,7 +592,7 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     status or a reply that isn't DSM's (#282): it names the handle, never the page. The
     wording follows File Station's file_task (#237)."""
     handle = handle_of(task_id)
-    follow_up = "Call photo_task with this handle to see whether the task is still running."
+    follow_up = _FOLLOW_UP
     suggestion = follow_up
     # A stop DSM got, or may have, isn't sent again blindly (#848).
     stop_sent = note in (STOP_MAY_HAVE_WORKED, _STOP_REQUESTED)
@@ -848,6 +849,8 @@ async def photo_task(
                 stop = "" if text.endswith((".", "!", "?")) else "."
                 e.args = (f"{text}{stop}{_STOP_REQUESTED}",)
                 e.retryable = False
+                hint = check_before_another_stop(e.suggestion)
+                e.suggestion = f"{hint} {_FOLLOW_UP}".strip()
             raise
         if status is None:
             not_found(
