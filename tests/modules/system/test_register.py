@@ -5,7 +5,7 @@ get_resource_usage) through `ToolRegistrar`, which skips a tool the tier doesn't
 import in `tests/modules/test_module_system.py` covers the module-level
 constants but not the registration body. These tests exercise both branches
 plus the empty-allowed case, then invoke the registered tool functions to
-walk through the inner closures (`await manager.get_client()` etc.) so the
+walk through the inner closures (`await rt.client()` etc.) so the
 underlying domain functions get called as well.
 """
 

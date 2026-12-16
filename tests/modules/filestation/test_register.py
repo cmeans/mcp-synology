@@ -9,7 +9,7 @@ decorators but not the inner tool closures. These tests:
 2. Call register() with the full set of allowed tools
 3. Pull each tool function via server._tool_manager._tools[name].fn
 4. Mock the underlying domain function and invoke the tool, asserting the
-   closure walked through `await manager.get_client()` and forwarded the
+   closure walked through `await rt.client()` and forwarded the
    result through the module's `_reply()`
 
 The tools that report progress (download_file, upload_file, and since #245
