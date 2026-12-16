@@ -48,6 +48,7 @@ uv run pytest -m integration               # Integration tests (requires real NA
 uv run pytest -n auto --cov=mcp_synology   # Tests with coverage
 uv run lint-imports                        # Import contracts (.importlinter; #910)
 UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py  # Rewrite the list_tools and instructions snapshots
+UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/modules/filestation/test_file_task_replies.py  # Rewrite the snapshot of file_task's replies
 UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py              # Rewrite tests/ratchets.json
 ```
 

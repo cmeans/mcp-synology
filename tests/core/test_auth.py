@@ -1100,7 +1100,9 @@ class TestDbusSocketMissing:
             caplog.at_level(logging.INFO, logger="mcp_synology.core.auth"),
         ):
             username, _, _ = auth._resolve_credentials()
-            assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+            # Not asserted on os.environ itself: pytest would print the whole environment.
+            unset = "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+        assert unset
         assert username == "admin"
         # INFO record carries actionable remediation, not just a description.
         info_messages = [r.getMessage() for r in caplog.records if r.levelname == "INFO"]

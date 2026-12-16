@@ -19,6 +19,7 @@ uv run pytest -n auto                      # Run unit tests in parallel (no NAS 
 uv run pytest -n auto --cov=mcp_synology   # Tests with coverage
 uv run lint-imports                        # Import contracts (.importlinter)
 UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/test_list_tools_snapshot.py  # Rewrite the served-tools snapshots
+UPDATE_SNAPSHOTS=1 uv run pytest --no-cov tests/modules/filestation/test_file_task_replies.py  # Rewrite the snapshot of file_task's replies
 UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py              # Rewrite tests/ratchets.json
 ```
 
