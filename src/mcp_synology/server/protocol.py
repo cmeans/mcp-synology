@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from mcp.types import InputRequiredResult, ToolAnnotations
     from mcp.types import Tool as MCPTool
 
-    from mcp_synology.server.manager import SharedClientManager
+    from mcp_synology.server.updates import UpdateNotifier
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class _SynologyServer(MCPServer):
 
     # Set by create_server: the update notice goes on the session's first tool result,
     # whichever module the tool belongs to (#314).
-    update_notices: SharedClientManager | None = None
+    update_notices: UpdateNotifier | None = None
 
     def add_tool(
         self,
