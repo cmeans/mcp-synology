@@ -513,7 +513,7 @@ Upload a local file from this machine to a NAS folder.
 ```
 
 **Design notes:**
-- Upload uses POST multipart, one of the scoped exceptions to the GET-only rule (with Download Station `Task.create`, #123, and the login, #235; see CLAUDE.md). Documented clearly in the client method.
+- Upload uses POST multipart, one of the scoped exceptions to the GET-only rule (with Download Station `Task.create`, #123, and the login, #235; see CLAUDE.md). `send_file` in `filestation/transfer.py` sends it.
 - File is streamed from disk, not buffered in memory.
 - On session error (106/107/119), re-auth and retry with a fresh file handle.
 - **An overwrite says what it replaced (#620, 0.11.0rc3 live test).** With `overwrite=true`, `upload_file` looks the target name up first (`getinfo`) and adds `It replaced the <name> that was there.` when a file of that name was there, then `A file replaced this way may not be in the recycle bin.` (whether Upload keeps it there isn't probed). A folder of that name gets no note: what DSM's Upload does with one under `overwrite=true` isn't captured. A lookup that fails adds `Couldn't check whether a file named <name> was already there.` and the upload goes ahead, unless the lookup couldn't connect in time: that ends the call, since the upload would only wait as long again (#874).

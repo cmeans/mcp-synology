@@ -21,6 +21,7 @@ from mcp_synology.core.errors import ApiNotFoundError, SessionExpiredError, Syno
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, ESCAPED_NAME_ADVICE
 from mcp_synology.modules.filestation.transfer import (
     download_file,
+    fetch_file,
     send_file,
     upload_file,
 )
@@ -2389,6 +2390,49 @@ class TestSendFile:
             assert self._field(body, name, value), name
         assert b'name="file"; filename="report.txt"' in body
         assert b"\r\n\r\nhello\r\n" in body
+
+    @respx.mock
+    async def test_upload_stays_at_v2_on_a_nas_that_offers_v3(self, tmp_path: Path) -> None:
+        """Every captured NAS offers v3, whose JSON format a multipart POST doesn't use."""
+        cache = make_api_cache()
+        cache["SYNO.FileStation.Upload"] = cache["SYNO.FileStation.Upload"].model_copy(
+            update={"max_version": 3}
+        )
+        local = tmp_path / "a"
+        local.write_bytes(b"a")
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {}}
+        )
+        async with make_client(cache) as client:
+            await send_file(client, "/video", local, "a", create_parents=False)
+        body = route.calls.last.request.content
+        assert self._field(body, "version", "2")
+        assert self._field(body, "create_parents", "false")
+        assert b"Content-Type: application/octet-stream" in body
+
+    @respx.mock
+    async def test_a_download_asks_for_the_file_at_the_highest_version(
+        self, tmp_path: Path
+    ) -> None:
+        route = respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            content=b"x", headers={"content-type": "application/octet-stream"}
+        )
+        async with make_client(make_api_cache()) as client:
+            await fetch_file(client, "/video/a", tmp_path / "a")
+            highest = client.apis["SYNO.FileStation.Download"].max_version
+        sent = route.calls.last.request.url.params
+        assert highest > 1
+        assert (sent["version"], sent["mode"]) == (str(highest), "download")
+
+    async def test_a_nas_without_the_download_api_is_told_as_for_upload(
+        self, tmp_path: Path
+    ) -> None:
+        cache = make_api_cache()
+        del cache["SYNO.FileStation.Download"]
+        async with make_client(cache) as client:
+            with pytest.raises(SynologyError, match="not found on this NAS") as exc:
+                await fetch_file(client, "/video/a", tmp_path / "a")
+        assert exc.value.suggestion
 
     @respx.mock
     @pytest.mark.parametrize("overwrite", [False, True])

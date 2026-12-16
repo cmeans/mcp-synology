@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 
-from mcp_synology.core.errors import ApiNotFoundError, SynologyError
+from mcp_synology.core.errors import ApiNotFoundError, DsmUnavailableError, SynologyError
 from mcp_synology.modules.downloadstation.torrent import create_with_file
 from tests.conftest import BASE_URL, make_api_cache, make_client
 
@@ -89,6 +89,52 @@ class TestCreateWithFile:
         assert b'name="torrent"; filename="ubuntu.torrent"' in body
         # DSM reads multipart fields in order; the file part must be last.
         assert body.rindex(b'name="torrent"') > body.rindex(b'name="size"')
+
+    @respx.mock
+    async def test_a_create_sent_again_after_a_relogin_is_the_same_create(
+        self, tmp_path: Path
+    ) -> None:
+        """The same parts, and still one that isn't retryable when a proxy fails it."""
+        cache = make_api_cache()
+        task = cache["SYNO.DownloadStation2.Task"]
+        cache["SYNO.DownloadStation2.Task"] = task.model_copy(update={"max_version": 3})
+        torrent = tmp_path / "x.torrent"
+        torrent.write_bytes(b"x")
+        expired = httpx.Response(200, json={"success": False, "error": {"code": 119}})
+        route = respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(
+            side_effect=[expired, httpx.Response(502)]
+        )
+
+        async def login() -> None:
+            client.sid = "new"
+
+        async with make_client(cache) as client:
+            client.sid = "old"
+            client.set_re_auth_callback(login)
+            with pytest.raises(DsmUnavailableError) as exc:
+                await create_with_file(client, torrent)
+        assert exc.value.retryable is False
+        first, again = (
+            c.request.content.replace(
+                c.request.headers["content-type"].partition("boundary=")[2].encode(), b"B"
+            )
+            for c in route.calls
+        )
+        assert first == again
+        assert b'name="version"\r\n\r\n2\r\n' in first  # exactly v2, though v3 is offered
+        assert b"Content-Type: application/x-bittorrent" in first
+
+    @respx.mock
+    async def test_dsms_error_names_the_parameter(self, tmp_path: Path) -> None:
+        torrent = tmp_path / "x.torrent"
+        torrent.write_bytes(b"x")
+        errors = {"name": "destination", "reason": "required"}
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 120, "errors": errors}}
+        )
+        async with make_client(make_api_cache()) as client:
+            with pytest.raises(SynologyError, match=r"destination \(required\)"):
+                await create_with_file(client, torrent)
 
     @respx.mock
     async def test_destination_omitted_when_not_given(self, tmp_path: Path) -> None:

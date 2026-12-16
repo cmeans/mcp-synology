@@ -1976,7 +1976,8 @@ class TestReauthProxyErrors:
 
 class TestGeneralTransfers:
     """``upload_multipart()`` and ``download_binary()``: the File Station transfers
-    generalized for Synology Photos (#258), with File Station's own wrappers above."""
+    generalized for Synology Photos (#258), File Station's own calls are tested in
+    ``test_transfer.py``."""
 
     @staticmethod
     def _cache() -> dict[str, ApiInfoEntry]:
