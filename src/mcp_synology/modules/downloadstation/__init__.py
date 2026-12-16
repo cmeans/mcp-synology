@@ -15,11 +15,13 @@ from mcp_synology.core.local_paths import (
 )
 from mcp_synology.modules import (
     ApiRequirement,
+    LocalFiles,
     ModuleInfo,
     ModuleSettings,
     PermissionTier,
     ToolInfo,
 )
+from mcp_synology.modules.downloadstation import instructions
 from mcp_synology.modules.registrar import ToolRegistrar
 from mcp_synology.modules.runtime import local_files_runtime
 
@@ -63,6 +65,13 @@ MODULE_INFO = ModuleInfo(
     name="downloadstation",
     description=("Manage Synology Download Station tasks, schedule, and configuration"),
     package="Download Station",
+    instructions=instructions.section,
+    local_files=LocalFiles(
+        ("create_download",),
+        lambda _: "create_download's torrent_file_path only reads .torrent and .nzb files",
+    ),
+    # The URI list, which no reply echoes.
+    free_text_parameters=frozenset({"uri"}),
     required_apis=[
         # Task.edit is v2 only; everything else is v1.
         ApiRequirement(api_name="SYNO.DownloadStation.Task", min_version=2),

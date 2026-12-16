@@ -49,6 +49,7 @@ mcp-synology/
 │               ├── paths.py         # resolve_paths: every path argument's checks
 │               ├── helpers.py       # Size parsing, async polling
 │               ├── runtime.py       # What the tools share: waits, caches, handed-off tasks
+│               ├── instructions.py  # File Station's section of the server instructions
 │               └── tools/           # Each tool's parameters and path checks, in the file named as its own above
 │
 ├── tests/

@@ -72,7 +72,7 @@
     "src/mcp_synology/modules/system/info.py::get_system_info": 33,
     "src/mcp_synology/modules/system/utilization.py::_format_memory": 12,
     "src/mcp_synology/modules/system/utilization.py::get_resource_usage": 11,
-    "src/mcp_synology/server/__init__.py::create_server": 15,
+    "src/mcp_synology/server/__init__.py::create_server": 12,
     "src/mcp_synology/server/protocol.py::_SynologyServer._call_tool": 12
   },
   "lines": {

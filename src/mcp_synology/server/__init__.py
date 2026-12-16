@@ -14,21 +14,16 @@ from mcp_synology.server.icons import _load_icons, _platform_label
 from mcp_synology.server.instructions import (
     _BASE_INSTRUCTIONS,
     _LOCAL_MACHINE_INSTRUCTIONS,
-    _MODULE_INSTRUCTIONS,
-    _MODULE_WRITE_INSTRUCTIONS,
-    _downloadstation_notice,
     _fill_template,
     _local_paths_notice,
-    _photos_notice,
+    _module_sections,
     _read_instructions_file,
-    _storage_notice,
     _strip_html_comments,
-    _surveillance_notice,
     _withheld_tools_notice,
 )
 from mcp_synology.server.manager import SharedClientManager
 from mcp_synology.server.protocol import _SynologyServer
-from mcp_synology.server.registry import _module_plan, _writes_registered
+from mcp_synology.server.registry import _module_plan
 from mcp_synology.server.replies import _scrubbed
 from mcp_synology.server.updates import UpdateNotifier
 from mcp_synology.server.validation import (
@@ -87,15 +82,9 @@ def create_server(config: AppConfig) -> MCPServer:
     if name_problem := server_name_problem(config, plan):
         logger.warning("%s", name_problem)
 
-    # The built-in instructions: the core file, then each enabled module's own section, and
-    # its WRITE-tool guidance when those tools are registered (#318).
-    # HTML comments are stripped per file, so an unclosed one can't swallow the next file.
-    texts = [_BASE_INSTRUCTIONS]
-    for name, module, _, allowed in plan:
-        if name in _MODULE_INSTRUCTIONS:
-            texts.append(_MODULE_INSTRUCTIONS[name])
-        if name in _MODULE_WRITE_INSTRUCTIONS and _writes_registered(module, allowed):
-            texts.append(_MODULE_WRITE_INSTRUCTIONS[name])
+    # The built-in instructions: the core file, then each enabled module's own section.
+    # HTML comments are stripped per section, so an unclosed one can't swallow the next one.
+    texts = [_BASE_INSTRUCTIONS, *_module_sections(plan)]
     builtin = "\n\n".join(_strip_html_comments(text).strip() for text in texts)
 
     # Full replacement — user provides their own instructions file. They can start from the
@@ -120,10 +109,6 @@ def create_server(config: AppConfig) -> MCPServer:
 
     if replacement is None:
         # A full replacement file is the user's own; everything else gets the notices.
-        instructions += _photos_notice(plan)
-        instructions += _downloadstation_notice(plan)
-        instructions += _storage_notice(plan)
-        instructions += _surveillance_notice(plan)
         instructions += _withheld_tools_notice(config, plan)
         local_paths = _local_paths_notice(config, plan, settings)
         if local_paths:

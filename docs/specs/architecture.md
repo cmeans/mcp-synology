@@ -126,7 +126,17 @@ class ModuleInfo:
     tools: list[ToolInfo] = field(default_factory=list)
     settings_schema: type[ModuleSettings] | None = None
     package: str | None = None  # the DSM package its APIs come with, if not DSM itself
+    needs: str | None = None  # what its users need beyond the config, for PERMISSIONS
+    instructions: Instructions | None = None  # its section of the server instructions
+    local_files: LocalFiles | None = None  # the tools LOCAL PATHS names, and what they do there
+    transfers: dict[str, Transfer] = field(default_factory=dict)
+    # ^ advice for a file transfer's network error, by DSM call
+    free_text_parameters: frozenset[str] = frozenset()  # may hold a line break
+    renamed_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # ^ each old name's replacements
 ```
+
+**The server names no module (#910).** What it says about one comes from these fields, and only `server/registry.py` lists the modules, in the order their sections appear in the instructions. `tests/test_import_contracts.py` fails on a module's name in text, an import or a name in the code elsewhere in `server/`, or a tool's or listed API's name in text (not in comments or docstrings; "system" and "storage", also plain words, are found only in some forms, and the tool `rename` not at all), and `tests/modules/test_module_info.py` on a field naming a tool, API or parameter the module doesn't have.
 
 **Purpose of declaring tools in metadata:**
 - Server can filter by permission tier BEFORE calling `register()` — tools above the allowed tier are never registered and are invisible to the LLM
