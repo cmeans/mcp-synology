@@ -445,7 +445,7 @@ A stretch of a camera's recorded video, saved to this machine as an MP4.
 > time. Only writes inside the allowed local folders, and never replaces an existing file unless
 > overwrite=true.
 
-The `300` is the configured `max_recording_seconds` (module setting, default 300, from 1 to 900). `MODULE_INFO` keeps the default's text, which `tests/test_module_specs.py` compares with this spec, and `register()` puts the configured value in its place (`_desc`), as `get_camera_image`'s `dest_folder` description lists the configured folders.
+The `300` is the configured `max_recording_seconds` (module setting, default 300, from 1 to 900). `MODULE_INFO` keeps the default's text, which `tests/test_module_specs.py` compares with this spec, and `register()` puts the configured value in its place (`ToolRegistrar`'s `descriptions`), as `get_camera_image`'s `dest_folder` description lists the configured folders.
 
 **Parameters:**
 

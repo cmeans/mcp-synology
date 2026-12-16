@@ -8,8 +8,7 @@ SSD caches, schedules, settings, external storage and share snapshots
 # No `from __future__ import annotations` here: the SDK reads the
 # Annotated[..., Field(description=...)] metadata of each handler's parameters.
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
@@ -18,8 +17,8 @@ from mcp_synology.modules import (
     ModuleInfo,
     PermissionTier,
     ToolInfo,
-    default_annotations,
 )
+from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -197,17 +196,8 @@ def register(ctx: "RegisterContext") -> None:
     from mcp_synology.modules.storage.snapshots import list_snapshots
     from mcp_synology.modules.storage.volumes import get_volume, list_volumes
 
-    server = ctx.server
     manager = ctx.manager
-    annotations = {
-        t.name: t.annotations or default_annotations(t.permission_tier) for t in MODULE_INFO.tools
-    }
-
-    def _desc(name: str) -> str:
-        return next(t.description for t in MODULE_INFO.tools if t.name == name)
-
-    def _tool(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return server.tool(name=name, description=_desc(name), annotations=annotations[name])
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     # Tools without parameters: each reads the NAS once per call.
     simple = {
@@ -221,89 +211,67 @@ def register(ctx: "RegisterContext") -> None:
         "list_external_storage": list_external_storage,
     }
     for name, handler in simple.items():
-        if name in ctx.allowed_tools:
-            _register_simple(_tool(name), manager, handler)
+        registrar.without_parameters(name, handler)
 
-    if "get_volume" in ctx.allowed_tools:
-
-        @_tool("get_volume")
-        async def tool_get_volume(
-            volume: Annotated[
-                str,
-                Field(
-                    description=(
-                        "The volume's path (`/volume1`) or ID (`volume_1`), as list_volumes "
-                        "shows it."
-                    )
-                ),
-            ],
-        ) -> str:
-            client = await manager.get_client()
-            return await get_volume(client, volume)
-
-    if "get_disk" in ctx.allowed_tools:
-
-        @_tool("get_disk")
-        async def tool_get_disk(
-            disk: Annotated[
-                str,
-                Field(
-                    description=(
-                        "The disk's ID (`sda`), device (`/dev/sda`) or bay name (`Drive 1`), "
-                        "as list_disks shows it."
-                    )
-                ),
-            ],
-            history_limit: Annotated[
-                int, Field(description="How many recent test-history entries to show (1–100).")
-            ] = 10,
-        ) -> str:
-            client = await manager.get_client()
-            return await get_disk(client, disk, history_limit)
-
-    if "list_snapshots" in ctx.allowed_tools:
-
-        @_tool("list_snapshots")
-        async def tool_list_snapshots(
-            share: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "The shared folder's name (`media`, not a path). Leave empty for a "
-                        "count per shared folder."
-                    )
-                ),
-            ] = None,
-            offset: Annotated[
-                int,
-                Field(
-                    description=(
-                        "Skip this many: snapshots (newest first), or shared folders "
-                        "without `share`."
-                    )
-                ),
-            ] = 0,
-            limit: Annotated[
-                int,
-                Field(
-                    description=(
-                        "Show at most this many (1–500): snapshots, or shared folders "
-                        "without `share`."
-                    )
-                ),
-            ] = 50,
-        ) -> str:
-            client = await manager.get_client()
-            return await list_snapshots(client, share, offset, limit)
-
-
-def _register_simple(decorator: Any, manager: Any, handler: Any) -> None:
-    """A tool with no parameters (its own function, so each closure keeps its handler)."""
-
-    async def tool() -> str:
+    @registrar.tool("get_volume")
+    async def tool_get_volume(
+        volume: Annotated[
+            str,
+            Field(
+                description=(
+                    "The volume's path (`/volume1`) or ID (`volume_1`), as list_volumes shows it."
+                )
+            ),
+        ],
+    ) -> str:
         client = await manager.get_client()
-        result: str = await handler(client)
-        return result
+        return await get_volume(client, volume)
 
-    tool.__name__ = f"tool_{handler.__name__}"
-    decorator(tool)
+    @registrar.tool("get_disk")
+    async def tool_get_disk(
+        disk: Annotated[
+            str,
+            Field(
+                description=(
+                    "The disk's ID (`sda`), device (`/dev/sda`) or bay name (`Drive 1`), "
+                    "as list_disks shows it."
+                )
+            ),
+        ],
+        history_limit: Annotated[
+            int, Field(description="How many recent test-history entries to show (1–100).")
+        ] = 10,
+    ) -> str:
+        client = await manager.get_client()
+        return await get_disk(client, disk, history_limit)
+
+    @registrar.tool("list_snapshots")
+    async def tool_list_snapshots(
+        share: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The shared folder's name (`media`, not a path). Leave empty for a "
+                    "count per shared folder."
+                )
+            ),
+        ] = None,
+        offset: Annotated[
+            int,
+            Field(
+                description=(
+                    "Skip this many: snapshots (newest first), or shared folders without `share`."
+                )
+            ),
+        ] = 0,
+        limit: Annotated[
+            int,
+            Field(
+                description=(
+                    "Show at most this many (1–500): snapshots, or shared folders without `share`."
+                )
+            ),
+        ] = 50,
+    ) -> str:
+        client = await manager.get_client()
+        return await list_snapshots(client, share, offset, limit)

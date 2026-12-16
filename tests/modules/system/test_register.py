@@ -1,7 +1,7 @@
 """Tests for modules/system/__init__.py — module registration code paths.
 
 The system module's `register()` function declares two tools (get_system_info,
-get_resource_usage) inside `if "<tool>" in ctx.allowed_tools:` blocks. Static
+get_resource_usage) through `ToolRegistrar`, which skips a tool the tier doesn't allow. Static
 import in `tests/modules/test_module_system.py` covers the module-level
 constants but not the registration body. These tests exercise both branches
 plus the empty-allowed case, then invoke the registered tool functions to

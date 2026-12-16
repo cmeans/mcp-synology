@@ -1,8 +1,8 @@
 """Tests for modules/filestation/__init__.py — module registration code paths.
 
 The filestation `register()` function declares 15 tools (7 READ + 8 WRITE)
-inside `if "<tool>" in ctx.allowed_tools:` blocks. The previous test_server.py
-tests only verified `server is not None`, which walked the registration
+through `ToolRegistrar`, which skips a tool the tier doesn't allow. The previous
+test_server.py tests only verified `server is not None`, which walked the registration
 decorators but not the inner tool closures. These tests:
 
 1. Construct a real MCPServer + a mocked SharedClientManager + RegisterContext

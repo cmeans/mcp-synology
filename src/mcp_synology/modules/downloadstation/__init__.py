@@ -26,8 +26,8 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
-    default_annotations,
 )
+from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -261,374 +261,290 @@ def register(ctx: "RegisterContext") -> None:
         shared_paths=ctx.allowed_local_paths,
         module="downloadstation",
     )
-    server = ctx.server
     manager = ctx.manager
 
-    _tool_annos = {
-        t.name: t.annotations or default_annotations(t.permission_tier) for t in MODULE_INFO.tools
-    }
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
 
-    def _desc(name: str) -> str:
-        return next(t.description for t in MODULE_INFO.tools if t.name == name)
-
-    if "list_downloads" in ctx.allowed_tools:
-
-        @server.tool(
-            name="list_downloads",
-            description=_desc("list_downloads"),
-            annotations=_tool_annos["list_downloads"],
+    @registrar.tool("list_downloads")
+    async def tool_list_downloads(
+        status_filter: Annotated[
+            str,
+            Field(
+                description=(
+                    "`all` (default), `downloading` (also waiting, finishing, hash "
+                    "checking, waiting for a file host, or extracting), `finished` (also "
+                    "seeding), `paused` or `error`."
+                )
+            ),
+        ] = "all",
+        sort_by: Annotated[
+            str,
+            Field(
+                description=(
+                    "`queue` (default: queue order, oldest first), `created` or "
+                    "`completed` (both newest first; never-completed tasks last)."
+                )
+            ),
+        ] = "queue",
+        offset: Annotated[
+            int,
+            Field(description="Tasks to skip, 0 or more; the footer gives the next offset."),
+        ] = 0,
+        limit: Annotated[int, Field(description="Most tasks to return, 1 or more.")] = 25,
+    ) -> str:
+        client = await manager.get_client()
+        return await list_downloads(
+            client,
+            status_filter=status_filter,
+            sort_by=sort_by,
+            offset=offset,
+            limit=limit,
         )
-        async def tool_list_downloads(
-            status_filter: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`all` (default), `downloading` (also waiting, finishing, hash "
-                        "checking, waiting for a file host, or extracting), `finished` (also "
-                        "seeding), `paused` or `error`."
-                    )
-                ),
-            ] = "all",
-            sort_by: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`queue` (default: queue order, oldest first), `created` or "
-                        "`completed` (both newest first; never-completed tasks last)."
-                    )
-                ),
-            ] = "queue",
-            offset: Annotated[
-                int,
-                Field(description="Tasks to skip, 0 or more; the footer gives the next offset."),
-            ] = 0,
-            limit: Annotated[int, Field(description="Most tasks to return, 1 or more.")] = 25,
-        ) -> str:
-            client = await manager.get_client()
-            return await list_downloads(
-                client,
-                status_filter=status_filter,
-                sort_by=sort_by,
-                offset=offset,
-                limit=limit,
-            )
 
-    if "get_download_info" in ctx.allowed_tools:
+    @registrar.tool("get_download_info")
+    async def tool_get_download_info(
+        task_id: Annotated[str, Field(description="One task ID (`dbid_…`), from list_downloads.")],
+    ) -> str:
+        client = await manager.get_client()
+        return await get_download_info(client, task_id=task_id)
 
-        @server.tool(
-            name="get_download_info",
-            description=_desc("get_download_info"),
-            annotations=_tool_annos["get_download_info"],
+    @registrar.tool("get_download_stats")
+    async def tool_get_download_stats() -> str:
+        client = await manager.get_client()
+        return await get_download_stats(client)
+
+    @registrar.tool("get_download_config")
+    async def tool_get_download_config() -> str:
+        client = await manager.get_client()
+        return await get_download_config(client)
+
+    @registrar.tool("get_schedule")
+    async def tool_get_schedule() -> str:
+        client = await manager.get_client()
+        return await get_schedule(client)
+
+    @registrar.tool("create_download")
+    async def tool_create_download(
+        uri: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "One or more source URIs, comma-separated: HTTP, HTTPS, FTP, magnet "
+                    "and others. Give each its scheme: a comma starts another URI only "
+                    "when a scheme (`https://`, `magnet:`) follows it, so commas inside a "
+                    "URI are kept. Pass this or `torrent_file_path`, not both."
+                )
+            ),
+        ] = None,
+        torrent_file_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path on this machine to a `.torrent` or `.nzb` file, inside "
+                    f"{roots_for_description(local_roots)}, or below it. Pass this or `uri`, "
+                    "not both."
+                )
+            ),
+        ] = None,
+        destination: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Existing folder to download into, share-relative "
+                    "(`video/Torrents`). Omit it to use your default destination."
+                )
+            ),
+        ] = None,
+        username: Annotated[
+            str | None,
+            Field(description="User name for a protected `uri`; not for torrent files."),
+        ] = None,
+        password: Annotated[
+            str | None,
+            Field(description="Password for a protected `uri`; not for torrent files."),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.downloadstation.tasks import create_download
+
+        client = await manager.get_client()
+        return await create_download(
+            client,
+            uri=uri,
+            torrent_file_path=torrent_file_path,
+            destination=destination,
+            username=username,
+            password=password,
+            local_roots=local_roots,
+            nas_host=ctx.nas_host,
+            allow_local_addresses=settings.allow_local_addresses,
         )
-        async def tool_get_download_info(
-            task_id: Annotated[
-                str, Field(description="One task ID (`dbid_…`), from list_downloads.")
-            ],
-        ) -> str:
-            client = await manager.get_client()
-            return await get_download_info(client, task_id=task_id)
 
-    if "get_download_stats" in ctx.allowed_tools:
+    @registrar.tool("delete_download")
+    async def tool_delete_download(
+        task_ids: Annotated[
+            list[str], Field(description="IDs of the tasks to remove, from list_downloads.")
+        ],
+        force_complete: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Ask DSM to keep an unfinished task's partial file instead of "
+                    "discarding it (DSM may discard it anyway). Leave false (default) "
+                    "for finished tasks: DSM refuses them with it."
+                )
+            ),
+        ] = False,
+    ) -> str:
+        from mcp_synology.modules.downloadstation.tasks import delete_download
 
-        @server.tool(
-            name="get_download_stats",
-            description=_desc("get_download_stats"),
-            annotations=_tool_annos["get_download_stats"],
+        client = await manager.get_client()
+        return await delete_download(
+            client,
+            task_ids=task_ids,
+            force_complete=force_complete,
         )
-        async def tool_get_download_stats() -> str:
-            client = await manager.get_client()
-            return await get_download_stats(client)
 
-    if "get_download_config" in ctx.allowed_tools:
+    @registrar.tool("pause_download")
+    async def tool_pause_download(
+        task_ids: Annotated[
+            list[str], Field(description="IDs of the tasks to pause, from list_downloads.")
+        ],
+    ) -> str:
+        from mcp_synology.modules.downloadstation.tasks import pause_download
 
-        @server.tool(
-            name="get_download_config",
-            description=_desc("get_download_config"),
-            annotations=_tool_annos["get_download_config"],
+        client = await manager.get_client()
+        return await pause_download(client, task_ids=task_ids)
+
+    @registrar.tool("resume_download")
+    async def tool_resume_download(
+        task_ids: Annotated[
+            list[str],
+            Field(description="IDs of the paused tasks to resume, from list_downloads."),
+        ],
+    ) -> str:
+        from mcp_synology.modules.downloadstation.tasks import resume_download
+
+        client = await manager.get_client()
+        return await resume_download(client, task_ids=task_ids)
+
+    @registrar.tool("edit_download")
+    async def tool_edit_download(
+        task_ids: Annotated[
+            list[str], Field(description="IDs of the tasks to change, from list_downloads.")
+        ],
+        destination: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "New destination folder, share-relative (`video/Torrents`); it must "
+                    "already exist. The only editable field, so a call needs it."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.downloadstation.tasks import edit_download
+
+        client = await manager.get_client()
+        return await edit_download(client, task_ids=task_ids, destination=destination)
+
+    @registrar.tool("set_download_config")
+    async def tool_set_download_config(
+        bt_max_download: Annotated[
+            int | None,
+            Field(
+                description=(
+                    "NAS-wide BitTorrent download limit in KB/s; `0` means unlimited. "
+                    "Manager/admin accounts only."
+                )
+            ),
+        ] = None,
+        bt_max_upload: Annotated[
+            int | None,
+            Field(
+                description=(
+                    "NAS-wide BitTorrent upload limit in KB/s; `0` means unlimited. "
+                    "Manager/admin accounts only."
+                )
+            ),
+        ] = None,
+        emule_max_download: Annotated[
+            int | None,
+            Field(
+                description=(
+                    "NAS-wide eMule download limit in KB/s; `0` means unlimited. "
+                    "Manager/admin accounts only."
+                )
+            ),
+        ] = None,
+        emule_max_upload: Annotated[
+            int | None,
+            Field(
+                description=(
+                    "NAS-wide eMule upload limit in KB/s; `0` means unlimited. "
+                    "Manager/admin accounts only."
+                )
+            ),
+        ] = None,
+        default_destination: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Folder new tasks go to when create_download gets no destination, "
+                    "share-relative (`video/Torrents`). A non-manager sets only their own."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.downloadstation.config import set_download_config
+
+        client = await manager.get_client()
+        return await set_download_config(
+            client,
+            bt_max_download=bt_max_download,
+            bt_max_upload=bt_max_upload,
+            emule_max_download=emule_max_download,
+            emule_max_upload=emule_max_upload,
+            default_destination=default_destination,
         )
-        async def tool_get_download_config() -> str:
-            client = await manager.get_client()
-            return await get_download_config(client)
 
-    if "get_schedule" in ctx.allowed_tools:
+    @registrar.tool("set_schedule")
+    async def tool_set_schedule(
+        enabled: Annotated[
+            bool | None,
+            Field(description="Turn the schedule on or off, for the whole NAS."),
+        ] = None,
+        emule_enabled: Annotated[
+            bool | None,
+            Field(description="Turn the eMule schedule on or off, for the whole NAS."),
+        ] = None,
+        schedule_plan: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "168 characters, one per hour from Sunday 00:00 to Saturday 23:00 in "
+                    "NAS local time: `0` no download, `1` full speed, `2` limited speed."
+                )
+            ),
+        ] = None,
+        download_rate: Annotated[
+            int | None,
+            Field(
+                description=("Download speed in KB/s for hours marked `2`; `0` means unlimited.")
+            ),
+        ] = None,
+        upload_rate: Annotated[
+            int | None,
+            Field(description="Upload speed in KB/s for hours marked `2`; `0` means unlimited."),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.downloadstation.config import set_schedule
 
-        @server.tool(
-            name="get_schedule",
-            description=_desc("get_schedule"),
-            annotations=_tool_annos["get_schedule"],
+        client = await manager.get_client()
+        return await set_schedule(
+            client,
+            enabled=enabled,
+            emule_enabled=emule_enabled,
+            schedule_plan=schedule_plan,
+            download_rate=download_rate,
+            upload_rate=upload_rate,
         )
-        async def tool_get_schedule() -> str:
-            client = await manager.get_client()
-            return await get_schedule(client)
-
-    if "create_download" in ctx.allowed_tools:
-
-        @server.tool(
-            name="create_download",
-            description=_desc("create_download"),
-            annotations=_tool_annos["create_download"],
-        )
-        async def tool_create_download(
-            uri: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "One or more source URIs, comma-separated: HTTP, HTTPS, FTP, magnet "
-                        "and others. Give each its scheme: a comma starts another URI only "
-                        "when a scheme (`https://`, `magnet:`) follows it, so commas inside a "
-                        "URI are kept. Pass this or `torrent_file_path`, not both."
-                    )
-                ),
-            ] = None,
-            torrent_file_path: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Path on this machine to a `.torrent` or `.nzb` file, inside "
-                        f"{roots_for_description(local_roots)}, or below it. Pass this or `uri`, "
-                        "not both."
-                    )
-                ),
-            ] = None,
-            destination: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Existing folder to download into, share-relative "
-                        "(`video/Torrents`). Omit it to use your default destination."
-                    )
-                ),
-            ] = None,
-            username: Annotated[
-                str | None,
-                Field(description="User name for a protected `uri`; not for torrent files."),
-            ] = None,
-            password: Annotated[
-                str | None,
-                Field(description="Password for a protected `uri`; not for torrent files."),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.downloadstation.tasks import create_download
-
-            client = await manager.get_client()
-            return await create_download(
-                client,
-                uri=uri,
-                torrent_file_path=torrent_file_path,
-                destination=destination,
-                username=username,
-                password=password,
-                local_roots=local_roots,
-                nas_host=ctx.nas_host,
-                allow_local_addresses=settings.allow_local_addresses,
-            )
-
-    if "delete_download" in ctx.allowed_tools:
-
-        @server.tool(
-            name="delete_download",
-            description=_desc("delete_download"),
-            annotations=_tool_annos["delete_download"],
-        )
-        async def tool_delete_download(
-            task_ids: Annotated[
-                list[str], Field(description="IDs of the tasks to remove, from list_downloads.")
-            ],
-            force_complete: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Ask DSM to keep an unfinished task's partial file instead of "
-                        "discarding it (DSM may discard it anyway). Leave false (default) "
-                        "for finished tasks: DSM refuses them with it."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            from mcp_synology.modules.downloadstation.tasks import delete_download
-
-            client = await manager.get_client()
-            return await delete_download(
-                client,
-                task_ids=task_ids,
-                force_complete=force_complete,
-            )
-
-    if "pause_download" in ctx.allowed_tools:
-
-        @server.tool(
-            name="pause_download",
-            description=_desc("pause_download"),
-            annotations=_tool_annos["pause_download"],
-        )
-        async def tool_pause_download(
-            task_ids: Annotated[
-                list[str], Field(description="IDs of the tasks to pause, from list_downloads.")
-            ],
-        ) -> str:
-            from mcp_synology.modules.downloadstation.tasks import pause_download
-
-            client = await manager.get_client()
-            return await pause_download(client, task_ids=task_ids)
-
-    if "resume_download" in ctx.allowed_tools:
-
-        @server.tool(
-            name="resume_download",
-            description=_desc("resume_download"),
-            annotations=_tool_annos["resume_download"],
-        )
-        async def tool_resume_download(
-            task_ids: Annotated[
-                list[str],
-                Field(description="IDs of the paused tasks to resume, from list_downloads."),
-            ],
-        ) -> str:
-            from mcp_synology.modules.downloadstation.tasks import resume_download
-
-            client = await manager.get_client()
-            return await resume_download(client, task_ids=task_ids)
-
-    if "edit_download" in ctx.allowed_tools:
-
-        @server.tool(
-            name="edit_download",
-            description=_desc("edit_download"),
-            annotations=_tool_annos["edit_download"],
-        )
-        async def tool_edit_download(
-            task_ids: Annotated[
-                list[str], Field(description="IDs of the tasks to change, from list_downloads.")
-            ],
-            destination: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "New destination folder, share-relative (`video/Torrents`); it must "
-                        "already exist. The only editable field, so a call needs it."
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.downloadstation.tasks import edit_download
-
-            client = await manager.get_client()
-            return await edit_download(client, task_ids=task_ids, destination=destination)
-
-    if "set_download_config" in ctx.allowed_tools:
-
-        @server.tool(
-            name="set_download_config",
-            description=_desc("set_download_config"),
-            annotations=_tool_annos["set_download_config"],
-        )
-        async def tool_set_download_config(
-            bt_max_download: Annotated[
-                int | None,
-                Field(
-                    description=(
-                        "NAS-wide BitTorrent download limit in KB/s; `0` means unlimited. "
-                        "Manager/admin accounts only."
-                    )
-                ),
-            ] = None,
-            bt_max_upload: Annotated[
-                int | None,
-                Field(
-                    description=(
-                        "NAS-wide BitTorrent upload limit in KB/s; `0` means unlimited. "
-                        "Manager/admin accounts only."
-                    )
-                ),
-            ] = None,
-            emule_max_download: Annotated[
-                int | None,
-                Field(
-                    description=(
-                        "NAS-wide eMule download limit in KB/s; `0` means unlimited. "
-                        "Manager/admin accounts only."
-                    )
-                ),
-            ] = None,
-            emule_max_upload: Annotated[
-                int | None,
-                Field(
-                    description=(
-                        "NAS-wide eMule upload limit in KB/s; `0` means unlimited. "
-                        "Manager/admin accounts only."
-                    )
-                ),
-            ] = None,
-            default_destination: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Folder new tasks go to when create_download gets no destination, "
-                        "share-relative (`video/Torrents`). A non-manager sets only their own."
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.downloadstation.config import set_download_config
-
-            client = await manager.get_client()
-            return await set_download_config(
-                client,
-                bt_max_download=bt_max_download,
-                bt_max_upload=bt_max_upload,
-                emule_max_download=emule_max_download,
-                emule_max_upload=emule_max_upload,
-                default_destination=default_destination,
-            )
-
-    if "set_schedule" in ctx.allowed_tools:
-
-        @server.tool(
-            name="set_schedule",
-            description=_desc("set_schedule"),
-            annotations=_tool_annos["set_schedule"],
-        )
-        async def tool_set_schedule(
-            enabled: Annotated[
-                bool | None,
-                Field(description="Turn the schedule on or off, for the whole NAS."),
-            ] = None,
-            emule_enabled: Annotated[
-                bool | None,
-                Field(description="Turn the eMule schedule on or off, for the whole NAS."),
-            ] = None,
-            schedule_plan: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "168 characters, one per hour from Sunday 00:00 to Saturday 23:00 in "
-                        "NAS local time: `0` no download, `1` full speed, `2` limited speed."
-                    )
-                ),
-            ] = None,
-            download_rate: Annotated[
-                int | None,
-                Field(
-                    description=(
-                        "Download speed in KB/s for hours marked `2`; `0` means unlimited."
-                    )
-                ),
-            ] = None,
-            upload_rate: Annotated[
-                int | None,
-                Field(
-                    description="Upload speed in KB/s for hours marked `2`; `0` means unlimited."
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.downloadstation.config import set_schedule
-
-            client = await manager.get_client()
-            return await set_schedule(
-                client,
-                enabled=enabled,
-                emule_enabled=emule_enabled,
-                schedule_plan=schedule_plan,
-                download_rate=download_rate,
-                upload_rate=upload_rate,
-            )

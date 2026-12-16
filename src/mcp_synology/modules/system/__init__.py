@@ -9,8 +9,8 @@ from mcp_synology.modules import (
     ModuleInfo,
     PermissionTier,
     ToolInfo,
-    default_annotations,
 )
+from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -61,35 +61,16 @@ def register(ctx: RegisterContext) -> None:
     from mcp_synology.modules.system.info import get_system_info
     from mcp_synology.modules.system.utilization import get_resource_usage
 
-    server = ctx.server
     manager = ctx.manager
 
-    # Build annotation lookup
-    _tool_annos = {
-        t.name: t.annotations or default_annotations(t.permission_tier) for t in MODULE_INFO.tools
-    }
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
 
-    def _desc(name: str) -> str:
-        return next(t.description for t in MODULE_INFO.tools if t.name == name)
+    @registrar.tool("get_system_info")
+    async def tool_get_system_info() -> str:
+        client = await manager.get_client()
+        return await get_system_info(client)
 
-    if "get_system_info" in ctx.allowed_tools:
-
-        @server.tool(
-            name="get_system_info",
-            description=_desc("get_system_info"),
-            annotations=_tool_annos["get_system_info"],
-        )
-        async def tool_get_system_info() -> str:
-            client = await manager.get_client()
-            return await get_system_info(client)
-
-    if "get_resource_usage" in ctx.allowed_tools:
-
-        @server.tool(
-            name="get_resource_usage",
-            description=_desc("get_resource_usage"),
-            annotations=_tool_annos["get_resource_usage"],
-        )
-        async def tool_get_resource_usage() -> str:
-            client = await manager.get_client()
-            return await get_resource_usage(client)
+    @registrar.tool("get_resource_usage")
+    async def tool_get_resource_usage() -> str:
+        client = await manager.get_client()
+        return await get_resource_usage(client)

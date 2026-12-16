@@ -115,6 +115,8 @@ class ToolInfo:
     name: str
     description: str
     permission_tier: PermissionTier = PermissionTier.READ
+    annotations: ToolAnnotations | None = None  # else the tier's defaults
+    title: str | None = None
 
 @dataclass
 class ModuleInfo:
@@ -122,6 +124,7 @@ class ModuleInfo:
     description: str
     required_apis: list[ApiRequirement]
     tools: list[ToolInfo]
+    settings_schema: type[ModuleSettings] | None = None
     package: str | None = None  # the DSM package its APIs come with, if not DSM itself
 ```
 
@@ -133,12 +136,14 @@ class ModuleInfo:
 #### Module Registration
 
 ```python
-async def register(server, client, allowed_tools: set[str]):
-    """Register MCP tools. Only tools in allowed_tools will be registered."""
-    ...
+def register(ctx: RegisterContext) -> None:
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
+
+    @registrar.tool("get_thing")
+    async def tool_get_thing(...) -> str: ...
 ```
 
-The server calls `register()` for each enabled module, passing only the tool names that passed permission filtering. The module registers `MCPServer` tool handlers for those tools.
+The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO` and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
 #### API Versions
 
@@ -162,7 +167,7 @@ Top-level MCP server entry point.
    a. Import module, read `MODULE_INFO`
    b. (`required_apis` isn't checked here: `mcp-synology check` reports what each enabled module's list lacks on the NAS, through `modules.api_notices`: one line naming the package when none of a package module's required APIs is listed, else `validate_api_requirements`' line for each API)
    c. Filter `tools` by configured permission tier → produce `allowed_tools` set
-   d. Call `module.register(server, client, allowed_tools)`
+   d. Call `module.register(ctx)` with that set in the `RegisterContext`
 5. Start the `MCPServer` transport (stdio initially; Streamable HTTP later)
 
 ---
