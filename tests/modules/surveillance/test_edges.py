@@ -1184,9 +1184,10 @@ class TestRound19:
 
     def test_annotations(self) -> None:
         import mcp_synology.modules.surveillance as module
+        from mcp_synology.modules import default_annotations
 
         for tool in module.MODULE_INFO.tools:
-            anno = tool.annotations or module.default_annotations(tool.permission_tier)
+            anno = tool.annotations or default_annotations(tool.permission_tier)
             if tool.name in ("get_camera_image", "download_recording"):
                 # Each writes a file on this machine.
                 assert anno.read_only_hint is False and anno.destructive_hint is True

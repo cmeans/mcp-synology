@@ -26,8 +26,8 @@ from mcp_synology.modules import (
     PermissionTier,
     ToolInfo,
     WholeId,
-    default_annotations,
 )
+from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -393,717 +393,643 @@ def register(ctx: "RegisterContext") -> None:
         shared_paths=ctx.allowed_local_paths,
         module="photos",
     )
-    server = ctx.server
     manager = ctx.manager
-    tools = {t.name: t for t in MODULE_INFO.tools}
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
 
-    def _tool(name: str) -> dict[str, object]:
-        info = tools[name]
-        return {
-            "name": name,
-            "description": info.description,
-            "annotations": info.annotations or default_annotations(info.permission_tier),
-            "title": info.title,
-        }
+    @registrar.tool("list_photos")
+    async def tool_list_photos(
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+        folder_id: Annotated[
+            PhotoId | None,
+            Field(
+                description=(f"Only items directly in this folder, not subfolders. {_FOLDER_ID}")
+            ),
+        ] = None,
+        folder_path: Annotated[FolderPath | None, Field(description=(_FOLDER_PATH))] = None,
+        album_id: Annotated[
+            PhotoId | None, Field(description=(f"One album only (personal space). {_ALBUM_ID}"))
+        ] = None,
+        album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
+        person_id: Annotated[
+            PhotoId | None, Field(description=(f"Only items showing this person. {_PERSON_ID}"))
+        ] = None,
+        person_name: Annotated[Name | None, Field(description=(_PERSON_NAME))] = None,
+        place: Annotated[
+            PhotoId | None,
+            Field(
+                description=("One place only: a place ID from list_photo_collections type=place.")
+            ),
+        ] = None,
+        tag: Annotated[
+            TagName | None, Field(description=("Only items with this tag name."))
+        ] = None,
+        keyword: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Search filenames and tag names; works alone, in search order (no sorting)."
+                )
+            ),
+        ] = None,
+        start_date: Annotated[
+            str | None,
+            Field(
+                description=("Taken on or after this date, `YYYY-MM-DD` (the photo's local time).")
+            ),
+        ] = None,
+        end_date: Annotated[
+            str | None, Field(description=("Taken on or before this date, `YYYY-MM-DD`."))
+        ] = None,
+        type: Annotated[  # noqa: A002 - the documented parameter name
+            str, Field(description=("`all` (default), `photo` or `video`."))
+        ] = "all",
+        min_rating: Annotated[int | None, Field(description=("Minimum rating, 1-5."))] = None,
+        favorite: Annotated[
+            bool | None,
+            Field(description=("`true`: favorites only (Photos 1.9.1+). `false` doesn't filter.")),
+        ] = None,
+        concept: Annotated[
+            PhotoId | None,
+            Field(
+                description=(
+                    "One concept only (a thing or scene Photos recognized): an ID from "
+                    "list_photo_collections type=concept. Photos 1.9.1+."
+                )
+            ),
+        ] = None,
+        sort_by: Annotated[
+            str, Field(description=("`taken` (default), `filename`, `size` or `type`."))
+        ] = ("taken"),
+        sort_direction: Annotated[str, Field(description=("`desc` (default) or `asc`."))] = "desc",
+        offset: Annotated[int, Field(description=(_OFFSET))] = 0,
+        limit: Annotated[int, Field(description=("Most items to return, 1-500."))] = 50,
+    ) -> str:
+        client = await manager.get_client()
+        return await list_photos(
+            client,
+            space=space,
+            folder_id=folder_id,
+            folder_path=folder_path,
+            album_id=album_id,
+            album_name=album_name,
+            person_id=person_id,
+            person_name=person_name,
+            place=place,
+            tag=tag,
+            keyword=keyword,
+            start_date=start_date,
+            end_date=end_date,
+            type=type,
+            min_rating=min_rating,
+            favorite=favorite,
+            concept=concept,
+            sort_by=sort_by,
+            sort_direction=sort_direction,
+            offset=offset,
+            limit=limit,
+        )
 
-    if "list_photos" in ctx.allowed_tools:
+    @registrar.tool("list_photo_collections")
+    async def tool_list_photo_collections(
+        type: Annotated[  # noqa: A002 - the documented parameter name
+            str,
+            Field(
+                description=(
+                    "`album` (yours, with sharing status), `shared_with_me` (albums others "
+                    "shared with you), `person` (face recognition), `tag`, `place`, `concept` "
+                    "(things and scenes Photos recognized; 1.9.1+) or `folder` (subfolders of "
+                    "a folder: `parent_id` or `parent_path`)."
+                )
+            ),
+        ],
+        space: Annotated[
+            str, Field(description=(f"{_SPACE} Albums are always personal."))
+        ] = "personal",
+        name: Annotated[
+            str | None,
+            Field(description=("Only names containing this text, any case (folders: the path).")),
+        ] = None,
+        parent_id: Annotated[
+            PhotoId | None,
+            Field(description=("`type=folder`: the ID of the folder to list (default the root).")),
+        ] = None,
+        parent_path: Annotated[
+            FolderPath | None,
+            Field(description=("Or its path, such as `/Trips`; not with parent_id.")),
+        ] = None,
+        include_hidden: Annotated[
+            bool,
+            Field(
+                description=(
+                    "`person`, `concept`: include hidden ones (and people with few photos)."
+                )
+            ),
+        ] = False,
+        offset: Annotated[int, Field(description=(_OFFSET))] = 0,
+        limit: Annotated[int, Field(description=("Most entries to return, 1-1,000."))] = 100,
+    ) -> str:
+        client = await manager.get_client()
+        return await list_photo_collections(
+            client,
+            type=type,
+            space=space,
+            name=name,
+            parent_id=parent_id,
+            parent_path=parent_path,
+            include_hidden=include_hidden,
+            offset=offset,
+            limit=limit,
+        )
 
-        @server.tool(**_tool("list_photos"))  # type: ignore[arg-type]
-        async def tool_list_photos(
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-            folder_id: Annotated[
-                PhotoId | None,
-                Field(
-                    description=(
-                        f"Only items directly in this folder, not subfolders. {_FOLDER_ID}"
-                    )
-                ),
-            ] = None,
-            folder_path: Annotated[FolderPath | None, Field(description=(_FOLDER_PATH))] = None,
-            album_id: Annotated[
-                PhotoId | None, Field(description=(f"One album only (personal space). {_ALBUM_ID}"))
-            ] = None,
-            album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
-            person_id: Annotated[
-                PhotoId | None, Field(description=(f"Only items showing this person. {_PERSON_ID}"))
-            ] = None,
-            person_name: Annotated[Name | None, Field(description=(_PERSON_NAME))] = None,
-            place: Annotated[
-                PhotoId | None,
-                Field(
-                    description=(
-                        "One place only: a place ID from list_photo_collections type=place."
-                    )
-                ),
-            ] = None,
-            tag: Annotated[
-                TagName | None, Field(description=("Only items with this tag name."))
-            ] = None,
-            keyword: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Search filenames and tag names; works alone, in search order (no sorting)."
-                    )
-                ),
-            ] = None,
-            start_date: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Taken on or after this date, `YYYY-MM-DD` (the photo's local time)."
-                    )
-                ),
-            ] = None,
-            end_date: Annotated[
-                str | None, Field(description=("Taken on or before this date, `YYYY-MM-DD`."))
-            ] = None,
-            type: Annotated[  # noqa: A002 - the documented parameter name
-                str, Field(description=("`all` (default), `photo` or `video`."))
-            ] = "all",
-            min_rating: Annotated[int | None, Field(description=("Minimum rating, 1-5."))] = None,
-            favorite: Annotated[
-                bool | None,
-                Field(
-                    description=("`true`: favorites only (Photos 1.9.1+). `false` doesn't filter.")
-                ),
-            ] = None,
-            concept: Annotated[
-                PhotoId | None,
-                Field(
-                    description=(
-                        "One concept only (a thing or scene Photos recognized): an ID from "
-                        "list_photo_collections type=concept. Photos 1.9.1+."
-                    )
-                ),
-            ] = None,
-            sort_by: Annotated[
-                str, Field(description=("`taken` (default), `filename`, `size` or `type`."))
-            ] = ("taken"),
-            sort_direction: Annotated[
-                str, Field(description=("`desc` (default) or `asc`."))
-            ] = "desc",
-            offset: Annotated[int, Field(description=(_OFFSET))] = 0,
-            limit: Annotated[int, Field(description=("Most items to return, 1-500."))] = 50,
-        ) -> str:
-            client = await manager.get_client()
-            return await list_photos(
-                client,
-                space=space,
-                folder_id=folder_id,
-                folder_path=folder_path,
-                album_id=album_id,
-                album_name=album_name,
-                person_id=person_id,
-                person_name=person_name,
-                place=place,
-                tag=tag,
-                keyword=keyword,
-                start_date=start_date,
-                end_date=end_date,
-                type=type,
-                min_rating=min_rating,
-                favorite=favorite,
-                concept=concept,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
-                offset=offset,
-                limit=limit,
-            )
+    @registrar.tool("get_photo")
+    async def tool_get_photo(
+        ids: Annotated[list[PhotoId], Field(description=("1-20 item IDs from list_photos."))],
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+        exif: Annotated[
+            bool, Field(description=("Also show each item's full EXIF table."))
+        ] = False,
+    ) -> str:
+        client = await manager.get_client()
+        return await get_photo(client, ids=ids, space=space, exif=exif)
 
-    if "list_photo_collections" in ctx.allowed_tools:
+    @registrar.tool("download_photos")
+    async def tool_download_photos(
+        ids: Annotated[list[PhotoId], Field(description=("1-50 item IDs from list_photos."))],
+        dest_folder: Annotated[
+            str | None,
+            Field(
+                description=(
+                    f"An existing local folder: {roots_for_description(local_roots)}, or "
+                    "one below it; default the allowed folder, when there's only one."
+                )
+            ),
+        ] = None,
+        size: Annotated[
+            str,
+            Field(
+                description=(
+                    "`original` (default), or a JPEG preview saved as `<name>_<size>.jpg`: "
+                    "`xl`, `m` or `sm`: 1280, 320 or 240 px on the short side, never "
+                    "larger than the original."
+                )
+            ),
+        ] = "original",
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace a local file with the same name; otherwise that item is skipped."
+                )
+            ),
+        ] = False,
+    ) -> str:
+        client = await manager.get_client()
+        return await download_photos(
+            client,
+            ids=ids,
+            dest_folder=dest_folder,
+            size=size,
+            space=space,
+            overwrite=overwrite,
+            allowed_roots=local_roots,
+        )
 
-        @server.tool(**_tool("list_photo_collections"))  # type: ignore[arg-type]
-        async def tool_list_photo_collections(
-            type: Annotated[  # noqa: A002 - the documented parameter name
-                str,
-                Field(
-                    description=(
-                        "`album` (yours, with sharing status), `shared_with_me` (albums others "
-                        "shared with you), `person` (face recognition), `tag`, `place`, `concept` "
-                        "(things and scenes Photos recognized; 1.9.1+) or `folder` (subfolders of "
-                        "a folder: `parent_id` or `parent_path`)."
-                    )
-                ),
-            ],
-            space: Annotated[
-                str, Field(description=(f"{_SPACE} Albums are always personal."))
-            ] = "personal",
-            name: Annotated[
-                str | None,
-                Field(
-                    description=("Only names containing this text, any case (folders: the path).")
-                ),
-            ] = None,
-            parent_id: Annotated[
-                PhotoId | None,
-                Field(
-                    description=("`type=folder`: the ID of the folder to list (default the root).")
-                ),
-            ] = None,
-            parent_path: Annotated[
-                FolderPath | None,
-                Field(description=("Or its path, such as `/Trips`; not with parent_id.")),
-            ] = None,
-            include_hidden: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "`person`, `concept`: include hidden ones (and people with few photos)."
-                    )
-                ),
-            ] = False,
-            offset: Annotated[int, Field(description=(_OFFSET))] = 0,
-            limit: Annotated[int, Field(description=("Most entries to return, 1-1,000."))] = 100,
-        ) -> str:
-            client = await manager.get_client()
-            return await list_photo_collections(
-                client,
-                type=type,
-                space=space,
-                name=name,
-                parent_id=parent_id,
-                parent_path=parent_path,
-                include_hidden=include_hidden,
-                offset=offset,
-                limit=limit,
-            )
+    @registrar.tool("photo_album")
+    async def tool_photo_album(
+        action: Annotated[
+            str,
+            Field(
+                description=(
+                    "`create` (`name`, optional `ids`), `create_smart` (`name`, `condition`), "
+                    "`rename` (`name`), `add` / `remove` (`ids`; normal albums), `set_cover` "
+                    "(one id in `ids`), `copy` (a normal album, into a new one named `name`) "
+                    "or `set_condition` (replaces a smart album's)."
+                )
+            ),
+        ],
+        album_id: Annotated[
+            PhotoId | None,
+            Field(description=(f"The album to change; not for creates. {_ALBUM_ID}")),
+        ] = None,
+        album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
+        name: Annotated[
+            str | None,
+            Field(description=("Album name for `create`, `create_smart`, `rename` and `copy`.")),
+        ] = None,
+        ids: Annotated[
+            list[PhotoId] | None,
+            Field(
+                description=(
+                    "Personal space item IDs from list_photos, at most 1,000; exactly one "
+                    "for `set_cover`."
+                )
+            ),
+        ] = None,
+        condition: Annotated[
+            dict[str, Any] | None,
+            Field(
+                description=(
+                    "At least one of `folder_ids`, `folder_paths`, `person_ids`, "
+                    "`person_names`, `tags` (names), `places` (place IDs), `start_date` / "
+                    "`end_date` "
+                    "(`YYYY-MM-DD`), `type` (`all`, `photo`, `video`), `ratings` (list of "
+                    "0-5), `keywords`; `people_match` (for both person keys), `tags_match`, "
+                    "`keywords_match`: `any` (default) or `all`. "
+                    'Example: `{"tags": ["beach"], "start_date": "2024-01-01"}`.'
+                )
+            ),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.albums import photo_album
 
-    if "get_photo" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await photo_album(
+            client,
+            action=action,
+            album_id=album_id,
+            album_name=album_name,
+            name=name,
+            ids=ids,
+            condition=condition,
+        )
 
-        @server.tool(**_tool("get_photo"))  # type: ignore[arg-type]
-        async def tool_get_photo(
-            ids: Annotated[list[PhotoId], Field(description=("1-20 item IDs from list_photos."))],
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-            exif: Annotated[
-                bool, Field(description=("Also show each item's full EXIF table."))
-            ] = False,
-        ) -> str:
-            client = await manager.get_client()
-            return await get_photo(client, ids=ids, space=space, exif=exif)
+    @registrar.tool("photo_share_link")
+    async def tool_photo_share_link(
+        action: Annotated[
+            str,
+            Field(
+                description=(
+                    "`share` (turns the link on, public access `none` unless given; returns "
+                    "the link), `update` (an album already shared) or `stop` (turns it off; "
+                    "no settings)."
+                )
+            ),
+        ],
+        album_id: Annotated[PhotoId | None, Field(description=(_ALBUM_ID))] = None,
+        album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
+        public: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "What anyone with the link can do: `none` (invited members only), `view` "
+                    "or `download`. `none` also clears the password and expiry."
+                )
+            ),
+        ] = None,
+        password: Annotated[
+            str | None,
+            Field(
+                description=('Link password; `""` removes it. Needs public `view` or `download`.')
+            ),
+        ] = None,
+        expires: Annotated[
+            str | None,
+            Field(
+                description=(
+                    f"Link expiry: {_EXPIRES}. Except `never`, needs public `view` or `download`."
+                )
+            ),
+        ] = None,
+        members: Annotated[
+            list[dict[str, Any]] | None,
+            Field(
+                description=(
+                    'DSM users or groups, each `{"name": ..., "type": "user" (default) or '
+                    '"group", "role": "view" (default), "download", "upload" or "none" '
+                    "(removes)}`."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.albums import photo_share_link
 
-    if "download_photos" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await photo_share_link(
+            client,
+            action=action,
+            album_id=album_id,
+            album_name=album_name,
+            public=public,
+            password=password,
+            expires=expires,
+            members=members,
+        )
 
-        @server.tool(**_tool("download_photos"))  # type: ignore[arg-type]
-        async def tool_download_photos(
-            ids: Annotated[list[PhotoId], Field(description=("1-50 item IDs from list_photos."))],
-            dest_folder: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        f"An existing local folder: {roots_for_description(local_roots)}, or "
-                        "one below it; default the allowed folder, when there's only one."
-                    )
-                ),
-            ] = None,
-            size: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`original` (default), or a JPEG preview saved as `<name>_<size>.jpg`: "
-                        "`xl`, `m` or `sm`: 1280, 320 or 240 px on the short side, never "
-                        "larger than the original."
-                    )
-                ),
-            ] = "original",
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace a local file with the same name; otherwise that item is skipped."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            client = await manager.get_client()
-            return await download_photos(
-                client,
-                ids=ids,
-                dest_folder=dest_folder,
-                size=size,
-                space=space,
-                overwrite=overwrite,
-                allowed_roots=local_roots,
-            )
+    @registrar.tool("photo_folder")
+    async def tool_photo_folder(
+        action: Annotated[
+            str,
+            Field(
+                description=(
+                    "`create` (`name` inside the parent folder), `rename` (the folder to "
+                    "`name`) or `set_cover` (the folder, `item_id`)."
+                )
+            ),
+        ],
+        folder_id: Annotated[
+            PhotoId | None,
+            Field(description=(f"For `rename` and `set_cover`; not the space root. {_FOLDER_ID}")),
+        ] = None,
+        folder_path: Annotated[FolderPath | None, Field(description=(_FOLDER_PATH))] = None,
+        parent_id: Annotated[
+            PhotoId | None,
+            Field(description=("`create`: the parent folder's ID, or parent_path.")),
+        ] = None,
+        parent_path: Annotated[
+            FolderPath | None,
+            Field(description=("Or its path, such as `/Trips` (`/`: the space root).")),
+        ] = None,
+        name: Annotated[str | None, Field(description=("One folder name, without `/`."))] = None,
+        item_id: Annotated[
+            PhotoId | None, Field(description=("`set_cover`: an item ID from list_photos."))
+        ] = None,
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.organize import photo_folder
 
-    if "photo_album" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await photo_folder(
+            client,
+            action=action,
+            folder_id=folder_id,
+            folder_path=folder_path,
+            parent_id=parent_id,
+            parent_path=parent_path,
+            name=name,
+            item_id=item_id,
+            space=space,
+        )
 
-        @server.tool(**_tool("photo_album"))  # type: ignore[arg-type]
-        async def tool_photo_album(
-            action: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`create` (`name`, optional `ids`), `create_smart` (`name`, `condition`), "
-                        "`rename` (`name`), `add` / `remove` (`ids`; normal albums), `set_cover` "
-                        "(one id in `ids`), `copy` (a normal album, into a new one named `name`) "
-                        "or `set_condition` (replaces a smart album's)."
-                    )
-                ),
-            ],
-            album_id: Annotated[
-                PhotoId | None,
-                Field(description=(f"The album to change; not for creates. {_ALBUM_ID}")),
-            ] = None,
-            album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
-            name: Annotated[
-                str | None,
-                Field(
-                    description=("Album name for `create`, `create_smart`, `rename` and `copy`.")
-                ),
-            ] = None,
-            ids: Annotated[
-                list[PhotoId] | None,
-                Field(
-                    description=(
-                        "Personal space item IDs from list_photos, at most 1,000; exactly one "
-                        "for `set_cover`."
-                    )
-                ),
-            ] = None,
-            condition: Annotated[
-                dict[str, Any] | None,
-                Field(
-                    description=(
-                        "At least one of `folder_ids`, `folder_paths`, `person_ids`, "
-                        "`person_names`, `tags` (names), `places` (place IDs), `start_date` / "
-                        "`end_date` "
-                        "(`YYYY-MM-DD`), `type` (`all`, `photo`, `video`), `ratings` (list of "
-                        "0-5), `keywords`; `people_match` (for both person keys), `tags_match`, "
-                        "`keywords_match`: `any` (default) or `all`. "
-                        'Example: `{"tags": ["beach"], "start_date": "2024-01-01"}`.'
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.albums import photo_album
+    @registrar.tool("tag_photos")
+    async def tool_tag_photos(
+        action: Annotated[
+            str, Field(description=("`add` (creates tags that don't exist) or `remove`."))
+        ],
+        ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
+        tags: Annotated[
+            list[TagName],
+            Field(description=('Tag names, any case, such as `["beach", "2024"]`.')),
+        ],
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.organize import tag_photos
 
-            client = await manager.get_client()
-            return await photo_album(
-                client,
-                action=action,
-                album_id=album_id,
-                album_name=album_name,
-                name=name,
-                ids=ids,
-                condition=condition,
-            )
+        client = await manager.get_client()
+        return await tag_photos(client, action=action, ids=ids, tags=tags, space=space)
 
-    if "photo_share_link" in ctx.allowed_tools:
+    @registrar.tool("edit_photo")
+    async def tool_edit_photo(
+        ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+        rating: Annotated[int | None, Field(description=("0-5; `0` clears the rating."))] = None,
+        description: Annotated[
+            str | None,
+            Field(
+                description=(
+                    'New description; `""` clears it, and one of only spaces shows as `—`, '
+                    "like none."
+                )
+            ),
+        ] = None,
+        taken_time: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Local date-time such as `2024-07-04T19:30:00`; an offset is dropped, not "
+                    "converted. Not with `shift_hours`."
+                )
+            ),
+        ] = None,
+        shift_hours: Annotated[
+            float | None,
+            Field(
+                description=("Shifts the taken time by hours (`-6`, `1.5`); a repeat shifts again.")
+            ),
+        ] = None,
+        rotate: Annotated[
+            str | None, Field(description=("`left` or `right`; a repeat rotates again."))
+        ] = None,
+        favorite: Annotated[
+            bool | None,
+            Field(description=("`true` marks favorite, `false` unmarks (Photos 1.9.1+).")),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.organize import edit_photo
 
-        @server.tool(**_tool("photo_share_link"))  # type: ignore[arg-type]
-        async def tool_photo_share_link(
-            action: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`share` (turns the link on, public access `none` unless given; returns "
-                        "the link), `update` (an album already shared) or `stop` (turns it off; "
-                        "no settings)."
-                    )
-                ),
-            ],
-            album_id: Annotated[PhotoId | None, Field(description=(_ALBUM_ID))] = None,
-            album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
-            public: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "What anyone with the link can do: `none` (invited members only), `view` "
-                        "or `download`. `none` also clears the password and expiry."
-                    )
-                ),
-            ] = None,
-            password: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        'Link password; `""` removes it. Needs public `view` or `download`.'
-                    )
-                ),
-            ] = None,
-            expires: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        f"Link expiry: {_EXPIRES}. Except `never`, needs public `view` or "
-                        "`download`."
-                    )
-                ),
-            ] = None,
-            members: Annotated[
-                list[dict[str, Any]] | None,
-                Field(
-                    description=(
-                        'DSM users or groups, each `{"name": ..., "type": "user" (default) or '
-                        '"group", "role": "view" (default), "download", "upload" or "none" '
-                        "(removes)}`."
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.albums import photo_share_link
+        client = await manager.get_client()
+        return await edit_photo(
+            client,
+            ids=ids,
+            space=space,
+            rating=rating,
+            description=description,
+            taken_time=taken_time,
+            shift_hours=shift_hours,
+            rotate=rotate,
+            favorite=favorite,
+        )
 
-            client = await manager.get_client()
-            return await photo_share_link(
-                client,
-                action=action,
-                album_id=album_id,
-                album_name=album_name,
-                public=public,
-                password=password,
-                expires=expires,
-                members=members,
-            )
+    @registrar.tool("edit_person")
+    async def tool_edit_person(
+        action: Annotated[
+            str,
+            Field(description=("`rename` (`name`), `hide`, `unhide` or `set_cover` (`item_id`).")),
+        ],
+        person_id: Annotated[
+            PhotoId | None,
+            Field(description=(f"{_PERSON_ID} Hidden ones need include_hidden=true there.")),
+        ] = None,
+        person_name: Annotated[Name | None, Field(description=(_PERSON_NAME))] = None,
+        name: Annotated[
+            str | None, Field(description=('The new name; `""` makes them unnamed.'))
+        ] = None,
+        item_id: Annotated[
+            PhotoId | None,
+            Field(description=("An item ID from list_photos of a photo showing this person.")),
+        ] = None,
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.organize import edit_person
 
-    if "photo_folder" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await edit_person(
+            client,
+            action=action,
+            person_id=person_id,
+            person_name=person_name,
+            name=name,
+            item_id=item_id,
+            space=space,
+        )
 
-        @server.tool(**_tool("photo_folder"))  # type: ignore[arg-type]
-        async def tool_photo_folder(
-            action: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`create` (`name` inside the parent folder), `rename` (the folder to "
-                        "`name`) or `set_cover` (the folder, `item_id`)."
-                    )
-                ),
-            ],
-            folder_id: Annotated[
-                PhotoId | None,
-                Field(
-                    description=(f"For `rename` and `set_cover`; not the space root. {_FOLDER_ID}")
-                ),
-            ] = None,
-            folder_path: Annotated[FolderPath | None, Field(description=(_FOLDER_PATH))] = None,
-            parent_id: Annotated[
-                PhotoId | None,
-                Field(description=("`create`: the parent folder's ID, or parent_path.")),
-            ] = None,
-            parent_path: Annotated[
-                FolderPath | None,
-                Field(description=("Or its path, such as `/Trips` (`/`: the space root).")),
-            ] = None,
-            name: Annotated[
-                str | None, Field(description=("One folder name, without `/`."))
-            ] = None,
-            item_id: Annotated[
-                PhotoId | None, Field(description=("`set_cover`: an item ID from list_photos."))
-            ] = None,
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.organize import photo_folder
+    @registrar.tool("photo_request")
+    async def tool_photo_request(
+        action: Annotated[
+            str,
+            Field(
+                description=(
+                    "`create` (`subject`, `folder_path`), `list`, `update` (the fields "
+                    "given) or `delete`."
+                )
+            ),
+        ],
+        request: Annotated[
+            str | None,
+            Field(description=("`update`, `delete`: the request's passphrase from action=list.")),
+        ] = None,
+        subject: Annotated[
+            str | None, Field(description=("The subject; required for `create`."))
+        ] = None,
+        description: Annotated[str | None, Field(description=("An optional note."))] = None,
+        folder_path: Annotated[
+            FolderPath | None,
+            Field(
+                description=(
+                    "The existing folder uploads go into, as a path in `space` such as "
+                    "`/Inbox`; required for `create`."
+                )
+            ),
+        ] = None,
+        space: Annotated[
+            str,
+            Field(description=("Library of `folder_path`: `personal` (default) or `shared`.")),
+        ] = "personal",
+        max_file_mib: Annotated[
+            int | None,
+            Field(description=("Largest file accepted, in MiB; `0` (create's default): no limit.")),
+        ] = None,
+        expires: Annotated[
+            str | None, Field(description=(f"Link expiry: {_EXPIRES} (create's default)."))
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.organize import photo_request
 
-            client = await manager.get_client()
-            return await photo_folder(
-                client,
-                action=action,
-                folder_id=folder_id,
-                folder_path=folder_path,
-                parent_id=parent_id,
-                parent_path=parent_path,
-                name=name,
-                item_id=item_id,
-                space=space,
-            )
+        client = await manager.get_client()
+        return await photo_request(
+            client,
+            action=action,
+            request=request,
+            subject=subject,
+            description=description,
+            folder_path=folder_path,
+            space=space,
+            max_file_mib=max_file_mib,
+            expires=expires,
+        )
 
-    if "tag_photos" in ctx.allowed_tools:
+    @registrar.tool("merge_people")
+    async def tool_merge_people(
+        target_id: Annotated[
+            PhotoId | None, Field(description=(f"The person to keep. {_PERSON_ID}"))
+        ] = None,
+        target_name: Annotated[
+            Name | None,
+            Field(description=("Or that person's name, case ignored; not with target_id.")),
+        ] = None,
+        merge_ids: Annotated[
+            list[PhotoId] | None,
+            Field(description=("IDs of the people merged into the target.")),
+        ] = None,
+        merge_names: Annotated[
+            list[Name] | None,
+            Field(description=("Names of the people merged into it, case ignored.")),
+        ] = None,
+        name: Annotated[
+            str | None, Field(description=("The name after the merge; default the target's."))
+        ] = None,
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.organize import merge_people
 
-        @server.tool(**_tool("tag_photos"))  # type: ignore[arg-type]
-        async def tool_tag_photos(
-            action: Annotated[
-                str, Field(description=("`add` (creates tags that don't exist) or `remove`."))
-            ],
-            ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
-            tags: Annotated[
-                list[TagName],
-                Field(description=('Tag names, any case, such as `["beach", "2024"]`.')),
-            ],
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.organize import tag_photos
+        client = await manager.get_client()
+        return await merge_people(
+            client,
+            target_id=target_id,
+            target_name=target_name,
+            merge_ids=merge_ids,
+            merge_names=merge_names,
+            name=name,
+            space=space,
+        )
 
-            client = await manager.get_client()
-            return await tag_photos(client, action=action, ids=ids, tags=tags, space=space)
+    @registrar.tool("delete_photo_albums")
+    async def tool_delete_photo_albums(
+        album_ids: Annotated[
+            list[PhotoId] | None,
+            Field(description=("Album IDs (list_photo_collections type=album).")),
+        ] = None,
+        album_names: Annotated[
+            list[Name] | None,
+            Field(
+                description=(
+                    "Album names, case ignored; a name several albums share deletes nothing."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.albums import delete_photo_albums
 
-    if "edit_photo" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await delete_photo_albums(client, album_ids=album_ids, album_names=album_names)
 
-        @server.tool(**_tool("edit_photo"))  # type: ignore[arg-type]
-        async def tool_edit_photo(
-            ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-            rating: Annotated[
-                int | None, Field(description=("0-5; `0` clears the rating."))
-            ] = None,
-            description: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        'New description; `""` clears it, and one of only spaces shows as `—`, '
-                        "like none."
-                    )
-                ),
-            ] = None,
-            taken_time: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Local date-time such as `2024-07-04T19:30:00`; an offset is dropped, not "
-                        "converted. Not with `shift_hours`."
-                    )
-                ),
-            ] = None,
-            shift_hours: Annotated[
-                float | None,
-                Field(
-                    description=(
-                        "Shifts the taken time by hours (`-6`, `1.5`); a repeat shifts again."
-                    )
-                ),
-            ] = None,
-            rotate: Annotated[
-                str | None, Field(description=("`left` or `right`; a repeat rotates again."))
-            ] = None,
-            favorite: Annotated[
-                bool | None,
-                Field(description=("`true` marks favorite, `false` unmarks (Photos 1.9.1+).")),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.organize import edit_photo
+    @registrar.tool("upload_photos")
+    async def tool_upload_photos(
+        local_paths: Annotated[
+            list[str],
+            Field(
+                description=(
+                    f"1-50 local files inside {roots_for_description(local_roots)}, or below it."
+                )
+            ),
+        ],
+        folder_id: Annotated[
+            PhotoId | None,
+            Field(description=("The existing folder's ID; this or folder_path is required.")),
+        ] = None,
+        folder_path: Annotated[
+            FolderPath | None,
+            Field(description=("Or its path, such as `/Trips` (`/`: the space root).")),
+        ] = None,
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+        on_duplicate: Annotated[
+            str,
+            Field(
+                description=(
+                    "A file with that name already there: `rename` (default) keeps both, "
+                    "`skip` leaves the existing one and skips that file."
+                )
+            ),
+        ] = "rename",
+        album_id: Annotated[
+            PhotoId | None,
+            Field(
+                description=(
+                    "An existing album to add them to (personal space; create one with "
+                    f"photo_album). {_ALBUM_ID}"
+                )
+            ),
+        ] = None,
+        album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
+    ) -> str:
+        from mcp_synology.modules.photos.transfer import upload_photos
 
-            client = await manager.get_client()
-            return await edit_photo(
-                client,
-                ids=ids,
-                space=space,
-                rating=rating,
-                description=description,
-                taken_time=taken_time,
-                shift_hours=shift_hours,
-                rotate=rotate,
-                favorite=favorite,
-            )
-
-    if "edit_person" in ctx.allowed_tools:
-
-        @server.tool(**_tool("edit_person"))  # type: ignore[arg-type]
-        async def tool_edit_person(
-            action: Annotated[
-                str,
-                Field(
-                    description=("`rename` (`name`), `hide`, `unhide` or `set_cover` (`item_id`).")
-                ),
-            ],
-            person_id: Annotated[
-                PhotoId | None,
-                Field(description=(f"{_PERSON_ID} Hidden ones need include_hidden=true there.")),
-            ] = None,
-            person_name: Annotated[Name | None, Field(description=(_PERSON_NAME))] = None,
-            name: Annotated[
-                str | None, Field(description=('The new name; `""` makes them unnamed.'))
-            ] = None,
-            item_id: Annotated[
-                PhotoId | None,
-                Field(description=("An item ID from list_photos of a photo showing this person.")),
-            ] = None,
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.organize import edit_person
-
-            client = await manager.get_client()
-            return await edit_person(
-                client,
-                action=action,
-                person_id=person_id,
-                person_name=person_name,
-                name=name,
-                item_id=item_id,
-                space=space,
-            )
-
-    if "photo_request" in ctx.allowed_tools:
-
-        @server.tool(**_tool("photo_request"))  # type: ignore[arg-type]
-        async def tool_photo_request(
-            action: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`create` (`subject`, `folder_path`), `list`, `update` (the fields "
-                        "given) or `delete`."
-                    )
-                ),
-            ],
-            request: Annotated[
-                str | None,
-                Field(
-                    description=("`update`, `delete`: the request's passphrase from action=list.")
-                ),
-            ] = None,
-            subject: Annotated[
-                str | None, Field(description=("The subject; required for `create`."))
-            ] = None,
-            description: Annotated[str | None, Field(description=("An optional note."))] = None,
-            folder_path: Annotated[
-                FolderPath | None,
-                Field(
-                    description=(
-                        "The existing folder uploads go into, as a path in `space` such as "
-                        "`/Inbox`; required for `create`."
-                    )
-                ),
-            ] = None,
-            space: Annotated[
-                str,
-                Field(description=("Library of `folder_path`: `personal` (default) or `shared`.")),
-            ] = "personal",
-            max_file_mib: Annotated[
-                int | None,
-                Field(
-                    description=("Largest file accepted, in MiB; `0` (create's default): no limit.")
-                ),
-            ] = None,
-            expires: Annotated[
-                str | None, Field(description=(f"Link expiry: {_EXPIRES} (create's default)."))
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.organize import photo_request
-
-            client = await manager.get_client()
-            return await photo_request(
-                client,
-                action=action,
-                request=request,
-                subject=subject,
-                description=description,
-                folder_path=folder_path,
-                space=space,
-                max_file_mib=max_file_mib,
-                expires=expires,
-            )
-
-    if "merge_people" in ctx.allowed_tools:
-
-        @server.tool(**_tool("merge_people"))  # type: ignore[arg-type]
-        async def tool_merge_people(
-            target_id: Annotated[
-                PhotoId | None, Field(description=(f"The person to keep. {_PERSON_ID}"))
-            ] = None,
-            target_name: Annotated[
-                Name | None,
-                Field(description=("Or that person's name, case ignored; not with target_id.")),
-            ] = None,
-            merge_ids: Annotated[
-                list[PhotoId] | None,
-                Field(description=("IDs of the people merged into the target.")),
-            ] = None,
-            merge_names: Annotated[
-                list[Name] | None,
-                Field(description=("Names of the people merged into it, case ignored.")),
-            ] = None,
-            name: Annotated[
-                str | None, Field(description=("The name after the merge; default the target's."))
-            ] = None,
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.organize import merge_people
-
-            client = await manager.get_client()
-            return await merge_people(
-                client,
-                target_id=target_id,
-                target_name=target_name,
-                merge_ids=merge_ids,
-                merge_names=merge_names,
-                name=name,
-                space=space,
-            )
-
-    if "delete_photo_albums" in ctx.allowed_tools:
-
-        @server.tool(**_tool("delete_photo_albums"))  # type: ignore[arg-type]
-        async def tool_delete_photo_albums(
-            album_ids: Annotated[
-                list[PhotoId] | None,
-                Field(description=("Album IDs (list_photo_collections type=album).")),
-            ] = None,
-            album_names: Annotated[
-                list[Name] | None,
-                Field(
-                    description=(
-                        "Album names, case ignored; a name several albums share deletes nothing."
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.albums import delete_photo_albums
-
-            client = await manager.get_client()
-            return await delete_photo_albums(client, album_ids=album_ids, album_names=album_names)
-
-    if "upload_photos" in ctx.allowed_tools:
-
-        @server.tool(**_tool("upload_photos"))  # type: ignore[arg-type]
-        async def tool_upload_photos(
-            local_paths: Annotated[
-                list[str],
-                Field(
-                    description=(
-                        f"1-50 local files inside {roots_for_description(local_roots)}, or below "
-                        "it."
-                    )
-                ),
-            ],
-            folder_id: Annotated[
-                PhotoId | None,
-                Field(description=("The existing folder's ID; this or folder_path is required.")),
-            ] = None,
-            folder_path: Annotated[
-                FolderPath | None,
-                Field(description=("Or its path, such as `/Trips` (`/`: the space root).")),
-            ] = None,
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-            on_duplicate: Annotated[
-                str,
-                Field(
-                    description=(
-                        "A file with that name already there: `rename` (default) keeps both, "
-                        "`skip` leaves the existing one and skips that file."
-                    )
-                ),
-            ] = "rename",
-            album_id: Annotated[
-                PhotoId | None,
-                Field(
-                    description=(
-                        "An existing album to add them to (personal space; create one with "
-                        f"photo_album). {_ALBUM_ID}"
-                    )
-                ),
-            ] = None,
-            album_name: Annotated[Name | None, Field(description=(_ALBUM_NAME))] = None,
-        ) -> str:
-            from mcp_synology.modules.photos.transfer import upload_photos
-
-            client = await manager.get_client()
-            return await upload_photos(
-                client,
-                local_paths=local_paths,
-                folder_id=folder_id,
-                folder_path=folder_path,
-                space=space,
-                on_duplicate=on_duplicate,
-                album_id=album_id,
-                album_name=album_name,
-                allowed_roots=local_roots,
-                budget=settings.task_timeout,
-            )
+        client = await manager.get_client()
+        return await upload_photos(
+            client,
+            local_paths=local_paths,
+            folder_id=folder_id,
+            folder_path=folder_path,
+            space=space,
+            on_duplicate=on_duplicate,
+            album_id=album_id,
+            album_name=album_name,
+            allowed_roots=local_roots,
+            budget=settings.task_timeout,
+        )
 
     for operation in ("copy", "move"):
         name = f"{operation}_photos"
-        if name not in ctx.allowed_tools:
-            continue
 
         def _make(operation: str) -> Any:
             async def tool_copy_or_move(
@@ -1182,74 +1108,68 @@ def register(ctx: "RegisterContext") -> None:
 
             return tool_copy_or_move
 
-        server.tool(**_tool(name))(_make(operation))  # type: ignore[arg-type]
+        registrar.tool(name)(_make(operation))
 
-    if "photo_task" in ctx.allowed_tools:
+    @registrar.tool("photo_task")
+    async def tool_photo_task(
+        handle: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The handle a reply gave, such as `photos:14`; omit to list the tasks."
+                )
+            ),
+        ] = None,
+        action: Annotated[
+            str,
+            Field(
+                description=(
+                    "`status` (default; progress, or the task list), `stop` (needs `handle`; "
+                    "what's done stays done) or `clear` (removes every finished task from the "
+                    "list)."
+                )
+            ),
+        ] = "status",
+    ) -> str:
+        from mcp_synology.modules.photos.tasks import photo_task
 
-        @server.tool(**_tool("photo_task"))  # type: ignore[arg-type]
-        async def tool_photo_task(
-            handle: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "The handle a reply gave, such as `photos:14`; omit to list the tasks."
-                    )
-                ),
-            ] = None,
-            action: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`status` (default; progress, or the task list), `stop` (needs `handle`; "
-                        "what's done stays done) or `clear` (removes every finished task from the "
-                        "list)."
-                    )
-                ),
-            ] = "status",
-        ) -> str:
-            from mcp_synology.modules.photos.tasks import photo_task
+        client = await manager.get_client()
+        return await photo_task(client, handle=handle, action=action)
 
-            client = await manager.get_client()
-            return await photo_task(client, handle=handle, action=action)
+    @registrar.tool("delete_photos")
+    async def tool_delete_photos(
+        ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.tasks import delete_photos
 
-    if "delete_photos" in ctx.allowed_tools:
+        client = await manager.get_client()
+        return await delete_photos(client, ids=ids, space=space, timeout=settings.task_timeout)
 
-        @server.tool(**_tool("delete_photos"))  # type: ignore[arg-type]
-        async def tool_delete_photos(
-            ids: Annotated[list[PhotoId], Field(description=(_ITEM_IDS))],
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.tasks import delete_photos
+    @registrar.tool("delete_photo_folders")
+    async def tool_delete_photo_folders(
+        folder_ids: Annotated[
+            list[PhotoId] | None,
+            Field(
+                description=(
+                    "IDs of the folders (list_photo_collections type=folder); not the space "
+                    "root; at most 1,000 in all."
+                )
+            ),
+        ] = None,
+        folder_paths: Annotated[
+            list[FolderPath] | None,
+            Field(description=("Paths of the folders, such as `/Trips/2024`.")),
+        ] = None,
+        space: Annotated[str, Field(description=(_SPACE))] = "personal",
+    ) -> str:
+        from mcp_synology.modules.photos.tasks import delete_photo_folders
 
-            client = await manager.get_client()
-            return await delete_photos(client, ids=ids, space=space, timeout=settings.task_timeout)
-
-    if "delete_photo_folders" in ctx.allowed_tools:
-
-        @server.tool(**_tool("delete_photo_folders"))  # type: ignore[arg-type]
-        async def tool_delete_photo_folders(
-            folder_ids: Annotated[
-                list[PhotoId] | None,
-                Field(
-                    description=(
-                        "IDs of the folders (list_photo_collections type=folder); not the space "
-                        "root; at most 1,000 in all."
-                    )
-                ),
-            ] = None,
-            folder_paths: Annotated[
-                list[FolderPath] | None,
-                Field(description=("Paths of the folders, such as `/Trips/2024`.")),
-            ] = None,
-            space: Annotated[str, Field(description=(_SPACE))] = "personal",
-        ) -> str:
-            from mcp_synology.modules.photos.tasks import delete_photo_folders
-
-            client = await manager.get_client()
-            return await delete_photo_folders(
-                client,
-                folder_ids=folder_ids,
-                folder_paths=folder_paths,
-                space=space,
-                timeout=settings.task_timeout,
-            )
+        client = await manager.get_client()
+        return await delete_photo_folders(
+            client,
+            folder_ids=folder_ids,
+            folder_paths=folder_paths,
+            space=space,
+            timeout=settings.task_timeout,
+        )

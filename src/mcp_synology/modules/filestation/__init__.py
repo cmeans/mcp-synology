@@ -27,8 +27,8 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
-    default_annotations,
 )
+from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -415,7 +415,6 @@ def register(ctx: "RegisterContext") -> None:
     # time. See helpers.py for the probe and self-correct logic. Closes #37.
     recycle_status: dict[str, bool] = {}
     hostname = ctx.display_name
-    server = ctx.server
     manager = ctx.manager
 
     # Subscribe a cache-invalidator that fires after every successful
@@ -429,13 +428,7 @@ def register(ctx: "RegisterContext") -> None:
     known_shares: set[str] = set()
     manager.subscribe_on_reauth(known_shares.clear)
 
-    # Build a lookup for tool annotations
-    _tool_annos: dict[str, ToolAnnotations] = {}
-    for t in MODULE_INFO.tools:
-        _tool_annos[t.name] = t.annotations or default_annotations(t.permission_tier)
-
-    def _desc(name: str) -> str:
-        return next(t.description for t in MODULE_INFO.tools if t.name == name)
+    registrar = ToolRegistrar(ctx, MODULE_INFO)
 
     # Handed-off tasks this server process knows about (#245), shared by the four
     # operations that hand off and file_task.
@@ -480,794 +473,694 @@ def register(ctx: "RegisterContext") -> None:
         """Forward a task's progress (with its message) to the client."""
         return lambda p, t, m: report_progress(mcp_ctx, p, t, m)
 
-    if "list_shares" in ctx.allowed_tools:
-
-        @server.tool(
-            name="list_shares",
-            description=_desc("list_shares"),
-            annotations=_tool_annos["list_shares"],
-        )
-        async def tool_list_shares(
-            sort_by: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`name` (default), `user` (the owner), `mtime` (modified) or `crtime` "
-                        "(created)."
-                    )
-                ),
-            ] = "name",
-            sort_direction: Annotated[str, Field(description="`asc` (default) or `desc`.")] = "asc",
-        ) -> str:
-            client = await _fs_client()
-            return _reply(
-                await list_shares(
-                    client,
-                    sort_by=sort_by,
-                    sort_direction=sort_direction,
-                    recycle_bin_status=recycle_status,
-                    hostname=hostname,
-                    file_type_indicator=indicator,
+    @registrar.tool("list_shares")
+    async def tool_list_shares(
+        sort_by: Annotated[
+            str,
+            Field(
+                description=(
+                    "`name` (default), `user` (the owner), `mtime` (modified) or `crtime` "
+                    "(created)."
                 )
+            ),
+        ] = "name",
+        sort_direction: Annotated[str, Field(description="`asc` (default) or `desc`.")] = "asc",
+    ) -> str:
+        client = await _fs_client()
+        return _reply(
+            await list_shares(
+                client,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                recycle_bin_status=recycle_status,
+                hostname=hostname,
+                file_type_indicator=indicator,
             )
-
-    if "list_files" in ctx.allowed_tools:
-
-        @server.tool(
-            name="list_files",
-            description=_desc("list_files"),
-            annotations=_tool_annos["list_files"],
         )
-        async def tool_list_files(
-            path: Annotated[
-                str,
-                Field(description="The folder to list (`/video/TV Shows`)."),
-            ],
-            pattern: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Name filter, case-insensitive: a bare word matches anywhere in the name; "
-                        "with `*` or `?` the whole name must match (`*.mkv`); commas separate "
-                        "alternatives (`*.mkv,*.mp4`)."
-                    )
-                ),
-            ] = None,
-            filetype: Annotated[
-                str, Field(description="`all` (default), `file` or `dir`.")
-            ] = "all",
-            sort_by: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`name` (default), `size`, `mtime` (modified), `crtime` (created), `atime` "
-                        "(accessed), `ctime` (changed), `user` (the owner) or `type`."
-                    )
-                ),
-            ] = "name",
-            sort_direction: Annotated[str, Field(description="`asc` (default) or `desc`.")] = "asc",
-            offset: Annotated[
-                int,
-                Field(description="Items to skip; a reply with more says which offset is next."),
-            ] = 0,
-            limit: Annotated[
-                int, Field(description="Most items to return; `0` returns them all.")
-            ] = 200,
-        ) -> str:
-            client = await _fs_client()
-            [path] = await resolve_paths(client, known_shares, "list_files", "path", [path])
-            return _reply(
-                await list_files(
-                    client,
-                    path=path,
-                    pattern=pattern,
-                    filetype=filetype,
-                    sort_by=sort_by,
-                    sort_direction=sort_direction,
-                    offset=offset,
-                    limit=limit,
-                    hide_recycle=hide_recycle,
-                    file_type_indicator=indicator,
+
+    @registrar.tool("list_files")
+    async def tool_list_files(
+        path: Annotated[
+            str,
+            Field(description="The folder to list (`/video/TV Shows`)."),
+        ],
+        pattern: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Name filter, case-insensitive: a bare word matches anywhere in the name; "
+                    "with `*` or `?` the whole name must match (`*.mkv`); commas separate "
+                    "alternatives (`*.mkv,*.mp4`)."
                 )
-            )
-
-    if "list_recycle_bin" in ctx.allowed_tools:
-
-        @server.tool(
-            name="list_recycle_bin",
-            description=_desc("list_recycle_bin"),
-            annotations=_tool_annos["list_recycle_bin"],
-        )
-        async def tool_list_recycle_bin(
-            share: Annotated[
-                str,
-                Field(
-                    description=(
-                        "The shared folder whose bin to list, as a name (`video`) or path "
-                        "(`/video`)."
-                    )
-                ),
-            ],
-            pattern: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare "
-                        "word matches anywhere), applied across the bin, subfolders included "
-                        "(up to 200 folders and 5,000 items; the reply says when it stops early)."
-                    )
-                ),
-            ] = None,
-            sort_by: Annotated[
-                str,
-                Field(
-                    description=(
-                        "`mtime` (default: the file's own modified time), `ctime` (closest to "
-                        "when it was deleted), `name`, `size`, `crtime` or `atime`."
-                    )
-                ),
-            ] = "mtime",
-            sort_direction: Annotated[
-                str, Field(description="`desc` (default) or `asc`.")
-            ] = "desc",
-            limit: Annotated[
-                int, Field(description="Most items to return; `0` returns them all.")
-            ] = 100,
-            offset: Annotated[
-                int,
-                Field(description="Items to skip; a reply with more says which offset is next."),
-            ] = 0,
-        ) -> str:
-            client = await _fs_client()
-            [share] = await resolve_paths(
-                client, known_shares, "list_recycle_bin", "share", [share]
-            )
-            return _reply(
-                await list_recycle_bin(
-                    client,
-                    share=share,
-                    pattern=pattern,
-                    sort_by=sort_by,
-                    sort_direction=sort_direction,
-                    limit=limit,
-                    offset=offset,
-                    file_type_indicator=indicator,
-                    recycle_bin_status=recycle_status,
+            ),
+        ] = None,
+        filetype: Annotated[str, Field(description="`all` (default), `file` or `dir`.")] = "all",
+        sort_by: Annotated[
+            str,
+            Field(
+                description=(
+                    "`name` (default), `size`, `mtime` (modified), `crtime` (created), `atime` "
+                    "(accessed), `ctime` (changed), `user` (the owner) or `type`."
                 )
+            ),
+        ] = "name",
+        sort_direction: Annotated[str, Field(description="`asc` (default) or `desc`.")] = "asc",
+        offset: Annotated[
+            int,
+            Field(description="Items to skip; a reply with more says which offset is next."),
+        ] = 0,
+        limit: Annotated[
+            int, Field(description="Most items to return; `0` returns them all.")
+        ] = 200,
+    ) -> str:
+        client = await _fs_client()
+        [path] = await resolve_paths(client, known_shares, "list_files", "path", [path])
+        return _reply(
+            await list_files(
+                client,
+                path=path,
+                pattern=pattern,
+                filetype=filetype,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                offset=offset,
+                limit=limit,
+                hide_recycle=hide_recycle,
+                file_type_indicator=indicator,
             )
-
-    if "search_files" in ctx.allowed_tools:
-
-        @server.tool(
-            name="search_files",
-            description=_desc("search_files"),
-            annotations=_tool_annos["search_files"],
         )
-        async def tool_search_files(
-            folder_path: Annotated[
-                str,
-                Field(description="The folder to search (`/video`)."),
-            ],
-            pattern: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Name to look for: a bare word matches anywhere in the name (`Severance` "
-                        "finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. "
-                        '`*.mkv` is treated as `extension="mkv"`.'
-                    )
-                ),
-            ] = None,
-            extension: Annotated[
-                str | None, Field(description="File extension, without the dot (`mkv`).")
-            ] = None,
-            filetype: Annotated[
-                str, Field(description="`all` (default: files and folders), `file` or `dir`.")
-            ] = "all",
-            size_from: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`)."
-                    )
-                ),
-            ] = None,
-            size_to: Annotated[
-                str | None,
-                Field(description="Largest size to match, in the same format as `size_from`."),
-            ] = None,
-            mtime_from: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a "
-                        "date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC."
-                    )
-                ),
-            ] = None,
-            mtime_to: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Modified before this time (a file modified at exactly this time doesn't "
-                        "match), in the same formats as `mtime_from`."
-                    )
-                ),
-            ] = None,
-            exclude_pattern: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. "
-                        "Only `*` and `?` are wildcards: a bare word (`sample`) matches only that "
-                        "exact name, unlike `pattern`, and `[...]` and commas match themselves "
-                        "(`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so "
-                        "a reply can hold fewer than `limit`."
-                    )
-                ),
-            ] = None,
-            recursive: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Search subfolders too (default true); `false` searches only `folder_path` "
-                        "itself."
-                    )
-                ),
-            ] = True,
-            limit: Annotated[
-                int,
-                Field(description="Most results to return; the reply says when there are more."),
-            ] = 500,
-        ) -> str:
-            client = await _fs_client()
-            [folder_path] = await resolve_paths(
-                client, known_shares, "search_files", "folder_path", [folder_path]
-            )
-            return _reply(
-                await search_files(
-                    client,
-                    folder_path=folder_path,
-                    pattern=pattern,
-                    extension=extension,
-                    filetype=filetype,
-                    size_from=size_from,
-                    size_to=size_to,
-                    mtime_from=mtime_from,
-                    mtime_to=mtime_to,
-                    exclude_pattern=exclude_pattern,
-                    recursive=recursive,
-                    limit=limit,
-                    file_type_indicator=indicator,
-                    timeout=search_timeout,
-                    poll_interval=search_poll_interval,
+
+    @registrar.tool("list_recycle_bin")
+    async def tool_list_recycle_bin(
+        share: Annotated[
+            str,
+            Field(
+                description=(
+                    "The shared folder whose bin to list, as a name (`video`) or path (`/video`)."
                 )
+            ),
+        ],
+        pattern: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Name filter, as in list_files (case-insensitive; `*` and `?`; a bare "
+                    "word matches anywhere), applied across the bin, subfolders included "
+                    "(up to 200 folders and 5,000 items; the reply says when it stops early)."
+                )
+            ),
+        ] = None,
+        sort_by: Annotated[
+            str,
+            Field(
+                description=(
+                    "`mtime` (default: the file's own modified time), `ctime` (closest to "
+                    "when it was deleted), `name`, `size`, `crtime` or `atime`."
+                )
+            ),
+        ] = "mtime",
+        sort_direction: Annotated[str, Field(description="`desc` (default) or `asc`.")] = "desc",
+        limit: Annotated[
+            int, Field(description="Most items to return; `0` returns them all.")
+        ] = 100,
+        offset: Annotated[
+            int,
+            Field(description="Items to skip; a reply with more says which offset is next."),
+        ] = 0,
+    ) -> str:
+        client = await _fs_client()
+        [share] = await resolve_paths(client, known_shares, "list_recycle_bin", "share", [share])
+        return _reply(
+            await list_recycle_bin(
+                client,
+                share=share,
+                pattern=pattern,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                limit=limit,
+                offset=offset,
+                file_type_indicator=indicator,
+                recycle_bin_status=recycle_status,
+            )
+        )
+
+    @registrar.tool("search_files")
+    async def tool_search_files(
+        folder_path: Annotated[
+            str,
+            Field(description="The folder to search (`/video`)."),
+        ],
+        pattern: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Name to look for: a bare word matches anywhere in the name (`Severance` "
+                    "finds `Severance.S02E10.mkv`); with `*` or `?` it's a wildcard pattern. "
+                    '`*.mkv` is treated as `extension="mkv"`.'
+                )
+            ),
+        ] = None,
+        extension: Annotated[
+            str | None, Field(description="File extension, without the dot (`mkv`).")
+        ] = None,
+        filetype: Annotated[
+            str, Field(description="`all` (default: files and folders), `file` or `dir`.")
+        ] = "all",
+        size_from: Annotated[
+            str | None,
+            Field(
+                description=("Smallest size to match, in bytes or with a unit (`500MiB`, `2GiB`).")
+            ),
+        ] = None,
+        size_to: Annotated[
+            str | None,
+            Field(description="Largest size to match, in the same format as `size_from`."),
+        ] = None,
+        mtime_from: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a "
+                    "date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC."
+                )
+            ),
+        ] = None,
+        mtime_to: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Modified before this time (a file modified at exactly this time doesn't "
+                    "match), in the same formats as `mtime_from`."
+                )
+            ),
+        ] = None,
+        exclude_pattern: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Wildcard pattern for names to leave out (`*.torrent`), case-insensitive. "
+                    "Only `*` and `?` are wildcards: a bare word (`sample`) matches only that "
+                    "exact name, unlike `pattern`, and `[...]` and commas match themselves "
+                    "(`*.nfo,*.txt` is one pattern). Applied to the results DSM returns, so "
+                    "a reply can hold fewer than `limit`."
+                )
+            ),
+        ] = None,
+        recursive: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Search subfolders too (default true); `false` searches only `folder_path` "
+                    "itself."
+                )
+            ),
+        ] = True,
+        limit: Annotated[
+            int,
+            Field(description="Most results to return; the reply says when there are more."),
+        ] = 500,
+    ) -> str:
+        client = await _fs_client()
+        [folder_path] = await resolve_paths(
+            client, known_shares, "search_files", "folder_path", [folder_path]
+        )
+        return _reply(
+            await search_files(
+                client,
+                folder_path=folder_path,
+                pattern=pattern,
+                extension=extension,
+                filetype=filetype,
+                size_from=size_from,
+                size_to=size_to,
+                mtime_from=mtime_from,
+                mtime_to=mtime_to,
+                exclude_pattern=exclude_pattern,
+                recursive=recursive,
+                limit=limit,
+                file_type_indicator=indicator,
+                timeout=search_timeout,
+                poll_interval=search_poll_interval,
+            )
+        )
+
+    @registrar.tool("get_file_info")
+    async def tool_get_file_info(
+        paths: Annotated[
+            list[str],
+            Field(description="One or more full paths (`/video/Movies/Dune.mkv`)."),
+        ],
+        additional: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` "
+                    "(DSM's extension type) and `mount_point_type` (shown only for a mount "
+                    "point). Default: the first five. Unknown values are rejected."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        client = await _fs_client()
+        resolved = await resolve_paths(client, known_shares, "get_file_info", "paths", paths)
+        return _reply(await get_file_info(client, paths=resolved, additional=additional))
+
+    @registrar.tool("get_dir_size")
+    async def tool_get_dir_size(
+        path: Annotated[
+            str,
+            Field(description="The folder to measure (`/video/TV Shows`)."),
+        ],
+    ) -> str:
+        client = await _fs_client()
+        [path] = await resolve_paths(client, known_shares, "get_dir_size", "path", [path])
+        result = await get_dir_size(client, path=path, timeout=dir_size_timeout)
+        return _reply(result)
+
+    @registrar.tool("download_file")
+    async def tool_download_file(
+        ctx: Context,
+        path: Annotated[
+            str,
+            Field(description="The NAS file or folder (`/video/Movies/Dune.mkv`)."),
+        ],
+        dest_folder: Annotated[
+            str | None,
+            Field(
+                description=(
+                    f"Local folder to save into: {local_folders}, or a folder below it. "
+                    "Optional when a default download folder is configured."
+                )
+            ),
+        ] = None,
+        filename: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Name to save as, a plain file name with no folders (default: the NAS "
+                    "name, or `<folder>.zip` for a folder)."
+                )
+            ),
+        ] = None,
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace a local file of the same name (default false: the call fails and "
+                    "the local file is kept)."
+                )
+            ),
+        ] = False,
+    ) -> str:
+        effective_dest = dest_folder or default_download_dir
+        if not effective_dest:
+            # A structured error, so a client checking isError doesn't read it as success
+            # (#194).
+            error_response(
+                ErrorCode.INVALID_PARAMETER,
+                "Download failed: No destination folder specified and no "
+                "default_download_dir configured.",
+                retryable=False,
+                param="dest_folder",
+                suggestion=(
+                    "Provide dest_folder (a local folder), or set default_download_dir "
+                    "in filestation module settings."
+                ),
             )
 
-    if "get_file_info" in ctx.allowed_tools:
+        client = await _fs_client()
+        [path] = await resolve_paths(client, known_shares, "download_file", "path", [path])
 
-        @server.tool(
-            name="get_file_info",
-            description=_desc("get_file_info"),
-            annotations=_tool_annos["get_file_info"],
-        )
-        async def tool_get_file_info(
-            paths: Annotated[
-                list[str],
-                Field(description="One or more full paths (`/video/Movies/Dune.mkv`)."),
-            ],
-            additional: Annotated[
-                list[str] | None,
-                Field(
-                    description=(
-                        "Fields to fetch: `real_path`, `size`, `owner`, `time`, `perm`, `type` "
-                        "(DSM's extension type) and `mount_point_type` (shown only for a mount "
-                        "point). Default: the first five. Unknown values are rejected."
-                    )
-                ),
-            ] = None,
-        ) -> str:
-            client = await _fs_client()
-            resolved = await resolve_paths(client, known_shares, "get_file_info", "paths", paths)
-            return _reply(await get_file_info(client, paths=resolved, additional=additional))
+        async def _progress(current: int, total: int | None) -> None:
+            await report_progress(ctx, float(current), float(total) if total else None)
 
-    if "get_dir_size" in ctx.allowed_tools:
-
-        @server.tool(
-            name="get_dir_size",
-            description=_desc("get_dir_size"),
-            annotations=_tool_annos["get_dir_size"],
-        )
-        async def tool_get_dir_size(
-            path: Annotated[
-                str,
-                Field(description="The folder to measure (`/video/TV Shows`)."),
-            ],
-        ) -> str:
-            client = await _fs_client()
-            [path] = await resolve_paths(client, known_shares, "get_dir_size", "path", [path])
-            result = await get_dir_size(client, path=path, timeout=dir_size_timeout)
-            return _reply(result)
-
-    if "download_file" in ctx.allowed_tools:
-
-        @server.tool(
-            name="download_file",
-            description=_desc("download_file"),
-            annotations=_tool_annos["download_file"],
-        )
-        async def tool_download_file(
-            ctx: Context,
-            path: Annotated[
-                str,
-                Field(description="The NAS file or folder (`/video/Movies/Dune.mkv`)."),
-            ],
-            dest_folder: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        f"Local folder to save into: {local_folders}, or a folder below it. "
-                        "Optional when a default download folder is configured."
-                    )
-                ),
-            ] = None,
-            filename: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "Name to save as, a plain file name with no folders (default: the NAS "
-                        "name, or `<folder>.zip` for a folder)."
-                    )
-                ),
-            ] = None,
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace a local file of the same name (default false: the call fails and "
-                        "the local file is kept)."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            effective_dest = dest_folder or default_download_dir
-            if not effective_dest:
-                # A structured error, so a client checking isError doesn't read it as success
-                # (#194).
-                error_response(
-                    ErrorCode.INVALID_PARAMETER,
-                    "Download failed: No destination folder specified and no "
-                    "default_download_dir configured.",
-                    retryable=False,
-                    param="dest_folder",
-                    suggestion=(
-                        "Provide dest_folder (a local folder), or set default_download_dir "
-                        "in filestation module settings."
-                    ),
-                )
-
-            client = await _fs_client()
-            [path] = await resolve_paths(client, known_shares, "download_file", "path", [path])
-
-            async def _progress(current: int, total: int | None) -> None:
-                await report_progress(ctx, float(current), float(total) if total else None)
-
-            return _reply(
-                await download_file(
-                    client,
-                    path=path,
-                    dest_folder=effective_dest,
-                    filename=filename,
-                    overwrite=overwrite,
-                    timeout=download_timeout,
-                    progress_callback=_progress,
-                    allowed_roots=allowed_roots,
-                )
+        return _reply(
+            await download_file(
+                client,
+                path=path,
+                dest_folder=effective_dest,
+                filename=filename,
+                overwrite=overwrite,
+                timeout=download_timeout,
+                progress_callback=_progress,
+                allowed_roots=allowed_roots,
             )
+        )
 
     # WRITE tools
-    if "create_folder" in ctx.allowed_tools:
 
-        @server.tool(
-            name="create_folder",
-            description=_desc("create_folder"),
-            annotations=_tool_annos["create_folder"],
-        )
-        async def tool_create_folder(
-            paths: Annotated[
-                list[str],
-                Field(
-                    description=(
-                        'Full paths of the folders to create (`["/video/TV Shows/New Show"]`).'
-                    )
-                ),
-            ],
-            force_parent: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Create missing parent folders too (default true); with `false`, each "
-                        "parent must already exist."
-                    )
-                ),
-            ] = True,
-        ) -> str:
-            client = await _fs_client()
-            folders = await resolve_paths(
-                client, known_shares, "create_folder", "paths", paths, creates_parents=force_parent
-            )
-            result = await create_folder(client, paths=folders, force_parent=force_parent)
-            return _reply(result)
-
-    if "rename" in ctx.allowed_tools:
-
-        @server.tool(
-            name="rename",
-            description=_desc("rename"),
-            annotations=_tool_annos["rename"],
-        )
-        async def tool_rename(
-            path: Annotated[
-                str,
-                Field(description="The file or folder to rename (`/video/TV Shows/Severence`)."),
-            ],
-            new_name: Annotated[
-                str,
-                Field(
-                    description=(
-                        "The new name only, not a path, `.` or `..` (`Severance`); no whitespace "
-                        "at its ends, no invisible character where Unicode doesn't use one, no "
-                        "control or direction-changing characters, and not `#recycle` at a "
-                        "shared or home folder's top."
-                    )
-                ),
-            ],
-        ) -> str:
-            client = await _fs_client()
-            [target] = await resolve_paths(client, known_shares, "rename", "path", [path])
-            return _reply(await rename(client, path=target, new_name=new_name))
-
-    if "copy_files" in ctx.allowed_tools:
-
-        @server.tool(
-            name="copy_files",
-            description=_desc("copy_files"),
-            annotations=_tool_annos["copy_files"],
-        )
-        async def tool_copy_files(
-            ctx: Context,
-            paths: Annotated[
-                list[str],
-                Field(description="Files or folders to copy (`/video/Downloads/clip.mkv`)."),
-            ],
-            dest_folder: Annotated[
-                str, Field(description="The existing folder to copy into (`/video/Archive`).")
-            ],
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace items already at the destination; a replaced file may not be in "
-                        "the recycle bin (default false: they're skipped and listed)."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            client = await _fs_client()
-            sources = await resolve_paths(client, known_shares, "copy_files", "paths", paths)
-            [dest] = await resolve_paths(
-                client, known_shares, "copy_files", "dest_folder", [dest_folder]
-            )
-            # The landing checks run first thing in the operation, on the same lists (#684).
-            return _reply(
-                await copy_files(
-                    client,
-                    paths=sources,
-                    paths_arg=paths,
-                    dest_folder=dest,
-                    overwrite=overwrite,
-                    timeout=copy_move_wait,
-                    records=records,
-                    on_progress=_progress_cb(ctx),
+    @registrar.tool("create_folder")
+    async def tool_create_folder(
+        paths: Annotated[
+            list[str],
+            Field(
+                description=(
+                    'Full paths of the folders to create (`["/video/TV Shows/New Show"]`).'
                 )
-            )
-
-    if "move_files" in ctx.allowed_tools:
-
-        @server.tool(
-            name="move_files",
-            description=_desc("move_files"),
-            annotations=_tool_annos["move_files"],
-        )
-        async def tool_move_files(
-            ctx: Context,
-            paths: Annotated[
-                list[str],
-                Field(description="Files or folders to move (`/video/Downloads/clip.mkv`)."),
-            ],
-            dest_folder: Annotated[
-                str, Field(description="The existing folder to move into (`/video/Archive`).")
-            ],
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace items already at the destination; a replaced file may not be in "
-                        "the recycle bin (default false: they're skipped and listed)."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            client = await _fs_client()
-            sources = await resolve_paths(client, known_shares, "move_files", "paths", paths)
-            [dest] = await resolve_paths(
-                client, known_shares, "move_files", "dest_folder", [dest_folder]
-            )
-            # The landing checks run first thing in the operation, on the same lists (#684).
-            return _reply(
-                await move_files(
-                    client,
-                    paths=sources,
-                    paths_arg=paths,
-                    dest_folder=dest,
-                    overwrite=overwrite,
-                    timeout=copy_move_wait,
-                    records=records,
-                    on_progress=_progress_cb(ctx),
+            ),
+        ],
+        force_parent: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Create missing parent folders too (default true); with `false`, each "
+                    "parent must already exist."
                 )
-            )
-
-    if "delete_files" in ctx.allowed_tools:
-
-        @server.tool(
-            name="delete_files",
-            description=_desc("delete_files"),
-            annotations=_tool_annos["delete_files"],
+            ),
+        ] = True,
+    ) -> str:
+        client = await _fs_client()
+        folders = await resolve_paths(
+            client, known_shares, "create_folder", "paths", paths, creates_parents=force_parent
         )
-        async def tool_delete_files(
-            ctx: Context,
-            paths: Annotated[
-                list[str],
-                Field(
-                    description=(
-                        "Exact paths of the files or folders to delete "
-                        "(`/video/Downloads/old.mkv`); wildcards aren't expanded."
-                    )
-                ),
-            ],
-            recursive: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Delete a folder with everything in it (default true); with `false`, a "
-                        "folder that isn't empty is refused and kept."
-                    )
-                ),
-            ] = True,
-        ) -> str:
-            client = await _fs_client()
-            targets = await resolve_paths(client, known_shares, "delete_files", "paths", paths)
-            return _reply(
-                await delete_files(
-                    client,
-                    paths=targets,
-                    recursive=recursive,
-                    recycle_bin_status=recycle_status,
-                    timeout=delete_wait,
-                    records=records,
-                    on_progress=_progress_cb(ctx),
+        result = await create_folder(client, paths=folders, force_parent=force_parent)
+        return _reply(result)
+
+    @registrar.tool("rename")
+    async def tool_rename(
+        path: Annotated[
+            str,
+            Field(description="The file or folder to rename (`/video/TV Shows/Severence`)."),
+        ],
+        new_name: Annotated[
+            str,
+            Field(
+                description=(
+                    "The new name only, not a path, `.` or `..` (`Severance`); no whitespace "
+                    "at its ends, no invisible character where Unicode doesn't use one, no "
+                    "control or direction-changing characters, and not `#recycle` at a "
+                    "shared or home folder's top."
                 )
-            )
+            ),
+        ],
+    ) -> str:
+        client = await _fs_client()
+        [target] = await resolve_paths(client, known_shares, "rename", "path", [path])
+        return _reply(await rename(client, path=target, new_name=new_name))
 
-    if "upload_file" in ctx.allowed_tools:
-
-        @server.tool(
-            name="upload_file",
-            description=_desc("upload_file"),
-            annotations=_tool_annos["upload_file"],
+    @registrar.tool("copy_files")
+    async def tool_copy_files(
+        ctx: Context,
+        paths: Annotated[
+            list[str],
+            Field(description="Files or folders to copy (`/video/Downloads/clip.mkv`)."),
+        ],
+        dest_folder: Annotated[
+            str, Field(description="The existing folder to copy into (`/video/Archive`).")
+        ],
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace items already at the destination; a replaced file may not be in "
+                    "the recycle bin (default false: they're skipped and listed)."
+                )
+            ),
+        ] = False,
+    ) -> str:
+        client = await _fs_client()
+        sources = await resolve_paths(client, known_shares, "copy_files", "paths", paths)
+        [dest] = await resolve_paths(
+            client, known_shares, "copy_files", "dest_folder", [dest_folder]
         )
-        async def tool_upload_file(
-            ctx: Context,
-            local_path: Annotated[
-                str,
-                Field(
-                    description=(f"The file on this machine, inside {local_folders}, or below it.")
-                ),
-            ],
-            dest_folder: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "NAS folder to upload into (`/video/Uploads`). Optional when a default "
-                        "upload folder is configured."
-                    )
-                ),
-            ] = None,
-            filename: Annotated[
-                str | None,
-                Field(
-                    description="Name for the file on the NAS, not a path (default: the local "
-                    "file's name); no whitespace at its ends, no invisible character where "
-                    "Unicode doesn't use one, no control or direction-changing characters, and "
-                    "not `#recycle` at a shared or home folder's top."
-                ),
-            ] = None,
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace a NAS file of the same name (default false: the call fails and "
-                        "the NAS file is kept)."
-                    )
-                ),
-            ] = False,
-            create_parents: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Create `dest_folder` and any missing folders above it (default true); "
-                        "with `false`, `dest_folder` must already exist."
-                    )
-                ),
-            ] = True,
-        ) -> str:
-            effective_dest = dest_folder or default_upload_dir
-            if not effective_dest:
-                # Structured, like every other refusal from this tool (#194).
-                error_response(
-                    ErrorCode.INVALID_PARAMETER,
-                    "Upload failed: No NAS destination folder specified and no "
-                    "default_upload_dir configured.",
-                    retryable=False,
-                    param="dest_folder",
-                    suggestion=(
-                        "Provide dest_folder (a NAS folder such as /video), or set "
-                        "default_upload_dir in filestation module settings."
-                    ),
-                )
-
-            client = await _fs_client()
-            # Name the setting when the path came from it, not an argument the caller
-            # never passed (QA round 1 on #470).
-            [upload_dest] = await resolve_paths(
+        # The landing checks run first thing in the operation, on the same lists (#684).
+        return _reply(
+            await copy_files(
                 client,
-                known_shares,
-                "upload_file",
-                "dest_folder",
-                [effective_dest],
-                error_param="dest_folder" if dest_folder else "default_upload_dir",
-                suggestion=None
-                if dest_folder
-                else "Fix default_upload_dir in the filestation settings, or pass dest_folder.",
-                creates_parents=create_parents,
+                paths=sources,
+                paths_arg=paths,
+                dest_folder=dest,
+                overwrite=overwrite,
+                timeout=copy_move_wait,
+                records=records,
+                on_progress=_progress_cb(ctx),
             )
-
-            async def _progress(current: int, total: int | None) -> None:
-                await report_progress(ctx, float(current), float(total) if total else None)
-
-            return _reply(
-                await upload_file(
-                    client,
-                    local_path=local_path,
-                    dest_folder=upload_dest,
-                    filename=filename,
-                    overwrite=overwrite,
-                    create_parents=create_parents,
-                    timeout=upload_timeout,
-                    progress_callback=_progress,
-                    allowed_roots=allowed_roots,
-                )
-            )
-
-    if "restore_from_recycle_bin" in ctx.allowed_tools:
-
-        @server.tool(
-            name="restore_from_recycle_bin",
-            description=_desc("restore_from_recycle_bin"),
-            annotations=_tool_annos["restore_from_recycle_bin"],
         )
-        async def tool_restore_from_recycle_bin(
-            ctx: Context,
-            share: Annotated[
-                str,
-                Field(
-                    description=(
-                        "The shared folder whose bin holds the items, as a name (`video`) or path "
-                        "(`/video`)."
-                    )
-                ),
-            ],
-            paths: Annotated[
-                list[str],
-                Field(
-                    description=(
-                        "Items to restore, as paths in the bin the way list_recycle_bin shows them "
-                        "(`Shows/Ep1.mkv`); full paths such as `/video/#recycle/Shows/Ep1.mkv` "
-                        "work too."
-                    )
-                ),
-            ],
-            dest_folder: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "An existing folder to restore everything into, flat (default: each "
-                        "item's original folder)."
-                    )
-                ),
-            ] = None,
-            overwrite: Annotated[
-                bool,
-                Field(
-                    description=(
-                        "Replace an item already at the destination; a replaced file may not be in "
-                        "the recycle bin (default false: it's skipped and stays in the bin)."
-                    )
-                ),
-            ] = False,
-        ) -> str:
-            # The items are relative to the bin (or full paths into it), so the operation
-            # resolves them on the checked share (`resolve_bin_items`, #510).
-            client = await _fs_client()
-            [bin_share] = await resolve_paths(
-                client, known_shares, "restore_from_recycle_bin", "share", [share]
-            )
-            # Before any other request; the operation resolves them the same way.
-            items = resolve_bin_items(bin_share, paths)
-            dest = (
-                (
-                    await resolve_paths(
-                        client,
-                        known_shares,
-                        "restore_from_recycle_bin",
-                        "dest_folder",
-                        [dest_folder],
-                    )
-                )[0]
-                if dest_folder
-                else None
-            )
-            if dest is None:
-                refuse_restore_into_a_bin(paths, items, bin_share.strip("/"))
-            # The landing checks run first thing in the operation, each item to dest or back to
-            # the folder it was deleted from (#684).
-            return _reply(
-                await restore_from_recycle_bin(
-                    client,
-                    share=bin_share,
-                    paths=paths,
-                    dest_folder=dest,
-                    overwrite=overwrite,
-                    timeout=copy_move_wait,
-                    records=records,
-                    on_progress=_progress_cb(ctx),
+
+    @registrar.tool("move_files")
+    async def tool_move_files(
+        ctx: Context,
+        paths: Annotated[
+            list[str],
+            Field(description="Files or folders to move (`/video/Downloads/clip.mkv`)."),
+        ],
+        dest_folder: Annotated[
+            str, Field(description="The existing folder to move into (`/video/Archive`).")
+        ],
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace items already at the destination; a replaced file may not be in "
+                    "the recycle bin (default false: they're skipped and listed)."
                 )
+            ),
+        ] = False,
+    ) -> str:
+        client = await _fs_client()
+        sources = await resolve_paths(client, known_shares, "move_files", "paths", paths)
+        [dest] = await resolve_paths(
+            client, known_shares, "move_files", "dest_folder", [dest_folder]
+        )
+        # The landing checks run first thing in the operation, on the same lists (#684).
+        return _reply(
+            await move_files(
+                client,
+                paths=sources,
+                paths_arg=paths,
+                dest_folder=dest,
+                overwrite=overwrite,
+                timeout=copy_move_wait,
+                records=records,
+                on_progress=_progress_cb(ctx),
+            )
+        )
+
+    @registrar.tool("delete_files")
+    async def tool_delete_files(
+        ctx: Context,
+        paths: Annotated[
+            list[str],
+            Field(
+                description=(
+                    "Exact paths of the files or folders to delete "
+                    "(`/video/Downloads/old.mkv`); wildcards aren't expanded."
+                )
+            ),
+        ],
+        recursive: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Delete a folder with everything in it (default true); with `false`, a "
+                    "folder that isn't empty is refused and kept."
+                )
+            ),
+        ] = True,
+    ) -> str:
+        client = await _fs_client()
+        targets = await resolve_paths(client, known_shares, "delete_files", "paths", paths)
+        return _reply(
+            await delete_files(
+                client,
+                paths=targets,
+                recursive=recursive,
+                recycle_bin_status=recycle_status,
+                timeout=delete_wait,
+                records=records,
+                on_progress=_progress_cb(ctx),
+            )
+        )
+
+    @registrar.tool("upload_file")
+    async def tool_upload_file(
+        ctx: Context,
+        local_path: Annotated[
+            str,
+            Field(description=(f"The file on this machine, inside {local_folders}, or below it.")),
+        ],
+        dest_folder: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "NAS folder to upload into (`/video/Uploads`). Optional when a default "
+                    "upload folder is configured."
+                )
+            ),
+        ] = None,
+        filename: Annotated[
+            str | None,
+            Field(
+                description="Name for the file on the NAS, not a path (default: the local "
+                "file's name); no whitespace at its ends, no invisible character where "
+                "Unicode doesn't use one, no control or direction-changing characters, and "
+                "not `#recycle` at a shared or home folder's top."
+            ),
+        ] = None,
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace a NAS file of the same name (default false: the call fails and "
+                    "the NAS file is kept)."
+                )
+            ),
+        ] = False,
+        create_parents: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Create `dest_folder` and any missing folders above it (default true); "
+                    "with `false`, `dest_folder` must already exist."
+                )
+            ),
+        ] = True,
+    ) -> str:
+        effective_dest = dest_folder or default_upload_dir
+        if not effective_dest:
+            # Structured, like every other refusal from this tool (#194).
+            error_response(
+                ErrorCode.INVALID_PARAMETER,
+                "Upload failed: No NAS destination folder specified and no "
+                "default_upload_dir configured.",
+                retryable=False,
+                param="dest_folder",
+                suggestion=(
+                    "Provide dest_folder (a NAS folder such as /video), or set "
+                    "default_upload_dir in filestation module settings."
+                ),
             )
 
-    if "file_task" in ctx.allowed_tools:
-
-        @server.tool(
-            name="file_task",
-            description=_desc("file_task"),
-            annotations=_tool_annos["file_task"],
+        client = await _fs_client()
+        # Name the setting when the path came from it, not an argument the caller
+        # never passed (QA round 1 on #470).
+        [upload_dest] = await resolve_paths(
+            client,
+            known_shares,
+            "upload_file",
+            "dest_folder",
+            [effective_dest],
+            error_param="dest_folder" if dest_folder else "default_upload_dir",
+            suggestion=None
+            if dest_folder
+            else "Fix default_upload_dir in the filestation settings, or pass dest_folder.",
+            creates_parents=create_parents,
         )
-        async def tool_file_task(
-            handle: Annotated[
-                str | None,
-                Field(
-                    description=(
-                        "The handle from a delete/copy/move/restore reply. Omit it to list "
-                        "running operations."
-                    )
-                ),
-            ] = None,
-            action: Annotated[
-                Literal["status", "stop"], Field(description="`status` (default) or `stop`.")
-            ] = "status",
-        ) -> str:
-            client = await _fs_client()
-            result = await file_task(client, records=records, handle=handle, action=action)
-            if handle is None:
-                return _reply(result, listed=True)
-            # file_task has validated the handle by now.
-            return _reply(result, skip=str(parse_handle(handle)))
+
+        async def _progress(current: int, total: int | None) -> None:
+            await report_progress(ctx, float(current), float(total) if total else None)
+
+        return _reply(
+            await upload_file(
+                client,
+                local_path=local_path,
+                dest_folder=upload_dest,
+                filename=filename,
+                overwrite=overwrite,
+                create_parents=create_parents,
+                timeout=upload_timeout,
+                progress_callback=_progress,
+                allowed_roots=allowed_roots,
+            )
+        )
+
+    @registrar.tool("restore_from_recycle_bin")
+    async def tool_restore_from_recycle_bin(
+        ctx: Context,
+        share: Annotated[
+            str,
+            Field(
+                description=(
+                    "The shared folder whose bin holds the items, as a name (`video`) or path "
+                    "(`/video`)."
+                )
+            ),
+        ],
+        paths: Annotated[
+            list[str],
+            Field(
+                description=(
+                    "Items to restore, as paths in the bin the way list_recycle_bin shows them "
+                    "(`Shows/Ep1.mkv`); full paths such as `/video/#recycle/Shows/Ep1.mkv` "
+                    "work too."
+                )
+            ),
+        ],
+        dest_folder: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "An existing folder to restore everything into, flat (default: each "
+                    "item's original folder)."
+                )
+            ),
+        ] = None,
+        overwrite: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Replace an item already at the destination; a replaced file may not be in "
+                    "the recycle bin (default false: it's skipped and stays in the bin)."
+                )
+            ),
+        ] = False,
+    ) -> str:
+        # The items are relative to the bin (or full paths into it), so the operation
+        # resolves them on the checked share (`resolve_bin_items`, #510).
+        client = await _fs_client()
+        [bin_share] = await resolve_paths(
+            client, known_shares, "restore_from_recycle_bin", "share", [share]
+        )
+        # Before any other request; the operation resolves them the same way.
+        items = resolve_bin_items(bin_share, paths)
+        dest = (
+            (
+                await resolve_paths(
+                    client,
+                    known_shares,
+                    "restore_from_recycle_bin",
+                    "dest_folder",
+                    [dest_folder],
+                )
+            )[0]
+            if dest_folder
+            else None
+        )
+        if dest is None:
+            refuse_restore_into_a_bin(paths, items, bin_share.strip("/"))
+        # The landing checks run first thing in the operation, each item to dest or back to
+        # the folder it was deleted from (#684).
+        return _reply(
+            await restore_from_recycle_bin(
+                client,
+                share=bin_share,
+                paths=paths,
+                dest_folder=dest,
+                overwrite=overwrite,
+                timeout=copy_move_wait,
+                records=records,
+                on_progress=_progress_cb(ctx),
+            )
+        )
+
+    @registrar.tool("file_task")
+    async def tool_file_task(
+        handle: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The handle from a delete/copy/move/restore reply. Omit it to list "
+                    "running operations."
+                )
+            ),
+        ] = None,
+        action: Annotated[
+            Literal["status", "stop"], Field(description="`status` (default) or `stop`.")
+        ] = "status",
+    ) -> str:
+        client = await _fs_client()
+        result = await file_task(client, records=records, handle=handle, action=action)
+        if handle is None:
+            return _reply(result, listed=True)
+        # file_task has validated the handle by now.
+        return _reply(result, skip=str(parse_handle(handle)))
