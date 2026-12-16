@@ -107,6 +107,27 @@ async def test_a_description_can_depend_on_the_settings() -> None:
     assert served == {"list_things": "List up to 5 things.", "make_thing": "Make one."}
 
 
+def test_a_description_for_an_unknown_tool_is_an_error() -> None:
+    with pytest.raises(ValueError, match="a tool not in MODULE_INFO: list_thing$"):
+        ToolRegistrar(_ctx(), INFO, descriptions={"list_thing": "x", "make_thing": "y"})
+
+
+def test_a_tool_listed_twice_in_module_info_is_an_error() -> None:
+    """The second entry would replace the first, its tier included."""
+    info = ModuleInfo("things", "Things.", tools=[*INFO.tools, ToolInfo("make_thing", "Again.")])
+    with pytest.raises(ValueError, match="in MODULE_INFO more than once: make_thing$"):
+        ToolRegistrar(_ctx(), info)
+
+
+def test_serving_twice_is_an_error() -> None:
+    registrar = ToolRegistrar(_ctx("list_things"), INFO)
+    for name in ("list_things", "make_thing", "drop_thing"):
+        registrar.tool(name)(_noop)
+    registrar.serve()
+    with pytest.raises(ValueError, match="already called"):
+        registrar.serve()
+
+
 async def test_without_parameters_passes_the_client() -> None:
     ctx = _ctx("list_things", "make_thing")
     registrar = ToolRegistrar(ctx, INFO)
