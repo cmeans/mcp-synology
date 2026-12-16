@@ -13,12 +13,11 @@ list_camera_alerts is held until an alert is captured.
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from mcp.types import ToolAnnotations
-from pydantic import BeforeValidator, Field, field_validator
+from pydantic import Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
     check_local_path_entries,
-    roots_for_description,
 )
 from mcp_synology.modules import (
     ApiRequirement,
@@ -26,8 +25,8 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
-    WholeId,
 )
+from mcp_synology.modules.params import WholeCount, WholeId, local_dest_folder
 from mcp_synology.modules.registrar import ToolRegistrar
 from mcp_synology.modules.surveillance.export import DEFAULT_MAX_SECONDS, MAX_SECONDS_LIMIT
 
@@ -193,22 +192,9 @@ MODULE_INFO = ModuleInfo(
 )
 
 
-# A camera ID: the shared numeric ID type (`modules.WholeId`), as Photos' PhotoId: pydantic
+# A camera ID: the shared numeric ID type (`modules/params.py`), as Photos' PhotoId: pydantic
 # alone would read `camera_id: true` as camera 1 (pre-QA r1 on PR B).
 CameraId = WholeId
-
-
-def _whole_count(value: object) -> object:
-    """A count as a whole number, or its digits: pydantic would read ``true`` as 1, and
-    ``steps: true`` moved a camera a step (pre-QA r1 on #813)."""
-    if type(value) is int:
-        return value
-    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-        return int(value.strip())
-    raise ValueError("a count is a whole number")
-
-
-WholeCount = Annotated[int, BeforeValidator(_whole_count)]
 
 _CAMERA_ID = "The camera's ID, as list_cameras shows it."
 _CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
@@ -286,12 +272,7 @@ def register(ctx: "RegisterContext") -> None:
         camera_id: Annotated[CameraId, Field(description=_CAMERA_ID)],
         dest_folder: Annotated[
             str | None,
-            Field(
-                description=(
-                    f"An existing local folder: {roots_for_description(local_roots)}, or "
-                    "one below it; default the allowed folder, when there's only one."
-                )
-            ),
+            Field(description=local_dest_folder(local_roots)),
         ] = None,
         quality: Annotated[
             str, Field(description="`high`, `balanced` (default) or `low`.")
@@ -401,12 +382,7 @@ def register(ctx: "RegisterContext") -> None:
         ] = None,
         dest_folder: Annotated[
             str | None,
-            Field(
-                description=(
-                    f"An existing local folder: {roots_for_description(local_roots)}, or "
-                    "one below it; default the allowed folder, when there's only one."
-                )
-            ),
+            Field(description=local_dest_folder(local_roots)),
         ] = None,
         overwrite: Annotated[
             bool, Field(description="Replace a local file with the same name.")

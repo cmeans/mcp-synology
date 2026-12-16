@@ -12,7 +12,7 @@ switched on once every tool in ``docs/specs/photos-module-spec.md`` is in.
 from typing import TYPE_CHECKING, Annotated, Any
 
 from mcp.types import ToolAnnotations
-from pydantic import BeforeValidator, Field, field_validator
+from pydantic import Field, field_validator
 
 from mcp_synology.core.local_paths import (
     allowed_local_roots,
@@ -25,8 +25,8 @@ from mcp_synology.modules import (
     ModuleSettings,
     PermissionTier,
     ToolInfo,
-    WholeId,
 )
+from mcp_synology.modules.params import NumberIsText, WholeId, local_dest_folder
 from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
@@ -350,13 +350,10 @@ MODULE_INFO = ModuleInfo(
 )
 
 
-# A Photos ID: the shared numeric ID type (`modules.WholeId`).
+# A Photos ID: the shared numeric ID type (`modules/params.py`).
 PhotoId = WholeId
-# A name, never an ID (an album's, a person's or a tag's): a number is that name (`2024`), as
-# the smart-album condition already took it (#609). Its schema says text only: Gemini's tool
-# calling rejects a union type (`["integer", "string"]`), and so do other strict clients, so
-# no served schema declares one (#615); a number still arrives as that name.
-Name = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int else v)]
+# A name (an album's, a person's or a tag's), never an ID: a number is that name.
+Name = NumberIsText
 TagName = Name
 
 
@@ -374,7 +371,7 @@ _PERSON_NAME = "Or the person's name, case ignored; not with person_id."
 # the folder /2024, were folder ID 2024).
 _FOLDER_ID = "Folder ID (list_photo_collections type=folder)."
 _FOLDER_PATH = "Or the folder's path, such as `/Trips/2024`; not with folder_id."
-FolderPath = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int else v)]
+FolderPath = NumberIsText
 _EXPIRES = (
     "`YYYY-MM-DD` (end of that day, UTC), a date-time with offset "
     "(`2026-12-31T18:00-05:00`) or `never`"
@@ -557,12 +554,7 @@ def register(ctx: "RegisterContext") -> None:
         ids: Annotated[list[PhotoId], Field(description=("1-50 item IDs from list_photos."))],
         dest_folder: Annotated[
             str | None,
-            Field(
-                description=(
-                    f"An existing local folder: {roots_for_description(local_roots)}, or "
-                    "one below it; default the allowed folder, when there's only one."
-                )
-            ),
+            Field(description=local_dest_folder(local_roots)),
         ] = None,
         size: Annotated[
             str,

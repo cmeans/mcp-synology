@@ -17,6 +17,7 @@ from mcp_synology.core.formatting import (
     format_timestamp,
     synology_error_response,
 )
+from mcp_synology.modules.params import whole_number
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     Photos,
@@ -322,10 +323,10 @@ def _rejected(data: dict[str, Any]) -> list[str]:
 def condition_id(op: str, value: object, key: str) -> Ref:
     """One of a condition's ``person_ids`` or ``folder_ids``: an ID, as a number or its
     digits (a name or a path goes in ``person_names`` / ``folder_paths``)."""
-    if type(value) is int:
-        return Ref("condition", id=value)
-    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-        return Ref("condition", id=int(value.strip()))
+    try:
+        return Ref("condition", id=whole_number(value))
+    except ValueError:
+        pass  # worded below, for a condition
     other = {"person_ids": "names go in person_names", "folder_ids": "paths go in folder_paths"}
     invalid(
         op,
