@@ -295,13 +295,17 @@ class Transport:
         if login.cancelled():  # the client was closed meanwhile
             raise error_from_code(code, api)
         failure = login.result()
+        del login  # its result holds the login's frames, and the password in them (#461)
         if failure is None:
             return
         if shared:
             logger.debug("Re-login failed while this request waited; not repeating it.")
             note_certificate_failure(failure)  # met in another call (#886)
             failure = detached_copy(failure) or failure
-        raise failure
+        try:
+            raise failure
+        finally:
+            del failure  # a cycle with its own traceback would keep those frames too
 
     async def _log_in_again(
         self, callback: ReAuthCallback, code: int, api: str
@@ -313,7 +317,7 @@ class Transport:
             # A transport error or anything unexpected: its type only, since its text can quote
             # the request (QA round 3 on #461). A remembered refusal was logged when it was new.
             if not isinstance(e, RememberedRefusalError):
-                why = e if isinstance(e, SynologyError) else type(e).__name__
+                why = str(e) if isinstance(e, SynologyError) else type(e).__name__
                 logger.warning(
                     "Session error %d on %s; logging in again failed: %s", code, api, why
                 )

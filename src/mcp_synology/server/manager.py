@@ -162,7 +162,7 @@ class SharedClientManager:
                         )
                 if scope.cancelled_caught:
                     logger.warning(
-                        "DSM didn't answer the logout within %g s on shutdown; the session "
+                        "Couldn't log out of DSM within %g s on shutdown; the session "
                         "stays open until DSM's session timeout.",
                         LOGOUT_TIMEOUT,
                     )

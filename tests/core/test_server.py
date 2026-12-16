@@ -736,7 +736,7 @@ class TestSharedClientManagerLifecycle:
         manager._auth.logout = hang  # type: ignore[union-attr,method-assign]
         with caplog.at_level(logging.WARNING, logger="mcp_synology.server"):
             await manager.aclose()
-        assert "DSM didn't answer the logout within 0.05 s on shutdown" in caplog.text
+        assert "Couldn't log out of DSM within 0.05 s on shutdown" in caplog.text
         client.__aexit__.assert_awaited_once()  # type: ignore[union-attr]
 
     async def test_aclose_still_logs_out_when_the_run_is_cancelled(self) -> None:

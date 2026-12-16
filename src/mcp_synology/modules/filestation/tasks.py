@@ -1622,7 +1622,9 @@ async def _file_task_reply(
         return float("inf") if deadline is None else deadline.left()
 
     def wait_left() -> float:
-        """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears."""
+        """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears.
+        The stop itself always has STOP_WAIT and CUT_GRACE left, by the waits of the reads before
+        it, so one that can't connect ends at its own timeout, as not sent."""
         return max(MIN_READ, min(STOP_WAIT, time_left()))
 
     async def ask(method: str, *, login_error: bool = False) -> Any:
@@ -1638,7 +1640,8 @@ async def _file_task_reply(
             return await call.cut(request, None if wait is None else wait + CUT_GRACE)
         except httpx.TransportError as e:
             if during_relogin(e) and e.__cause__ is not None and not login_error:
-                raise e.__cause__ from None
+                # Its own cause kept: a certificate failure is found there (#886).
+                raise e.__cause__ from e.__cause__.__cause__
             raise
 
     async def final_in_time(status: dict[str, Any]) -> str:

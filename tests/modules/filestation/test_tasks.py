@@ -3354,6 +3354,40 @@ class TestFileTask:
         await mock_client.finish_relogin()
         assert logins == ["started", "done"]
 
+    @respx.mock
+    async def test_a_slow_relogin_after_an_unanswered_stop_is_cut_off(
+        self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#850: the status read that decides an unanswered stop, too: 15 s, then 15.5 s."""
+        from mcp_synology.core import deadline
+        from mcp_synology.modules.filestation import tasks
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
+        stopped = False
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            nonlocal stopped
+            if request.url.params["method"] == "stop":
+                stopped = True
+                await asyncio.sleep(15)
+                raise httpx.ReadTimeout("")
+            return _err(119) if stopped else _ok(RUNNING)
+
+        async def login() -> None:
+            await asyncio.sleep(90)
+
+        mock_client.set_re_auth_callback(login)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=answer)
+        started = clock.now()
+        reply = await file_task(
+            mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+        )
+        assert clock.now() - started == pytest.approx(30.5, abs=0.1)
+        assert "whether it stopped isn't known" in reply
+
     @pytest.mark.parametrize("stalls", ["connecting", "answering"])
     @respx.mock
     async def test_a_stops_requests_are_cut_off_by_the_clock(

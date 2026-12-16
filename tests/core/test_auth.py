@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
-from typing import Any
+import weakref
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qsl
 
@@ -25,6 +27,9 @@ from mcp_synology.core.errors import (
     SynologyError,
 )
 from mcp_synology.core.state import ApiInfoEntry
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 BASE_URL = "http://nas:5000"
 
@@ -2027,14 +2032,53 @@ class TestTheReloginOutlivesItsCaller:
         assert calls == [1]
 
     async def test_closing_the_client_ends_it(self) -> None:
-        async with _make_client() as client:
-            self._slow(client, asyncio.Event())
-            waiting = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+        async def close_during_a_login() -> None:
+            async with _make_client() as client:
+                self._slow(client, asyncio.Event())
+                waiting = asyncio.create_task(client._re_authenticate(119, "X", "old-sid"))
+                await asyncio.sleep(0)
+            with pytest.raises(SynologyError) as ended:  # not a CancelledError nobody asked for
+                await waiting
+            assert ended.value.code == 119
+            assert client._relogin is None
+
+        await asyncio.wait_for(close_during_a_login(), 5)  # if it isn't ended: fails, not hangs
+
+    @pytest.mark.parametrize(
+        "fails", [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no")]
+    )
+    async def test_a_failed_ones_password_isnt_kept(self, fails: Callable[[], Exception]) -> None:
+        """Neither by the error a waiting request got and kept, nor until a garbage collection."""
+
+        class Password(str): ...
+
+        seen: list[weakref.ref[Password]] = []
+        kept: list[Exception] = []
+
+        async def reauth() -> None:
+            passwd = Password("hunter2")
+            seen.append(weakref.ref(passwd))
             await asyncio.sleep(0)
-        with pytest.raises(SynologyError) as ended:  # not a CancelledError nobody asked for
-            await waiting
-        assert ended.value.code == 119
-        assert client._relogin is None
+            raise fails()
+
+        async def call(*, keep: bool) -> None:
+            try:
+                await client._re_authenticate(119, "X", "old-sid")
+            except (httpx.ConnectError, AuthenticationError) as e:
+                if keep:
+                    kept.append(e)
+
+        gc.disable()
+        try:
+            async with _make_client() as client:
+                client.sid = "old-sid"
+                client.set_re_auth_callback(reauth)
+                await asyncio.gather(call(keep=False), call(keep=True))
+                await asyncio.sleep(0)
+                assert len(seen) == len(kept) == 1
+                assert seen[0]() is None
+        finally:
+            gc.enable()
 
 
 @pytest.mark.parametrize(
