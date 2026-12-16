@@ -79,7 +79,7 @@ class TestSystemModuleRegister:
 
         sentinel = "sentinel-system-info-output"
         mock_get = AsyncMock(return_value=sentinel)
-        monkeypatch.setattr("mcp_synology.modules.system.info.get_system_info", mock_get)
+        monkeypatch.setattr("mcp_synology.modules.system.tools.reads.get_system_info", mock_get)
 
         register(ctx)
 
@@ -97,7 +97,7 @@ class TestSystemModuleRegister:
 
         sentinel = "sentinel-resource-usage-output"
         mock_get = AsyncMock(return_value=sentinel)
-        monkeypatch.setattr("mcp_synology.modules.system.utilization.get_resource_usage", mock_get)
+        monkeypatch.setattr("mcp_synology.modules.system.tools.reads.get_resource_usage", mock_get)
 
         register(ctx)
 

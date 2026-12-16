@@ -2150,11 +2150,15 @@ class TestLocalPathsShown:
             "modules/filestation/transfer.py": transfer,
             "modules/filestation/tools/transfer.py": transfer | {"effective_dest"},
             "modules/photos/transfer.py": transfer,
+            "modules/photos/tools/transfer.py": transfer,
             # `r` is each allowed folder (`for r in roots`): a raw `str(r)` is caught where it's
             # written (an f-string, a `path_list` item), not under another loop name.
             "core/local_paths.py": {"value", "path", "refused", "resolved", "entry", "r"},
             "modules/downloadstation/tasks.py": {"torrent_file_path", "path", "raw"},
+            "modules/downloadstation/tools/tasks.py": {"torrent_file_path"},
             "modules/surveillance/cameras.py": {"dest", "dest_folder", "local_dir"},
+            "modules/surveillance/tools/cameras.py": {"dest_folder"},
+            "modules/surveillance/tools/export.py": {"dest_folder"},
             "server.py": {"r", "root"},
         }
         allowed: set[tuple[str, str, str]] = set()

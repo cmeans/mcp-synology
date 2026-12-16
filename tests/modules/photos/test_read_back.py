@@ -361,7 +361,8 @@ def _reads_after_writes() -> list[tuple[str, str, str, bool]]:
                 continue
             for n in nodes:
                 if n.lineno > min(writes) and _is_read(n):
-                    found.append((path.name, fn.name, ast.unparse(n), id(n) in wrapped))
+                    name = path.relative_to(ROOT).as_posix()
+                    found.append((name, fn.name, ast.unparse(n), id(n) in wrapped))
     return found
 
 

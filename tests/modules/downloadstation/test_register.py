@@ -123,8 +123,8 @@ class TestDownloadstationToolInvocation:
     """Invoke each registered tool to walk the closure body lines.
 
     Mirrors tests/modules/filestation/test_register.py::TestFilestationToolInvocation.
-    The downloadstation register() body has one closure per tool; without this
-    coverage the closures sit at the bottom of __init__.py untested even after
+    Each tool is a closure in a register() of the module's tools/; without this
+    coverage the closures sit there untested even after
     integration tests confirm registration succeeds.
     """
 
@@ -136,7 +136,7 @@ class TestDownloadstationToolInvocation:
 
     async def test_list_downloads_invocation(self, monkeypatch) -> None:
         server, manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.list_downloads"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.list_downloads"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["list_downloads"].fn()
@@ -149,7 +149,7 @@ class TestDownloadstationToolInvocation:
         import inspect
 
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.list_downloads"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.list_downloads"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         fn = server._tool_manager._tools["list_downloads"].fn
@@ -159,7 +159,7 @@ class TestDownloadstationToolInvocation:
 
     async def test_get_download_info_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.get_download_info"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.get_download_info"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["get_download_info"].fn(task_id="dbid_001")
@@ -168,7 +168,7 @@ class TestDownloadstationToolInvocation:
 
     async def test_get_download_stats_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.stats.get_download_stats"
+        target = "mcp_synology.modules.downloadstation.tools.stats.get_download_stats"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["get_download_stats"].fn()
@@ -177,7 +177,7 @@ class TestDownloadstationToolInvocation:
 
     async def test_get_download_config_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.config.get_download_config"
+        target = "mcp_synology.modules.downloadstation.tools.config.get_download_config"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["get_download_config"].fn()
@@ -186,7 +186,7 @@ class TestDownloadstationToolInvocation:
 
     async def test_get_schedule_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.config.get_schedule"
+        target = "mcp_synology.modules.downloadstation.tools.config.get_schedule"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["get_schedule"].fn()
@@ -198,7 +198,7 @@ class TestDownloadstationPhase2ToolInvocation:
     """Invoke each registered WRITE tool closure to walk the body lines.
 
     Mirrors TestDownloadstationToolInvocation for Phase 1. Without these the
-    seven new closures in __init__.py sit untested at module-coverage time,
+    seven WRITE closures in tools/ sit untested at module-coverage time,
     even though their downstream handlers have direct tests.
     """
 
@@ -210,7 +210,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_create_download_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.create_download"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.create_download"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["create_download"].fn(uri="magnet:?...")
@@ -224,7 +224,7 @@ class TestDownloadstationPhase2ToolInvocation:
             shared_paths=[str(tmp_path / "shared")],
         )
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.downloadstation.tasks.create_download"
+            monkeypatch, "mcp_synology.modules.downloadstation.tools.tasks.create_download"
         )
         register(ctx)
         await server._tool_manager._tools["create_download"].fn(torrent_file_path="x.torrent")
@@ -242,7 +242,7 @@ class TestDownloadstationPhase2ToolInvocation:
         """#648: the NAS's host from the config and allow_local_addresses reach the check."""
         server, _manager, ctx = _make_ctx(settings=settings, nas_host="nas.example.org")
         mock = self._capture_call(
-            monkeypatch, "mcp_synology.modules.downloadstation.tasks.create_download"
+            monkeypatch, "mcp_synology.modules.downloadstation.tools.tasks.create_download"
         )
         register(ctx)
         await server._tool_manager._tools["create_download"].fn(uri="https://example.org/a")
@@ -274,7 +274,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_delete_download_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.delete_download"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.delete_download"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["delete_download"].fn(
@@ -293,7 +293,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_pause_download_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.pause_download"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.pause_download"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["pause_download"].fn(task_ids=["dbid_001"])
@@ -302,7 +302,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_resume_download_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.resume_download"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.resume_download"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["resume_download"].fn(task_ids=["dbid_001"])
@@ -311,7 +311,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_edit_download_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.tasks.edit_download"
+        target = "mcp_synology.modules.downloadstation.tools.tasks.edit_download"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["edit_download"].fn(
@@ -322,7 +322,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_set_download_config_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.config.set_download_config"
+        target = "mcp_synology.modules.downloadstation.tools.config.set_download_config"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["set_download_config"].fn(bt_max_download=100)
@@ -331,7 +331,7 @@ class TestDownloadstationPhase2ToolInvocation:
 
     async def test_set_schedule_invocation(self, monkeypatch) -> None:
         server, _manager, ctx = _make_ctx()
-        target = "mcp_synology.modules.downloadstation.config.set_schedule"
+        target = "mcp_synology.modules.downloadstation.tools.config.set_schedule"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
         result = await server._tool_manager._tools["set_schedule"].fn(

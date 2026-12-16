@@ -149,11 +149,11 @@ def register(rt, registrar) -> None:
     async def tool_get_thing(...) -> str: ...
 ```
 
-File Station's tools are laid out this way; the other modules' are still written inside `register()` until #910 moves them.
+The files in `tools/` are named as the module's own: File Station's `tools/listing.py` has the parameters and path checks of the tools whose work is in `listing.py`; the other modules check paths where the work is. Types and texts several tools share are in `tools/params.py`. Storage's and System's read tools take few parameters or none, so each module's share one file, `tools/reads.py`.
 
 The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO`, serves the tools in that list's order, and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, rt.client, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
-What a module's tools share is on one object that `register()` makes: a `ModuleRuntime` (`modules/runtime.py`, #910) with the DSM client, the module's settings and the local folders its tools may use. File Station's, `FileStationRuntime` (`filestation/runtime.py`), adds its waits, the recycle-bin status and shared-folder names (both cleared on a re-login), the records of handed-off tasks, and the one-time note about tasks already running. New shared state goes on the runtime, never at module level, where two servers in one process would share it.
+What a module's tools share is on one object that `register()` makes: a `ModuleRuntime` (`modules/runtime.py`, #910) with the DSM client, the module's settings, the local folders its tools may use, and the connection's display name and NAS host. File Station's, `FileStationRuntime` (`filestation/runtime.py`), adds its waits, the recycle-bin status and shared-folder names (both cleared on a re-login), the records of handed-off tasks, and the one-time note about tasks already running. New shared state goes on the runtime, never at module level, where two servers in one process would share it.
 
 #### API Versions
 

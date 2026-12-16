@@ -880,15 +880,17 @@ class TestRound12:
         from mcp_synology.modules.surveillance import cameras, export, info, logs, ptz, recordings
         from mcp_synology.modules.surveillance.helpers import UNMASKED
 
-        # register() imports each handler from these modules when it runs, so these are the
-        # objects it registers; it must not unwrap them.
+        # tools/ imports each handler from these modules, so these are the objects it calls; it
+        # must not unwrap them.
         handlers: dict[str, object] = {}
         for source in (cameras, export, info, logs, ptz, recordings):
             handlers.update(vars(source))
         for tool in module.MODULE_INFO.tools:
             handler = handlers[tool.name]
             assert getattr(handler, "__masked__", False) == (tool.name not in UNMASKED), tool.name
-        assert "__wrapped__" not in (Path(module.__file__).read_text(encoding="utf-8"))
+        package = Path(module.__file__).parent
+        for file in (package / "__init__.py", *(package / "tools").glob("*.py")):
+            assert "__wrapped__" not in file.read_text(encoding="utf-8"), file.name
 
     async def test_a_url_in_a_log_line_is_masked(self) -> None:
         line = "Failed: http://10.0.0.5/video.cgi?user=admin&psw=SEKRIT1 (pwd=SEKRIT2)"

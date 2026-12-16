@@ -17,7 +17,6 @@
     "src/mcp_synology/core/config.py::_resolve_paths_against_the_file": 12,
     "src/mcp_synology/core/config.py::host_problems": 25,
     "src/mcp_synology/core/errors.py::error_from_code": 17,
-    "src/mcp_synology/modules/downloadstation/__init__.py::register": 13,
     "src/mcp_synology/modules/downloadstation/config.py::set_schedule": 20,
     "src/mcp_synology/modules/downloadstation/sources.py::_check_uri": 31,
     "src/mcp_synology/modules/downloadstation/tasks.py::_read_tasks": 11,
@@ -43,7 +42,6 @@
     "src/mcp_synology/modules/filestation/tasks.py::poll_task": 20,
     "src/mcp_synology/modules/filestation/transfer.py::download_file": 32,
     "src/mcp_synology/modules/filestation/transfer.py::upload_file": 17,
-    "src/mcp_synology/modules/photos/__init__.py::register": 21,
     "src/mcp_synology/modules/photos/albums.py::_condition": 21,
     "src/mcp_synology/modules/photos/albums.py::_photo_album": 16,
     "src/mcp_synology/modules/photos/albums.py::photo_share_link": 31,
@@ -85,7 +83,6 @@
     "src/mcp_synology/modules/downloadstation/tasks.py": 1308,
     "src/mcp_synology/modules/filestation/operations.py": 2727,
     "src/mcp_synology/modules/filestation/tasks.py": 2203,
-    "src/mcp_synology/modules/photos/__init__.py": 1163,
     "src/mcp_synology/modules/photos/helpers.py": 1036,
     "src/mcp_synology/modules/surveillance/helpers.py": 1016,
     "src/mcp_synology/server.py": 2252
