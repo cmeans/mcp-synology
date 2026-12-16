@@ -1,4 +1,4 @@
-"""Storage's tools: all read the NAS, each once per call."""
+"""Storage's tools: all only read the NAS."""
 
 from typing import TYPE_CHECKING, Annotated
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
-    # Tools without parameters: each reads the NAS once per call.
+    # Tools without parameters.
     simple = {
         "get_storage_overview": get_storage_overview,
         "list_storage_pools": list_storage_pools,

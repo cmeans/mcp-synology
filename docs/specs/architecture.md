@@ -149,7 +149,7 @@ def register(rt, registrar) -> None:
     async def tool_get_thing(...) -> str: ...
 ```
 
-The files in `tools/` are named as the module's own: `tools/listing.py` has the parameters and path checks of the tools whose work is in `listing.py`. Storage's and System's read tools take few parameters or none, so each module's share one file, `tools/reads.py`.
+The files in `tools/` are named as the module's own: File Station's `tools/listing.py` has the parameters and path checks of the tools whose work is in `listing.py`; the other modules check paths where the work is. Types and texts several tools share are in `tools/params.py`. Storage's and System's read tools take few parameters or none, so each module's share one file, `tools/reads.py`.
 
 The server calls `register()` for each enabled module, with the tool names that passed permission filtering in `ctx.allowed_tools`. The module registers each tool through `modules/registrar.py` `ToolRegistrar` (#910), which takes its description, annotations and title from `MODULE_INFO`, serves the tools in that list's order, and skips a tool that isn't allowed. A tool with no parameters goes through `registrar.without_parameters(name, rt.client, handler)`. `tests/modules/test_registrar.py` fails on a module that uses the MCP server directly.
 
