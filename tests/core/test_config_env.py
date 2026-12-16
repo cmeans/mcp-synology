@@ -18,13 +18,13 @@ from typing import Any
 import pytest
 import yaml
 
-from mcp_synology.core.config import (
+from mcp_synology.core.config.environment import (
     ENV_VAR_MAP,
     EnvVarError,
     _as_compared,
-    load_config,
     parse_env_value,
 )
+from mcp_synology.core.config.loading import load_config
 from tests.conftest import skip_unless_the_locale_can_encode
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -873,7 +873,7 @@ def test_the_real_logging_setup_shows_the_warnings_at_error(tmp_path: Path) -> N
     script = (
         "import sys\n"
         "from mcp_synology.cli.logging_ import _init_early_logging\n"
-        "from mcp_synology.core.config import load_config\n"
+        "from mcp_synology.core.config.loading import load_config\n"
         "_init_early_logging()\n"
         "load_config(sys.argv[1])\n"
     )

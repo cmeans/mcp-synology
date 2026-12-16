@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from types import ModuleType
 
-    from mcp_synology.core.config import AppConfig, ModuleConfig
+    from mcp_synology.core.config.models import AppConfig, ModuleConfig
     from mcp_synology.core.state import ApiInfoEntry
 
     _ModulePlan = list[tuple[str, ModuleType, ModuleConfig, set[str]]]

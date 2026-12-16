@@ -348,7 +348,10 @@ class TestSetupInteractive:
         # username, password, hostname-confirm(y)
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -369,7 +372,10 @@ class TestSetupInteractive:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch(
                 "mcp_synology.cli.setup.asyncio.run",
@@ -396,7 +402,10 @@ class TestSetupInteractive:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch(
                 "mcp_synology.cli.setup.asyncio.run",
@@ -425,7 +434,10 @@ class TestSetupInteractive:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -448,7 +460,10 @@ class TestSetupInteractive:
         probe_mock = probe if callable(probe) and not isinstance(probe, Probe) else None
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch(
                 "mcp_synology.cli.setup.asyncio.run",
@@ -569,7 +584,10 @@ class TestSetupInteractive:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch(
                 "mcp_synology.cli.setup.asyncio.run",
@@ -613,7 +631,10 @@ class TestSetupInteractive:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch("mcp_synology.cli.setup._store_keyring", return_value=False),
             patch.dict(os.environ, clean_env, clear=True),
@@ -643,7 +664,10 @@ class TestSetupInteractive:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -756,7 +780,10 @@ class TestEmitClaudeDesktopSnippet:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -784,7 +811,10 @@ class TestEmitClaudeDesktopSnippet:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -1029,7 +1059,7 @@ class TestSetupConnectionFailures:
     """#191: setup connects the same way as check, so it fails the same clean way."""
 
     def _config(self, port: int) -> Any:
-        from mcp_synology.core.config import AppConfig
+        from mcp_synology.core.config.models import AppConfig
 
         return AppConfig(
             schema_version=1,
@@ -1205,7 +1235,7 @@ class TestCheckCommand:
 class TestEnvVarMode:
     def test_serve_env_var_mode(self) -> None:
         """When SYNOLOGY_HOST is set and no config file, synthesize config."""
-        from mcp_synology.core.config import _synthesize_env_config
+        from mcp_synology.core.config.loading import _synthesize_env_config
 
         env = {"SYNOLOGY_HOST": "10.0.0.5"}
         with patch.dict(os.environ, env, clear=False):
@@ -1218,7 +1248,7 @@ class TestEnvVarMode:
         assert config.modules["filestation"].permission == "read"
 
     def test_no_env_var_returns_none(self) -> None:
-        from mcp_synology.core.config import _synthesize_env_config
+        from mcp_synology.core.config.loading import _synthesize_env_config
 
         clean_env: dict[str, str] = {
             k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")
@@ -1230,7 +1260,7 @@ class TestEnvVarMode:
 
     def test_load_config_falls_back_to_env(self, tmp_path: Path) -> None:
         """load_config falls back to env-var mode when no config file exists."""
-        from mcp_synology.core.config import load_config
+        from mcp_synology.core.config.loading import load_config
 
         env: dict[str, str] = {
             "SYNOLOGY_HOST": "10.0.0.99",
@@ -1249,14 +1279,14 @@ class TestEnvVarMode:
         """Explicit --config path should not fall back to env-var mode."""
         import pytest
 
-        from mcp_synology.core.config import load_config
+        from mcp_synology.core.config.loading import load_config
 
         with pytest.raises(FileNotFoundError):
             load_config("/nonexistent/config.yaml")
 
     def test_env_var_mode_with_port_override(self) -> None:
         """Env vars can override port and https in synthesized config."""
-        from mcp_synology.core.config import _synthesize_env_config
+        from mcp_synology.core.config.loading import _synthesize_env_config
 
         env: dict[str, str] = {
             "SYNOLOGY_HOST": "nas.local",
@@ -1283,7 +1313,7 @@ class TestAliasField:
             "connection": {"host": "192.168.1.100"},
             "modules": {"filestation": {"enabled": True}},
         }
-        from mcp_synology.core.config import AppConfig
+        from mcp_synology.core.config.models import AppConfig
 
         config = AppConfig(**raw)
         assert config.alias == "HomeNAS"
@@ -1295,7 +1325,7 @@ class TestAliasField:
             "connection": {"host": "192.168.1.100"},
             "modules": {"filestation": {"enabled": True}},
         }
-        from mcp_synology.core.config import AppConfig
+        from mcp_synology.core.config.models import AppConfig
 
         config = AppConfig(**raw)
         assert config.alias is None
@@ -1309,7 +1339,7 @@ class TestAliasField:
             "connection": {"host": "10.0.0.1"},
             "modules": {"filestation": {"enabled": True}},
         }
-        from mcp_synology.core.config import AppConfig
+        from mcp_synology.core.config.models import AppConfig
 
         config = AppConfig(**raw)
         assert config.display_name == "Office NAS"

@@ -20,7 +20,7 @@ from mcp_synology.core.redaction import redact_urls
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from mcp_synology.core.state import ApiInfoEntry
     from mcp_synology.core.tls import Probe
 
@@ -241,7 +241,7 @@ async def _check_login(config: object) -> None:
         refusal_advice,
     )
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     if not isinstance(config, AppConfig):
         raise RuntimeError("Expected AppConfig instance")

@@ -35,12 +35,10 @@ from mcp_synology.core.auth import (
     resolve_credentials,
 )
 from mcp_synology.core.client.replies import _NOT_A_REPLY, _check_status
-from mcp_synology.core.config import (
-    AppConfig,
-    discover_config_path,
-    host_problems,
-    load_config,
-)
+from mcp_synology.core.config.discovery import discover_config_path
+from mcp_synology.core.config.host import host_problems
+from mcp_synology.core.config.loading import load_config
+from mcp_synology.core.config.models import AppConfig
 from mcp_synology.core.errors import (
     AUTH_ERROR_CODES,
     NO_FILE_NOTE,
@@ -152,7 +150,10 @@ class TestSetupWithNoKeyring:
         config_dir = tmp_path / "config"
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
         ):
             result = CliRunner().invoke(main, ["setup"], input=_ANSWERS)
         assert result.exit_code == 0, result.output
@@ -193,7 +194,10 @@ class TestSetupWithNoKeyring:
 
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.core.fs.atomic_write_text", side_effect=refuse_the_config),
         ):
             result = CliRunner().invoke(main, ["setup"], input=_ANSWERS)
@@ -234,7 +238,7 @@ class TestSetupWithNoKeyring:
         """There's no file to name, and `check` finds the variables."""
         monkeypatch.setenv("SYNOLOGY_HOST", "192.168.1.50")
         monkeypatch.chdir(tmp_path)
-        with patch("mcp_synology.core.config.Path.home", return_value=tmp_path):
+        with patch("mcp_synology.core.config.discovery.Path.home", return_value=tmp_path):
             result = CliRunner().invoke(main, ["setup"], input="me\nhunter2\n")
         assert result.exit_code == 0, result.output
         assert (
@@ -281,7 +285,10 @@ class TestSetupWithAKeyringThatFails:
         request.addfinalizer(lambda: keyring.set_keyring(previous))
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._connect_and_login", _logs_in),
         ):
             return CliRunner().invoke(main, args, input=_ANSWERS).output
@@ -345,7 +352,10 @@ class TestTwoFactorWithNoKeyring:
         config_dir = tmp_path / "config"
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
         ):
             result = CliRunner().invoke(main, ["setup"], input=_ANSWERS)
         advice = f"If this account uses 2FA: {no_keyring_2fa_advice(cli=True)}."
@@ -363,7 +373,10 @@ class TestSetupWithAKeyringThatWorks:
         request.addfinalizer(lambda: keyring.set_keyring(previous))
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch(
                 "mcp_synology.cli.setup._connect_and_login",
                 AsyncMock(return_value={"success": True, "keyring_ok": True}),
@@ -450,7 +463,10 @@ class TestWhereNoFileIsPossible:
         request.addfinalizer(lambda: keyring.set_keyring(previous))
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
         ):
             result = CliRunner().invoke(main, ["setup"], input=_ANSWERS)
         assert result.exit_code == 1
@@ -468,7 +484,7 @@ def test_no_config_says_setup_makes_one(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("MCP_SYNOLOGY_CONFIG", raising=False)
     with (
-        patch("mcp_synology.core.config.Path.home", return_value=tmp_path),
+        patch("mcp_synology.core.config.discovery.Path.home", return_value=tmp_path),
         pytest.raises(FileNotFoundError) as exc,
     ):
         discover_config_path()

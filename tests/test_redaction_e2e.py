@@ -34,7 +34,7 @@ import respx
 from mcp.client import Client
 
 from mcp_synology.cli import logging_
-from mcp_synology.core.config import comparable_target
+from mcp_synology.core.config.environment import comparable_target
 from mcp_synology.server import create_server
 from tests.conftest import BASE_URL, make_api_cache, make_test_config
 from tests.memory_keyring import MemoryKeyring

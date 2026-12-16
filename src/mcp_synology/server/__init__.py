@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from mcp.server.mcpserver import MCPServer
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 logger = logging.getLogger(__name__)
 

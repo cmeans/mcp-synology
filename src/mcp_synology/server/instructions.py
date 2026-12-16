@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mcp_synology.core.builtin_text import load_instruction
-from mcp_synology.core.config import _shown_path
+from mcp_synology.core.config.discovery import _shown_path
 from mcp_synology.core.display import shown_local
 from mcp_synology.core.formatting import path_list
 from mcp_synology.modules.runtime import module_local_roots
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from mcp_synology.server.registry import _ModulePlan
 
 

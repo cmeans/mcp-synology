@@ -19,7 +19,7 @@ import pytest
 from keyring.backends.null import Keyring as NullKeyring
 
 from mcp_synology.core.client import DsmClient
-from mcp_synology.core.config import AppConfig
+from mcp_synology.core.config.models import AppConfig
 from mcp_synology.core.state import ApiInfoEntry
 from tests.personas import ReauthSpy, reauth_spy_on
 

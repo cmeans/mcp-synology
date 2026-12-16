@@ -24,14 +24,12 @@ from click.testing import CliRunner
 import mcp_synology.cli
 from mcp_synology.cli import logging_
 from mcp_synology.cli.main import main
-from mcp_synology.core import config as config_module
 from mcp_synology.core import local_paths
-from mcp_synology.core.config import (
-    ENV_VAR_MAP,
-    alias_problem,
-    discover_config_path,
-    load_config,
-)
+from mcp_synology.core.config import discovery, parsing
+from mcp_synology.core.config.discovery import discover_config_path
+from mcp_synology.core.config.environment import ENV_VAR_MAP
+from mcp_synology.core.config.loading import load_config
+from mcp_synology.core.config.models import alias_problem
 from mcp_synology.modules import ModuleSettings, RegisterContext
 from mcp_synology.modules.filestation import FileStationSettings
 from mcp_synology.modules.photos import PhotosSettings
@@ -571,7 +569,7 @@ class TestModuleSettings:
 
 
 def load_config_from(modules: dict[str, object]) -> object:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     return AppConfig.model_validate(
         {"schema_version": 1, "connection": {"host": "nas"}, "modules": modules}
@@ -1095,7 +1093,7 @@ class TestAWorkingFolderConfigIsntLoaded:
     def test_on_windows_the_path_is_in_double_quotes_for_reading(self, path: str) -> None:
         """QA round 2 on #555: list2cmdline quotes for argv, not a shell, and left `R&D` bare. No
         form is safe in both cmd.exe and PowerShell, so the spec doesn't claim one."""
-        assert config_module._quoted_for_a_shell(path, windows=True) == f'"{path}"'
+        assert discovery._quoted_for_a_shell(path, windows=True) == f'"{path}"'
 
     def test_a_blank_synology_host_isnt_mentioned(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1808,11 +1806,11 @@ class TestRound1OnPr541:
             local_paths.check_resolvable("my_setting", str(link))
 
     def test_field_errors_are_capped_too(self, tmp_path: Path) -> None:
-        items = ", ".join(str(i) for i in range(config_module._MAX_KEY_PROBLEMS + 5))
+        items = ", ".join(str(i) for i in range(parsing._MAX_KEY_PROBLEMS + 5))
         path = _in_a_config(tmp_path, f"allowed_local_paths: [{items}]")
         code, output, _ = _run("check", "--config", str(path))
         assert code == 1
-        assert f"({config_module._MAX_KEY_PROBLEMS + 5} error(s))" in output
+        assert f"({parsing._MAX_KEY_PROBLEMS + 5} error(s))" in output
         assert "and 5 more like these" in output
 
     def test_custom_instructions_arent_echoed(self, tmp_path: Path) -> None:
@@ -1957,12 +1955,12 @@ class TestRound1OnPr541:
         assert "\nFORGED" not in str(exc.value)
 
     def test_exactly_the_cap_of_key_problems_has_no_count(self, tmp_path: Path) -> None:
-        lines = "".join(f"k{i}: 1\nk{i}: 2\n" for i in range(config_module._MAX_KEY_PROBLEMS))
+        lines = "".join(f"k{i}: 1\nk{i}: 2\n" for i in range(parsing._MAX_KEY_PROBLEMS))
         path = tmp_path / "bad.yaml"
         path.write_text(f"{GOOD_HEAD}{lines}modules: {{filestation: }}\n", encoding="utf-8")
         code, output, _ = _run("check", "--config", str(path))
         assert code == 1
-        assert output.count("a key twice") == config_module._MAX_KEY_PROBLEMS
+        assert output.count("a key twice") == parsing._MAX_KEY_PROBLEMS
         assert "more like these" not in output
 
     def test_a_missing_instructions_file_isnt_called_irregular(self, tmp_path: Path) -> None:

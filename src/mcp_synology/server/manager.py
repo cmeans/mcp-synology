@@ -24,7 +24,7 @@ from mcp_synology.server.registry import module_api_names
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 logger = logging.getLogger(__name__)
 

@@ -29,7 +29,7 @@ from mcp_synology.server.registry import _MODULE_REGISTRY, api_requirement_notic
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "mcp_synology" / "modules"

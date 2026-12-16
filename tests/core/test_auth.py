@@ -19,7 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core.auth import AuthManager, LoginRefusals, resolve_credentials
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.catalog import ApiCatalog
-from mcp_synology.core.config import AppConfig
+from mcp_synology.core.config.models import AppConfig
 from mcp_synology.core.errors import (
     NOT_DSM_HINT,
     AuthenticationError,

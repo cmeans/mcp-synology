@@ -1,4 +1,4 @@
-"""Tests for core/config.py — config loading, validation, env var merging."""
+"""Tests for core/config/ — config loading, validation, env var merging."""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from mcp_synology.core.config import (
+from mcp_synology.core.config.discovery import discover_config_path
+from mcp_synology.core.config.environment import _merge_env_overrides
+from mcp_synology.core.config.loading import load_config
+from mcp_synology.core.config.models import (
     AppConfig,
     ConnectionConfig,
     LoggingConfig,
     ModuleConfig,
     _derive_instance_id,
-    _merge_env_overrides,
-    discover_config_path,
-    load_config,
 )
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ class TestAppConfig:
         error: `permision: write` used to be dropped, leaving the module read-only."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["modules"] = {"filestation": {"enabled": True, "permision": "write"}}
@@ -139,7 +139,7 @@ class TestAppConfig:
         was dropped: `htps: true` left `https` false, so the login went over plain HTTP."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw.setdefault(section, {})[key] = value
@@ -188,7 +188,7 @@ class TestAppConfig:
     ) -> None:
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = {**_minimal_raw(), **raw_update}
         with pytest.raises(ValidationError) as exc:
@@ -202,7 +202,8 @@ class TestAppConfig:
         (here, no module enabled) used to print the whole mapping with it."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error, load_config
+        from mcp_synology.core.config.errors import format_validation_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text(
@@ -224,7 +225,8 @@ class TestAppConfig:
         """PyYAML quotes the offending line, and its problem text can quote the value."""
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text(
@@ -242,7 +244,8 @@ class TestAppConfig:
     def test_yaml_error_names_the_line_and_key(self, tmp_path: Any) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text("schema_version: 1\nconnection:\n  host: nas\n  port: *x\n")
@@ -264,7 +267,8 @@ class TestAppConfig:
         (`Hunter2x: …`) is text, not a key."""
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text("schema_version: 1\nconnection: {host: nas}\n" + auth)
@@ -279,7 +283,9 @@ class TestAppConfig:
         """PyYAML raises ValueError or AttributeError there, with the value in it."""
         import yaml
 
-        from mcp_synology.core.config import ConfigValueError, format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
+        from mcp_synology.core.config.parsing import ConfigValueError
 
         path = tmp_path / "c.yaml"
         path.write_text(
@@ -298,7 +304,8 @@ class TestAppConfig:
     def test_an_unclosed_value_names_where_it_starts(self, tmp_path: Any, value: str) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text(
@@ -325,7 +332,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(
             "schema_version: 1\nconnection: {host: nas}\n"
@@ -356,7 +363,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load("schema_version: 1\n" + body)
         if "extra" in raw:  # a whole flow-style document: `{…, password: a,Hunter2x}`
@@ -370,7 +377,7 @@ class TestAppConfig:
     def test_a_valueless_near_miss_under_a_module_names_the_key_it_is_close_to(self) -> None:
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["modules"] = {"filestation": {"permision": None}}
@@ -387,7 +394,7 @@ class TestAppConfig:
         """`USERNAME` under auth is a near-miss of `username` in any case: that key is named."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["auth"] = {"USERNAME": "me"}
@@ -426,7 +433,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(
             "schema_version: 1\nconnection: {host: nas}\n"
@@ -453,7 +460,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(f"schema_version: 1\nconnection: {{host: nas}}\nmodules: {modules}\n")
         with pytest.raises(ValidationError) as exc:
@@ -470,7 +477,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(
             "schema_version: 1\nconnection: {host: nas}\n"
@@ -491,7 +498,7 @@ class TestAppConfig:
         location) is named as before."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["allowed_local_paths"] = ["/a", 5]
@@ -507,7 +514,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(
             "schema_version: 1\nconnection: {host: nas}\n"
@@ -527,7 +534,8 @@ class TestAppConfig:
     def test_yaml_error_names_a_bom_or_quoted_key(self, tmp_path: Any, line: str) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text(line + "connection: {host: nas}\n", encoding="utf-8")
@@ -538,7 +546,7 @@ class TestAppConfig:
     def test_an_unknown_key_with_a_value_is_still_named(self) -> None:
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["totally_unknown"] = "x"
@@ -557,7 +565,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         body = {
             "auth": "auth: {username: u, password: Summer,%s}\nconnection: {host: nas}\n",
@@ -575,7 +583,7 @@ class TestAppConfig:
         """The typo's help without its text (QA round 2 on #469)."""
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["auth"] = {"usrname": "me", "pasword": "x", "device_ids": "y"}
@@ -592,7 +600,7 @@ class TestAppConfig:
         import yaml
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = yaml.safe_load(
             "schema_version: 1\nconnection: {host: nas}\n"
@@ -608,7 +616,7 @@ class TestAppConfig:
     def test_a_config_that_isnt_utf8_names_the_line_not_the_byte(self, tmp_path: Any) -> None:
         """A cp1252 file (old Notepad's default) failed with Python's decode error, which
         quotes the byte (QA round 2 on #469)."""
-        from mcp_synology.core.config import load_config
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_bytes(b"schema_version: 1\nauth:\n  password: Hunt\xe9r9x\n")
@@ -624,7 +632,8 @@ class TestAppConfig:
         # A misindented key: PyYAML's context is the whole document's block mapping.
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text(
@@ -640,7 +649,8 @@ class TestAppConfig:
     def test_a_refused_character_says_where(self, tmp_path: Any) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text("schema_version: 1\nauth:\n  password: Hun\x07ter2x\n")
@@ -661,7 +671,7 @@ class TestAppConfig:
         }
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         with pytest.raises(ValidationError) as exc:
             AppConfig(**raw)
@@ -680,7 +690,7 @@ class TestAppConfig:
     def test_yaml_error_without_a_location(self) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error
+        from mcp_synology.core.config.errors import format_yaml_error
 
         assert format_yaml_error(yaml.YAMLError("Hunter2x")).startswith(
             "The config file isn't valid YAML. The text there isn't shown"
@@ -689,7 +699,7 @@ class TestAppConfig:
     def test_yaml_key_lookup_without_text_or_past_the_end(self) -> None:
         from types import SimpleNamespace
 
-        from mcp_synology.core.config import _key_on_line
+        from mcp_synology.core.config.errors import _key_on_line
 
         assert _key_on_line(SimpleNamespace(buffer=None, line=0)) is None
         assert _key_on_line(SimpleNamespace(buffer="a: 1\n", line=5)) is None
@@ -697,7 +707,8 @@ class TestAppConfig:
     def test_too_deep_a_config(self, tmp_path: Any) -> None:
         import yaml
 
-        from mcp_synology.core.config import format_yaml_error, load_config
+        from mcp_synology.core.config.errors import format_yaml_error
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         path.write_text("a: " + "[" * 20000 + "]" * 20000 + "\n")
@@ -710,7 +721,7 @@ class TestAppConfig:
     def test_a_set_is_not_shown(self) -> None:
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["connection"] = {"hunter2"}
@@ -721,7 +732,7 @@ class TestAppConfig:
     def test_a_plain_value_is_still_shown(self) -> None:
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw = _minimal_raw()
         raw["connection"]["timeout"] = 9999
@@ -734,7 +745,7 @@ class TestAppConfig:
         raw = _minimal_raw()
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import format_validation_error
+        from mcp_synology.core.config.errors import format_validation_error
 
         raw["instance_id"] = "bad_chars!"
         with pytest.raises(ValidationError) as exc:
@@ -971,7 +982,7 @@ def test_load_empty_file_reports_missing_fields(tmp_path: Path, content: str) ->
 
 @pytest.mark.parametrize("key", ["12345678", "2024-01-02"])
 def test_non_text_root_key_is_not_shown(tmp_path: Path, key: str) -> None:
-    from mcp_synology.core.config import format_validation_error
+    from mcp_synology.core.config.errors import format_validation_error
 
     config_file = tmp_path / "config.yaml"
     config_file.write_text(yaml.safe_dump(_minimal_raw()) + f"{key}: value\n")
@@ -1072,7 +1083,8 @@ class TestUpdateNotices:
 def test_a_double_quoted_windows_path_gets_the_backslash_hint(tmp_path: Any) -> None:
     """`"C:\\Users\\me"` is a YAML escape error; the text isn't shown, so the hint says why
     (pre-QA on QA round 3, #469)."""
-    from mcp_synology.core.config import format_yaml_error, load_config
+    from mcp_synology.core.config.errors import format_yaml_error
+    from mcp_synology.core.config.loading import load_config
 
     path = tmp_path / "c.yaml"
     path.write_text(

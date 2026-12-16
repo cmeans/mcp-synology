@@ -11,7 +11,7 @@ from mcp_synology.cli.logging_ import _configure_logging
 from mcp_synology.cli.output import say
 
 if TYPE_CHECKING:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 
 def escape_what_stdout_cant_encode() -> None:
@@ -41,7 +41,7 @@ def load_or_exit(
         missing_raises: Raise FileNotFoundError instead of exiting, for `setup`, which
             goes on to create a config.
     """
-    from mcp_synology.core.config import config_error_text
+    from mcp_synology.core.config.errors import config_error_text
     from mcp_synology.server.validation import validate_config
 
     try:

@@ -11,7 +11,8 @@ import pytest
 from click.testing import CliRunner
 
 from mcp_synology.cli.main import main
-from mcp_synology.core.config import _no_proxy_entry, _proxy_applies, load_config
+from mcp_synology.core.config.loading import load_config
+from mcp_synology.core.config.warnings import _no_proxy_entry, _proxy_applies
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -240,7 +241,9 @@ def test_interactive_setup_warns_before_asking_for_the_password(
     monkeypatch.setenv("HTTP_PROXY", _SECRET_PROXY)
     with (
         patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-        patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+        patch(
+            "mcp_synology.core.config.loading.discover_config_path", side_effect=FileNotFoundError
+        ),
         patch("keyring.get_password", return_value=None),  # never the real keyring
         patch("keyring.set_password", side_effect=AssertionError("wrote to the keyring")),
         caplog.at_level("WARNING"),

@@ -32,7 +32,7 @@ from mcp_synology.server.validation import (
 from tests.conftest import make_test_config
 
 if TYPE_CHECKING:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 

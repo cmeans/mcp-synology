@@ -8,12 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from mcp_synology.core.config import (
-    _shown_path,
-    config_file_note,
-    format_config_errors,
-    load_config,
-)
+from mcp_synology.core.config.discovery import _shown_path, config_file_note
+from mcp_synology.core.config.errors import format_config_errors
+from mcp_synology.core.config.loading import load_config
 from mcp_synology.core.display import shown_local
 from mcp_synology.core.local_paths import has_control_character
 from mcp_synology.modules.runtime import module_local_roots
@@ -23,7 +20,7 @@ from mcp_synology.server.registry import _MODULE_REGISTRY, _module_plan
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from mcp_synology.server.registry import _ModulePlan
 
 # Claude loads a server's tools through tool search, which refuses a tool whose full name is
