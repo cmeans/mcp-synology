@@ -10,16 +10,16 @@ import secrets
 import shutil
 import zlib
 from collections.abc import AsyncIterator, Callable, Coroutine
-from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-import anyio.to_thread
+import anyio
 import httpx
 
 from mcp_synology.core.client.calls import _CALL_TRACE, dsm_call_of, mark_transfer_error
+from mcp_synology.core.client.disk import off_the_loop
 from mcp_synology.core.client.replies import (
     _NOT_A_REPLY,
     _check_status,
@@ -412,7 +412,7 @@ class Downloads(Transport):
             content_length = resp.headers.get("content-length")
             total_size: int | None = int(content_length) if content_length else None
             if total_size:
-                usage = await anyio.to_thread.run_sync(shutil.disk_usage, dest_file.parent)
+                usage = await off_the_loop(shutil.disk_usage, dest_file.parent)
                 free_space = usage.free
                 if total_size > free_space:
                     from mcp_synology.core.formatting import format_size
@@ -434,13 +434,9 @@ class Downloads(Transport):
                 _DOWNLOAD_TYPE_PREFIXES
             )
             envelope: dict[str, Any] | None = None
-            # The disk work runs in a worker thread: on the event loop, a slow disk or network
-            # folder held every other tool call (#910, N5). A cancellation waits for the step
-            # under way, so nothing writes to the temp file after its cleanup.
-            in_thread = anyio.to_thread.run_sync
             # Opened before the try: if the name somehow exists already, that isn't ours
             # to delete.
-            fh = await in_thread(_create_file, tmp_file)  # closed below, before publishing
+            fh = await off_the_loop(_create_file, tmp_file)  # closed below, before publishing
             try:
                 with fh:
                     chunks = (
@@ -449,16 +445,16 @@ class Downloads(Transport):
                         else resp.aiter_bytes(chunk_size=chunk_size)
                     )
                     async for chunk in chunks:
-                        await in_thread(fh.write, chunk)
+                        await off_the_loop(fh.write, chunk)
                         bytes_written += len(chunk)
                         if progress_callback:
                             await progress_callback(bytes_written, total_size)
                     # On disk before the rename, so a power loss can't leave an empty file.
-                    await in_thread(_flush_to_disk, fh)
+                    await off_the_loop(_flush_to_disk, fh)
                 if sniff and bytes_written <= _ENVELOPE_SNIFF_LIMIT:
-                    envelope = _error_envelope(tmp_file.read_bytes())
+                    envelope = _error_envelope(await off_the_loop(tmp_file.read_bytes))
                 if envelope is not None:
-                    tmp_file.unlink()  # DSM's error, not the file (#642)
+                    await off_the_loop(tmp_file.unlink)  # DSM's error, not the file (#642)
                 else:
                     self._check_download_size(
                         api,
@@ -468,12 +464,11 @@ class Downloads(Transport):
                         total_size,
                         expected_size,
                     )
-                    await in_thread(
-                        partial(_publish_download, tmp_file, dest_file, overwrite=overwrite)
-                    )
+                    await off_the_loop(_publish_download, tmp_file, dest_file, overwrite=overwrite)
             except BaseException as e:
                 try:
-                    tmp_file.unlink()
+                    with anyio.CancelScope(shield=True):  # a canceled download cleans up too
+                        await off_the_loop(tmp_file.unlink)
                 except FileNotFoundError:
                     pass
                 except OSError as cleanup_err:

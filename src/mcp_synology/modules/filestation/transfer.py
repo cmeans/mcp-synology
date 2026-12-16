@@ -9,10 +9,10 @@ import shutil
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, NoReturn
 
-import anyio.to_thread
 import httpx
 
 from mcp_synology.core.client.calls import dsm_call_of, mark_transfer_error
+from mcp_synology.core.client.disk import off_the_loop
 from mcp_synology.core.display import shown, shown_beside, shown_local, shown_local_beside
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
@@ -568,7 +568,7 @@ async def download_file(
     replaced_link = replaced and dest_file.is_symlink()
 
     if nas_file_size:
-        free_space = (await anyio.to_thread.run_sync(shutil.disk_usage, local_dir)).free
+        free_space = (await off_the_loop(shutil.disk_usage, local_dir)).free
         if nas_file_size > free_space:
             error_response(
                 ErrorCode.DISK_FULL,

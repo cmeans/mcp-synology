@@ -9,10 +9,10 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Iterable
     from pathlib import Path
 
-import anyio.to_thread
 import httpx
 
 from mcp_synology.core.client.calls import mark_transfer_error
+from mcp_synology.core.client.disk import off_the_loop
 from mcp_synology.core.client.replies import (
     _check_status,
     _may_have_applied,
@@ -45,7 +45,7 @@ class _ReadOffTheLoop(httpx.AsyncByteStream):
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         chunks = iter(self._body)
-        while (chunk := await anyio.to_thread.run_sync(next, chunks, None)) is not None:
+        while (chunk := await off_the_loop(next, chunks, None)) is not None:
             yield chunk
 
 
@@ -119,7 +119,7 @@ class Uploads(Transport):
         def _open_file() -> BinaryIO:
             return open(file_path, "rb")  # noqa: SIM115
 
-        fh = await anyio.to_thread.run_sync(_open_file)
+        fh = await off_the_loop(_open_file)
         sent_sid, headers = self._session()
 
         def send() -> Awaitable[httpx.Response]:

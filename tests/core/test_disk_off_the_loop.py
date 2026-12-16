@@ -9,15 +9,19 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 import anyio
+import anyio.lowlevel
+import anyio.to_thread
 import httpx
 import pytest
 import respx
 
-from mcp_synology.core.client import downloads, uploads
+from mcp_synology.core.client import disk, downloads, uploads
+from mcp_synology.core.client.disk import off_the_loop
+from mcp_synology.core.errors import SynologyError
 from tests.conftest import BASE_URL, make_api_cache, make_client
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
     from pathlib import Path
 
 URL = f"{BASE_URL}/webapi/entry.cgi"
@@ -85,6 +89,123 @@ async def test_a_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overw
     assert dest.read_bytes() == b"x" * 200_000
     assert threads.on == set()
     assert threads.off == {"free space", "open", "write", "flush", "fsync", "publish"}
+
+
+@pytest.mark.parametrize("answer", ["DSM's error", "a dropped connection"])
+@respx.mock
+async def test_a_failed_downloads_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    threads = _Threads()
+    monkeypatch.setattr(type(tmp_path), "unlink", threads.noting("remove", type(tmp_path).unlink))
+    noted = threads.noting("read", type(tmp_path).read_bytes)
+    monkeypatch.setattr(type(tmp_path), "read_bytes", noted)
+
+    async def dropped() -> AsyncIterator[bytes]:
+        yield b"x"
+        raise httpx.ReadError("")
+
+    if answer == "DSM's error":
+        error = {"success": False, "error": {"code": 400}}
+        # A type DSM doesn't send JSON as, so the body is saved, read back and removed.
+        respx.get(URL).respond(json=error, headers={"content-type": "application/x-odd"})
+    else:
+        respx.get(URL).respond(content=dropped(), headers=OCTETS)
+    async with make_client(make_api_cache()) as client:
+        with pytest.raises((SynologyError, httpx.ReadError)):
+            await client.download_binary(
+                "SYNO.FileStation.Download", "download", 2, {}, tmp_path / "a"
+            )
+    assert list(tmp_path.iterdir()) == []
+    assert threads.on == set()
+    assert threads.off == ({"read", "remove"} if answer == "DSM's error" else {"remove"})
+
+
+@respx.mock
+async def test_download_files_own_free_space_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcp_synology.modules.filestation import transfer
+    from mcp_synology.modules.filestation.paths import ResolvedPath
+
+    threads = _Threads()
+    monkeypatch.setattr(shutil, "disk_usage", threads.noting("free space", shutil.disk_usage))
+
+    async def fetched(*_args: Any, **_kwargs: Any) -> int:
+        return 5
+
+    monkeypatch.setattr(transfer, "fetch_file", fetched)  # only the tool's check is left
+    info = {"path": "/video/a", "name": "a", "isdir": False, "additional": {"size": 5}}
+    respx.get(URL).respond(json={"success": True, "data": {"files": [info]}})
+    async with make_client(make_api_cache()) as client:
+        await transfer.download_file(
+            client, path=ResolvedPath("/video/a"), dest_folder=str(tmp_path)
+        )
+    assert (threads.on, threads.off) == (set(), {"free space"})
+
+
+async def test_stuck_transfers_leave_the_servers_threads_free() -> None:
+    """The MCP SDK reads calls and writes replies through anyio's default threads."""
+    free = threading.Event()
+    async with anyio.create_task_group() as group:
+        try:
+            for _ in range(60):
+                group.start_soon(off_the_loop, free.wait, 30)
+            for _ in range(10):  # each has asked for its thread
+                await anyio.sleep(0)
+            assert disk._TRANSFER_THREADS.statistics().tasks_waiting == 40
+            assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 0
+        finally:
+            free.set()
+
+
+@respx.mock
+async def test_a_canceled_uploads_read_ends_before_its_file_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, finish = threading.Event(), threading.Event()
+    steps: list[str] = []
+
+    class Slow:
+        def __init__(self, fh: Any) -> None:
+            self._fh = fh
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._fh, name)
+
+        def read(self, size: int = -1) -> Any:
+            started.set()
+            assert finish.wait(30)
+            data = self._fh.read(size)
+            steps.append("read")
+            return data
+
+        def close(self) -> None:
+            steps.append("closed")
+            self._fh.close()
+
+    def opening(*args: Any) -> Slow:
+        return Slow(open(*args))  # noqa: SIM115 - the code under test closes it
+
+    monkeypatch.setattr(uploads, "open", opening, raising=False)
+    respx.post(URL).respond(json={"success": True, "data": {}})
+    local = tmp_path / "a"
+    local.write_bytes(b"x")
+    async with make_client(make_api_cache()) as client, anyio.create_task_group() as group:
+
+        async def upload() -> None:
+            await client.upload_multipart(
+                "SYNO.FileStation.Upload", "upload", 2, {}, file_path=local, filename="a"
+            )
+
+        group.start_soon(upload)
+        while not started.is_set():
+            await anyio.sleep(0)
+        group.cancel_scope.cancel()
+        await anyio.lowlevel.cancel_shielded_checkpoint()
+        assert steps == []
+        finish.set()
+    assert steps == ["read", "closed"]
 
 
 @pytest.mark.parametrize("creates", [True, False])
