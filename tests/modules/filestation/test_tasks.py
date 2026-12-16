@@ -31,6 +31,7 @@ from mcp_synology.modules.filestation.tasks import (
     running_task_for,
 )
 from tests.conftest import BASE_URL
+from tests.virtual_clock import VirtualClock
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -2609,11 +2610,13 @@ class TestFileTask:
         recycle-bin probe takes the client's default timeout; the reply still comes by the
         deadline, saying what wasn't checked and keeping the record's earlier items (pre-QA r3),
         and a later file_task gives the full result."""
-        import time as real_time
-
         import mcp_synology.modules.filestation.tasks as tasks
+        from mcp_synology.core import deadline
         from mcp_synology.modules.filestation.tasks import Handle, TaskRecord, file_task
 
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
         monkeypatch.setattr(tasks, "STOP_DEADLINE", 1.5)
         slow = {"probe": True}
         statuses = {
@@ -2648,9 +2651,9 @@ class TestFileTask:
         if path == "remembered":
             record.final_status = DELETE_FINISHED
         records.add(record)
-        started = real_time.monotonic()
+        started = clock.now()
         text = await file_task(mock_client, records=records, handle=str(h), action="stop")
-        assert real_time.monotonic() - started < 5, text
+        assert clock.now() - started < 1.7, text
         assert "DSM was too slow to check the details" in text, text
         assert "file_task with this handle shows them" in text
         assert text.endswith("Already deleted before this task:\n  /s/b\n  /s/c"), text
@@ -2675,11 +2678,13 @@ class TestFileTask:
         recycle-bin probe each waited the client's default timeout, 60 s together, an MCP
         client's limit. Out of time, the reply is the status's result and says what wasn't
         checked; a later file_task gives the rest."""
-        import time as real_time
-
         import mcp_synology.modules.filestation.tasks as tasks
+        from mcp_synology.core import deadline
         from mcp_synology.modules.filestation.tasks import Handle, TaskRecord, file_task
 
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
         monkeypatch.setattr(tasks, "STOP_DEADLINE", 1.5)
         slow = {"probe": True}
 
@@ -2700,9 +2705,9 @@ class TestFileTask:
         if path == "remembered":
             record.final_status = DELETE_FINISHED
         records.add(record)
-        started = real_time.monotonic()
+        started = clock.now()
         text = await file_task(mock_client, records=records, handle=str(h))
-        assert real_time.monotonic() - started < 5, text
+        assert clock.now() - started < 1.7, text
         assert "DSM was too slow to check the details" in text, text
         assert "file_task with this handle shows them" in text
         slow["probe"] = False
@@ -2716,11 +2721,13 @@ class TestFileTask:
     ) -> None:
         """Pre-QA r7 on #638: the summary's bound runs from the call's start, so a slow status
         read leaves it less time; a fresh 45 s there would let the call take 45 s more."""
-        import time as real_time
-
         import mcp_synology.modules.filestation.tasks as tasks
+        from mcp_synology.core import deadline
         from mcp_synology.modules.filestation.tasks import Handle, TaskRecord, file_task
 
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(tasks)
+        clock.patch_module(deadline)
         monkeypatch.setattr(tasks, "STOP_DEADLINE", 1.5)
 
         async def respond(request: httpx.Request) -> httpx.Response:
@@ -2737,9 +2744,9 @@ class TestFileTask:
         records = TaskRecords()
         h = Handle("delete", "FileStation_D1")
         records.add(TaskRecord(handle=h, paths=["/s/a"], recursive=True, recycle={}))
-        started = real_time.monotonic()
+        started = clock.now()
         text = await file_task(mock_client, records=records, handle=str(h))
-        assert real_time.monotonic() - started < 2.2, text
+        assert clock.now() - started < 1.7, text
         assert "DSM was too slow to check the details" in text, text
 
     @respx.mock

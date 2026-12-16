@@ -13,6 +13,7 @@ from mcp_synology.core.errors import AuthenticationError
 from mcp_synology.modules.surveillance import cutoff, helpers, ptz
 from mcp_synology.modules.surveillance.ptz import move_camera
 from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, run, run_error
+from tests.virtual_clock import VirtualClock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -366,11 +367,12 @@ class TestFailures:
             await anyio.sleep(60)
 
         monkeypatch.setattr(helpers, "refuse_permission", slow)
-        began = anyio.current_time()
+        clock = VirtualClock(monkeypatch)
+        began = clock.now()
         error, _ = await run_error(
             move_camera, setup=moves(err(105)), camera_id=3, action="step", direction="up"
         )
-        assert anyio.current_time() - began < 2  # cut off, not the 60 s read (QA r1 on #843)
+        assert clock.now() - began < 2  # cut off, not the 60 s read (QA r1 on #843)
         assert error["message"] == (
             "Move camera failed: the step got DSM error 105 (permission denied). Nothing was moved."
         )
@@ -577,12 +579,13 @@ class TestTimeLimits:
             return await real(client, short, method, params)
 
         monkeypatch.setattr(helpers, "raw_call", slow)
-        began = anyio.current_time()
+        clock = VirtualClock(monkeypatch)
+        began = clock.now()
         with caplog.at_level(logging.WARNING):
             error, replay = await run_error(move_camera, camera_id=3, action="home")
         assert "checking camera 3 (the camera, its PTZ capability and presets)" in caplog.text
         # Cut off at the deadline, not after the slow check answered (mutation check).
-        assert anyio.current_time() - began < 2
+        assert clock.now() - began < 2
         assert error["code"] == "timeout" and error["retryable"] is True
         assert "checking camera 3 took over 0 s. Nothing was moved." in error["message"]
         assert replay.calls("PTZ", "Home") == []

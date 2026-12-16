@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -37,6 +36,7 @@ from tests.modules.photos.dsm import (
     install,
     make_client,
 )
+from tests.virtual_clock import VirtualClock
 
 ITEM = "SYNO.Foto.Browse.Item"
 FOLDER = "SYNO.Foto.Browse.Folder"
@@ -1229,18 +1229,24 @@ class TestPhotoTaskDeadline:
     ratio): a 1 s deadline and a 30/45 s cap for the abort and the clear's list and clear."""
 
     @pytest.fixture(autouse=True)
-    def _small(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def clock(self, monkeypatch: pytest.MonkeyPatch) -> VirtualClock:
+        """Simulated time (#546): on the real clock, a busy machine used up the scaled-down
+        limits and these tests failed."""
         from mcp_synology.core import deadline
+
+        clock = VirtualClock(monkeypatch)
+        clock.patch_module(deadline)
 
         monkeypatch.setattr(deadline, "CALL_DEADLINE", 1.0)
         monkeypatch.setattr(deadline, "MIN_READ", 0.05)
         monkeypatch.setattr(tasks, "REQUEST_CAP", 30 / 45)
         monkeypatch.setattr(tasks, "CUT_GRACE", 0.5 / 45)
         monkeypatch.setattr(tasks, "COUNT_WAIT", 14.5 / 45)
+        return clock
 
     @staticmethod
     def _install(fake: FakePhotos, delays: dict[str, float]) -> list[str]:
-        """Each request waits its method's delay (real time), then gets the fake's answer.
+        """Each request waits its method's delay (simulated time), then gets the fake's answer.
         Returns the methods sent, each recorded before its delay (one cut off never reaches
         the fake)."""
         sent: list[str] = []
@@ -1257,13 +1263,13 @@ class TestPhotoTaskDeadline:
     @staticmethod
     async def _run(**kwargs: Any) -> tuple[float, str]:
         client = make_client()
-        started = time.monotonic()
+        started = asyncio.get_running_loop().time()
         async with client:
             try:
                 out = await photo_task(client, **kwargs)
             except ToolError as e:
                 out = str(e)
-        return time.monotonic() - started, out
+        return asyncio.get_running_loop().time() - started, out
 
     @respx.mock
     async def test_an_abort_within_its_wait_then_a_stalled_status(self) -> None:
@@ -1340,11 +1346,11 @@ class TestPhotoTaskDeadline:
 
         client.set_re_auth_callback(stalled_login)
         handle = "photos:5" if action == "stop" else None
-        started = time.monotonic()
+        started = asyncio.get_running_loop().time()
         async with client:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle=handle, action=action)
-        assert time.monotonic() - started < 0.95
+        assert asyncio.get_running_loop().time() - started < 0.95
         text = _error(exc)["message"]
         assert message in text, text
         assert text.endswith("Nothing was stopped." if action == "stop" else "Nothing was removed.")

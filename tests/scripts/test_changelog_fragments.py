@@ -993,11 +993,11 @@ def test_a_run_of_brackets_is_read_in_linear_time(tmp_path: Path) -> None:
     """Pre-QA r10 on #732: a label allowed `[`, so 16,000 of them took 4 s in the regex."""
     import time
 
-    started = time.monotonic()
+    started = time.process_time()
     script.fragment_problems(
         _dir(tmp_path, {"731.fixed.md": "- **x** (#731): y\n  " + "[" * 16_000 + "\n"})
     )
-    assert time.monotonic() - started < 1, "quadratic again?"
+    assert time.process_time() - started < 1, "quadratic again?"
 
 
 def test_a_footnote_refusal_names_its_definition(tmp_path: Path) -> None:
@@ -1066,11 +1066,11 @@ def test_a_definition_is_tried_once_a_line(tmp_path: Path) -> None:
     """QA r5 on #732: tried at every `[`, a run of `\\[` near the size limit took 1 s."""
     import time
 
-    started = time.monotonic()
+    started = time.process_time()
     script.fragment_problems(
         _dir(tmp_path, {"731.fixed.md": "- **x** (#731): y\n  [" + "\\[" * 8_000 + "\n"})
     )
-    assert time.monotonic() - started < 0.5, "quadratic again?"
+    assert time.process_time() - started < 0.5, "quadratic again?"
 
 
 def test_a_definition_shaped_text_mid_line_passes(tmp_path: Path) -> None:
@@ -1385,9 +1385,9 @@ def test_a_processing_instruction_or_cdata_without_a_closer_is_linear(
 
     # Past the fragment cap, so the old regex's time shows (pre-QA r4: 6.9 s at 60,000, while
     # 15,000 took 0.4 s and passed); the finder alone, since a fragment can't be this long.
-    started = time.monotonic()
+    started = time.process_time()
     assert script._raw_tag_at(opener * (60_000 // len(opener))) is None
-    assert time.monotonic() - started < 0.5, "quadratic again?"
+    assert time.process_time() - started < 0.5, "quadratic again?"
     text = "- **x** (#731): y\n\n  <div\n  " + opener * (15_000 // len(opener)) + "\n"
     found = script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text}))
     assert len(found) == 1 and "holds raw HTML" in found[0], found
@@ -1557,9 +1557,9 @@ def test_a_long_run_of_dashes_is_read_in_linear_time(tmp_path: Path) -> None:
     took 2.7 s; a megabyte, about 2 h of CI)."""
     import time
 
-    started = time.monotonic()
+    started = time.process_time()
     assert script._is_underline("-" * 1_000_000 + "x") is False
-    assert time.monotonic() - started < 1, "quadratic again?"
+    assert time.process_time() - started < 1, "quadratic again?"
     # As big as a fragment may be (QA r4 on #732's size limit), refused for the heading.
     text = "- **x** (#731): y\n  " + "-" * 15_000 + "x\n  ===\n"
     found = script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text}))

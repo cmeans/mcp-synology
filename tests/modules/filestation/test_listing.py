@@ -19,6 +19,7 @@ from mcp_synology.modules.filestation.listing import (
     list_shares,
 )
 from tests.conftest import BASE_URL
+from tests.virtual_clock import VirtualClock
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -237,10 +238,10 @@ class TestListShares:
         monkeypatch.setattr("mcp_synology.modules.filestation.listing.RECYCLE_COLUMN_TIMEOUT", 0.3)
         probed: list[str] = []
         self._shares_and_bins({f"s{i}": "hang" for i in range(12)}, probed)
-        loop = asyncio.get_running_loop()
-        started = loop.time()
+        clock = VirtualClock(monkeypatch)
+        started = clock.now()
         result = await list_shares(mock_client, recycle_bin_status={})
-        assert loop.time() - started < 0.8  # 3 batches of 0.3 s each would be 0.9+
+        assert clock.now() - started < 0.8  # 3 batches of 0.3 s each would be 0.9+
         assert all(self._cell(result, f"s{i}") == "couldn't check" for i in range(12))
         assert len(probed) == 4  # the first batch; the rest never started
 

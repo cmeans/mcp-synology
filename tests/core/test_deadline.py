@@ -9,6 +9,7 @@ import pytest
 
 from mcp_synology.core import deadline
 from mcp_synology.core.deadline import CallDeadline
+from tests.virtual_clock import VirtualClock
 
 
 @pytest.fixture
@@ -64,23 +65,25 @@ async def test_cut_stops_a_request_at_its_cap() -> None:
 
 
 async def test_cut_stops_a_request_at_whats_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    virtual = VirtualClock(monkeypatch)
+    virtual.patch_module(deadline)
     monkeypatch.setattr(deadline, "MIN_READ", 0.05)
     call = CallDeadline(0.2)
-    loop = asyncio.get_running_loop()
-    started = loop.time()
+    started = virtual.now()
     with pytest.raises(httpx.ReadTimeout):
         await call.cut(asyncio.sleep(10), 30)
-    assert loop.time() - started < 0.5
+    assert virtual.now() - started == pytest.approx(0.2)
 
 
 async def test_cut_gives_at_least_min_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    virtual = VirtualClock(monkeypatch)
+    virtual.patch_module(deadline)
     monkeypatch.setattr(deadline, "MIN_READ", 0.3)
     call = CallDeadline(-5)
-    loop = asyncio.get_running_loop()
-    started = loop.time()
+    started = virtual.now()
     with pytest.raises(httpx.ReadTimeout):
         await call.cut(asyncio.sleep(10))
-    assert 0.25 < loop.time() - started < 0.8
+    assert virtual.now() - started == pytest.approx(0.3)
 
 
 async def test_cut_returns_an_answer_in_time() -> None:

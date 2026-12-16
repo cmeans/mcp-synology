@@ -20,6 +20,7 @@ from mcp_synology.modules.surveillance.helpers import address, resolve_cameras, 
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from mcp_synology.modules.surveillance.logs import list_surveillance_logs
 from mcp_synology.modules.surveillance.recordings import list_camera_snapshots, list_recordings
+from tests.linear_time import assert_linear
 from tests.modules.surveillance.dsm import SS, Replay, captured, err, flat, ok, run, run_error
 from tests.modules.surveillance.test_cameras import per_camera
 
@@ -1066,9 +1067,9 @@ class TestRound16:
 
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        began = time.monotonic()
+        began = time.process_time()
         assert mask_reply("a" * 200_000) == "a" * 200_000
-        assert time.monotonic() - began < 2.0
+        assert time.process_time() - began < 2.0
         assert "S6" not in mask_reply("see xhttp://u:S6@h/x and foo.bar+baz-q://h/p?pwd=S7")
         assert "S7" not in mask_reply("foo.bar+baz-q://h/p?pwd=S7")
 
@@ -1103,9 +1104,9 @@ class TestRound17:
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
         for text in ("a1" * 100_000, "a.-+" * 50_000, ("b" * 31 + ":/") * 5_000):
-            began = time.monotonic()
+            began = time.process_time()
             mask_reply(text)
-            assert time.monotonic() - began < 2.0
+            assert time.process_time() - began < 2.0
 
     @pytest.mark.parametrize(
         ("answer", "said"),
@@ -1617,33 +1618,12 @@ class TestQaRound1:
         ],
     )
     def test_a_long_run_of_login_like_units_stays_fast(self, unit: str, count: int) -> None:
-        import time
-
         from mcp_synology.modules.surveillance.helpers import mask_reply
 
-        def took(text: str) -> float:  # this process's CPU time
-            began = time.process_time()
-            mask_reply(text)
-            return time.process_time() - began
-
-        # Linear time: four times the text takes about four times as long; quadratic would take
-        # sixteen (it took ~11 s at 30,000 units). A ratio of CPU times, not a wall-clock limit,
-        # so a slow or busy runner passes. The best of three runs of each size, taken in turn
-        # with the other size's, so a burst of load over one size's runs alone can't skew it
-        # (pre-QA r2 on #864, as the scrubber's guard does since #838). No fixed allowance on
-        # top of 8x: 0.05 s was 5 to 11 times the cheap units' small run, so a quadratic scan
-        # written in C passed there (#865). Without one, any quadratic part costing at least half
-        # the linear work at the small size fails: (4 + 16 / 2) / (1 + 1 / 2) = 8.
+        # Quadratic, it took ~11 s at 30,000 units.
         small_in, large_in = unit * count, unit * (4 * count)
-        took(unit * 1_000)
-        small = large = float("inf")
-        for _ in range(3):
-            small = min(small, took(small_in))
-            large = min(large, took(large_in))
-        assert large < 8 * small, (
-            f"{4 * count:,} took {large:.3f} s, {count:,} {small:.3f} s: {large / small:.1f}x,"
-            " limit 8x (CPU time, best of 3)"
-        )
+        mask_reply(unit * 1_000)
+        assert_linear(lambda: mask_reply(small_in), lambda: mask_reply(large_in))
 
     async def test_a_cameras_null_id_shows_a_dash(self) -> None:
         from mcp_synology.modules.surveillance.cameras import _row
