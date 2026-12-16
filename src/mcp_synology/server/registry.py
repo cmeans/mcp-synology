@@ -23,14 +23,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Known module registry — each entry exposes MODULE_INFO and register()
+# The known modules, and the one place in server/ that names them: each exposes MODULE_INFO and
+# register(). The instructions' sections come in this order.
 _MODULE_REGISTRY: dict[str, ModuleType] = {
-    "downloadstation": _downloadstation_mod,
+    "system": _system_mod,
     "filestation": _filestation_mod,
     "photos": _photos_mod,
+    "downloadstation": _downloadstation_mod,
     "storage": _storage_mod,
     "surveillance": _surveillance_mod,
-    "system": _system_mod,
 }
 
 

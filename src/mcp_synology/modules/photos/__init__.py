@@ -10,11 +10,14 @@ from mcp_synology.core.local_paths import (
 )
 from mcp_synology.modules import (
     ApiRequirement,
+    LocalFiles,
     ModuleInfo,
     ModuleSettings,
     PermissionTier,
     ToolInfo,
+    only,
 )
+from mcp_synology.modules.photos import instructions
 from mcp_synology.modules.registrar import ToolRegistrar
 from mcp_synology.modules.runtime import local_files_runtime
 
@@ -59,6 +62,22 @@ MODULE_INFO = ModuleInfo(
     name="photos",
     description="Browse, search, organize and share a Synology Photos library",
     package="Synology Photos",
+    instructions=instructions.section,
+    local_files=LocalFiles(("upload_photos", "download_photos"), only("use", " local paths")),
+    # A description is escaped wherever a reply shows it.
+    free_text_parameters=frozenset({"description"}),
+    # Renamed in 0.11.0 (#615): an ID and a name or path in separate parameters.
+    renamed_parameters={
+        "album": ("album_id", "album_name"),
+        "albums": ("album_ids", "album_names"),
+        "person": ("person_id", "person_name"),
+        "target": ("target_id", "target_name"),
+        "merge": ("merge_ids", "merge_names"),
+        "folder": ("folder_id", "folder_path"),
+        "folders": ("folder_ids", "folder_paths"),
+        "parent": ("parent_id", "parent_path"),
+        "destination": ("destination_id", "destination_path"),
+    },
     required_apis=[
         # Browse.Concept and Browse.Item v7 aren't listed: they're used only where the NAS
         # offers them (Photos 1.9), and refused as not supported otherwise.

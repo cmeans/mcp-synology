@@ -91,8 +91,9 @@ The server instructions get a short section when the module is enabled:
 ```
 SURVEILLANCE STATION:
 Cameras are named by their id (list_cameras). Recordings and logs can be long: filter by camera
-and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Images
-from cameras are written to this machine's allowed local folders, never shown in the reply.
+and time. Recording times ending in UTC are exact; log times are the NAS's own clock. Camera
+images and recorded video are written to this machine's allowed local folders, never shown in
+the reply.
 ```
 
 ### Two APIs

@@ -33,6 +33,7 @@ import pytest
 import yaml
 
 from mcp_synology.modules import PermissionTier
+from mcp_synology.modules.filestation import TRANSFER_TIMEOUT
 from mcp_synology.modules.filestation.runtime import FileStationRuntime
 from mcp_synology.server.registry import _MODULE_REGISTRY
 
@@ -193,6 +194,7 @@ def test_section_defaults(module: str) -> None:
 
 def test_resolved_defaults_match_the_code() -> None:
     source = inspect.getsource(FileStationRuntime)
+    source = source.replace("TRANSFER_TIMEOUT", str(TRANSFER_TIMEOUT))
     for (_, field), value in _RESOLVED_DEFAULTS.items():
         fallback = f"settings.{value}" if isinstance(value, str) else str(value)
         assert f"settings.{field} or {fallback})" in source, field

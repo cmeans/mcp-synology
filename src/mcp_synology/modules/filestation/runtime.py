@@ -6,9 +6,8 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from mcp_synology.core.local_paths import allowed_local_roots
-from mcp_synology.modules.filestation import tasks
-from mcp_synology.modules.runtime import ModuleRuntime
+from mcp_synology.modules.filestation import TRANSFER_TIMEOUT, tasks
+from mcp_synology.modules.runtime import ModuleRuntime, module_local_roots
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -29,12 +28,7 @@ class FileStationRuntime(ModuleRuntime["FileStationSettings"]):
         super().__init__(
             ctx,
             settings,
-            local_roots=allowed_local_roots(
-                settings.allowed_local_paths,
-                self.default_download_dir,
-                shared_paths=ctx.allowed_local_paths,
-                module="filestation",
-            ),
+            local_roots=module_local_roots("filestation", settings, ctx.allowed_local_paths),
         )
 
         self.search_timeout = float(settings.search_timeout or settings.async_timeout)
@@ -44,8 +38,8 @@ class FileStationRuntime(ModuleRuntime["FileStationSettings"]):
         self.delete_wait = min(float(settings.delete_timeout or 30), 600.0)
         self.copy_move_wait = min(float(settings.copy_move_timeout or 30), 600.0)
         self.dir_size_timeout = float(settings.dir_size_timeout or settings.async_timeout)
-        self.upload_timeout = float(settings.upload_timeout or 300)
-        self.download_timeout = float(settings.download_timeout or 300)
+        self.upload_timeout = float(settings.upload_timeout or TRANSFER_TIMEOUT)
+        self.download_timeout = float(settings.download_timeout or TRANSFER_TIMEOUT)
 
         # Whether each share's recycle bin is on. Filled by `ensure_recycle_status` the first
         # time a share is asked about, and cleared on session re-auth so admin-side toggles get

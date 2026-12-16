@@ -2115,19 +2115,20 @@ class TestLocalPathsShown:
 
     def test_every_local_path_in_a_message_is_shown(self) -> None:
         """The guard: in the modules that write local paths (the two transfer modules,
-        `core/local_paths.py`, Download Station's tasks and the server's instructions, #697), a
-        local path goes through `shown_local` (never ``!r``, which doubles Windows
-        backslashes, nor `shown` on a whole local path, which reads only ``/`` as a
-        separator). `shown` is for a file's own name (``name``, ``effective_name``,
-        ``x.name``), and ``!r`` for the caller's own ``filename`` refused as given.
-        `_dest_name`, which builds a file name, is skipped.
+        `core/local_paths.py`, Download Station's tasks, the server's instructions, #697, and what
+        they're built from: each module's `__init__.py` and `instructions.py`, `modules/runtime.py`
+        and `core/builtin_text.py`, #910), a local path goes through `shown_local` (never ``!r``,
+        which doubles Windows backslashes, nor `shown` on a whole local path, which reads only
+        ``/`` as a separator). `shown` is for a file's own name (``name``, ``effective_name``,
+        ``x.name``), and ``!r`` for the caller's own ``filename`` refused as given. `_dest_name`,
+        which builds a file name, is skipped.
 
         What it sees, by each file's local-path names: an f-string field; a ``+``, ``%`` or
         ``.format()`` with text; a message argument (`path_list`, `refuse`, `error_response`'s
         message, list items and generators in them); in `server/` a dict's values; and
         ``Path.home()``. What it can't see, and behavior tests hold instead (QA r1 on #712): a
         path carried through another variable (``shown_value = value``) or under a name not
-        listed (a renamed loop variable)."""
+        listed (a renamed loop variable), or text outside a function."""
         import ast
 
         root = Path(__file__).parents[3] / "src" / "mcp_synology"
@@ -2162,6 +2163,18 @@ class TestLocalPathsShown:
             **{
                 p.relative_to(root).as_posix(): {"r", "root"}
                 for p in sorted((root / "server").glob("*.py"))
+            },
+            # What the server's LOCAL PATHS is built from, on each module since #910's Phase 3.
+            # `r` and `root` are local folders there: give anything else another name.
+            **{
+                p.relative_to(root).as_posix(): {"r", "root"}
+                for p in (
+                    *sorted((root / "modules").glob("*/__init__.py")),
+                    *sorted((root / "modules").glob("*/instructions.py")),
+                    root / "modules/__init__.py",
+                    root / "modules/runtime.py",
+                    root / "core/builtin_text.py",
+                )
             },
         }
         allowed: set[tuple[str, str, str]] = set()
@@ -2200,9 +2213,10 @@ class TestLocalPathsShown:
         for module, local in targets.items():
             tree = ast.parse((root / module).read_text())
             for func in ast.walk(tree):
-                if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef):
+                if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
                     continue
-                if func.name == "_dest_name":
+                where = getattr(func, "name", "lambda")
+                if where == "_dest_name":
                     continue
                 for node in ast.walk(func):
                     # A message argument (QA r1 on #712), positional or by keyword (QA r2):
@@ -2220,7 +2234,7 @@ class TestLocalPathsShown:
                         sent = [v for v in node.values if v is not None]
                     for arg in sent:
                         if not isinstance(arg, ast.JoinedStr) and bare(arg, local):
-                            found.add((module, func.name, ast.unparse(arg)))
+                            found.add((module, where, ast.unparse(arg)))
                     # A path joined by + or %, or passed to .format(), with a text (pre-QA r4).
                     joined: list[ast.expr] = []
                     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Mod):
@@ -2236,7 +2250,7 @@ class TestLocalPathsShown:
                     )
                     for side in joined if texty or isinstance(node, ast.Call) else []:
                         if bare(side, local - {"effective_name"}):
-                            found.add((module, func.name, ast.unparse(side)))
+                            found.add((module, where, ast.unparse(side)))
                     if not isinstance(node, ast.JoinedStr):
                         continue
                     texts = [v.value for v in node.values if isinstance(v, ast.Constant)]
@@ -2269,5 +2283,5 @@ class TestLocalPathsShown:
                         # A local path's name anywhere in the expression: bare, an attribute,
                         # wrapped in a call (str(local_dir), local_dir.as_posix()), or !r.
                         if bare(value, local) and not (raw is False and call in _LOCAL_SHOWN):
-                            found.add((module, func.name, ast.unparse(value)))
+                            found.add((module, where, ast.unparse(value)))
         assert found <= allowed, sorted(found - allowed)

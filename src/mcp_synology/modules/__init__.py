@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, TypeVar, get_args
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, get_args
 
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ValidationInfo, field_validator
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from mcp.server.mcpserver import MCPServer
 
     from mcp_synology.core.state import ApiInfoEntry
@@ -121,9 +123,48 @@ class ToolInfo:
     title: str | None = None
 
 
+class Instructions(Protocol):
+    """A module's section of the server instructions; ``writes`` is whether this connection
+    registers any of its WRITE tools (#318)."""
+
+    def __call__(self, *, writes: bool) -> str: ...
+
+
+@dataclass
+class LocalFiles:
+    """The tools that read or write files on this machine, for the instructions' LOCAL PATHS."""
+
+    tools: tuple[str, ...]
+    # What the tools registered say they do, before "inside these folders (or below them)".
+    says: Callable[[list[str]], str]
+
+
+def only(verb: str, what: str = "") -> Callable[[list[str]], str]:
+    """``upload_file only uses local paths``, ``upload_file and download_file only use …``."""
+
+    def says(tools: list[str]) -> str:
+        return f"{' and '.join(tools)} only {verb}{'' if len(tools) > 1 else 's'}{what}"
+
+    return says
+
+
+@dataclass
+class Transfer:
+    """What to tell the model when a file transfer fails on the network (#784)."""
+
+    # The setting that bounds each wait, as the user knows it, and its value in seconds when it
+    # isn't set.
+    setting: str
+    default: int
+    # What to check before trying again, read after "Before retrying, ": lower case first, and a
+    # period at the end.
+    check: str | None = None
+
+
 @dataclass
 class ModuleInfo:
-    """Static metadata for a module."""
+    """Static metadata for a module, and what the server asks it: the server itself names no
+    module (#910)."""
 
     name: str
     description: str
@@ -132,6 +173,18 @@ class ModuleInfo:
     settings_schema: type[ModuleSettings] | None = None
     # The DSM package the module's APIs come with, if they aren't part of DSM itself.
     package: str | None = None
+    # What the module's users need beyond the config ("a DSM administrator account").
+    needs: str | None = None
+    instructions: Instructions | None = None
+    local_files: LocalFiles | None = None
+    # By DSM call (`SYNO.X/method`), for a transfer whose network error reaches a reply.
+    transfers: dict[str, Transfer] = field(default_factory=dict)
+    # Parameters that may hold a line break, since replies escape or never echo them. The server
+    # merges every module's, so the name is exempt on any module's tool: list a tool that takes
+    # one in `test_only_tools_that_take_free_text_have_those_argument_names`.
+    free_text_parameters: frozenset[str] = frozenset()
+    # Parameters renamed since a release, with what replaced each. Merged over every module too.
+    renamed_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass

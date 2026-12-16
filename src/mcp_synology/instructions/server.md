@@ -6,9 +6,9 @@
   {home_dir}      — local user home directory (e.g., "/home/chris")
   {platform}      — local OS: "Linux", "macOS", or "Windows"
 
-The server sends this file on every connection, then each enabled module's own file
-(filestation.md when File Station is enabled, then filestation-write.md when its WRITE tools
-are), then the generated sections. local.md opens the LOCAL PATHS section when a tool that
+The server sends this file on every connection, then each enabled module's own section (its
+instructions.py; File Station's is filestation.md, then filestation-write.md when its WRITE
+tools are enabled), then the generated sections. local.md opens the LOCAL PATHS section when a tool that
 reads or writes local files is enabled (#169).
 -->
 SERVER IDENTITY: This is the '{display_name}' NAS connection ({host}:{port}).

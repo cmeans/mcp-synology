@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
 
 from mcp_synology.core.local_paths import allowed_local_roots
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from mcp_synology.core.client import DsmClient
     from mcp_synology.modules import RegisterContext
@@ -22,6 +22,19 @@ class _LocalFiles(Protocol):
 
 _Settings = TypeVar("_Settings")
 _LocalSettings = TypeVar("_LocalSettings", bound=_LocalFiles)
+
+
+def module_local_roots(module: str, settings: object, shared_paths: list[str] | None) -> list[Path]:
+    """The folders a module's local-file tools may use: its own, the shared ones (#257) and
+    its download folder if it has one. `register()`, the instructions' LOCAL PATHS and the
+    config check all ask here."""
+    download_dir = getattr(settings, "default_download_dir", None)
+    return allowed_local_roots(
+        getattr(settings, "allowed_local_paths", None),
+        str(Path(download_dir).expanduser()) if download_dir else None,
+        shared_paths=shared_paths,
+        module=module,
+    )
 
 
 class ModuleRuntime(Generic[_Settings]):
@@ -47,9 +60,6 @@ class ModuleRuntime(Generic[_Settings]):
 def local_files_runtime(
     ctx: RegisterContext, settings: _LocalSettings, module: str
 ) -> ModuleRuntime[_LocalSettings]:
-    """The runtime of a module whose tools use local files: the folders allowed are the
-    module's own and the shared ones (#257)."""
-    roots = allowed_local_roots(
-        settings.allowed_local_paths, shared_paths=ctx.allowed_local_paths, module=module
-    )
+    """The runtime of a module whose tools use local files."""
+    roots = module_local_roots(module, settings, ctx.allowed_local_paths)
     return ModuleRuntime(ctx, settings, local_roots=roots)

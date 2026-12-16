@@ -12,11 +12,15 @@ from mcp_synology.core.local_paths import (
 )
 from mcp_synology.modules import (
     ApiRequirement,
+    LocalFiles,
     ModuleInfo,
     ModuleSettings,
     PermissionTier,
     ToolInfo,
+    Transfer,
+    only,
 )
+from mcp_synology.modules.filestation import instructions
 from mcp_synology.modules.registrar import ToolRegistrar
 
 if TYPE_CHECKING:
@@ -36,6 +40,10 @@ _ANNO_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 # overwrite=True it replaces a local file. MCP's readOnlyHint means "does not
 # modify its environment", and clients may auto-approve tools that claim it.
 _ANNO_LOCAL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+
+
+# upload_timeout's and download_timeout's value, in seconds, when they aren't set (#784).
+TRANSFER_TIMEOUT = 300
 
 
 class FileStationSettings(ModuleSettings):
@@ -84,6 +92,19 @@ class FileStationSettings(ModuleSettings):
 MODULE_INFO = ModuleInfo(
     name="filestation",
     description="Manage files and folders on the Synology NAS via File Station",
+    instructions=instructions.section,
+    local_files=LocalFiles(("upload_file", "download_file"), only("use", " local paths")),
+    transfers={
+        "SYNO.FileStation.Upload/upload": Transfer(
+            setting="File Station's upload_timeout setting",
+            default=TRANSFER_TIMEOUT,
+            check="check what's in the destination folder (list_files): part of the file may be "
+            "there.",
+        ),
+        "SYNO.FileStation.Download/download": Transfer(
+            setting="File Station's download_timeout setting", default=TRANSFER_TIMEOUT
+        ),
+    },
     required_apis=[
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=1),
         ApiRequirement(api_name="SYNO.FileStation.Search", min_version=1, optional=True),

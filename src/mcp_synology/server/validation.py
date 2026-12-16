@@ -16,6 +16,7 @@ from mcp_synology.core.config import (
 )
 from mcp_synology.core.display import shown_local
 from mcp_synology.core.local_paths import has_control_character
+from mcp_synology.modules.runtime import module_local_roots
 from mcp_synology.server.instructions import _read_instructions_file
 from mcp_synology.server.registry import _MODULE_REGISTRY, _module_plan
 
@@ -255,21 +256,13 @@ def _log_file_problem(config: AppConfig) -> str | None:
 def _local_root_problems(config: AppConfig, settings: dict[str, BaseModel | None]) -> list[Any]:
     """What `create_server` would crash on or print raw in resolving each module's local
     folders, including the Downloads default, which no setting names (QA round 1 on #541)."""
-    from mcp_synology.core.local_paths import allowed_local_roots
-
     problems: list[Any] = []
     for name, given in settings.items():
         if not hasattr(given, "allowed_local_paths"):
             continue
         where = ("modules", name, "settings", "allowed_local_paths")
-        download_dir = getattr(given, "default_download_dir", None)
         try:
-            roots = allowed_local_roots(
-                given.allowed_local_paths,  # type: ignore[union-attr]
-                str(Path(download_dir).expanduser()) if download_dir else None,
-                shared_paths=config.allowed_local_paths,
-                module=name,
-            )
+            roots = module_local_roots(name, given, config.allowed_local_paths)
         except ValueError as e:
             problems.append({"loc": where, "msg": str(e), "type": "value_error"})
             continue

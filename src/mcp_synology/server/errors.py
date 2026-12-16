@@ -11,6 +11,7 @@ from mcp_synology.core.client import dsm_call_of, may_repeat, transfer_timeout_o
 from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode
 from mcp_synology.core.formatting import error_response
 from mcp_synology.core.redaction import redact_urls
+from mcp_synology.server.registry import _MODULE_REGISTRY
 
 
 def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError) -> NoReturn:
@@ -165,15 +166,15 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     )
 
 
-# File Station transfers with a setting of their own for each wait (#784). These and
-# Surveillance Station's get_camera_image (its live image's wait is fixed, not a setting) are
-# the transfer errors that reach a reply: Photos' upload_photos and download_photos report a
-# network error on the item's own row and stop the call, and a Download Station .torrent
-# upload isn't marked as a transfer (`_guarded_post` reports it as DsmTimeoutError or
-# DsmUnavailableError, saying DSM may still have applied it).
-_TRANSFER_SETTINGS = {
-    "SYNO.FileStation.Upload/upload": "upload_timeout",
-    "SYNO.FileStation.Download/download": "download_timeout",
+# The transfers whose network error reaches a reply, with what each module says about its own
+# (#784). One that isn't here has no setting: Surveillance Station's live image waits a fixed time.
+# Photos' uploads and downloads report a network error on the item's own row and stop the call, and
+# a Download Station .torrent upload isn't marked as a transfer (`_guarded_post` reports it as
+# DsmTimeoutError or DsmUnavailableError, saying DSM may still have applied it).
+_TRANSFERS = {
+    call: transfer
+    for m in _MODULE_REGISTRY.values()
+    for call, transfer in m.MODULE_INFO.transfers.items()
 }
 
 
@@ -202,29 +203,22 @@ def _transfer_advice(call: str, exc: httpx.TransportError, wait: float) -> str:
             f"{nothing} Check that the NAS (or the proxy, if one is set) is reachable from "
             "this machine, then try again."
         )
-    # list_files is File Station's: only its upload names it.
-    upload = call == "SYNO.FileStation.Upload/upload"
-    check = (
-        "Before retrying, check what's in the destination folder (list_files): part of "
-        "the file may be there. "
-        if upload
-        else (
-            "Before retrying, check what's in the destination: part of the file may be there. "
-            if ".Upload" in call
-            else ""
-        )
+    transfer = _TRANSFERS.get(call)
+    what = (transfer and transfer.check) or (
+        "check what's in the destination: part of the file may be there."
+        if ".Upload" in call
+        else ""
     )
+    check = f"Before retrying, {what} " if what else ""
     if not isinstance(exc, httpx.TimeoutException):
         return f"The connection dropped during the transfer. {check}Try again shortly."
-    setting = _TRANSFER_SETTINGS.get(call)
-    if setting:
+    if transfer:
         limit = (
-            f"File Station's {setting} setting (now {wait:g} s; 300 s by default) bounds each "
+            f"{transfer.setting} (now {wait:g} s; {transfer.default} s by default) bounds each "
             "wait of the transfer, not the whole transfer: raise it if the NAS is often this "
             "slow to answer."
         )
     else:
-        # A transfer with no setting: get_camera_image's live image (see above).
         limit = (
             f"Each wait of this transfer is bounded at {wait:g} s, which isn't a setting. "
             "Try again shortly; if it keeps happening, the NAS may be busy."

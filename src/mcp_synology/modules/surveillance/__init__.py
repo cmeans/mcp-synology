@@ -16,13 +16,16 @@ from mcp_synology.core.local_paths import (
 )
 from mcp_synology.modules import (
     ApiRequirement,
+    LocalFiles,
     ModuleInfo,
     ModuleSettings,
     PermissionTier,
     ToolInfo,
+    only,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
 from mcp_synology.modules.runtime import local_files_runtime
+from mcp_synology.modules.surveillance import instructions
 from mcp_synology.modules.surveillance.export import DEFAULT_MAX_SECONDS, MAX_SECONDS_LIMIT
 
 if TYPE_CHECKING:
@@ -58,6 +61,8 @@ MODULE_INFO = ModuleInfo(
     name="surveillance",
     description="Surveillance Station: cameras, recordings, snapshots, logs, Home Mode",
     package="Surveillance Station",
+    instructions=instructions.section,
+    local_files=LocalFiles(("get_camera_image", "download_recording"), only("save")),
     required_apis=[
         ApiRequirement(api_name="SYNO.SurveillanceStation.Info", min_version=8),
         ApiRequirement(api_name="SYNO.SurveillanceStation.Camera", min_version=9),

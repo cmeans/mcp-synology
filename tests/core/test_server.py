@@ -22,6 +22,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from mcp_synology.core.formatting import forges
 from mcp_synology.modules import PermissionTier
+from mcp_synology.modules.filestation import instructions as fs_instructions
 from mcp_synology.modules.photos import MODULE_INFO as PHOTOS_INFO
 from mcp_synology.modules.photos.helpers import FOLDER_PARAMS
 from mcp_synology.server import create_server
@@ -32,8 +33,6 @@ from mcp_synology.server.arguments import (
 )
 from mcp_synology.server.instructions import (
     _BASE_INSTRUCTIONS,
-    _MODULE_INSTRUCTIONS,
-    _MODULE_WRITE_INSTRUCTIONS,
     _strip_html_comments,
 )
 from mcp_synology.server.manager import SharedClientManager
@@ -208,10 +207,10 @@ class TestMcpInstructions:
         ) in identity
 
     def test_filestation_file_holds_its_sections(self) -> None:
-        text = _MODULE_INSTRUCTIONS["filestation"]
+        text = fs_instructions.READ
         for section in ("PATH FORMAT", "DOWNLOADING", "list_shares"):
             assert section in text
-        write = _MODULE_WRITE_INSTRUCTIONS["filestation"]
+        write = fs_instructions.WRITE
         for section in ("MOVING AND ORGANIZING", "LONG OPERATIONS", "file_task"):
             assert section in write
 
@@ -399,14 +398,12 @@ class TestInstructionsPerModule:
         assert "Template variables" not in text
         assert "\n\n\n" not in text
 
-    def test_comments_are_stripped_per_file(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """An unclosed comment in one file can't pair with a `-->` in the next one."""
+    def test_comments_are_stripped_per_section(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unclosed comment in one section can't pair with a `-->` in the next one."""
         monkeypatch.setattr(
             "mcp_synology.server._BASE_INSTRUCTIONS", "CORE TEXT\n<!-- unclosed note"
         )
-        monkeypatch.setitem(
-            _MODULE_INSTRUCTIONS, "filestation", "FILE STATION TEXT\n<!-- a note -->\nMORE"
-        )
+        monkeypatch.setattr(fs_instructions, "READ", "FILE STATION TEXT\n<!-- a note -->\nMORE")
         text = _instructions(filestation={"enabled": True, "permission": "read"})
         assert "FILE STATION TEXT" in text
         assert "MORE" in text
@@ -1537,6 +1534,7 @@ class TestToolErrorDetail:
         suggestion = err["suggestion"]
         assert "connection.timeout" not in suggestion, suggestion
         assert f"File Station's {setting}" in suggestion, suggestion
+        assert "300 s by default" in suggestion, suggestion
         assert "each wait" in suggestion and "not the whole transfer" in suggestion
         uploads = call.startswith("SYNO.FileStation.Upload")
         assert ("list_files" in suggestion) is uploads, suggestion

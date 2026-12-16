@@ -15,6 +15,7 @@ from mcp_synology.modules import (
 )
 from mcp_synology.modules.registrar import ToolRegistrar
 from mcp_synology.modules.runtime import ModuleRuntime
+from mcp_synology.modules.storage import instructions
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
@@ -24,6 +25,8 @@ MODULE_INFO = ModuleInfo(
     description=(
         "Storage pools, volumes, disks and their health, SSD cache, external storage, snapshots"
     ),
+    needs="a DSM administrator account",
+    instructions=instructions.section,
     required_apis=[
         ApiRequirement(api_name="SYNO.Storage.CGI.Storage", min_version=1),
         ApiRequirement(api_name="SYNO.Storage.CGI.Smart", min_version=1, optional=True),

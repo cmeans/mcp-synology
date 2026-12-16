@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, forges
+from mcp_synology.server.registry import _MODULE_REGISTRY
 
 if TYPE_CHECKING:
     from pydantic import ValidationError
@@ -45,9 +46,18 @@ def _compact_schema(node: Any) -> Any:
     return out
 
 
-# Arguments a line break may be part of: a Photos description (escaped where it's shown), and
-# Download Station's URI list, which no reply echoes.
-_FREE_TEXT_ARGUMENTS = frozenset({"description", "uri"})
+# Arguments a line break may be part of, and parameters renamed since a release: a call with an old
+# name is refused with its replacements, from this table, never the caller's text (#615). Every
+# module's, enabled or not.
+_FREE_TEXT_ARGUMENTS = frozenset[str]().union(
+    *(m.MODULE_INFO.free_text_parameters for m in _MODULE_REGISTRY.values())
+)
+
+_RENAMED = {
+    old: new
+    for m in _MODULE_REGISTRY.values()
+    for old, new in m.MODULE_INFO.renamed_parameters.items()
+}
 
 
 def _refuse_forging_arguments(arguments: dict[str, Any]) -> None:
@@ -89,21 +99,6 @@ def _refuse_forging_arguments(arguments: dict[str, Any]) -> None:
         elif isinstance(value, dict):
             stack.extend((key, k) for k in value)  # a key could be echoed as a value is
             stack.extend((key, v) for v in value.values())
-
-
-# Parameters renamed in 0.11.0 (#615): an ID and a name or path in separate parameters. A call
-# with an old name is refused with its replacements, from this table, never the caller's text.
-_RENAMED = {
-    "album": ("album_id", "album_name"),
-    "albums": ("album_ids", "album_names"),
-    "person": ("person_id", "person_name"),
-    "target": ("target_id", "target_name"),
-    "merge": ("merge_ids", "merge_names"),
-    "folder": ("folder_id", "folder_path"),
-    "folders": ("folder_ids", "folder_paths"),
-    "parent": ("parent_id", "parent_path"),
-    "destination": ("destination_id", "destination_path"),
-}
 
 
 def _sdk_parses(raw: object) -> bool:
