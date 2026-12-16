@@ -231,7 +231,8 @@ class UpdateNotifier:
         global-state lock here, at delivery, so for each connection (#785) only the first
         process to deliver an ordinary release says it, once a week (a security release is
         always claimed). A process that loses the claim says nothing. A lock that isn't free
-        in about a second fails the claim, which keeps the notice for a later reply (#875).
+        in about a second fails the claim, which keeps the notice for a later reply (#875);
+        each reply until it's free waits that long.
         """
         from mcp_synology.cli.version import claim_announcement
 
@@ -322,8 +323,9 @@ class UpdateNotifier:
 
             # Run the blocking check in a thread, bounded so a stuck executor (slow
             # socket, slow YAML parse, hung disk) can't keep this coroutine alive
-            # forever. PyPI (5 s) and GitHub (3 s) have their own timeouts; 10 s is the
-            # margin for the rest. The synchronous fcntl.flock stays inside the thread,
+            # forever. PyPI (5 s), GitHub (3 s) and each wait for the state's lock (5 s) have
+            # their own limits; a check that a stuck lock slows past 10 s is given up on here.
+            # The synchronous fcntl.flock stays inside the thread,
             # never spanning an `await`, and the network calls run outside it.
             connection = self._connection_key()
 

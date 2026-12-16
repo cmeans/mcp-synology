@@ -198,7 +198,8 @@ def _is_security_release(version: str) -> bool | None:
                 "Accept": "application/vnd.github+json",
             },
         )
-        # 3 s, so PyPI (5 s) and GitHub fit the server's 10 s bound on the whole check.
+        # 3 s, so PyPI (5 s) and GitHub fit the server's 10 s bound on the whole check, as long
+        # as the state's lock is free.
         with urlopen(req, timeout=3) as resp:
             body = json_mod.loads(resp.read()).get("body") or ""
     except (OSError, ValueError, AttributeError):
@@ -385,7 +386,8 @@ def _with_global_state_lock(wait: float | None = None) -> Iterator[None]:
             try:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:
+            # PermissionError: some systems answer a taken lock with EACCES (Python's fcntl docs).
+            except (BlockingIOError, PermissionError):
                 if time.monotonic() >= deadline:
                     raise TimeoutError(
                         errno.ETIMEDOUT,
@@ -457,15 +459,20 @@ def update_state(
         return False, _load_global_state()
 
 
-def _check_due(state: dict[str, Any], now: float) -> bool:
-    """Whether to ask PyPI: once a day, or at most hourly after it didn't answer."""
+def _answered_today(state: dict[str, Any], now: float | None = None) -> bool:
+    """Whether PyPI answered within the day. A failure stamped beside such an answer doesn't
+    count: 0.12.1 and older wrote one after a forced check (#787 pre-QA r9)."""
     try:
         last = datetime.fromisoformat(str(state["last_version_check"])).timestamp()
     except (KeyError, ValueError, TypeError):
-        last = None
-    if last is not None and now - last < _VERSION_CHECK_INTERVAL:
         return False
-    return _retry_due(state, "version_check_failed_at", now)
+    now = datetime.now(tz=UTC).timestamp() if now is None else now
+    return now - last < _VERSION_CHECK_INTERVAL
+
+
+def _check_due(state: dict[str, Any], now: float) -> bool:
+    """Whether to ask PyPI: once a day, or at most hourly after it didn't answer."""
+    return not _answered_today(state, now) and _retry_due(state, "version_check_failed_at", now)
 
 
 def _retry_due(state: dict[str, Any], key: str, now: float) -> bool:
@@ -483,7 +490,8 @@ def _security_retry_due(state: dict[str, Any], now: float) -> bool:
 
 
 def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict[str, Any]]:
-    """The update check behind the notices: ``(newer version or None, security, state)``.
+    """The update check behind the notices, ``--check-update`` and automatic upgrade:
+    ``(newer version or None, security, state)``.
 
     PyPI is asked at most once a day (unless ``force``), and GitHub once per new version
     whether it's a security release, whatever version this install runs, so an older
@@ -511,8 +519,11 @@ def refresh_update_check(*, force: bool = False) -> tuple[str | None, bool, dict
     with _with_global_state_lock():
         state = _load_global_state()
         if fetched:
-            state["last_version_check"] = datetime.now(tz=UTC).isoformat()
-            state["pypi_version"] = fetched
+            at = datetime.now(tz=UTC).isoformat()
+            state["last_version_check"] = at
+            # With its time: an older mcp-synology sharing the file records only the time, and
+            # this answer is then no longer the last one (`upgrade_to`).
+            state["pypi_answer"] = {"version": fetched, "at": at}
             state.pop("version_check_failed_at", None)
         elif due and _check_due(state, datetime.now(tz=UTC).timestamp()):
             # Re-read under the lock: another process may have got PyPI's answer while this
@@ -544,8 +555,14 @@ def upgrade_to() -> str | None:
     installed, and each try would overwrite the version ``--revert`` goes back to. While PyPI
     isn't answering there's nothing to install from either (pre-QA r1 on #875)."""
     latest, _, state = refresh_update_check()
-    if "version_check_failed_at" in state or state.get("pypi_version", latest) != latest:
+    if "version_check_failed_at" in state and not _answered_today(state):
         return None
+    answer = state.get("pypi_answer")
+    if isinstance(answer, dict) and answer.get("at") == state.get("last_version_check"):
+        version = answer.get("version")
+        newer = isinstance(version, str) and _is_newer(version, _get_current_version())
+        return version if newer else None
+    # An older mcp-synology asked last, and recorded only the newest version seen.
     return latest
 
 

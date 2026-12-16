@@ -1775,7 +1775,7 @@ class TestMainGroupOptions:
     def test_check_update_no_newer_version(self) -> None:
         runner = CliRunner()
         with (
-            patch("mcp_synology.cli.main.upgrade_to", return_value=None),
+            patch("mcp_synology.cli.main.refresh_update_check", return_value=(None, False, {})),
             patch("mcp_synology.cli.main._get_current_version", return_value="0.5.0"),
         ):
             result = runner.invoke(main, ["--check-update"])

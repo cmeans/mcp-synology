@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
@@ -441,14 +441,24 @@ class TestGlobalStateLock:
         ran: list[str] = []
         with (tmp_path / "global.yaml.lock").open("a+") as held:
             fcntl.flock(held.fileno(), fcntl.LOCK_EX)
-            with pytest.raises(TimeoutError, match="another mcp-synology process"):
+            with pytest.raises(TimeoutError, match="another mcp-synology process") as stuck:
                 v.claim_announcement("9.9.9", _C)
-            assert now[0] - 100 == pytest.approx(v.CLAIM_WAIT, abs=0.1)
+            assert stuck.value.filename == str(tmp_path / "global.yaml.lock")
+            assert now[0] - 100 == pytest.approx(1, abs=0.1)
             now[0] = 100.0
             saved, _ = v.update_state("x", lambda _: ran.append("x"), tell=False)
             assert (saved, ran) == (False, [])
-            assert now[0] - 100 == pytest.approx(v.LOCK_WAIT, abs=0.1)
+            assert now[0] - 100 == pytest.approx(5, abs=0.1)
         assert v.claim_announcement("9.9.9", _C) is True  # free again
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such lock")
+    def test_a_taken_lock_answered_with_eacces_is_waited_for(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+        answers = [PermissionError(13, "Permission denied"), None, None]
+        with patch("fcntl.flock", side_effect=answers):
+            assert v.claim_announcement("9.9.9", _C) is True
 
 
 class TestRefreshUpdateCheck:
@@ -597,6 +607,43 @@ class TestRefreshUpdateCheck:
             assert answer("0.13.0") is None  # 0.13.1 withdrawn
             assert v.refresh_update_check()[0] == "0.13.1"  # the notices never go backwards
             assert answer("0.13.2") == "0.13.2"
+
+    @pytest.mark.parametrize(
+        ("state", "expected"),
+        [
+            # 0.13.2 was seen and withdrawn: PyPI's answer is still newer than this install.
+            ({"pypi_answer": {"version": "0.13.1", "at": "{now}"}}, "0.13.1"),
+            ({"pypi_answer": {"version": "0.13.0", "at": "{now}"}}, None),
+            # An older mcp-synology sharing the file asked since: it records no answer.
+            ({"pypi_answer": {"version": "0.13.1", "at": "2026-01-01T00:00:00+00:00"}}, "0.13.2"),
+            ({}, "0.13.2"),
+            ({"pypi_answer": "not a mapping"}, "0.13.2"),
+            # 0.12.1 and older stamped a failure beside a fresh answer.
+            ({"version_check_failed_at": "{now}"}, "0.13.2"),
+        ],
+    )
+    def test_an_automatic_upgrade_reads_the_state_it_finds(
+        self, state: dict[str, Any], expected: str | None
+    ) -> None:
+        """Pre-QA r2 on #875: each of these left automatic upgrade off."""
+        now = datetime.now(tz=UTC).isoformat()
+        state = {k: now if x == "{now}" else x for k, x in state.items()}
+        if isinstance(answer := state.get("pypi_answer"), dict) and answer["at"] == "{now}":
+            state["pypi_answer"] = {**answer, "at": now}
+        v._save_global_state(
+            {
+                "latest_known_version": "0.13.2",
+                "latest_is_security": False,
+                "last_version_check": now,
+                **state,
+            }
+        )
+        with (
+            patch("mcp_synology.cli.version._get_latest_pypi_version") as pypi,
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.13.0"),
+        ):
+            assert v.upgrade_to() == expected
+        pypi.assert_not_called()  # within the day
 
     def test_network_runs_outside_the_lock(self) -> None:
         # A connection claiming an announcement mustn't wait on another's PyPI or GitHub
