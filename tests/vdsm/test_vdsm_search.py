@@ -349,7 +349,8 @@ async def _real_bin_search(
 
     import mcp_synology.modules.filestation.search as search
     from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin
-    from mcp_synology.modules.filestation.operations import create_folder, delete_files
+    from mcp_synology.modules.filestation.operations.create import create_folder
+    from mcp_synology.modules.filestation.operations.delete import delete_files
     from mcp_synology.modules.filestation.transfer import upload_file
 
     top = f"t892-{os.urandom(4).hex()}"

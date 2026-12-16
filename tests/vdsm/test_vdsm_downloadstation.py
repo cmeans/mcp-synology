@@ -170,7 +170,7 @@ async def _writable_names(client: DsmClient) -> list[str]:
 
 
 async def _remove_from_writable(client: DsmClient, name: str) -> None:
-    from mcp_synology.modules.filestation.operations import delete_files
+    from mcp_synology.modules.filestation.operations.delete import delete_files
 
     if name in await _writable_names(client):
         await delete_files(client, paths=[f"/writable/{name}"])
@@ -578,7 +578,7 @@ class TestVdsmDownloadStationTasks:
         subfolder of a share the user can write gets 403, and the suggested fix works:
         create_folder in File Station's form, then the same create succeeds."""
         from mcp_synology.modules.downloadstation.tasks import create_download, get_download_info
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         client, _, _, _ = _unpack(nas_client)
         folder = f"mcp296-{os.urandom(3).hex()}/season 1"

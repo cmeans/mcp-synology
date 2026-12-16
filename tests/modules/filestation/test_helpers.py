@@ -1338,13 +1338,8 @@ class TestPathsTakenExactly:
     ) -> None:
         from urllib.parse import unquote_plus
 
-        from mcp_synology.modules.filestation import (
-            listing,
-            metadata,
-            operations,
-            search,
-            transfer,
-        )
+        from mcp_synology.modules.filestation import listing, metadata, search, transfer
+        from mcp_synology.modules.filestation.operations import copy_move, delete, rename
 
         calls: list[str] = []
         self._record(calls)
@@ -1357,17 +1352,17 @@ class TestPathsTakenExactly:
             "search_files": lambda: search.search_files(
                 mock_client, folder_path=exact, pattern="*.mkv"
             ),
-            "rename": lambda: operations.rename(mock_client, path=exact, new_name="n"),
-            "copy_source": lambda: operations.copy_files(
+            "rename": lambda: rename.rename(mock_client, path=exact, new_name="n"),
+            "copy_source": lambda: copy_move.copy_files(
                 mock_client, paths=[exact], dest_folder="/video/d"
             ),
-            "move_source": lambda: operations.move_files(
+            "move_source": lambda: copy_move.move_files(
                 mock_client, paths=[exact], dest_folder="/video/d"
             ),
-            "move_dest": lambda: operations.move_files(
+            "move_dest": lambda: copy_move.move_files(
                 mock_client, paths=["/video/a"], dest_folder=exact
             ),
-            "delete_files": lambda: operations.delete_files(mock_client, paths=[exact]),
+            "delete_files": lambda: delete.delete_files(mock_client, paths=[exact]),
             "download_file": lambda: transfer.download_file(
                 mock_client, path=exact, dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             ),

@@ -1,4 +1,4 @@
-"""Tests for modules/filestation/operations.py — WRITE tools."""
+"""Tests for modules/filestation/operations/: the WRITE tools."""
 
 from __future__ import annotations
 
@@ -18,15 +18,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.errors import error_from_code
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
-from mcp_synology.modules.filestation.operations import (
-    _delete_summary,
-    copy_files,
-    create_folder,
-    delete_files,
-    move_files,
-    rename,
-    restore_from_recycle_bin,
-)
+from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.delete import _delete_summary, delete_files
+from mcp_synology.modules.filestation.operations.rename import rename
+from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 from mcp_synology.modules.filestation.tasks.records import Handle, HandleKind, TaskRecords
 from tests.conftest import BASE_URL
 from tests.modules.filestation.formatter import with_progress_so_far as _with_progress_so_far
@@ -594,7 +590,7 @@ class TestCreateFolderPartWay:
         )
 
     def test_an_error_that_isnt_an_envelope_is_left_as_it_is(self) -> None:
-        from mcp_synology.modules.filestation.operations import _create_partial
+        from mcp_synology.modules.filestation.operations.create import _create_partial
 
         error = ToolError("not JSON")
         folders = [{"path": "/video/a"}]
@@ -3342,7 +3338,7 @@ class TestDeleteSummaryRecycleProbe:
 
     @respx.mock
     async def test_unanswered_probe_still_returns_summary(self, mock_client: DsmClient) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
 
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ReadTimeout(""))
         recycle: dict[str, bool] = {}
@@ -3465,17 +3461,17 @@ class TestCopyMoveHandoff:
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """QA round 2 on #575: the hand-off route blamed a source that had been skipped."""
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
 
         records = TaskRecords()
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm(calls, finish={"a"}))
-        real = operations._copy_move_result
+        real = copy_move_results._copy_move_result
 
         def skips_a(status: Any, path: str, *args: Any, **kwargs: Any) -> Any:
             return (0, True) if path == "/s/a" else real(status, path, *args, **kwargs)
 
-        monkeypatch.setattr(operations, "_copy_move_result", skips_a)
+        monkeypatch.setattr(copy_move, "_copy_move_result", skips_a)
         await copy_files(
             mock_client, paths=["/s/a", "/s/b"], dest_folder="/s/dst", timeout=1, records=records
         )
@@ -3502,7 +3498,7 @@ class TestCopyMoveHandoff:
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Pre-QA on #575: the warning spoke of a folder this task never reached."""
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move, delete
 
         def running(_tasks: Any, *, path: str, **_kwargs: Any) -> Any:
             if path != "/s/b":
@@ -3511,7 +3507,8 @@ class TestCopyMoveHandoff:
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm(calls, finish={"a"}))
-        monkeypatch.setattr(operations, "find_running", running)
+        for module in (copy_move, delete):
+            monkeypatch.setattr(module, "find_running", running)
         records = TaskRecords()
         result = await copy_files(
             mock_client,
@@ -3529,16 +3526,16 @@ class TestCopyMoveHandoff:
     async def test_a_skipped_source_is_named_in_the_hand_off_warning(
         self, mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
 
         calls: list[dict[str, str]] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._dsm(calls, finish={"a"}))
-        real = operations._copy_move_result
+        real = copy_move_results._copy_move_result
 
         def skips_a(status: Any, path: str, *args: Any, **kwargs: Any) -> Any:
             return (0, True) if path == "/s/a" else real(status, path, *args, **kwargs)
 
-        monkeypatch.setattr(operations, "_copy_move_result", skips_a)
+        monkeypatch.setattr(copy_move, "_copy_move_result", skips_a)
         result = await copy_files(
             mock_client, paths=["/s/a", "/s/b", "/s/x/a"], dest_folder="/s/dst", timeout=1
         )
@@ -4217,16 +4214,17 @@ class TestRestoreRecreatesMissingFolders:
 
 async def test_skip_report_separates_thousands(monkeypatch: pytest.MonkeyPatch) -> None:
     """A copy of more than 1,000 paths counts like every other reply (#401)."""
-    from mcp_synology.modules.filestation import operations
+    from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
 
     async def no_types(client: object, paths: list[str]) -> dict[str, bool]:
         return {}
 
-    monkeypatch.setattr(operations, "paths_isdir", no_types)
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", no_types)
     normalized = [f"/video/f{i}.mkv" for i in range(1_200)]
     skipped = normalized[:100]
     ok = normalized[100:]
-    lines = await operations._skip_report(
+    lines = await copy_move_results._skip_report(
         None,  # type: ignore[arg-type]
         "Copied",
         "/video/dest",
@@ -4601,7 +4599,7 @@ class TestDeleteFailurePartway:
 
     def test_a_task_error_with_an_empty_path_names_ours(self) -> None:
         """A task error whose path is empty names the path deleted, not '' (pre-QA)."""
-        from mcp_synology.modules.filestation.operations import _delete_result
+        from mcp_synology.modules.filestation.operations.delete import _delete_result
 
         status = {"finished": True, "error": {"code": 900}, "path": ""}
         with pytest.raises(ToolError) as exc:
@@ -4951,14 +4949,15 @@ async def _report_for(
     skipped: list[str],
     kinds: dict[str, bool],
 ) -> str:
-    from mcp_synology.modules.filestation import operations
+    from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
 
     async def isdir(_client: object, _paths: list[str]) -> dict[str, bool]:
         return kinds
 
-    monkeypatch.setattr(operations, "paths_isdir", isdir)
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", isdir)
     ok = [p for p in normalized if p not in skipped]
-    lines = await operations._skip_report(
+    lines = await copy_move_results._skip_report(
         None,  # type: ignore[arg-type]
         "Moved",
         "/v/d",
@@ -5053,14 +5052,15 @@ async def test_a_hand_off_keeps_the_warning_through_file_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pre-QA on #575: the record held one source, so the reply said Pass overwrite=true."""
-    from mcp_synology.modules.filestation import operations
+    from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
     from mcp_synology.modules.filestation.tasks.records import Handle, TaskRecord
     from mcp_synology.modules.filestation.tasks.results import _final_text
 
     async def isdir(_client: object, _paths: list[str]) -> dict[str, bool]:
         return {"/v/b/x.txt": False}
 
-    monkeypatch.setattr(operations, "paths_isdir", isdir)
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", isdir)
     record = TaskRecord(
         handle=Handle("move", "t"),
         paths=["/v/b/x.txt"],
@@ -5377,10 +5377,10 @@ async def test_a_stalled_path_check_is_bounded(
     mock_client: DsmClient, no_poll_wait: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """QA round 1 on #590: a stalled DSM mustn't hold the reply and its handle."""
-    from mcp_synology.modules.filestation import operations
+    from mcp_synology.modules.filestation.operations import delete
 
-    assert operations._LOST_DELETE_CHECK == 5.0
-    monkeypatch.setattr(operations, "_LOST_DELETE_CHECK", 0.05)
+    assert delete._LOST_DELETE_CHECK == 5.0
+    monkeypatch.setattr(delete, "_LOST_DELETE_CHECK", 0.05)
     calls: list[dict[str, str]] = []
     base = _lost_task_dsm(calls, {"files": []})
 
@@ -5987,7 +5987,7 @@ def test_a_skip_is_listed_once_and_shows_odd_paths_safely() -> None:
 
 def test_a_failure_survives_a_status_with_an_odd_path_or_destination() -> None:
     """Pre-QA on #601: `shown` took the status's fields as text, and raised on anything else."""
-    from mcp_synology.modules.filestation.operations import _copy_move_result
+    from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
     status = {"error": {"code": 401}, "path": 123, "dest_folder_path": 456}
     with pytest.raises(ToolError) as failed:
@@ -6222,7 +6222,7 @@ def test_merged_records_keep_what_landed_for_each_call() -> None:
 
 
 def test_a_failure_shows_an_odd_path_safely() -> None:
-    from mcp_synology.modules.filestation.operations import _copy_move_result
+    from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
     status = {"error": {"code": 401}, "path": "/s/a\u200bb", "dest_folder_path": "/d\u200be"}
     with pytest.raises(ToolError) as failed:
@@ -6363,7 +6363,7 @@ async def test_a_later_call_meeting_a_running_task_says_where_its_skip_was(
 
 def test_a_failure_says_where_a_skip_went() -> None:
     """Pre-QA on #601: the hand-off, status and final replies named it, and a failure didn't."""
-    from mcp_synology.modules.filestation.operations import _copy_move_result
+    from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
     status = {"error": {"code": 1000}, "path": "/s/big"}
     with pytest.raises(ToolError) as failed:
@@ -6489,7 +6489,7 @@ async def test_a_restores_failed_task_says_where_earlier_items_went(
 
 
 def test_a_tasks_errors_list_says_where_earlier_items_went() -> None:
-    from mcp_synology.modules.filestation.operations import _copy_move_result
+    from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
     status = {"finished": True, "errors": [{"code": 408, "path": "/s/gone"}]}
     with pytest.raises(ToolError) as failed:
@@ -6587,7 +6587,7 @@ async def test_a_failures_skip_line_warns_about_what_this_call_landed(
 
 
 def test_a_failing_source_counts_as_landing_for_a_skip_named_like_it() -> None:
-    from mcp_synology.modules.filestation.operations import _already_done
+    from mcp_synology.modules.filestation.operations.wording import _already_done
 
     text = _already_done("Move", [], ["/s/x/n"], dest="/d", failing="/s/a/n")
     assert "Don't retry /s/x/n" in text
@@ -7793,7 +7793,7 @@ class TestOverwriteNoteEdges:
     ) -> None:
         """A restore re-creates a missing folder, then restores into it: that folder wasn't
         there before the call (pre-QA on #623)."""
-        from mcp_synology.modules.filestation.operations import _copy_move
+        from mcp_synology.modules.filestation.operations.copy_move import _copy_move
 
         lookups: list[str] = []
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -7945,9 +7945,7 @@ class TestOverwriteNoteLookups:
             futures.append(future)
             return future
 
-        monkeypatch.setattr(
-            "mcp_synology.modules.filestation.operations.asyncio.ensure_future", spy
-        )
+        monkeypatch.setattr(asyncio, "ensure_future", spy)
 
         async def respond(request: httpx.Request) -> httpx.Response:
             p = dict(request.url.params)
@@ -8378,7 +8376,7 @@ class TestSourcesDsmWontShow:
         """Pre-QA r2 on #693: "Of those" names the list just above it, so the note must follow
         the done list, never a skipped list after it (moving the anchor failed no test)."""
         from mcp_synology.core.formatting import path_list, then
-        from mcp_synology.modules.filestation.operations import (
+        from mcp_synology.modules.filestation.operations.copy_move_results import (
             _REPLACED_FILE,
             _with_replaced_note,
         )

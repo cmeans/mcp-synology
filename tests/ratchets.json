@@ -29,8 +29,8 @@
     "src/mcp_synology/modules/filestation/listing.py::list_files": 23,
     "src/mcp_synology/modules/filestation/metadata.py::get_dir_size": 18,
     "src/mcp_synology/modules/filestation/metadata.py::get_file_info": 13,
-    "src/mcp_synology/modules/filestation/operations.py::_delete_summary": 26,
-    "src/mcp_synology/modules/filestation/operations.py::_skip_report": 18,
+    "src/mcp_synology/modules/filestation/operations/copy_move_results.py::_skip_report": 18,
+    "src/mcp_synology/modules/filestation/operations/delete.py::_delete_summary": 26,
     "src/mcp_synology/modules/filestation/paths.py::refuse_same_names": 13,
     "src/mcp_synology/modules/filestation/paths.py::resolve_paths": 11,
     "src/mcp_synology/modules/filestation/search.py::search_files": 29,
@@ -76,7 +76,6 @@
     "src/mcp_synology/core/auth.py": 1099,
     "src/mcp_synology/core/config.py": 1933,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1305,
-    "src/mcp_synology/modules/filestation/operations.py": 2726,
     "src/mcp_synology/modules/photos/helpers.py": 1015,
     "src/mcp_synology/modules/surveillance/helpers.py": 1016
   }

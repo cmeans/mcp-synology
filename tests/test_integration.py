@@ -28,13 +28,10 @@ from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config import AppConfig
 from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin, list_shares
 from mcp_synology.modules.filestation.metadata import get_dir_size, get_file_info
-from mcp_synology.modules.filestation.operations import (
-    copy_files,
-    create_folder,
-    delete_files,
-    move_files,
-    rename,
-)
+from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.delete import delete_files
+from mcp_synology.modules.filestation.operations.rename import rename
 from mcp_synology.modules.filestation.search import search_files
 from mcp_synology.modules.filestation.transfer import download_file, upload_file
 from mcp_synology.modules.system.info import get_system_info

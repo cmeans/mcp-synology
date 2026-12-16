@@ -98,10 +98,10 @@ class TestVdsmPathUnderAFile:
         below: str,
         op: str,
     ) -> None:
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move
 
         file = f"{dated_folder}/f0.txt"
-        call = getattr(operations, f"{op}_files")
+        call = getattr(copy_move, f"{op}_files")
         error = await _error(call(client, paths=[f"{file}/{below}"], dest_folder=dated_folder))
         assert (error["code"], error["retryable"]) == ("not_found", False), error
         verb = op.capitalize()
@@ -118,11 +118,11 @@ class TestVdsmPathUnderAFile:
         below: str,
         op: str,
     ) -> None:
-        from mcp_synology.modules.filestation import operations
         from mcp_synology.modules.filestation.listing import list_files
+        from mcp_synology.modules.filestation.operations import copy_move
 
         file = f"{dated_folder}/f0.txt"
-        call = getattr(operations, f"{op}_files")
+        call = getattr(copy_move, f"{op}_files")
         error = await _error(
             call(client, paths=[f"{dated_folder}/f1.txt"], dest_folder=f"{file}/{below}")
         )
@@ -135,7 +135,7 @@ class TestVdsmPathUnderAFile:
         assert "f1.txt" in await list_files(client, path=dated_folder)  # nothing moved
 
     async def test_delete_files(self, client: Any, dated_folder: str, below: str) -> None:  # noqa: F811
-        from mcp_synology.modules.filestation.operations import delete_files
+        from mcp_synology.modules.filestation.operations.delete import delete_files
 
         file = f"{dated_folder}/f0.txt"
         error = await _error(delete_files(client, paths=[f"{file}/{below}"]))
@@ -153,7 +153,7 @@ class TestVdsmPathUnderAFile:
         below: str,
         force_parent: bool,
     ) -> None:
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         file = f"{dated_folder}/f0.txt"
         error = await _error(
@@ -165,7 +165,7 @@ class TestVdsmPathUnderAFile:
         )
 
     async def test_rename(self, client: Any, dated_folder: str, below: str) -> None:  # noqa: F811
-        from mcp_synology.modules.filestation.operations import rename
+        from mcp_synology.modules.filestation.operations.rename import rename
 
         file = f"{dated_folder}/f0.txt"
         error = await _error(rename(client, path=f"{file}/{below}", new_name="z"))
@@ -252,11 +252,9 @@ async def test_restore_to_original_folders_under_a_file(nas_client: Any, tmp_pat
     import uuid
 
     from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin
-    from mcp_synology.modules.filestation.operations import (
-        create_folder,
-        delete_files,
-        restore_from_recycle_bin,
-    )
+    from mcp_synology.modules.filestation.operations.create import create_folder
+    from mcp_synology.modules.filestation.operations.delete import delete_files
+    from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
     from mcp_synology.modules.filestation.transfer import upload_file
 
     client = nas_client[0]

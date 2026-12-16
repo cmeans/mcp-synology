@@ -33,13 +33,10 @@ from mcp_synology.core.auth import AuthManager
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import SynologyError
-from mcp_synology.modules.filestation.operations import (
-    copy_files,
-    delete_files,
-    move_files,
-    rename,
-    restore_from_recycle_bin,
-)
+from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
+from mcp_synology.modules.filestation.operations.delete import delete_files
+from mcp_synology.modules.filestation.operations.rename import rename
+from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 from mcp_synology.modules.filestation.tasks.file_task import file_task
 from mcp_synology.modules.filestation.tasks.progress import taskid_started
 from mcp_synology.modules.filestation.tasks.records import TaskRecords

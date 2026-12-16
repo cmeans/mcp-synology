@@ -32,8 +32,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core.display import shown
 from mcp_synology.core.errors import DsmReplyError, RequestTooLongError
 from mcp_synology.core.formatting import path_list
-from mcp_synology.modules.filestation import batch, operations
+from mcp_synology.modules.filestation import batch
 from mcp_synology.modules.filestation.batch import BATCH_TOOLS, BatchOutcome
+from mcp_synology.modules.filestation.operations import (
+    copy_move,
+    copy_move_results,
+    delete,
+    restore,
+)
 from mcp_synology.modules.filestation.tasks import polling
 from mcp_synology.modules.filestation.tasks.records import TaskRecords, parse_handle
 from tests.modules.filestation.fake_dsm import (
@@ -71,7 +77,7 @@ class Tool:
 
 
 def _delete(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
-    return operations.delete_files(
+    return delete.delete_files(
         client,
         paths=["/s/d0", "/s/d1", "/s/d2"],  # type: ignore[list-item]
         timeout=WAIT,
@@ -81,7 +87,7 @@ def _delete(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
 
 
 def _copy(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
-    return operations.copy_files(
+    return copy_move.copy_files(
         client,
         paths=["/s/src/f0", "/s/src/f1", "/s/src/f2"],  # type: ignore[list-item]
         dest_folder="/s/dst",  # type: ignore[arg-type]
@@ -91,7 +97,7 @@ def _copy(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
 
 
 def _move(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
-    return operations.move_files(
+    return copy_move.move_files(
         client,
         paths=["/s/src/f0", "/s/src/f1", "/s/src/f2"],  # type: ignore[list-item]
         dest_folder="/s/dst",  # type: ignore[arg-type]
@@ -101,7 +107,7 @@ def _move(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
 
 
 def _restore_flat(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
-    return operations.restore_from_recycle_bin(
+    return restore.restore_from_recycle_bin(
         client,
         share="/s",  # type: ignore[arg-type]
         paths=["#recycle/f0", "#recycle/f1", "#recycle/f2"],
@@ -112,7 +118,7 @@ def _restore_flat(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
 
 
 def _restore_origin(client: DsmClient, records: TaskRecords) -> Awaitable[str]:
-    return operations.restore_from_recycle_bin(
+    return restore.restore_from_recycle_bin(
         client,
         share="/s",  # type: ignore[arg-type]
         paths=["#recycle/o0/f0", "#recycle/o1/f1", "#recycle/o2/f2"],
@@ -378,14 +384,15 @@ async def test_matrix(
         )
     dsm.mount(respx_mock)
     captured: list[BatchOutcome] = []
-    real = operations.run_batch
+    real = copy_move.run_batch
 
     async def spy(*args: Any, **kwargs: Any) -> BatchOutcome:
         outcome = await real(*args, **kwargs)
         captured.append(outcome)
         return outcome
 
-    monkeypatch.setattr(operations, "run_batch", spy)
+    for module in (copy_move, delete, restore):
+        monkeypatch.setattr(module, "run_batch", spy)
     records = TaskRecords()
     expected = _expected_state(tool, scenario)
 
@@ -712,7 +719,7 @@ async def test_a_restores_recreated_folder_note_comes_before_not_started(
     async def recreated(client: Any, destinations: Any) -> tuple[list[str], list[str]]:
         return ["/s/o2"], []
 
-    monkeypatch.setattr(operations, "_recreate_missing_folders", recreated)
+    monkeypatch.setattr(restore, "_recreate_missing_folders", recreated)
     text = await tool.call(mock_client, TaskRecords())
     assert "Re-created /s/o2 (no longer there)" in text, text
     assert "\nNot started (run them in another call):\n" in text, text
@@ -865,7 +872,7 @@ def test_known_gaps_name_real_cells() -> None:
 
 # --- structural ---
 
-SRC = Path(operations.__file__).resolve().parents[3]
+SRC = Path(batch.__file__).resolve().parents[3]
 _BATCH_APIS = {"SYNO.FileStation.Delete", "SYNO.FileStation.CopyMove"}
 
 
@@ -972,29 +979,53 @@ def test_the_runner_sends_the_start() -> None:
     )
 
 
+def _reaching_the_runner(modules: list[tuple[str, ast.Module]]) -> set[str]:
+    """The public functions that reach ``run_batch``, their calls followed from file to file."""
+    defs: dict[tuple[str, str], ast.AsyncFunctionDef | ast.FunctionDef] = {}
+    imports: dict[str, dict[str, tuple[str, str]]] = {}
+    for rel, tree in modules:
+        module = rel.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        imports[module] = {
+            alias.asname or alias.name: (node.module, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module
+            for alias in node.names
+        }
+        for node in tree.body:
+            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                defs[module, node.name] = node
+
+    def reaches(key: tuple[str, str], seen: frozenset[tuple[str, str]]) -> bool:
+        if key not in defs or key in seen:
+            return False
+        names = {_name(c) for c in _calls(defs[key])}
+        return "run_batch" in names or any(
+            reaches(imports[key[0]].get(name, (key[0], name)), seen | {key}) for name in names
+        )
+
+    return {
+        key[1]
+        for key in defs
+        if not key[1].startswith("_") and key[1] != "run_batch" and reaches(key, frozenset())
+    }
+
+
 def test_every_tool_reaching_the_runner_is_in_the_matrix() -> None:
-    public: set[str] = set()
-    for _, tree in _modules():
-        functions = {
-            node.name: node
-            for node in tree.body
-            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef))
-        }
-
-        def reaches(name: str, seen: frozenset[str], functions: Any = functions) -> bool:
-            node = functions.get(name)
-            if node is None or name in seen:
-                return False
-            names = {_name(c) for c in _calls(node)}
-            return "run_batch" in names or any(reaches(n, seen | {name}) for n in names)
-
-        public |= {
-            name
-            for name in functions
-            if not name.startswith("_") and name != "run_batch" and reaches(name, frozenset())
-        }
-    assert public == set(BATCH_TOOLS)
+    # `register` holds the tools' own functions, which call the operations.
+    assert _reaching_the_runner(_modules()) - {"register"} == set(BATCH_TOOLS)
     assert {t.name for t in TOOLS} >= set(BATCH_TOOLS) - {"restore_from_recycle_bin"}
+
+
+def test_a_tool_that_reaches_the_runner_through_another_file_is_seen() -> None:
+    """Pre-QA on #910's operations/ split: the walk stopped at a file's end, so a tool in a file
+    of its own that only calls `_copy_move` was missed."""
+    planted = ast.parse(
+        "from mcp_synology.modules.filestation.operations.copy_move import _copy_move\n"
+        "async def duplicate_files():\n"
+        "    return await _copy_move()\n"
+    )
+    rel = "mcp_synology/modules/filestation/operations/duplicate.py"
+    assert "duplicate_files" in _reaching_the_runner([*_modules(), (rel, planted)])
 
 
 @pytest.mark.parametrize("tool", TOOLS, ids=[t.name for t in TOOLS])
@@ -1065,8 +1096,8 @@ async def test_a_delete_summary_out_of_time_doesnt_wait_on_the_bin_check(
         return True
 
     monkeypatch.setattr(batch, "MIN_CHECK_WAIT", 0.05)
-    monkeypatch.setattr(operations, "ensure_recycle_status", hang)
-    adapter = operations.DeleteAdapter(
+    monkeypatch.setattr(delete, "ensure_recycle_status", hang)
+    adapter = delete.DeleteAdapter(
         mock_client, ["/s/d0"], paths_arg=["/s/d0"], recursive=True, recycle_bin_status={}
     )
     budget = batch.Budget(WAIT)
@@ -1087,8 +1118,9 @@ async def test_a_skip_report_out_of_time_doesnt_read_the_kinds(
     async def unexpected(*args: Any, **kwargs: Any) -> dict[str, bool]:
         raise AssertionError("read the kinds with no time left")
 
-    monkeypatch.setattr(operations, "paths_isdir", unexpected)
-    text = await operations._copy_move_summary(
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", unexpected)
+    text = await copy_move_results._copy_move_summary(
         mock_client, ["/s/a", "/s/b"], "/s/d", False, 0, ["/s/b"], probe=False
     )
     assert "1 skipped in whole or in part" in text, text
@@ -1147,7 +1179,7 @@ async def test_two_recreated_folders_are_listed_one_a_line(
     async def recreated(client: Any, destinations: Any) -> tuple[list[str], list[str]]:
         return ["/s/o1", "/s/o2"], []
 
-    monkeypatch.setattr(operations, "_recreate_missing_folders", recreated)
+    monkeypatch.setattr(restore, "_recreate_missing_folders", recreated)
     text = await tool.call(mock_client, TaskRecords())
     assert "\nRe-created to restore into (they were no longer there):\n  /s/o1\n  /s/o2" in text
 
@@ -1200,7 +1232,8 @@ async def test_a_copy_summary_out_of_time_doesnt_wait_on_the_skip_lookup(
         await asyncio.sleep(30)
         return {}
 
-    monkeypatch.setattr(operations, "paths_isdir", hang)
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", hang)
     text = await asyncio.wait_for(tool.call(mock_client, TaskRecords()), WAIT + 3)
     assert "skipped in whole or in part" in text, text
 
@@ -1277,7 +1310,7 @@ async def test_a_restores_recreated_note_quotes_a_padded_folder(
     async def recreated(client: Any, destinations: Any) -> tuple[list[str], list[str]]:
         return ["/s/o2 "], []
 
-    monkeypatch.setattr(operations, "_recreate_missing_folders", recreated)
+    monkeypatch.setattr(restore, "_recreate_missing_folders", recreated)
     text = await tool.call(mock_client, TaskRecords())
     assert f"Re-created {'/s/o2 '!r} (no longer there) to restore into." in text, text
 
@@ -1324,8 +1357,8 @@ async def test_a_summary_out_of_time_says_so_and_logs_it(
         return True
 
     monkeypatch.setattr(batch, "MIN_CHECK_WAIT", 0.05)
-    monkeypatch.setattr(operations, "ensure_recycle_status", hang)
-    adapter = operations.DeleteAdapter(
+    monkeypatch.setattr(delete, "ensure_recycle_status", hang)
+    adapter = delete.DeleteAdapter(
         mock_client, ["/s/d0"], paths_arg=["/s/d0"], recursive=True, recycle_bin_status={}
     )
     budget = batch.Budget(WAIT)
@@ -1366,7 +1399,8 @@ async def test_a_copy_cut_short_bounds_its_group_summary(
         return {}
 
     monkeypatch.setattr(batch, "MIN_CHECK_WAIT", 0.05)
-    monkeypatch.setattr(operations, "paths_isdir", hang)
+    for module in (copy_move, copy_move_results):
+        monkeypatch.setattr(module, "paths_isdir", hang)
     text = await asyncio.wait_for(tool.call(mock_client, TaskRecords()), 5)
     assert "ran out after 1 of 3" in text, text
     assert "skipped in whole or in part" in text, text
@@ -1379,7 +1413,7 @@ async def test_the_out_of_time_line_quotes_a_comma_name(
     "Run them in another call" can't read it as two paths."""
     FakeDsm({}).mount(respx_mock)
     comma = "/s/a, photos/family"
-    adapter = operations.DeleteAdapter(
+    adapter = delete.DeleteAdapter(
         mock_client,
         ["/s/d0", comma],
         paths_arg=["/s/d0", comma],
@@ -1454,13 +1488,13 @@ def _alone(tool: Tool, client: DsmClient, records: TaskRecords) -> Awaitable[str
     """The same tool on its first path only."""
     src = tool.sources[0]
     if tool.kind == "delete":
-        return operations.delete_files(client, paths=[src], timeout=WAIT, records=records)  # type: ignore[list-item]
+        return delete.delete_files(client, paths=[src], timeout=WAIT, records=records)  # type: ignore[list-item]
     if tool.kind in ("copy", "move"):
-        call = operations.copy_files if tool.kind == "copy" else operations.move_files
+        call = copy_move.copy_files if tool.kind == "copy" else copy_move.move_files
         return call(client, paths=[src], dest_folder=tool.dests[0], timeout=WAIT, records=records)  # type: ignore[list-item,arg-type]
     name = src.removeprefix("/s/#recycle/")
     if tool.name == "restore_flat":
-        return operations.restore_from_recycle_bin(
+        return restore.restore_from_recycle_bin(
             client,
             share="/s",
             paths=[f"#recycle/{name}"],
@@ -1468,7 +1502,7 @@ def _alone(tool: Tool, client: DsmClient, records: TaskRecords) -> Awaitable[str
             timeout=WAIT,
             records=records,  # type: ignore[arg-type]
         )
-    return operations.restore_from_recycle_bin(
+    return restore.restore_from_recycle_bin(
         client,
         share="/s",
         paths=[f"#recycle/{name}"],

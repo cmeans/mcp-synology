@@ -49,7 +49,7 @@ mcp-synology/
 │               ├── listing.py       # list_shares, list_files, list_recycle_bin
 │               ├── search.py        # search_files
 │               ├── metadata.py      # get_file_info, get_dir_size
-│               ├── operations.py    # create_folder, rename, copy, move, delete, restore
+│               ├── operations/      # create_folder, rename, copy and move, delete, restore
 │               ├── transfer.py      # download_file, upload_file
 │               ├── tasks/           # file_task, the records of handed-off tasks
 │               ├── batch.py         # run_batch: the tasks of a delete, copy, move or restore
@@ -99,9 +99,9 @@ mcp-synology/
 
 **`src/` layout:** Standard Python packaging convention. Prevents accidental imports from the working directory during development. Matches clipboard-mcp and the official MCP Python server template.
 
-**Domain-based module split:** Tool handlers are grouped by *what they do*, not their permission tier. `listing.py` has the browsing tools, `search.py` has search, `metadata.py` has info/size queries, `operations.py` has the changes made on the NAS (create, rename, copy, move, delete, restore), `transfer.py` has upload and download, and the `tasks/` package has `file_task` (`tasks/file_task.py`) and what follows up on a task. When you're working on search behavior, you open `search.py` — no mental mapping from "what tier is this?" to "which file?"
+**Domain-based module split:** Tool handlers are grouped by *what they do*, not their permission tier. `listing.py` has the browsing tools, `search.py` has search, `metadata.py` has info/size queries, `operations/` has the changes made on the NAS (create, rename, copy, move, delete, restore), `transfer.py` has upload and download, `tasks/` has `file_task`. When you're working on search behavior, you open `search.py` — no mental mapping from "what tier is this?" to "which file?"
 
-**Test files mirror module files:** `test_listing.py` tests `listing.py`, `test_operations.py` tests `operations.py`. Easy to find the tests for any code you're changing. Also prevents a single 800-line `test_filestation.py`.
+**Test files mirror module files:** `test_listing.py` tests `listing.py`, `test_operations.py` tests `operations/`. Easy to find the tests for any code you're changing. Also prevents a single 800-line `test_filestation.py`.
 
 **`helpers.py` per module:** human-readable size parsing, async polling wrapper — shared across tools within a module but not core infrastructure. Keeps `core/` clean of module-specific logic. What more than one module uses lives in `core/` (path rules in `core/nas_paths.py`, #910).
 
@@ -482,7 +482,7 @@ and their rationale — don't reinvent or contradict them without discussion.
 - Formatters produce plain text optimized for LLM consumption
 
 ### Module Organization
-- Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations.py`, `transfer.py`, and the `tasks/` package
+- Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations/`, `transfer.py`, `tasks/`
 - Module-specific helpers (size parsing, async polling) in `helpers.py`; path rules every module shares in `core/nas_paths.py`
 - Each module declares `MODULE_INFO` with `ModuleInfo` dataclass including API requirements and tool metadata
 

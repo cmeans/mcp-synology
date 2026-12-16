@@ -29,7 +29,9 @@ async def _error(call: Awaitable[str]) -> dict[str, Any]:
 
 
 async def test_a_taken_name_is_already_exists(nas_client: Any, tmp_path: Path) -> None:
-    from mcp_synology.modules.filestation.operations import create_folder, delete_files, rename
+    from mcp_synology.modules.filestation.operations.create import create_folder
+    from mcp_synology.modules.filestation.operations.delete import delete_files
+    from mcp_synology.modules.filestation.operations.rename import rename
     from mcp_synology.modules.filestation.transfer import upload_file
 
     client = nas_client[0]
