@@ -40,7 +40,12 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     then,
 )
-from mcp_synology.core.transport_errors import describe_transport_error
+from mcp_synology.core.transport_errors import (
+    SHORT_REQUEST_414,
+    STOP_MAY_HAVE_WORKED,
+    check_before_another_stop,
+    describe_transport_error,
+)
 from mcp_synology.modules.filestation.helpers import name_key, never_sent
 
 if TYPE_CHECKING:
@@ -1465,7 +1470,7 @@ def _unanswered(
         ErrorCode.TIMEOUT if timed_out else ErrorCode.UNAVAILABLE,
         f"{operation} failed: DSM {what} the {request} request for `{handle}` "
         f"({describe_transport_error(exc)}).{note}",
-        retryable=True,
+        retryable=note != STOP_MAY_HAVE_WORKED,
         param="handle",
         value=str(handle),
         suggestion=(
@@ -1491,10 +1496,12 @@ def _unreadable(
         "the path to see what's left."
     )
     hint = None if isinstance(exc, RequestTooLongError) else exc.suggestion
+    if note == STOP_MAY_HAVE_WORKED:
+        hint = check_before_another_stop(hint)
     error_response(
         ErrorCode.UNAVAILABLE,
         f"{operation} failed for `{handle}`: {exc}{note}",
-        retryable=exc.retryable,
+        retryable=exc.retryable and note != STOP_MAY_HAVE_WORKED,
         param="handle",
         value=str(handle),
         suggestion=f"{hint} {follow_up}" if hint else follow_up,
@@ -1510,6 +1517,7 @@ def _relogin_failed(
     again, past an MCP client's 60 s."""
     busy = True  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
     retryable = True
+    advice = getattr(exc, "suggestion", None)
     if isinstance(exc, httpx.TransportError):
         why = describe_transport_error(exc)
     elif isinstance(exc, DsmHttpError):
@@ -1518,11 +1526,15 @@ def _relogin_failed(
     elif isinstance(exc, DsmReplyError):
         why = "an answer that isn't DSM's"
         busy, retryable = False, exc.retryable
+    elif isinstance(exc, RequestTooLongError):
+        # No DSM code, and its own advice (make the request smaller) doesn't fit a login (#852).
+        why = "HTTP 414"
+        busy, retryable, advice = False, False, SHORT_REQUEST_414
     else:
         # A DSM error code from the login other than refused credentials (those raise
         # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own
         # text for the code, never a value from the request.
-        why = f"DSM error {exc.code}: {exc}"
+        why = f"DSM error {exc.code}: {str(exc).rstrip('.')}"
         busy, retryable = False, exc.retryable
     then = (
         "Try the stop again shortly: DSM may be busy."
@@ -1541,7 +1553,7 @@ def _relogin_failed(
         suggestion=" ".join(
             part
             for part in (
-                getattr(exc, "suggestion", None),
+                advice,
                 then,
                 "Call file_task with this handle to see whether the task is still running.",
             )
@@ -1867,7 +1879,7 @@ async def _file_task_reply(
                     e,
                     operation="Stop task",
                     request="stop",
-                    note=" The stop may or may not have taken effect.",
+                    note=STOP_MAY_HAVE_WORKED,
                 )
             return await unanswered_stop(before, sent)
         except DsmHttpError as e:
@@ -1880,9 +1892,7 @@ async def _file_task_reply(
                 note_unconfirmed(sent, before)
             else:
                 logger.debug("Stop of %s not noted: the status read before it got a 5xx", parsed)
-            _unreadable(
-                parsed, e, operation="Stop task", note=" The stop may or may not have taken effect."
-            )
+            _unreadable(parsed, e, operation="Stop task", note=STOP_MAY_HAVE_WORKED)
         except (DsmReplyError, RequestTooLongError) as e:
             # A 414 is rejected before anything acts on it: nothing was stopped.
             reached = not isinstance(e, RequestTooLongError)
@@ -1894,9 +1904,7 @@ async def _file_task_reply(
                 parsed,
                 e,
                 operation="Stop task",
-                note=" The stop may or may not have taken effect."
-                if reached
-                else " Nothing was stopped.",
+                note=STOP_MAY_HAVE_WORKED if reached else " Nothing was stopped.",
             )
         except SynologyError as e:
             # A login DSM refused after the stop's session error (an AuthenticationError,
@@ -1919,9 +1927,7 @@ async def _file_task_reply(
                 e,
                 operation="Stop task",
                 request="stop",
-                note=" Nothing was stopped."
-                if lost
-                else " The stop may or may not have taken effect.",
+                note=" Nothing was stopped." if lost else STOP_MAY_HAVE_WORKED,
             )
         else:
             # Sent while DSM said it had no such task: its "success" says nothing (CopyMove

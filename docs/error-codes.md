@@ -722,7 +722,7 @@ Common causes:
   keeps the read's error); when DSM accepts that stop, or is slow to
   answer it, the reply isn't an error and says whether it stopped isn't known (#643). After a
   stop DSM refused, a status read with no answer says it wasn't accepted; for the
-  stop, that it may or may not have taken effect, or, when the request never reached DSM
+  stop, that it may or may not have taken effect (never retryable, #848: check the task first), or, when the request never reached DSM
   (a connection that couldn't be opened, a proxy that refused it, no connection free in the
   pool: "DSM couldn't be reached for the stop request"), that nothing was stopped. A
   stop whose effect isn't known is noted on the task's record (#657), except for a handle
@@ -742,7 +742,8 @@ Common causes:
   failed for `photos:<id>`: DSM didn't answer the status request (ReadTimeout)."
   After a stop that went through, the message ends "The stop was requested; its
   status couldn't be read."; for the stop request itself, "The stop may or may
-  not have taken effect.", or "Nothing was stopped." when the connection
+  not have taken effect." (neither is retryable, #848: check the task first), or
+  "Nothing was stopped." when the connection
   couldn't be opened ("DSM couldn't be reached for the stop request"), or when
   DSM refused the stop with an expired session and logging in again took too
   long or failed, worded as `file_task`'s: "the session had expired when the stop
@@ -921,7 +922,8 @@ it stopped isn't known, #643), "… The stop wasn't accepted." (the status read 
 refused failed) or "… The stop may or may not have taken effect." (the stop
 request itself failed; a 502 or 504 on the stop is instead read as a slow stop, and the task's
 status decides the reply, #630, unless the status read before it got a 500, 502, 503 or 504),
-with `retryable` set as for a read, since a stop is safe to repeat: a 5xx is retryable, a 4xx isn't. A stop's status or stop request whose
+with `retryable` set as for a read (a 5xx is retryable, a 4xx isn't), except after "The stop may or may not have taken effect.", which
+is never retryable (#848): check the task first. A stop's status or stop request whose
 session had expired and whose re-login then failed ends "… logging in again failed (<cause>).
 Nothing was stopped.", with the login error's own advice and `retryable`; it's `timeout` when
 the login got no answer (see [`timeout`](#timeout)), and credentials DSM refused give

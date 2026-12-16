@@ -17,6 +17,24 @@ if TYPE_CHECKING:
     import httpx
 
 
+# A 414 for a short, fixed request (a login, a clear): a proxy's limit, not the request's.
+SHORT_REQUEST_414 = (
+    "Something in front of the NAS (a reverse proxy) refused this short request: "
+    "check its URL length limit."
+)
+
+# How a stop request's error ends when DSM may have got it. Never retryable (#848): another stop
+# sent at once could reach a task DSM is already stopping.
+STOP_MAY_HAVE_WORKED = " The stop may or may not have taken effect."
+
+
+def check_before_another_stop(hint: str | None) -> str:
+    """``hint``, the error's own advice, after a stop DSM may have got."""
+    return (hint or "").replace(
+        "Try again shortly", "If the task is still running, try the stop again shortly"
+    )
+
+
 def describe_transport_error(exc: httpx.TransportError) -> str:
     """``ReadTimeout``, or ``ConnectError: [Errno 111] ...``; never empty (#237).
 

@@ -39,7 +39,12 @@ from mcp_synology.core.formatting import (
     path_list,
     synology_error_response,
 )
-from mcp_synology.core.transport_errors import describe_transport_error
+from mcp_synology.core.transport_errors import (
+    SHORT_REQUEST_414,
+    STOP_MAY_HAVE_WORKED,
+    check_before_another_stop,
+    describe_transport_error,
+)
 from mcp_synology.modules.photos.helpers import (
     Photos,
     ReadBackFailed,
@@ -524,13 +529,6 @@ def _never_sent(exc: Exception) -> bool:
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
 
 
-# A 414 for a short, fixed request (the clear, a login): a proxy's limit, not the request's.
-_SHORT_REQUEST_414 = (
-    "Something in front of the NAS (a reverse proxy) refused this short request: "
-    "check its URL length limit."
-)
-
-
 class _Relogin(NamedTuple):
     """Why logging in again failed, as file_task's ``_relogin_failed`` words it (#847)."""
 
@@ -563,7 +561,7 @@ def _relogin_failure(exc: Exception) -> _Relogin:
         return _Relogin(why, cause.retryable, cause.suggestion, False)
     if isinstance(cause, RequestTooLongError):
         # Its own advice (make the request smaller) doesn't fit a login (pre-QA r13).
-        return _Relogin(why, False, _SHORT_REQUEST_414, False)
+        return _Relogin(why, False, SHORT_REQUEST_414, False)
     if isinstance(cause, SynologyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
     return _Relogin(why, True, None, True)
@@ -584,6 +582,10 @@ def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoR
     )
 
 
+# How the error ends when DSM accepted the stop and the status read after it failed.
+_STOP_REQUESTED = " The stop was requested; its status couldn't be read."
+
+
 def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note: str) -> NoReturn:
     """The structured error for a status or stop request that got no answer, an HTTP error
     status or a reply that isn't DSM's (#282): it names the handle, never the page. The
@@ -591,17 +593,21 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     handle = handle_of(task_id)
     follow_up = "Call photo_task with this handle to see whether the task is still running."
     suggestion = follow_up
+    # A stop DSM got, or may have, isn't sent again blindly (#848).
+    stop_sent = note in (STOP_MAY_HAVE_WORKED, _STOP_REQUESTED)
     if during_relogin(exc):
         why, retryable, hint, busy = _relogin_failure(exc)
         if not busy:  # calling again meets the same login (pre-QA r14, as file_task's)
             follow_up = f"Once that's fixed, call{follow_up.removeprefix('Call')}"
+        if stop_sent:
+            hint = check_before_another_stop(hint)
         error_response(
             ErrorCode.TIMEOUT
             if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
             else ErrorCode.UNAVAILABLE,
             f"{op} failed for `{handle}`: the session had expired when the {request} request "
             f"was sent, and logging in again failed ({why}).{note}",
-            retryable=retryable,
+            retryable=retryable and not stop_sent,
             param="handle",
             value=handle,
             suggestion=f"{hint} {follow_up}" if hint else follow_up,
@@ -620,11 +626,13 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
         retryable = bool(getattr(exc, "retryable", True))
         # A 414's own suggestion (make the request smaller) doesn't fit a short URL.
         hint = None if isinstance(exc, RequestTooLongError) else getattr(exc, "suggestion", None)
+        if stop_sent:
+            hint = check_before_another_stop(hint)
         suggestion = f"{hint} {follow_up}" if hint else follow_up
     error_response(
         code,
         f"{op} failed for `{handle}`: {detail}{note}",
-        retryable=retryable,
+        retryable=retryable and not stop_sent,
         param="handle",
         value=handle,
         suggestion=suggestion,
@@ -673,7 +681,7 @@ def _clear_failed(e: Exception, request: str, note: str) -> NoReturn:
         suggestion = getattr(e, "suggestion", None)
         if isinstance(e, RequestTooLongError):
             note = " Nothing was removed."
-            suggestion = _SHORT_REQUEST_414
+            suggestion = SHORT_REQUEST_414
         error_response(
             ErrorCode.UNAVAILABLE,
             f"Photo task failed: the {request} request got no usable answer "
@@ -820,7 +828,7 @@ async def photo_task(
                 note = (
                     " Nothing was stopped."
                     if _never_sent(e) or isinstance(e, RequestTooLongError)
-                    else " The stop may or may not have taken effect."
+                    else STOP_MAY_HAVE_WORKED
                 )
                 _request_failed(op, task_id, e, request="stop", note=note)
             except SynologyError as e:
@@ -830,9 +838,7 @@ async def photo_task(
         try:
             status = await call.cut(_status(ph, task_id))
         except _NO_ANSWER as e:
-            note = (
-                " The stop was requested; its status couldn't be read." if action == "stop" else ""
-            )
+            note = _STOP_REQUESTED if action == "stop" else ""
             _request_failed(op, task_id, e, request="status", note=note)
         except SynologyError as e:
             # A DSM error on the status read after a stop DSM accepted: say the stop was
@@ -840,7 +846,8 @@ async def photo_task(
             if action == "stop":
                 text = str(e).rstrip()
                 stop = "" if text.endswith((".", "!", "?")) else "."
-                e.args = (f"{text}{stop} The stop was requested; its status couldn't be read.",)
+                e.args = (f"{text}{stop}{_STOP_REQUESTED}",)
+                e.retryable = False
             raise
         if status is None:
             not_found(

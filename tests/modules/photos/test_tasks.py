@@ -727,7 +727,8 @@ class TestPhotoTask:
         note = " The stop was requested; its status couldn't be read." if action == "stop" else ""
         assert err["code"] == code
         assert err["message"] == f"Photo task failed for `photos:5`: {detail}{note}"
-        assert err["retryable"] is retryable
+        # #848: a stop DSM accepted isn't sent again blindly.
+        assert err["retryable"] is (retryable and action == "status")
         assert (err["param"], err["value"]) == ("handle", "photos:5")
         assert err["suggestion"].endswith(
             "Call photo_task with this handle to see whether the task is still running."
@@ -763,6 +764,7 @@ class TestPhotoTask:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle="photos:5", action="stop")
         assert _error(exc)["message"] == f"Photo task failed for `photos:5`: {detail} {note}"
+        assert _error(exc)["retryable"] is (note == "Nothing was stopped.")  # #848
         assert not fake.of(INFO, "get_status")
 
     @respx.mock
@@ -1036,6 +1038,8 @@ class TestPhotoTask:
             f"Photo task failed for `photos:5`: {INFO}/abort_task: DSM answered HTTP 502. "
             "The stop may or may not have taken effect."
         )
+        assert _error(exc)["retryable"] is False  # #848
+        assert "Try again shortly" not in _error(exc)["suggestion"]
         assert not fake.of(INFO, "get_status")
 
     @respx.mock
@@ -1515,7 +1519,7 @@ class TestPhotoTaskDeadline:
                 await photo_task(client, handle="photos:5", action="stop")
         error = _error(exc)
         assert error["suggestion"] == (
-            f"{tasks._SHORT_REQUEST_414} Once that's fixed, call photo_task with this handle "
+            f"{tasks.SHORT_REQUEST_414} Once that's fixed, call photo_task with this handle "
             "to see whether the task is still running."
         ), error
 
@@ -1571,7 +1575,7 @@ class TestPhotoTaskDeadline:
         ), error
         assert error["retryable"] is retryable, error
         if isinstance(failure, RequestTooLongError):
-            assert error["suggestion"] == tasks._SHORT_REQUEST_414, error
+            assert error["suggestion"] == tasks.SHORT_REQUEST_414, error
         else:
             assert error["suggestion"] == failure.suggestion or failure.suggestion is None, error
 
