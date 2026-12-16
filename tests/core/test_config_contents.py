@@ -441,7 +441,7 @@ class TestEmptySections:
     def test_every_registered_module_takes_an_empty_entry(self) -> None:
         """The rule is ModuleConfig's, so it holds for every module, including ones
         added later (maintainer, 2026-11-02; documented in the README's Modules)."""
-        from mcp_synology.server import _MODULE_REGISTRY
+        from mcp_synology.server.registry import _MODULE_REGISTRY
 
         names = sorted(_MODULE_REGISTRY)
         text = "schema_version: 1\nconnection: {host: nas}\nmodules:\n" + "".join(

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from mcp_synology.server import _MODULE_REGISTRY
+from mcp_synology.server.registry import _MODULE_REGISTRY
 
 ROOT = Path(__file__).resolve().parent.parent
 

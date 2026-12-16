@@ -32,7 +32,7 @@ def _fail(message: str) -> NoReturn:
 def load_or_exit(
     config: str | None, *, configure_logging: bool = True, missing_raises: bool = False
 ) -> AppConfig:
-    """`server.validate_config`, then logging from the result, for `serve`, `check` and
+    """`server.validation.validate_config`, then logging from the result, for `serve`, `check` and
     `setup`. Nothing else in the CLI loads a config (`tests/core/test_config_parity.py`).
 
     Args:
@@ -42,7 +42,7 @@ def load_or_exit(
             goes on to create a config.
     """
     from mcp_synology.core.config import config_error_text
-    from mcp_synology.server import validate_config
+    from mcp_synology.server.validation import validate_config
 
     try:
         app_config = validate_config(config)

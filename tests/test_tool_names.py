@@ -21,12 +21,11 @@ from click.testing import CliRunner
 
 from mcp_synology.cli import main
 from mcp_synology.cli.setup import _emit_claude_desktop_snippet, _hostname_alias_fits
-from mcp_synology.server import (
-    _MODULE_REGISTRY,
+from mcp_synology.server import create_server
+from mcp_synology.server.registry import _MODULE_REGISTRY, _module_plan
+from mcp_synology.server.validation import (
     DESKTOP_PREFIX,
     TOOL_SEARCH_LIMIT,
-    _module_plan,
-    create_server,
     server_name_problem,
     suggested_server_name,
 )

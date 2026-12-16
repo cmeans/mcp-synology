@@ -794,7 +794,7 @@ class TestServe:
     def test_a_changed_certificate_is_a_setting_to_fix_not_a_retry(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _unreachable_error
+        from mcp_synology.server.errors import _unreachable_error
 
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
@@ -811,7 +811,7 @@ class TestServe:
         """A new connection after DSM renewed its certificate (pooled or not)."""
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _transport_error_response
+        from mcp_synology.server.errors import _transport_error_response
 
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
@@ -830,7 +830,7 @@ class TestServe:
     def test_the_https_default_port(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _unreachable_error
+        from mcp_synology.server.errors import _unreachable_error
 
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
@@ -843,7 +843,7 @@ class TestServe:
         from mcp.server.mcpserver.exceptions import ToolError
 
         from mcp_synology.core.errors import detached_copy
-        from mcp_synology.server import _transport_error_response
+        from mcp_synology.server.errors import _transport_error_response
 
         failure = tls.NotSignedByCaFile(_verify_error(18, "self-signed certificate"))
         exc = httpx.ConnectError(str(failure))
@@ -862,7 +862,7 @@ class TestServe:
     def test_a_ca_file_name_mismatch_in_a_reply_warns_too(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _transport_error_response
+        from mcp_synology.server.errors import _transport_error_response
 
         failure = tls.NotSignedByCaFile(_verify_error(64, "IP address mismatch"))
         exc = httpx.ConnectError(str(failure))
@@ -876,7 +876,7 @@ class TestServe:
     def test_the_reply_names_the_host_not_the_url(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _unreachable_error
+        from mcp_synology.server.errors import _unreachable_error
 
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
@@ -890,7 +890,7 @@ class TestServe:
     def test_the_first_connection_names_the_configs_port(self) -> None:
         from mcp.server.mcpserver.exceptions import ToolError
 
-        from mcp_synology.server import _unreachable_error
+        from mcp_synology.server.errors import _unreachable_error
 
         changed = tls.CertificateChanged("cd" * 32, "ab" * 32)
         exc = httpx.ConnectError(str(changed))
@@ -901,7 +901,7 @@ class TestServe:
 
     async def test_serve_connects_with_the_pin(self, nas: Nas) -> None:
         """The server's own client takes the config's pin (and its CA file)."""
-        from mcp_synology.server import SharedClientManager
+        from mcp_synology.server.manager import SharedClientManager
 
         config = AppConfig(
             schema_version=1,
@@ -914,7 +914,7 @@ class TestServe:
             auth={"username": "x", "password": "y"},
             modules={"filestation": {}},
         )
-        with patch("mcp_synology.server.DsmClient", wraps=DsmClient) as made:
+        with patch("mcp_synology.server.manager.DsmClient", wraps=DsmClient) as made:
             manager = SharedClientManager(config)
             with pytest.raises(BaseException):  # noqa: B017, PT011 - any refusal; kwargs below
                 await manager.get_client()
@@ -976,7 +976,7 @@ class TestConfig:
     def test_a_ca_file_that_cant_be_used(
         self, tmp_path: Path, content: str | None, problem: str
     ) -> None:
-        from mcp_synology.server import _ca_file_problem
+        from mcp_synology.server.validation import _ca_file_problem
 
         path = tmp_path / "ca.pem"
         if content is None:
@@ -992,7 +992,7 @@ class TestConfig:
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads any file")
 def test_a_ca_file_that_cant_be_read(tmp_path: Path) -> None:
-    from mcp_synology.server import _ca_file_problem
+    from mcp_synology.server.validation import _ca_file_problem
 
     path = tmp_path / "ca.pem"
     path.write_text("x")

@@ -50,7 +50,7 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     async def get_client(_: object) -> object:
         return SENTINEL
 
-    monkeypatch.setattr("mcp_synology.server.SharedClientManager.get_client", get_client)
+    monkeypatch.setattr("mcp_synology.server.manager.SharedClientManager.get_client", get_client)
     seen["_roots"] = tmp_path
     return seen
 

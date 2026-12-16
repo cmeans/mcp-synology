@@ -1371,7 +1371,7 @@ class TestCheckLogin:
         """check reads the NAS's API list, reports what an enabled module lacks, then logs
         in; the client logs the enabled modules' APIs (#910)."""
         from mcp_synology.cli.check import _check_login
-        from mcp_synology.server import module_api_names
+        from mcp_synology.server.registry import module_api_names
         from tests.conftest import make_test_config
 
         config = make_test_config()

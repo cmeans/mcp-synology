@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
     from mcp_synology.core.state import ApiInfoEntry
-    from mcp_synology.server import SharedClientManager
+    from mcp_synology.server.manager import SharedClientManager
 
 _Settings = TypeVar("_Settings", bound=BaseModel)
 
@@ -142,7 +142,7 @@ class RegisterContext:
     manager: SharedClientManager
     allowed_tools: set[str]
     display_name: str
-    # Already validated (server.module_settings); None means the module's defaults.
+    # Already validated (server.validation.module_settings); None means the module's defaults.
     settings: BaseModel | None = None
     # The top-level allowed_local_paths, shared by every module (#257).
     allowed_local_paths: list[str] | None = None

@@ -1158,7 +1158,7 @@ async def _logout(client: Any) -> None:
     a NAS that stopped answering (the reason a hostname read just timed out) from doubling
     setup's wait with the client's full timeout (#404, QA round 1 on #459).
     """
-    from mcp_synology.server import LOGOUT_TIMEOUT
+    from mcp_synology.server.manager import LOGOUT_TIMEOUT
 
     try:
         await asyncio.wait_for(
@@ -1173,7 +1173,7 @@ def _hostname_alias_fits(config_dict: dict[str, Any], hostname: str) -> bool:
     Claude Desktop's limit (#682). If not, it isn't offered, and setup says why: it would be
     offered and then warned about under the snippet."""
     from mcp_synology.core.config import AppConfig
-    from mcp_synology.server import server_name_problem, suggested_server_name
+    from mcp_synology.server.validation import server_name_problem, suggested_server_name
 
     candidate = AppConfig(**{**config_dict, "alias": hostname})
     if not server_name_problem(candidate):
@@ -1214,7 +1214,7 @@ def _emit_claude_desktop_snippet(
     if credentials_env:
         server_entry.setdefault("env", {}).update(credentials_env)
 
-    from mcp_synology.server import server_name_problem, suggested_server_name
+    from mcp_synology.server.validation import server_name_problem, suggested_server_name
 
     snippet = {"mcpServers": {suggested_server_name(config): server_entry}}
     say("\nAdd this to your Claude Desktop config (claude_desktop_config.json):\n")

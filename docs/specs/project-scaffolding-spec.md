@@ -1,7 +1,7 @@
 # Project Scaffolding — Repo Structure, Build, CI, Testing
 
 > **Version:** 0.2 | **Updated:** 2026-03-16T23:30Z — Domain-based module split, click for CLI, spec docs in repo, example configs, py.typed marker.
-> **Parent doc:** `mcp-synology-architecture.md` v0.3
+> **Parent doc:** `docs/specs/architecture.md` v0.3
 
 ## Repository Structure
 
@@ -12,8 +12,18 @@ mcp-synology/
 │       ├── __init__.py              # Package version, top-level exports
 │       ├── __main__.py              # `python -m mcp_synology` entry point
 │       ├── py.typed                 # PEP 561 marker — ship type information
-│       ├── cli.py                   # CLI: serve, setup, check (click-based)
-│       ├── server.py                # MCPServer init, module loading, startup
+│       ├── cli/                     # CLI: serve, setup, check (click-based)
+│       ├── server/
+│       │   ├── __init__.py          # create_server: puts the parts below together
+│       │   ├── protocol.py          # The MCPServer subclass: how tools are listed and called
+│       │   ├── arguments.py         # Checks on a tool call's arguments, schema compaction
+│       │   ├── replies.py           # The reply label and the masking of credentials
+│       │   ├── errors.py            # Replies to a network failure, an untrusted certificate or a failed transfer
+│       │   ├── instructions.py      # The instructions clients get
+│       │   ├── manager.py           # The shared DSM client and the update check
+│       │   ├── registry.py          # The known modules, and those a config enables
+│       │   ├── validation.py        # Config checks beyond its own fields
+│       │   └── icons.py
 │       │
 │       ├── core/
 │       │   ├── __init__.py
@@ -58,8 +68,8 @@ mcp-synology/
 ├── docs/
 │   └── specs/
 │       ├── architecture.md          # Layered architecture, auth, session lifecycle
-│       ├── filestation-module.md     # File Station tool specs (15 tools)
-│       └── config-schema.md         # YAML config structure, validation rules
+│       ├── filestation-module-spec.md  # File Station tool specs (15 tools)
+│       └── config-schema-spec.md    # YAML config structure, validation rules
 │
 ├── examples/
 │   ├── config-minimal.yaml          # Quick start — just host + one module
@@ -86,7 +96,7 @@ mcp-synology/
 
 **`helpers.py` per module:** human-readable size parsing, async polling wrapper — shared across tools within a module but not core infrastructure. Keeps `core/` clean of module-specific logic. What more than one module uses lives in `core/` (path rules in `core/nas_paths.py`, #910).
 
-**`cli.py` separate from `server.py`:** The CLI handles argument parsing (click), config file discovery, and dispatching to subcommands. `server.py` handles MCP server initialization and module loading. Clean separation — `server.py` is testable without CLI concerns.
+**`cli/` separate from `server/`:** The CLI handles argument parsing (click), config file discovery, and dispatching to subcommands. `server/` handles MCP server initialization and module loading. Clean separation — `server/` is testable without CLI concerns.
 
 **`docs/specs/`:** Design specs live in the repo so they're versioned alongside the code. Claude Code references them. Future contributors can understand *why*, not just *what*.
 
@@ -210,7 +220,7 @@ addopts = "-m 'not integration'"
 ## CLI Design (click)
 
 ```python
-# cli.py sketch
+# cli/ sketch
 
 import click
 
@@ -431,14 +441,14 @@ Detailed instructions for Claude Code when working on this repo:
 MCP server for Synology NAS devices. Layered architecture:
 - **Core** (`core/`): DSM API client, auth manager, config loader, formatters, errors
 - **Modules** (`modules/`): Feature-specific tool handlers (File Station first)
-- **Server** (`server.py`): `MCPServer` initialization, module loading, startup sequence
-- **CLI** (`cli.py`): click-based CLI with serve/setup/check subcommands
+- **Server** (`server/`): `MCPServer` initialization, module loading, startup sequence
+- **CLI** (`cli/`): click-based CLI with serve/setup/check subcommands
 
 ## Architecture & Design Docs
 Design decisions and tool specifications live in `docs/specs/`:
 - `architecture.md` — layered architecture, auth strategy chain, session lifecycle
-- `filestation-module.md` — all 15 File Station tools with parameters and response shapes
-- `config-schema.md` — YAML config structure, validation rules, env var overrides
+- `filestation-module-spec.md` — all 15 File Station tools with parameters and response shapes
+- `config-schema-spec.md` — YAML config structure, validation rules, env var overrides
 
 **Read the relevant spec before implementing.** These docs record design decisions
 and their rationale — don't reinvent or contradict them without discussion.
