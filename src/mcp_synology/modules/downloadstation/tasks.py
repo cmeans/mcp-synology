@@ -26,6 +26,7 @@ from mcp_synology.core.formatting import (
 )
 from mcp_synology.core.local_paths import refuse_outside_roots
 from mcp_synology.core.nas_paths import BIN_IS, bin_index
+from mcp_synology.core.paging import check_range
 from mcp_synology.core.redaction import redact_title, redact_tracker, redact_uri, redact_urls
 from mcp_synology.modules.downloadstation.helpers import (
     STATUS_GROUPS,
@@ -262,24 +263,22 @@ async def list_downloads(
     # Checked here because the filtered/sorted path pages with a Python slice
     # (where -1 drops a row and a negative offset counts from the end) while
     # DSM clamps a negative offset to 0. Rejecting both keeps every path alike.
-    if offset < 0:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"List downloads failed: offset must be 0 or more, got {offset}.",
-            retryable=False,
-            param="offset",
-            value=offset,
-            suggestion="For the newest tasks, use sort_by='created' with offset=0.",
-        )
-    if limit < 1:
-        error_response(
-            ErrorCode.INVALID_PARAMETER,
-            f"List downloads failed: limit must be 1 or more, got {limit}.",
-            retryable=False,
-            param="limit",
-            value=limit,
-            suggestion="Page through the queue with offset; the footer gives the next offset.",
-        )
+    check_range(
+        "List downloads",
+        "offset",
+        offset,
+        0,
+        None,
+        suggestion="For the newest tasks, use sort_by='created' with offset=0.",
+    )
+    check_range(
+        "List downloads",
+        "limit",
+        limit,
+        1,
+        None,
+        suggestion="Page through the queue with offset; the footer gives the next offset.",
+    )
 
     try:
         if status_filter == "all" and sort_by == "queue":

@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Any
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, format_key_value, format_table, notes_block
+from mcp_synology.core.paging import check_range
 from mcp_synology.modules.storage.helpers import (
     SMART_API,
     STORAGE_API,
     Sections,
     cell,
-    check_range,
     disk_label,
     epoch_note,
     items,

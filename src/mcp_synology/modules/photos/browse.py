@@ -18,6 +18,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
     unescaped_length,
 )
+from mcp_synology.core.paging import check_range
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
@@ -49,13 +50,6 @@ _TYPES: dict[str, list[int] | None] = {"all": None, "photo": [-1], "video": [-2]
 _MAX_LIMIT = 500
 # resolution shows whether an item is still being indexed (0×0 until it is).
 _ROW_ADDITIONAL = ["resolution"]
-
-
-def _check_paging(operation: str, offset: int, limit: int, max_limit: int = _MAX_LIMIT) -> None:
-    if offset < 0:
-        invalid(operation, "offset can't be negative.", param="offset", value=offset)
-    if not 1 <= limit <= max_limit:
-        invalid(operation, f"limit must be 1–{max_limit:,}.", param="limit", value=limit)
 
 
 def _order(sort_by: str, direction: str) -> str:
@@ -127,7 +121,8 @@ async def list_photos(
             value=sort_direction,
             valid=list(_DIRECTIONS),
         )
-    _check_paging(op, offset, limit)
+    check_range(op, "offset", offset, 0, None)
+    check_range(op, "limit", limit, 1, _MAX_LIMIT)
     if min_rating is not None and not 1 <= min_rating <= 5:
         invalid(op, "min_rating must be 1–5.", param="min_rating", value=min_rating)
     start = parse_date(op, "start_date", start_date) if start_date else None
@@ -431,7 +426,8 @@ async def list_photo_collections(
             op, f"unknown type {type!r}.", param="type", value=type, valid=list(_COLLECTION_TYPES)
         )
     sp = check_space(op, space)
-    _check_paging(op, offset, limit, _COLLECTION_MAX_LIMIT)
+    check_range(op, "offset", offset, 0, None)
+    check_range(op, "limit", limit, 1, _COLLECTION_MAX_LIMIT)
     parent = one_ref(
         op, "folder", parent_id, parent_path, prefix="parent", other="path", required=False
     )
