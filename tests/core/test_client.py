@@ -2450,6 +2450,54 @@ class TestGeneralTransfers:
         assert dsm_call_of(exc.value) == "SYNO.Foto.Upload.Item/upload_to_folder"
         assert transfer_timeout_of(exc.value) == 120.0
 
+    @pytest.mark.parametrize(("transfer", "connect"), [(300, 30), (10, 10)])
+    @pytest.mark.parametrize("call", ["upload", "torrent", "download"])
+    @respx.mock
+    async def test_a_transfers_timeout_doesnt_bound_connecting(
+        self, tmp_path: Path, call: str, transfer: int, connect: int
+    ) -> None:
+        """#874: an unreachable NAS could take the whole transfer timeout (300 s) to fail.
+        Connecting and the wait for a free connection keep the client's, or the transfer's if
+        shorter."""
+        cache = {
+            **self._cache(),
+            "SYNO.DownloadStation2.Task": ApiInfoEntry(
+                path="entry.cgi", min_version=1, max_version=2
+            ),
+        }
+        client = make_client(cache)
+        local = tmp_path / "a.torrent"
+        local.write_bytes(b"a")
+        route = respx.route(url__startswith=f"{BASE_URL}/webapi/").mock(
+            side_effect=httpx.ConnectTimeout("")
+        )
+        async with client:
+            with pytest.raises((httpx.ConnectTimeout, SynologyError)):
+                if call == "upload":
+                    await client.upload_multipart(
+                        "SYNO.Foto.Upload.Item",
+                        "upload_to_folder",
+                        1,
+                        {},
+                        file_path=local,
+                        filename="a",
+                        timeout=transfer,
+                    )
+                elif call == "torrent":
+                    await client.create_download_task_with_file(
+                        file_path=local, filename="a.torrent", timeout=transfer
+                    )
+                else:
+                    await client.download_binary(
+                        "SYNO.Foto.Thumbnail", "get", 2, {}, tmp_path / "t", timeout=transfer
+                    )
+        assert route.calls.last.request.extensions["timeout"] == {
+            "connect": connect,
+            "pool": connect,
+            "read": transfer,
+            "write": transfer,
+        }
+
     @respx.mock
     async def test_a_relogin_timeout_during_a_download_keeps_the_logins_call(
         self, tmp_path: Path

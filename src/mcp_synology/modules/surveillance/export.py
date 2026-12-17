@@ -92,8 +92,8 @@ POLL_INTERVAL = 2.0
 # memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
-# Each wait while the file streams (connecting, each read of its body), as get_camera_image's
-# image: nothing bounds the whole transfer.
+# Each read while the file streams, and connecting unless connection.timeout is shorter, as
+# get_camera_image's image: nothing bounds the whole transfer.
 FETCH_TIMEOUT = 30.0
 
 # Recording List pages read to find a recording by ID (newest first, IDs grow with time).
