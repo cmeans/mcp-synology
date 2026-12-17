@@ -93,8 +93,9 @@ connection:
   # trickles can take longer.
   # A few calls set their own read timeout: the reads pause_download adds wait 5 s for data, and
   # connect at most 5 s, so the reply normally beats an MCP client's limit; `file_task`'s
-  # stop waits 15 s, then reads the task's status (the cleanup stop after an error just waits
-  # 15 s), and its status check's summary gets what's left of 45 s; `photo_task` cuts each of
+  # stop waits 15 s (cut off at 15.5 s, connecting and logging in again included), then reads
+  # the task's status (the cleanup stop after an error just waits 15 s), and a status check
+  # with a handle ends within 45 s, its summary getting what's left; `photo_task` cuts each of
   # its requests off so the call ends about 45 s after it starts: the abort and the clear at
   # most 30 s, a clear's first list 14.5 s, every other request what's left of the call (a
   # larger `timeout` doesn't apply to it; its cut-off is on the clock).

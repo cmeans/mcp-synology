@@ -57,6 +57,10 @@ CALL_DEADLINE = 45.0
 # stop only after ~60 s although the stop takes effect at once (#630). photo_task sets its own
 # caps (photos/tasks.py REQUEST_CAP, COUNT_WAIT).
 REQUEST_WAIT = 15.0
+# The clock's cut-off waits this much past a request's own timeout, so httpx's connect timeout
+# usually fires first, and a connection that couldn't be opened is still told apart from a
+# request DSM didn't answer ("Nothing was stopped."; pre-QA r4 on #638).
+CUT_GRACE = 0.5
 # The shortest time a request is given: one cut off sooner would fail before DSM could answer.
 MIN_READ = 1.0
 

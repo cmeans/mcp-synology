@@ -34,9 +34,9 @@
     "src/mcp_synology/modules/filestation/paths.py::refuse_same_names": 13,
     "src/mcp_synology/modules/filestation/paths.py::resolve_paths": 11,
     "src/mcp_synology/modules/filestation/search.py::search_files": 29,
-    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply": 95,
-    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply.<locals>.send_stop": 18,
-    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply.<locals>.status_or_none": 13,
+    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply": 96,
+    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply.<locals>.send_stop": 17,
+    "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply.<locals>.status_or_none": 12,
     "src/mcp_synology/modules/filestation/tasks.py::_file_task_reply.<locals>.unanswered_stop": 16,
     "src/mcp_synology/modules/filestation/tasks.py::handoff_reply": 11,
     "src/mcp_synology/modules/filestation/tasks.py::poll_task": 20,
@@ -81,8 +81,8 @@
     "src/mcp_synology/core/config.py": 1933,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1305,
     "src/mcp_synology/modules/filestation/operations.py": 2727,
-    "src/mcp_synology/modules/filestation/tasks.py": 2207,
-    "src/mcp_synology/modules/photos/helpers.py": 1036,
+    "src/mcp_synology/modules/filestation/tasks.py": 2180,
+    "src/mcp_synology/modules/photos/helpers.py": 1015,
     "src/mcp_synology/modules/surveillance/helpers.py": 1016
   }
 }

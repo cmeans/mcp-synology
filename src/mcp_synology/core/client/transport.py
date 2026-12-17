@@ -192,16 +192,13 @@ class Transport:
         self.apis = ApiCatalog()
         self._sid: str | None = None
         self._re_auth_callback: ReAuthCallback | None = None
-        # One re-login at a time; a request that waited on it retries with the new
-        # session instead of logging in again (#359).
-        self._re_auth_lock = asyncio.Lock()
+        # The re-login under way, if any, as a task of its own: every request that meets the
+        # expired session waits for it, and one that stops waiting doesn't end it (#359, #850).
+        # Its result is how the login failed, or None.
+        self._relogin: asyncio.Task[Exception | None] | None = None
         self._destination_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
-        # Re-logins attempted so far, and how the last one failed: requests that were
-        # already waiting when it failed get the same error instead of each logging in.
-        self._login_attempts = 0
-        self._login_failure: Exception | None = None
         logger.debug(
             "DsmClient created: base_url=%s, verify_ssl=%s, pinned=%s, ca_file=%s, timeout=%d",
             self._base_url,
@@ -268,11 +265,13 @@ class Transport:
         """Log in again after session error ``code`` on session ``failed_sid``; raise if
         the login fails.
 
-        One re-login runs at a time. A request that waited for it finds the session
-        already replaced and just retries with the new one: parallel calls that meet the
-        same expired session log in once, not once each (#359). If that re-login failed
-        (an unreachable NAS, a proxy error, a refusal), the requests that were waiting get
-        its error rather than each trying again; a later request tries afresh.
+        One re-login runs at a time, as a task the client owns. A request that meets the same
+        expired session meanwhile waits for it and retries with the new session: parallel calls
+        log in once, not once each (#359). A caller whose time runs out, or that is canceled,
+        only stops waiting; the login goes on for the others, and the session it gets is used
+        rather than left open on DSM (#850). If it fails (an unreachable NAS, a proxy error, a
+        refusal), every request that was waiting gets its error rather than each trying again;
+        a later request tries afresh.
 
         The login's own error is raised (#448): a changed password, a disabled account
         or a 2FA prompt says so, with its suggestion, rather than reading as the session
@@ -282,36 +281,71 @@ class Transport:
         """
         if self._re_auth_callback is None:
             raise error_from_code(code, api)
-        attempt = self._login_attempts
-        async with self._re_auth_lock:
-            if self._sid is not None and self._sid != failed_sid:
-                logger.debug("Session already replaced by another request's re-login.")
-                return
-            if self._login_attempts != attempt and self._login_failure is not None:
-                logger.debug("Re-login failed while this request waited; not repeating it.")
-                note_certificate_failure(self._login_failure)  # met in another call (#886)
-                raise detached_copy(self._login_failure) or self._login_failure
-            self._login_failure = None
+        login = self._relogin
+        shared = login is not None and not login.done()
+        # A login under way is joined first: the session that replaced this request's may have
+        # expired too, and that login is for it (pre-QA r2 on #850).
+        if not shared and self._sid is not None and self._sid != failed_sid:
+            logger.debug("Session already replaced by another request's re-login.")
+            return
+        if login is None or not shared:
+            login = self._relogin = asyncio.create_task(
+                self._log_in_again(self._re_auth_callback, code, api)
+            )
+        # Not `await login`: canceling this request would cancel the login with it.
+        await asyncio.wait({login})
+        if login.cancelled():  # the client was closed meanwhile
+            raise error_from_code(code, api)
+        failure = login.result()
+        del login  # its result holds the login's frames, and the password in them (#461)
+        if failure is None:
+            return
+        if shared:
+            logger.debug("Re-login failed while this request waited; not repeating it.")
+            note_certificate_failure(failure)  # met in another call (#886)
+            failure = detached_copy(failure) or failure
+        try:
+            raise failure
+        finally:
+            del failure  # a cycle with its own traceback would keep those frames too
+
+    async def _log_in_again(
+        self, callback: ReAuthCallback, code: int, api: str
+    ) -> Exception | None:
+        """The re-login itself; returns how it failed, since whoever started it may be gone.
+
+        It ends within twice the client's timeout (a connect and a read), since every request
+        that meets the expired session waits for it, and httpx's read timeout is per chunk: a
+        reply that trickles in would otherwise hold them all (pre-QA r2 on #850)."""
+        limit = 2 * self._timeout
+        try:
+            timed_out = False
             try:
-                await self._re_auth_callback()
-            except Exception as e:
-                self._login_failure = detached_copy(e)
-                if isinstance(e, SynologyError) and not isinstance(e, RememberedRefusalError):
-                    logger.warning(
-                        "Session error %d on %s; logging in again failed: %s", code, api, e
-                    )
-                elif not isinstance(e, SynologyError):
-                    # A transport error or anything unexpected: its type only, since its
-                    # text can quote the request (QA round 3 on #461).
-                    logger.warning(
-                        "Session error %d on %s; logging in again failed: %s",
-                        code,
-                        api,
-                        type(e).__name__,
-                    )
-                raise
-            finally:
-                self._login_attempts += 1
+                async with asyncio.timeout(limit):
+                    await callback()
+            except TimeoutError:
+                timed_out = True
+            if timed_out:
+                # Raised outside the handler: there, even `from None` sets `__context__`, which
+                # leads back to the login's frames and its password (pre-QA r2 on #394).
+                raise httpx.ReadTimeout(f"no answer to the login within {limit:g} s")
+        except Exception as e:  # noqa: BLE001 - raised by the requests waiting for it
+            # A transport error or anything unexpected: its type only, since its text can quote
+            # the request (QA round 3 on #461). A remembered refusal was logged when it was new.
+            if not isinstance(e, RememberedRefusalError):
+                why = str(e) if isinstance(e, SynologyError) else type(e).__name__
+                logger.warning(
+                    "Session error %d on %s; logging in again failed: %s", code, api, why
+                )
+            return e
+        finally:
+            self._relogin = None  # its result, which may hold the login's frames, isn't kept
+        return None
+
+    async def finish_relogin(self) -> None:
+        """Wait for a re-login under way, so a logout ends the session it gets (#850)."""
+        if self._relogin is not None:
+            await asyncio.wait({self._relogin})
 
     async def __aenter__(self) -> Self:
         logger.debug("Opening HTTP client connection to %s", self._base_url)
@@ -340,6 +374,10 @@ class Transport:
         return self
 
     async def __aexit__(self, *args: object) -> None:
+        if self._relogin is not None:
+            self._relogin.cancel()
+            await self.finish_relogin()
+            self._relogin = None  # one canceled before it ran hasn't cleared itself
         if self._http:
             logger.debug("Closing HTTP client connection")
             await self._http.aclose()

@@ -732,9 +732,11 @@ Common causes:
   read got a 500, 502, 503 or 504 that then got an HTTP error, a page or no answer itself (the
   same proxy, most likely, #643). A stop whose request met an expired session and whose
   re-login failed says "logging in again failed" (with the cause: no answer, no connection,
-  a proxy's error or page, or a DSM error code such as 402 or 407) and that nothing was
-  stopped, with nothing noted; a login DSM refused for its credentials (400, 401, 403, 404,
-  406, 408, 409, 410) gives its own `auth_failed` error. Nothing is sent after either (#847). A stop DSM got but didn't
+  a proxy's error or page, a DSM error code such as 402 or 407, or "it took over 15.5 s")
+  and that nothing was stopped, with nothing noted; a login DSM refused for its credentials (400, 401, 403, 404,
+  406, 408, 409, 410) gives its own `auth_failed` error. Nothing is sent after either (#847).
+  A status call with a handle ends within 45 s, logging in again included: "ReadTimeout: no answer within
+  45 s", or "ConnectTimeout: logging in again took over 45 s" (#850). A stop DSM got but didn't
   answer within 15 s isn't an error (#630): DSM 7.1 sometimes answers a `stop`
   only after about 60 s, although the stop takes effect at once, so the task's
   status decides the reply: stopped when the task is gone (on three reads; one with no

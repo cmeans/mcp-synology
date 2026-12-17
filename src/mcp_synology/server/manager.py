@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# How long shutdown waits for DSM to answer the logout (#402).
+# How long shutdown waits for a re-login under way (#850) and DSM's answer to the logout (#402).
 LOGOUT_TIMEOUT = 5.0
 
 
@@ -142,7 +142,8 @@ class SharedClientManager:
         asyncio can no longer resolve a host ("cannot schedule new futures after
         interpreter shutdown"), so the logout never completed and each exit left its DSM
         session open until DSM's own timeout. Shielded so a cancelled run still logs out,
-        and bounded by ``LOGOUT_TIMEOUT`` so a NAS that doesn't answer can't hold up exit.
+        and bounded by ``LOGOUT_TIMEOUT``, a re-login under way included, so a NAS that doesn't
+        answer can't hold up exit.
         """
         auth, client = self._auth, self._client
         self._auth = self._client = None
@@ -150,6 +151,8 @@ class SharedClientManager:
             if auth is not None:
                 with anyio.move_on_after(LOGOUT_TIMEOUT) as scope:
                     try:
+                        if client is not None:
+                            await client.finish_relogin()
                         await auth.logout(raise_errors=True)
                     except Exception as e:  # noqa: BLE001 - logged; exit must go on
                         logger.warning(
@@ -160,7 +163,7 @@ class SharedClientManager:
                         )
                 if scope.cancelled_caught:
                     logger.warning(
-                        "DSM didn't answer the logout within %g s on shutdown; the session "
+                        "Couldn't log out of DSM within %g s on shutdown; the session "
                         "stays open until DSM's session timeout.",
                         LOGOUT_TIMEOUT,
                     )

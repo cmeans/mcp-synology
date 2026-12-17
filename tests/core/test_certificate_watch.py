@@ -269,6 +269,31 @@ async def test_a_call_waiting_on_another_calls_login_is_told_too(
         assert text.count(EXPLAINED) == 1, text
 
 
+@pytest.mark.parametrize("action", ["status", "stop"])
+async def test_file_tasks_login_that_meets_one_is_told_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """It raises the login's own error, which has to keep the certificate failure behind it."""
+    dsm = _client(monkeypatch)
+
+    async def login() -> None:
+        error = changed_certificate()
+        note_certificate_failure(error)
+        raise error
+
+    dsm.sid = "expired"
+    dsm.set_re_auth_callback(login)
+    async with dsm, _server(tmp_path) as client:
+        _answer_with(
+            dsm, lambda _: httpx.Response(200, json={"success": False, "error": {"code": 119}})
+        )
+        given = {"handle": "delete:FileStation_5A", "action": action}
+        result = await client.call_tool("file_task", given)
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    assert text.count(EXPLAINED) == 1, text
+    assert '"retryable": false' in text
+
+
 class TestWatch:
     def test_another_network_error_is_left_alone(self) -> None:
         error = ToolError('x: {"error": {"retryable": true}}')

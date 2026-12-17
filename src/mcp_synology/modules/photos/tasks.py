@@ -19,12 +19,12 @@ import json
 import logging
 import re
 import time
-from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import anyio
 import httpx
 
-from mcp_synology.core.deadline import CallDeadline, during_relogin
+from mcp_synology.core.deadline import CUT_GRACE, CallDeadline, during_relogin
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -40,6 +40,7 @@ from mcp_synology.core.formatting import (
     path_list,
     synology_error_response,
 )
+from mcp_synology.core.relogin import relogin_failure
 from mcp_synology.core.transport_errors import (
     SHORT_REQUEST_414,
     STOP_MAY_HAVE_WORKED,
@@ -57,7 +58,6 @@ from mcp_synology.modules.photos.helpers import (
     one_ref,
     read_back,
     refs,
-    relogin_cause,
     shown_folder,
     space_label,
 )
@@ -233,7 +233,7 @@ async def _errors(ph: Photos, task_id: int, call: CallDeadline | None = None) ->
             # pointer to call again only when that can help; else the login's own advice.
             # Pre-QA r14: the pointer stays, after "once that's fixed" when calling again
             # can't help yet, with the login's own advice on a line of its own.
-            failure = _relogin_failure(e)
+            failure = relogin_failure(e)
             then = "" if failure.busy else "once that's fixed, "
             lines = [
                 "  (couldn't read the failed items: the session had expired and logging in "
@@ -530,49 +530,12 @@ def _never_sent(exc: Exception) -> bool:
     return isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
 
 
-class _Relogin(NamedTuple):
-    """Why logging in again failed, as file_task's ``_relogin_failed`` words it (#847)."""
-
-    why: str
-    retryable: bool
-    hint: str | None  # the login error's own advice (402's privilege, 407's Auto Block)
-    busy: bool  # no answer, no connection or a proxy's 5xx: DSM or the path to it is busy
-
-    def advice(self) -> str:
-        """The suggestion when no task handle follows it (the list, the clear)."""
-        if self.hint:
-            return self.hint
-        if self.busy:
-            return "Try again shortly; a busy NAS can be slow to answer."
-        return "Try again once that's fixed."
-
-
-def _relogin_failure(exc: Exception) -> _Relogin:
-    """Why logging in again failed, for a request DSM refused with an expired session
-    (``during_relogin``; pre-QA r9 and r10 on #638)."""
-    cause = exc.__cause__
-    why = relogin_cause(exc)
-    if isinstance(cause, httpx.TransportError):
-        return _Relogin(why, True, None, True)
-    # A proxy's error or page keeps its own advice (`mcp-synology check`, what's in front of
-    # the NAS), as file_task's does (pre-QA r12 on #638).
-    if isinstance(cause, DsmHttpError):
-        return _Relogin(why, cause.retryable, cause.suggestion, cause.status >= 500)
-    if isinstance(cause, DsmReplyError):
-        return _Relogin(why, cause.retryable, cause.suggestion, False)
-    if isinstance(cause, SynologyError):
-        return _Relogin(why, cause.retryable, cause.suggestion, False)
-    return _Relogin(why, True, None, True)
-
-
 def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoReturn:
     """The error for a request with no task to name whose re-login failed; ``then`` says
     what didn't happen."""
-    failure = _relogin_failure(exc)
+    failure = relogin_failure(exc)
     error_response(
-        ErrorCode.TIMEOUT
-        if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
-        else ErrorCode.UNAVAILABLE,
+        failure.code,
         f"{op} failed: the session had expired when the {request} request was sent, and logging "
         f"in again failed ({failure.why}).{then}",
         retryable=failure.retryable,
@@ -596,15 +559,13 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     # A stop DSM got, or may have, isn't sent again blindly (#848).
     stop_sent = note in (STOP_MAY_HAVE_WORKED, _STOP_REQUESTED)
     if during_relogin(exc):
-        why, retryable, hint, busy = _relogin_failure(exc)
+        why, retryable, hint, busy, code = relogin_failure(exc)
         if not busy:  # calling again meets the same login (pre-QA r14, as file_task's)
             follow_up = _ONCE_FIXED
         if stop_sent:
             hint = check_before_another_stop(hint)
         error_response(
-            ErrorCode.TIMEOUT
-            if isinstance(exc.__cause__ or exc, httpx.TimeoutException)
-            else ErrorCode.UNAVAILABLE,
+            code,
             f"{op} failed for `{handle}`: the session had expired when the {request} request "
             f"was sent, and logging in again failed ({why}).{note}",
             retryable=retryable and not stop_sent,
@@ -646,11 +607,6 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
 # request after them gets what's left of the call. (A larger configured timeout no longer
 # applies to photo_task: the call ends by CALL_DEADLINE.)
 REQUEST_CAP = 30.0
-# The clock's cut-off waits this much past REQUEST_CAP, so at the default timeout httpx's own
-# timeouts usually fire first (a slow TCP connect and TLS handshake each get the timeout), and
-# a connection that couldn't be opened is still told apart from a request DSM didn't answer
-# ("Nothing was stopped."; pre-QA r4 on #638).
-CUT_GRACE = 0.5
 # A clear's first list only counts what the clear removes: past this, the clear goes ahead
 # uncounted, so the clear itself still gets REQUEST_CAP within the deadline (pre-QA r4).
 COUNT_WAIT = 14.5
