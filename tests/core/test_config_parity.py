@@ -581,12 +581,12 @@ class TestOnePath:
         """A command that called load_config itself would accept what `serve` refuses."""
         cli = Path(mcp_synology.cli.__file__).parent
         callers = {}
-        for path in cli.glob("*.py"):
+        for path in cli.rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call):
                     name = getattr(node.func, "id", getattr(node.func, "attr", ""))
                     if name in ("load_config", "validate_config"):
-                        callers.setdefault(name, set()).add(path.name)
+                        callers.setdefault(name, set()).add(path.relative_to(cli).as_posix())
         assert callers == {"validate_config": {"startup.py"}}
 
     def test_load_config_still_loads_a_good_file(self, tmp_path: Path) -> None:
@@ -629,7 +629,7 @@ class TestEdgeCases:
         (config_dir / "a.yaml").write_text(
             f'schema_version: 1\nalias: "{alias}"\nconnection: {{host: nas}}\n', encoding="utf-8"
         )
-        monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", config_dir)
+        monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir)
         _, output, _ = _run("setup", "--list")
         assert "Name: a\n" in output
         assert output.count("Host:") == 1
@@ -644,7 +644,7 @@ class TestEdgeCases:
         config_dir = tmp_path / "config"
         config_dir.mkdir()
         (config_dir / "a.yaml").write_text("x: 1\nx: 2\ny: 1\ny: 2\n", encoding="utf-8")
-        monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", config_dir)
+        monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir)
         _, output, _ = _run("setup", "--list")
         reasons = [line for line in output.splitlines() if "twice in one section" in line]
         assert len(reasons) == 2
@@ -988,7 +988,7 @@ class TestRound2OnPr541:
         folder = tmp_path / "parent" / "mcp-synology"
         folder.mkdir(parents=True)
         (folder / "a.yaml").write_text("{}\n", encoding="utf-8")
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", folder):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", folder):
             self._locked(folder.parent if locked == "parent" else folder, request)
             _, output, _ = _run("setup", "--list")
         assert "Config directory can't be read" in output
@@ -1250,9 +1250,9 @@ class TestAWorkingFolderConfigIsntLoaded:
         async def logged_in(*_: Any) -> dict[str, Any]:
             return {"success": True, "keyring_ok": True}
 
-        monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "home'configs")
-        monkeypatch.setattr("mcp_synology.cli.setup._store_keyring", lambda *_: True)
-        monkeypatch.setattr("mcp_synology.cli.setup._connect_and_login", logged_in)
+        monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "home'configs")
+        monkeypatch.setattr("mcp_synology.cli.setup.interactive._store_keyring", lambda *_: True)
+        monkeypatch.setattr("mcp_synology.cli.setup.interactive._connect_and_login", logged_in)
 
     def test_setup_says_how_to_use_the_config_it_makes_here(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1360,7 +1360,9 @@ class TestPreQa5OnPr541:
         monkeypatch.chdir(tmp_path)
         with pytest.raises(FileNotFoundError, match="No config file found"):
             discover_config_path()
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / ".config" / "mcp-synology"):
+        with patch(
+            "mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / ".config" / "mcp-synology"
+        ):
             _, output, _ = _run("setup", "--list")
         assert "No configurations found" in output
 
@@ -1608,7 +1610,7 @@ class TestUnguardedReadsOnPr541:
         folder = tmp_path / "d\nFORGED"
         folder.mkdir()
         (folder / "a.yaml").write_text("{}\n", encoding="utf-8")
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", folder):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", folder):
             _, output, _ = _run("setup", "--list")
         assert "\nFORGED" not in output
         assert "d\\nFORGED" in output
@@ -1616,13 +1618,13 @@ class TestUnguardedReadsOnPr541:
     def test_setup_list_shows_only_yaml_files(self, tmp_path: Path) -> None:
         (tmp_path / "a.yaml").write_text("{}\n", encoding="utf-8")
         (tmp_path / "x.txt").write_text("{}\n", encoding="utf-8")
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path):
             _, output, _ = _run("setup", "--list")
         assert "a.yaml" in output
         assert "x.txt" not in output
 
     def test_setup_list_with_no_config_folder(self, tmp_path: Path) -> None:
-        with patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "nowhere"):
+        with patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "nowhere"):
             _, output, _ = _run("setup", "--list")
         assert "No configurations found" in output
 

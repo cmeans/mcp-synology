@@ -240,7 +240,7 @@ def test_interactive_setup_warns_before_asking_for_the_password(
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HTTP_PROXY", _SECRET_PROXY)
     with (
-        patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
+        patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "config"),
         patch(
             "mcp_synology.core.config.loading.discover_config_path", side_effect=FileNotFoundError
         ),

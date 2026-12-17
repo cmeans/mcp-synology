@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 import http.server
-import importlib
 import os
 import socket
 import ssl
@@ -22,18 +21,16 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
-from mcp_synology.cli import main
-from mcp_synology.cli.setup import _points_at
+from mcp_synology.cli import check, main
+from mcp_synology.cli.setup import certificate
+from mcp_synology.cli.setup.interactive import _points_at
 from mcp_synology.core import tls
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config.models import AppConfig
 
-# The module, not the click command of the same name that mcp_synology.cli exports.
-_setup_cli = importlib.import_module("mcp_synology.cli.setup")
 # Taken before tests/conftest.py replaces them for every test (no network in unit tests).
-_SETUP_PROBE = _setup_cli._probe_certificate
-_check_cli = importlib.import_module("mcp_synology.cli.check")
-_CHECK_PROBE = _check_cli._presented_certificate
+_SETUP_PROBE = certificate._probe_certificate
+_CHECK_PROBE = check._presented_certificate
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -585,7 +582,7 @@ class TestCheck:
         self, tmp_path: Path, nas: Nas, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """What `verify_ssl: false`'s warning sends the user to: check shows what to pin."""
-        monkeypatch.setattr(_check_cli, "_presented_certificate", _CHECK_PROBE)
+        monkeypatch.setattr(check, "_presented_certificate", _CHECK_PROBE)
         config = _config(tmp_path, nas.port, "")
         result = CliRunner().invoke(main, ["check", "-c", str(config)])
         assert result.exit_code == 1, result.output
@@ -620,7 +617,7 @@ class TestCheck:
         # Not shown to a default-CA user (it failed with those CAs a moment ago) …
         from mcp_synology.cli.check import connection_failure_message
 
-        monkeypatch.setattr(_check_cli, "_presented_certificate", _CHECK_PROBE)
+        monkeypatch.setattr(check, "_presented_certificate", _CHECK_PROBE)
         exc = httpx.ConnectError("x")
         exc.__cause__ = _verify_error(20, "unable to get local issuer certificate")
         message = connection_failure_message(
@@ -636,7 +633,7 @@ class TestCheck:
         assert "removing connection.tls_ca_file would work too" in message
         # Not said when httpx's CAs don't verify it either.
         monkeypatch.setattr(
-            _check_cli,
+            check,
             "_presented_certificate",
             lambda *_: tls.Probe(False, nas_for_ip.fingerprint),
         )
@@ -662,7 +659,7 @@ class TestCheck:
 
         asked: list[int] = []
         monkeypatch.setattr(
-            _check_cli,
+            check,
             "_presented_certificate",
             lambda _h, port: asked.append(port) or tls.Probe(False, "ab" * 32),
         )
@@ -1052,7 +1049,7 @@ class TestPointsAt:
         (configs / "nas.yaml").write_text("connection: {host: 192.168.1.9}\n")
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", configs),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", configs),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,

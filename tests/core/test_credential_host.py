@@ -30,7 +30,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.cli.check import _asked_to_send, _stdin_is_a_terminal
 from mcp_synology.cli.main import main
-from mcp_synology.cli.setup import _attempt_login, _may_replace_entry, _store_keyring
+from mcp_synology.cli.setup.keyring_entry import _may_replace_entry, _store_keyring
+from mcp_synology.cli.setup.login import _attempt_login
 from mcp_synology.core.auth import AuthManager, check_route, how_to_record, resolve_credentials
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config.environment import comparable_host, comparable_target
@@ -1656,7 +1657,7 @@ class TestSetup:
 
     def test_accepting_replaces_it(self, store: MemoryKeyring, tmp_path: Path) -> None:
         _entry(store, "nas", "nas.home")
-        with patch("mcp_synology.cli.setup._setup_login", _logs_in):
+        with patch("mcp_synology.cli.setup.credentials._setup_login", _logs_in):
             result = CliRunner().invoke(
                 main,
                 ["setup", "--config", str(_file(tmp_path, "nas.office"))],
@@ -1737,7 +1738,7 @@ class TestSetup:
         self, store: MemoryKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "configs")
+        monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "configs")
         _entry(store, "nas", "nas.home")
         before = dict(store.values)
         result = CliRunner().invoke(main, ["setup"], input="nas.office\ny\n5001\nread\n\nn\nn\n")
@@ -1754,7 +1755,7 @@ class TestSetup:
         configs = tmp_path / "configs"
         configs.mkdir()
         (configs / "nas.yaml").write_text("x\n", encoding="utf-8")
-        monkeypatch.setattr("mcp_synology.cli.setup._CONFIG_DIR", configs)
+        monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", configs)
         result = CliRunner().invoke(main, ["setup"], input="nas.home\ny\n5001\nread\n\nn\nn\n")
         assert "already exists (it names no host). Overwrite?" in result.output
         assert "DSM username" not in result.output
@@ -2076,12 +2077,12 @@ class TestQaRoundThree:
         # The second run finds the file the first wrote, so it asks about that alone.
         for answers in (first, "NAS.Home\ny\n5001\nread\n\nn\ny\nu\npw\n"):
             with (
-                patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
+                patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "config"),
                 patch(
                     "mcp_synology.core.config.loading.discover_config_path",
                     side_effect=FileNotFoundError,
                 ),
-                patch("mcp_synology.cli.setup._connect_and_login", _logs_in),
+                patch("mcp_synology.cli.setup.interactive._connect_and_login", _logs_in),
             ):
                 result = CliRunner().invoke(main, ["setup"], input=answers)
             assert store.values[("mcp-synology/nas", "host")] == "nas.home:5001", result.output
@@ -2210,7 +2211,7 @@ class TestSetupForAnotherPort:
 
     def test_setup_with_a_config_uses_its_port(self, store: MemoryKeyring, tmp_path: Path) -> None:
         _entry(store, "nas", "nas.home")
-        with patch("mcp_synology.cli.setup._setup_login", _logs_in):
+        with patch("mcp_synology.cli.setup.credentials._setup_login", _logs_in):
             declined = CliRunner().invoke(
                 main, ["setup", "--config", str(_port_file(tmp_path, 18103))], input="n\n"
             )
@@ -2390,7 +2391,7 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
 
     def _interactive(self, tmp_path: Path, answers: str) -> Result:
         with (
-            patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "config"),
             patch(
                 "mcp_synology.core.config.loading.discover_config_path",
                 side_effect=FileNotFoundError,
@@ -2855,7 +2856,7 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         def closed(*_args: object, **_kwargs: object) -> None:
             raise OSError("closed")
 
-        monkeypatch.setattr("mcp_synology.cli.setup.click.echo", closed)
+        monkeypatch.setattr("mcp_synology.cli.output.click.echo", closed)
         with pytest.raises(OSError, match="closed"):
             _store_keyring(self.SERVICE, "me", "pw", "nas.home", 5000)
         assert store.values[(self.SERVICE, "password")] == "pw"

@@ -2,10 +2,10 @@
   "complexity": {
     "src/mcp_synology/cli/check.py::_check_login": 17,
     "src/mcp_synology/cli/main.py::main": 12,
-    "src/mcp_synology/cli/setup.py::_attempt_login": 11,
-    "src/mcp_synology/cli/setup.py::_list_configurations": 13,
-    "src/mcp_synology/cli/setup.py::_setup_interactive": 24,
-    "src/mcp_synology/cli/setup.py::_store_keyring": 20,
+    "src/mcp_synology/cli/setup/folder.py::_list_configurations": 13,
+    "src/mcp_synology/cli/setup/interactive.py::_setup_interactive": 24,
+    "src/mcp_synology/cli/setup/keyring_entry.py::_store_keyring": 20,
+    "src/mcp_synology/cli/setup/login.py::_attempt_login": 11,
     "src/mcp_synology/cli/version.py::_do_revert": 11,
     "src/mcp_synology/core/auth.py::_keyring_round": 11,
     "src/mcp_synology/core/auth.py::refusal_advice": 15,
@@ -72,7 +72,6 @@
     "src/mcp_synology/server/protocol.py::_SynologyServer._call_tool": 12
   },
   "lines": {
-    "src/mcp_synology/cli/setup.py": 1215,
     "src/mcp_synology/core/auth.py": 1099,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1305,
     "src/mcp_synology/modules/photos/helpers.py": 1015,

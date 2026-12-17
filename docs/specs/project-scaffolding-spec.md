@@ -13,6 +13,21 @@ mcp-synology/
 │       ├── __main__.py              # `python -m mcp_synology` entry point
 │       ├── py.typed                 # PEP 561 marker — ship type information
 │       ├── cli/                     # CLI: serve, setup, check (click-based)
+│       │   ├── main.py              # The group and `serve`
+│       │   ├── check.py
+│       │   ├── setup/               # `setup`
+│       │   │   ├── command.py       # Which of its flows runs
+│       │   │   ├── interactive.py   # Making a config by asking for it
+│       │   │   ├── credentials.py   # Credentials for a config that exists
+│       │   │   ├── certificate.py   # Which certificate an HTTPS config trusts
+│       │   │   ├── login.py         # Checking the credentials, with 2FA
+│       │   │   ├── keyring_entry.py # Writing the keyring entry, and putting it back
+│       │   │   ├── folder.py        # The config folder, and `--list`
+│       │   │   └── snippet.py       # The Claude Desktop snippet
+│       │   ├── startup.py           # load_or_exit, how all three get a config
+│       │   ├── logging_.py
+│       │   ├── output.py            # say(): every line the CLI writes
+│       │   └── version.py           # Versions, upgrades and the update check's state
 │       ├── server/
 │       │   ├── __init__.py          # create_server: puts the parts below together
 │       │   ├── protocol.py          # The MCPServer subclass: how tools are listed and called
