@@ -2092,9 +2092,13 @@ class TestTheReloginOutlivesItsCaller:
         assert calls == [1, 1]
 
     @pytest.mark.parametrize(
-        "fails", [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no")]
+        "fails",
+        [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no"), None],
+        ids=["no connection", "refused", "no answer in time"],
     )
-    async def test_a_failed_ones_password_isnt_kept(self, fails: Callable[[], Exception]) -> None:
+    async def test_a_failed_ones_password_isnt_kept(
+        self, fails: Callable[[], Exception] | None
+    ) -> None:
         """Neither by the error a waiting request got and kept, nor until a garbage collection."""
 
         class Password(str): ...
@@ -2105,19 +2109,21 @@ class TestTheReloginOutlivesItsCaller:
         async def reauth() -> None:
             passwd = Password("hunter2")
             seen.append(weakref.ref(passwd))
-            await asyncio.sleep(0)
-            raise fails()
+            await asyncio.sleep(0 if fails else 50)  # None: the login's time limit ends it
+            if fails:
+                raise fails()
 
         async def call(*, keep: bool) -> None:
             try:
                 await client._re_authenticate(119, "X", "old-sid")
-            except (httpx.ConnectError, AuthenticationError) as e:
+            except (httpx.ConnectError, httpx.ReadTimeout, AuthenticationError) as e:
                 if keep:
                     kept.append(e)
 
         gc.disable()
         try:
             async with _make_client() as client:
+                client._timeout = 0.01
                 client.sid = "old-sid"
                 client.set_re_auth_callback(reauth)
                 await asyncio.gather(call(keep=False), call(keep=True))

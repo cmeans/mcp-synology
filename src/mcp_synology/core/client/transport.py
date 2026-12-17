@@ -319,11 +319,16 @@ class Transport:
         reply that trickles in would otherwise hold them all (pre-QA r2 on #850)."""
         limit = 2 * self._timeout
         try:
+            timed_out = False
             try:
                 async with asyncio.timeout(limit):
                     await callback()
             except TimeoutError:
-                raise httpx.ReadTimeout(f"no answer to the login within {limit:g} s") from None
+                timed_out = True
+            if timed_out:
+                # Raised outside the handler: there, even `from None` sets `__context__`, which
+                # leads back to the login's frames and its password (pre-QA r2 on #394).
+                raise httpx.ReadTimeout(f"no answer to the login within {limit:g} s")
         except Exception as e:  # noqa: BLE001 - raised by the requests waiting for it
             # A transport error or anything unexpected: its type only, since its text can quote
             # the request (QA round 3 on #461). A remembered refusal was logged when it was new.
