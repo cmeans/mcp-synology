@@ -5,7 +5,7 @@ task per path (#68, #84). This module owns that loop: it starts each item's task
 classifies how it ended, hands it off with a handle and writes its ``TaskRecord``, and lists what
 wasn't started. What differs between the tools (the checks before anything starts, the start's
 parameters, how a finished status reads, the reply's wording) is an adapter's
-(``operations.py``'s ``DeleteAdapter`` and ``CopyMoveAdapter``).
+(``operations/``'s ``DeleteAdapter`` and ``CopyMoveAdapter``).
 
 The CLAUDE.md task rules are kept here and in ``tasks/polling.py``'s ``poll_task``: a task still
 running when the wait ends, or whose status read stalls, isn't answered, or isn't a DSM reply, is

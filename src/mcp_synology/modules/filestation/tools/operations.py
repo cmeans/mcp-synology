@@ -8,14 +8,11 @@ from mcp.server.mcpserver import (
 from pydantic import Field
 
 from mcp_synology.core.formatting import report_progress
-from mcp_synology.modules.filestation.operations import (
-    copy_files,
-    create_folder,
-    delete_files,
-    move_files,
-    rename,
-    restore_from_recycle_bin,
-)
+from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.delete import delete_files
+from mcp_synology.modules.filestation.operations.rename import rename
+from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 from mcp_synology.modules.filestation.paths import (
     refuse_restore_into_a_bin,
     resolve_bin_items,

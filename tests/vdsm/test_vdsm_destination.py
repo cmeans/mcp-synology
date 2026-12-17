@@ -19,12 +19,9 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.filestation.listing import list_files
-from mcp_synology.modules.filestation.operations import (
-    copy_files,
-    create_folder,
-    delete_files,
-    move_files,
-)
+from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.delete import delete_files
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

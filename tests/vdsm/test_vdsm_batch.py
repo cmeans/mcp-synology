@@ -25,7 +25,7 @@ import anyio
 import pytest
 
 from mcp_synology.modules.filestation.batch import MIN_ITEM_WAIT
-from mcp_synology.modules.filestation.operations import delete_files
+from mcp_synology.modules.filestation.operations.delete import delete_files
 from mcp_synology.modules.filestation.tasks.records import TaskRecords
 from mcp_synology.modules.filestation.tasks.running import _list_running
 from tests.vdsm.test_vdsm_task_handles import (

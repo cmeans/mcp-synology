@@ -8,7 +8,7 @@ import respx
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.modules.filestation.listing import list_shares
-from mcp_synology.modules.filestation.operations import move_files
+from mcp_synology.modules.filestation.operations.copy_move import move_files
 from mcp_synology.modules.filestation.search import search_files
 from mcp_synology.server import create_server
 from tests.conftest import BASE_URL, make_api_cache, make_test_config

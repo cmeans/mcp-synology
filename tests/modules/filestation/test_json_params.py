@@ -24,7 +24,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.filestation.listing import list_files
 from mcp_synology.modules.filestation.metadata import get_dir_size
-from mcp_synology.modules.filestation.operations import create_folder, rename
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.rename import rename
 from mcp_synology.modules.filestation.search import search_files
 from tests.conftest import BASE_URL
 

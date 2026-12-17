@@ -6,6 +6,13 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.display import shown_beside
 from mcp_synology.core.formatting import format_size, path_list, then
+from mcp_synology.modules.filestation.operations.copy_move import _as_restore
+from mcp_synology.modules.filestation.operations.copy_move_results import (
+    _copy_move_result,
+    _copy_move_summary,
+)
+from mcp_synology.modules.filestation.operations.delete import _delete_result, _delete_summary
+from mcp_synology.modules.filestation.operations.wording import _code_text, _partial_note
 from mcp_synology.modules.filestation.tasks.replies import (
     _GERUND,
     _PAST,
@@ -22,14 +29,6 @@ async def _final_text(
     client: DsmClient, handle: Handle, status: dict[str, Any], record: TaskRecord | None
 ) -> str:
     """A finished task's result: the original tool's text when the record allows it."""
-    from mcp_synology.modules.filestation.operations import (  # local: operations imports tasks
-        _as_restore,
-        _copy_move_result,
-        _copy_move_summary,
-        _delete_result,
-        _delete_summary,
-    )
-
     if record is not None and len(record.paths) == 1:
         path = record.paths[0]
         if handle.kind == "delete":
@@ -99,11 +98,6 @@ def _generic_final(handle: Handle, status: dict[str, Any]) -> str:
         done = f"{int(status.get('processed_num') or 0):,} items processed"
     else:
         done = f"{format_size(int(status.get('processed_size') or 0))} processed"
-    from mcp_synology.modules.filestation.operations import (  # local: operations imports tasks
-        _code_text,
-        _partial_note,
-    )
-
     lines = [f"{handle.kind.capitalize()} finished: {done}."]
     # Codes kept as DSM sent them: this report has to survive any status (QA r1 on #366).
     failed: list[tuple[str, object]] = []

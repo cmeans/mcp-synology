@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
 from mcp_synology.modules.filestation.listing import list_files
-from mcp_synology.modules.filestation.operations import move_files
+from mcp_synology.modules.filestation.operations.copy_move import move_files
 from mcp_synology.modules.filestation.paths import resolve_paths
 from mcp_synology.modules.filestation.search import search_files
 from tests.vdsm.conftest import _ssh

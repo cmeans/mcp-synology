@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_synology.modules.filestation.batch import Item, _with_not_started, _with_progress
-from mcp_synology.modules.filestation.operations import DeleteAdapter, _already_done
+from mcp_synology.modules.filestation.operations.delete import DeleteAdapter
+from mcp_synology.modules.filestation.operations.wording import _already_done
 
 _ADAPTER = DeleteAdapter(
     None,  # type: ignore[arg-type]  # the wording needs no client

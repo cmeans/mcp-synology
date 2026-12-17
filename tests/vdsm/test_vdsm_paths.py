@@ -21,7 +21,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.modules.filestation.listing import list_files
 from mcp_synology.modules.filestation.metadata import get_file_info
-from mcp_synology.modules.filestation.operations import create_folder, delete_files, rename
+from mcp_synology.modules.filestation.operations.create import create_folder
+from mcp_synology.modules.filestation.operations.delete import delete_files
+from mcp_synology.modules.filestation.operations.rename import rename
 from mcp_synology.modules.filestation.paths import resolve_paths
 from mcp_synology.modules.filestation.transfer import upload_file
 

@@ -1151,7 +1151,7 @@ class TestFileTask:
     async def test_file_task_status_after_discover_gives_full_result(
         self, mock_client: DsmClient
     ) -> None:
-        from mcp_synology.modules.filestation.operations import _copy_move_summary
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_summary
         from mcp_synology.modules.filestation.tasks.file_task import file_task
         from mcp_synology.modules.filestation.tasks.running import discover_running_tasks
 
@@ -1263,7 +1263,7 @@ class TestFileTask:
 
     @respx.mock
     async def test_file_task_status_finished_with_record(self, mock_client: DsmClient) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
         from mcp_synology.modules.filestation.tasks.file_task import file_task
 
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -1310,7 +1310,7 @@ class TestFileTask:
 
     @respx.mock
     async def test_file_task_status_599_uses_cached_final(self, mock_client: DsmClient) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
         from mcp_synology.modules.filestation.tasks.file_task import file_task
 
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router({"status": _err(599)}))
@@ -1650,7 +1650,7 @@ class TestFileTask:
 
     @respx.mock
     async def test_file_task_stop_finished_with_record(self, mock_client: DsmClient) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
         from mcp_synology.modules.filestation.tasks.file_task import file_task
 
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
@@ -3966,7 +3966,7 @@ class TestFileTask:
 
     def test_code_text_takes_values_json_can_carry_but_int_cant(self) -> None:
         """Python's json reads Infinity and NaN, so a status could hold them."""
-        from mcp_synology.modules.filestation.operations import _code_text
+        from mcp_synology.modules.filestation.operations.wording import _code_text
 
         assert _code_text(float("inf")) == "DSM error inf"
         assert _code_text(float("nan")) == "DSM error nan"

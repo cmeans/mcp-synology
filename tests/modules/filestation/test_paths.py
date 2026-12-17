@@ -1254,7 +1254,7 @@ class TestPathListsQuoteACommaName:
         assert out["message"].endswith(f"Not started:\n  {self.COMMA!r}\n  /s/b"), out
 
     def test_already_done(self) -> None:
-        from mcp_synology.modules.filestation.operations import _already_done
+        from mcp_synology.modules.filestation.operations.wording import _already_done
 
         text = _already_done("Copy", [self.COMMA, "/s/b"])
         assert text == f"Already copied before this failure:\n  {self.COMMA!r}\n  /s/b", text
@@ -1357,7 +1357,7 @@ class TestShownQuotesSentenceMarks:
     @respx.mock
     async def test_create_folders_list_cant_be_forged(self, mock_client: Any) -> None:
         """#727's and #736's own examples, through create_folder's partial failure (#713)."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         def respond(request: httpx.Request) -> httpx.Response:
             params = dict(request.url.params)
@@ -1473,7 +1473,7 @@ class TestOnePathPerLine:
     async def test_get_file_info_and_delete_refusals_list_two(self, mock_client: Any) -> None:
         """Pre-QA r3: the two-path form of these refusals was unpinned (mutated, no failure)."""
         from mcp_synology.modules.filestation.metadata import get_file_info
-        from mcp_synology.modules.filestation.operations import delete_files
+        from mcp_synology.modules.filestation.operations.delete import delete_files
 
         codes = {"/a/x": 408, "/a/y": 407}
 
@@ -1492,7 +1492,7 @@ class TestOnePathPerLine:
         assert _error(exc)["message"] == "Delete files refused:" + two + "\nNothing was deleted."
 
     def test_finished_task_errors_list_two(self) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_result
+        from mcp_synology.modules.filestation.operations.delete import _delete_result
         from mcp_synology.modules.filestation.tasks.records import Handle
         from mcp_synology.modules.filestation.tasks.results import _generic_final
 
@@ -1510,7 +1510,7 @@ class TestOnePathPerLine:
         assert not lines[4].startswith(" "), text  # the partial note on its own line
 
     def test_a_copys_errors_list_two_then_the_partial_note(self) -> None:
-        from mcp_synology.modules.filestation.operations import _copy_move_result
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
         errors = [{"path": "/s/a/x", "code": 1004}, {"path": "/s/a/y", "code": 1004}]
         with pytest.raises(ToolError) as exc:
@@ -1521,7 +1521,7 @@ class TestOnePathPerLine:
         assert lines[3].startswith("Part of it may already be in /s/d"), lines
 
     async def test_moved_sources_list_two(self, mock_client: Any) -> None:
-        from mcp_synology.modules.filestation.operations import _copy_move_summary
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_summary
 
         text = await _copy_move_summary(
             mock_client,
@@ -1558,7 +1558,7 @@ class TestOnePathPerLine:
             ("core/display.py", "invisible_problem"),  # code points
             ("helpers.py", "validate_share_path"),  # share names, in an error of their own
             ("listing.py", "_recycle_column"),  # task kinds
-            ("operations.py", "_skip_report"),  # counts
+            ("operations/copy_move_results.py", "_skip_report"),  # counts
             ("search.py", "search_files"),  # filters
             ("tasks/file_task.py", "_list_reply"),  # the table cell (#693's exception)
             ("photos/tasks.py", "_what"),  # counts
@@ -1690,14 +1690,14 @@ class TestPaddedPathsAreShownQuoted:
         assert _error(exc)["message"] == f"Download failed: {QUOTED} doesn't exist on the NAS."
 
     async def test_rename_1200_not_found(self) -> None:
-        from mcp_synology.modules.filestation.operations import _explain_rename_1200
+        from mcp_synology.modules.filestation.operations.rename import _explain_rename_1200
 
         with pytest.raises(ToolError) as exc:
             await _explain_rename_1200(_FakeClient(), PADDED, PADDED, "n")  # type: ignore[arg-type]
         assert QUOTED in _error(exc)["message"]
 
     async def test_rename_1200_taken(self) -> None:
-        from mcp_synology.modules.filestation.operations import _explain_rename_1200
+        from mcp_synology.modules.filestation.operations.rename import _explain_rename_1200
 
         client = _FakeClient({"/video/a", "/video/b "})
         with pytest.raises(ToolError) as exc:
@@ -1705,21 +1705,21 @@ class TestPaddedPathsAreShownQuoted:
         assert repr("/video/b ") in _error(exc)["message"]
 
     async def test_missing_destination(self) -> None:
-        from mcp_synology.modules.filestation.operations import _refuse_missing_destination
+        from mcp_synology.modules.filestation.operations.refusals import _refuse_missing_destination
 
         with pytest.raises(ToolError) as exc:
             await _refuse_missing_destination(_FakeClient(), "Move", PADDED)  # type: ignore[arg-type]
         assert QUOTED in _error(exc)["message"]
 
     def test_delete_result_not_found(self) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_result
+        from mcp_synology.modules.filestation.operations.delete import _delete_result
 
         with pytest.raises(ToolError) as exc:
             _delete_result({"finished": True, "total": -1}, PADDED, recursive=True)
         assert _error(exc)["message"].endswith(f"deleted for {QUOTED}.")
 
     def test_delete_result_error(self) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_result
+        from mcp_synology.modules.filestation.operations.delete import _delete_result
 
         with pytest.raises(ToolError) as exc:
             _delete_result({"finished": True, "error": {"code": 900}}, PADDED, recursive=True)
@@ -1727,7 +1727,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_delete_summary_lists(self) -> None:
         """#519: a summary names what the call acted on, so a padded path is quoted there."""
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
 
         text = await _delete_summary(_FakeClient(), [PADDED], {"video": True})  # type: ignore[arg-type]
         assert f"  {QUOTED}" in text.splitlines()
@@ -1735,7 +1735,7 @@ class TestPaddedPathsAreShownQuoted:
     async def test_copy_summary_and_skipped_list(self) -> None:
         """#519: the copied names and the skipped list, both quoted when padded."""
         from mcp_synology.core.display import escaped_repr
-        from mcp_synology.modules.filestation.operations import _copy_move_summary
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_summary
 
         name = PADDED.rsplit("/", 1)[-1]
         text = await _copy_move_summary(
@@ -1774,7 +1774,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_delete_summary_unknown_home_bin(self) -> None:
         """#519: the home-bin list a summary couldn't check is quoted too."""
-        from mcp_synology.modules.filestation.operations import _delete_summary
+        from mcp_synology.modules.filestation.operations.delete import _delete_summary
 
         padded = "/homes/u/#recycle/foo "
         text = await _delete_summary(_FakeClient(), [padded], {}, probe=False)  # type: ignore[arg-type]
@@ -1784,7 +1784,8 @@ class TestPaddedPathsAreShownQuoted:
     async def test_move_summary_removed_from_lines(self) -> None:
         """QA round 1 on #687: the "removed from" lines name where the sources were, so a padded
         folder or name is quoted there too, in a restore's wording as well."""
-        from mcp_synology.modules.filestation.operations import _as_restore, _copy_move_summary
+        from mcp_synology.modules.filestation.operations.copy_move import _as_restore
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_summary
 
         moved = await _copy_move_summary(
             _FakeClient(),  # type: ignore[arg-type]
@@ -1811,13 +1812,14 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_skip_report_still_in(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """QA round 1 on #687: a skipped file's folder, quoted when padded."""
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move, copy_move_results
 
         async def kinds(client: Any, paths: list[str]) -> dict[str, bool]:
             return dict.fromkeys(paths, False)
 
-        monkeypatch.setattr(operations, "paths_isdir", kinds)
-        text = await operations._copy_move_summary(
+        for module in (copy_move, copy_move_results):
+            monkeypatch.setattr(module, "paths_isdir", kinds)
+        text = await copy_move_results._copy_move_summary(
             _FakeClient(),  # type: ignore[arg-type]
             ["/video/a /f0"],
             "/video/d",
@@ -1829,7 +1831,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_rename_reply(self) -> None:
         """#688: rename's reply quotes a padded source (a new name can't be padded)."""
-        from mcp_synology.modules.filestation.operations import rename
+        from mcp_synology.modules.filestation.operations.rename import rename
 
         client = _FakeClient({PADDED}, methods={"rename": {"files": [{"path": "/video/x/bar"}]}})
         text = await rename(client, path=PADDED, new_name="bar")  # type: ignore[arg-type]
@@ -1837,7 +1839,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_rename_reply_padded_parent(self) -> None:
         """#688: a padded parent pads the new path too, so it's quoted as well."""
-        from mcp_synology.modules.filestation.operations import rename
+        from mcp_synology.modules.filestation.operations.rename import rename
 
         client = _FakeClient(
             {"/video/x /foo"}, methods={"rename": {"files": [{"path": "/video/x /bar"}]}}
@@ -1847,7 +1849,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_rename_reply_without_dsms_path(self) -> None:
         """#688: the fallback line, when DSM's reply names no path, quotes both too."""
-        from mcp_synology.modules.filestation.operations import rename
+        from mcp_synology.modules.filestation.operations.rename import rename
 
         client = _FakeClient({PADDED}, methods={"rename": {"files": []}})
         name = "b\tr"
@@ -1894,7 +1896,7 @@ class TestPaddedPathsAreShownQuoted:
 
     async def test_create_folder_reply(self) -> None:
         """#688: create_folder's reply quotes a padded folder DSM made."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         client = _FakeClient(methods={"create": {"folders": [{"path": "/video/x/new "}]}})
         text = await create_folder(client, paths=["/video/x/new "])  # type: ignore[arg-type,list-item]
@@ -1937,7 +1939,7 @@ class TestPaddedPathsAreShownQuoted:
         assert f"Not started: {repr('/video/b ')}." in reply
 
     def test_plain_paths_stay_plain(self) -> None:
-        from mcp_synology.modules.filestation.operations import _already_done
+        from mcp_synology.modules.filestation.operations.wording import _already_done
 
         assert _already_done("Delete", ["/video/a b"]).endswith(": /video/a b.")
 
@@ -1957,7 +1959,7 @@ class TestMoreShownSites:
         assert f"no permission to read {QUOTED}" in _error(exc)["message"]
 
     async def test_destination_407(self) -> None:
-        from mcp_synology.modules.filestation.operations import _refuse_missing_destination
+        from mcp_synology.modules.filestation.operations.refusals import _refuse_missing_destination
 
         with pytest.raises(ToolError) as exc:
             await _refuse_missing_destination(_FakeClient(codes={PADDED: 407}), "Move", PADDED)  # type: ignore[arg-type]
@@ -1976,7 +1978,7 @@ class TestMoreShownSites:
         assert f"no permission to read {QUOTED}" in _error(exc)["message"]
 
     def test_copy_move_failed_list_and_partial_note(self) -> None:
-        from mcp_synology.modules.filestation.operations import _copy_move_result
+        from mcp_synology.modules.filestation.operations.copy_move_results import _copy_move_result
 
         status = {"finished": True, "errors": [{"code": 900, "path": PADDED}]}
         with pytest.raises(ToolError) as exc:
@@ -1986,7 +1988,7 @@ class TestMoreShownSites:
         assert f"already be in {repr('/video/Up ')}" in message
 
     def test_delete_failed_list(self) -> None:
-        from mcp_synology.modules.filestation.operations import _delete_result
+        from mcp_synology.modules.filestation.operations.delete import _delete_result
 
         status = {"finished": True, "errors": [{"code": 900, "path": PADDED}]}
         with pytest.raises(ToolError) as exc:
@@ -1996,7 +1998,7 @@ class TestMoreShownSites:
     async def test_delete_start_with_no_answer(self) -> None:
         import httpx
 
-        from mcp_synology.modules.filestation.operations import delete_files
+        from mcp_synology.modules.filestation.operations.delete import delete_files
 
         client = _FakeClient(
             existing={PADDED, "/video/b"}, methods={"start": httpx.ReadTimeout("x")}
@@ -2360,11 +2362,11 @@ class TestPathUnderAFile:
 
     @pytest.mark.parametrize("op", ["copy", "move"])
     async def test_copy_or_move_a_source(self, op: str) -> None:
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move
 
         client = _UnderFile()
         with pytest.raises(ToolError) as exc:
-            await getattr(operations, f"{op}_files")(
+            await getattr(copy_move, f"{op}_files")(
                 client, paths=["/video/f.txt/x"], dest_folder="/video/d"
             )
         error = _error(exc)
@@ -2377,11 +2379,11 @@ class TestPathUnderAFile:
 
     @pytest.mark.parametrize("op", ["copy", "move"])
     async def test_copy_or_move_into_it(self, op: str) -> None:
-        from mcp_synology.modules.filestation import operations
+        from mcp_synology.modules.filestation.operations import copy_move
 
         client = _UnderFile()
         with pytest.raises(ToolError) as exc:
-            await getattr(operations, f"{op}_files")(
+            await getattr(copy_move, f"{op}_files")(
                 client, paths=["/video/a"], dest_folder="/video/f.txt/x"
             )
         error = _error(exc)
@@ -2395,7 +2397,7 @@ class TestPathUnderAFile:
         assert "start" not in [m for m, _ in client.calls]
 
     async def test_delete_files(self) -> None:
-        from mcp_synology.modules.filestation.operations import delete_files
+        from mcp_synology.modules.filestation.operations.delete import delete_files
 
         client = _UnderFile()
         with pytest.raises(ToolError) as exc:
@@ -2442,7 +2444,7 @@ class TestPathUnderAFile:
     @pytest.mark.parametrize("code", [1100, 1101])
     async def test_create_folder(self, code: int) -> None:
         """Only DSM's 1100 is checked: another code keeps DSM's own answer."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         with pytest.raises(ToolError) as exc:
             await create_folder(_UnderFile(fails={"create": code}), paths=["/video/f.txt/x/y"])  # type: ignore[arg-type,list-item]
@@ -2459,7 +2461,7 @@ class TestPathUnderAFile:
     async def test_create_folder_quotes_a_file_holding_its_colon(self) -> None:
         """Pre-QA r3 on #717: `…can't be created: /video/f: g.txt is a file` read as if
         g.txt were the file."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         class _Colon(_UnderFile):
             FILE = "/video/f: g.txt"
@@ -2473,14 +2475,14 @@ class TestPathUnderAFile:
 
     async def test_create_folder_1100_with_no_file_above(self) -> None:
         """A real permission refusal keeps DSM's 1100."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         with pytest.raises(ToolError) as exc:
             await create_folder(_UnderFile(fails={"create": 1100}), paths=["/video/a/b"])  # type: ignore[arg-type,list-item]
         assert "DSM error 1100" in _error(exc)["message"]
 
     async def test_rename(self) -> None:
-        from mcp_synology.modules.filestation.operations import rename
+        from mcp_synology.modules.filestation.operations.rename import rename
 
         with pytest.raises(ToolError) as exc:
             await rename(_UnderFile(fails={"rename": 1200}), path="/video/f.txt/x", new_name="z")  # type: ignore[arg-type]
@@ -2547,7 +2549,7 @@ class TestPathUnderAFile:
     async def test_restore(self, to: str) -> None:
         """Pre-QA r1 on #702: a restore to a folder under a file, its original folder or
         ``dest_folder``, gets the destination check's refusal, before anything starts."""
-        from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+        from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 
         client = _UnderFile()
         kwargs: dict[str, Any] = (
@@ -2571,7 +2573,7 @@ class TestPathUnderAFile:
     async def test_a_restore_to_several_folders_refuses_before_anything_moves(self) -> None:
         """QA r1 on #714: an original folder under a file was found only at its item's turn,
         after earlier items were restored."""
-        from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+        from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 
         client = _UnderFile()
         with pytest.raises(ToolError) as exc:
@@ -2600,7 +2602,7 @@ class TestPathUnderAFile:
     ) -> None:
         """QA r2 on #714: with every original folder refused, dest_folder for all is the
         answer; with others fine, they go in a call of their own (407 and under a file)."""
-        from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+        from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 
         paths = ["f.txt/x/b.txt", *(["ok/a.txt"] if others else [])]
         with pytest.raises(ToolError) as exc:
@@ -2627,7 +2629,7 @@ class TestPathUnderAFile:
         """Pre-QA r5 on #714: with items from a denied folder and from one under a file, and
         none from a fine folder, the 407 refusal told the model to restore "the items from
         other folders" in a call of their own, though those can't go back either."""
-        from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+        from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 
         class _Both(_UnderFile):
             async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -2693,7 +2695,7 @@ class TestPathUnderAFile:
         """Pre-QA r4 on #714: the restore's up-front checks matched DSM's echoed spelling
         against the paths it sent, so an echo in another case (`/Video`) let the first item
         start before the refusal."""
-        from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+        from mcp_synology.modules.filestation.operations.restore import restore_from_recycle_bin
 
         class _Echo(_UnderFile):
             async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -2740,7 +2742,7 @@ class TestPathUnderAFile:
     ) -> None:
         """QA r1 on #714: a proxy's error status or a page that isn't DSM's (both
         `SynologyError`s) started the copy anyway, though the docs say it ends the call."""
-        from mcp_synology.modules.filestation.operations import copy_files
+        from mcp_synology.modules.filestation.operations.copy_move import copy_files
 
         class _Proxy(_UnderFile):
             async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -2794,7 +2796,9 @@ class TestPathUnderAFile:
             elif tool == "get_dir_size":
                 await get_dir_size(client, path=path)
             elif tool == "restore":
-                from mcp_synology.modules.filestation.operations import restore_from_recycle_bin
+                from mcp_synology.modules.filestation.operations.restore import (
+                    restore_from_recycle_bin,
+                )
 
                 await restore_from_recycle_bin(client, share="/video", paths=["f.txt/x/a.txt"])
             else:
@@ -2807,7 +2811,7 @@ class TestPathUnderAFile:
 
     async def test_create_folder_names_the_callers_own_path(self) -> None:
         """QA r1 on #714: the refusal's value was the normalized path."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         with pytest.raises(ToolError) as exc:
             await create_folder(_UnderFile(fails={"create": 1100}), paths=["video/f.txt/x"])  # type: ignore[arg-type,list-item]
@@ -2840,8 +2844,8 @@ class TestPathUnderAFile:
     ) -> None:
         """Pre-QA r1 on #702: a check before anything starts lets no answer end the call, as
         the getinfo before it does; the copy then started after a full timeout."""
-        from mcp_synology.modules.filestation import operations
         from mcp_synology.modules.filestation.metadata import get_dir_size
+        from mcp_synology.modules.filestation.operations import copy_move
 
         class _Stalls(_UnderFile):
             async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -2861,7 +2865,7 @@ class TestPathUnderAFile:
                     allowed_roots=[tmp_path],
                 )
             elif tool == "copy":
-                await operations.copy_files(
+                await copy_move.copy_files(
                     client,  # type: ignore[arg-type]
                     paths=["/video/a"],  # type: ignore[list-item]
                     dest_folder="/video/f.txt/x",  # type: ignore[arg-type]
@@ -2913,7 +2917,7 @@ class TestPathUnderAFile:
 
     async def test_a_check_that_fails_keeps_dsms_answer(self) -> None:
         """`diagnose_under_file` is only a diagnosis: a check with no answer leaves DSM's error."""
-        from mcp_synology.modules.filestation.operations import create_folder
+        from mcp_synology.modules.filestation.operations.create import create_folder
 
         class _Stalls(_UnderFile):
             async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -3622,7 +3626,7 @@ class TestPlanIsTheOnlyWayIntoABatch:
         callers = {
             (file.name, self._enclosing(file, call)) for file, call in self._calls("plan_deletes")
         }
-        assert callers == {("operations.py", "delete_files")}, callers
+        assert callers == {("delete.py", "delete_files")}, callers
 
     def _enclosing(self, file: Path, call: ast.Call) -> str:
         """The top-level function holding ``call`` (by its line)."""
@@ -3799,7 +3803,8 @@ class TestPathBeforeItsSeparator:
         """Pre-QA r4 on #717: a progress message is `<label>: <n> of <m> items`, so a source
         named `/s/x: 9 of 10 items` read as the progress."""
         from mcp_synology.modules.filestation.batch import Item
-        from mcp_synology.modules.filestation.operations import CopyMoveAdapter, DeleteAdapter
+        from mcp_synology.modules.filestation.operations.copy_move import CopyMoveAdapter
+        from mcp_synology.modules.filestation.operations.delete import DeleteAdapter
 
         crafted = Item("/s/x: 9 of 10 items", None)
         delete = DeleteAdapter(
@@ -3863,7 +3868,10 @@ class TestPathBeforeItsSeparator:
     def test_the_variable_carried_sites_quote_their_path(self) -> None:
         """Pre-QA r2 on #706: paths that reach their separator through a variable, `+=` or
         another field, which the AST guard can't see."""
-        from mcp_synology.modules.filestation.operations import _already_running, _partial_note
+        from mcp_synology.modules.filestation.operations.wording import (
+            _already_running,
+            _partial_note,
+        )
         from mcp_synology.modules.filestation.tasks.replies import _describe
 
         assert "'/s/a (to elsewhere)' (to /s/d/)" in _already_running(
@@ -3905,7 +3913,7 @@ class TestPathBeforeItsSeparator:
     async def test_a_moves_skipped_row_quotes_its_path(self) -> None:
         """QA r1 on #717: `  /s/a (skipped items are still in b) (skipped items are still in
         /s/)`, a `+` join the guard can't see."""
-        from mcp_synology.modules.filestation.operations import _skip_report
+        from mcp_synology.modules.filestation.operations.copy_move_results import _skip_report
 
         p = "/s/a (skipped items are still in b)"
         lines = await _skip_report(_FakeClient(), "Moved", "/s/d", [p], [], [p], True, probe=False)  # type: ignore[arg-type]
@@ -3931,7 +3939,7 @@ class TestPathBeforeItsSeparator:
 @pytest.mark.parametrize("code", [105, 407])
 async def test_a_copy_into_a_destination_getinfo_denies_is_refused(code: int) -> None:
     """Pre-QA r4 on #716: the destination check refused only 407; a 105 started the copy."""
-    from mcp_synology.modules.filestation.operations import copy_files
+    from mcp_synology.modules.filestation.operations.copy_move import copy_files
 
     client = _FakeClient(existing={"/video/a"}, codes={"/video/dst": code})
     with pytest.raises(ToolError) as exc:
