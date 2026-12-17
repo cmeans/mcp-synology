@@ -72,8 +72,8 @@ def setup(config: str | None, list_configs: bool, verbose: bool) -> None:
             say(f"Error: {e}", fg="red", err=True)
             sys.exit(1)
         # No config file found — enter interactive creation mode. One that's there and isn't
-        # loaded is named, since "no file found" would be false (#552). Imported here: at the top,
-        # every command would load pydantic, `--version` included.
+        # loaded is named, since "no file found" would be false (#552). Imported here: no command,
+        # `--version` included, loads the config code at import (`test_config_parity.py`).
         from mcp_synology.core.config.discovery import WorkingFolderConfigNotLoadedError
 
         _setup_interactive(
