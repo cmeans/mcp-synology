@@ -21,7 +21,7 @@ from mcp_synology.modules.filestation.paths import (
     resolve_bin_items,
     resolve_paths,
 )
-from mcp_synology.modules.filestation.tasks import ProgressCallback
+from mcp_synology.modules.filestation.tasks.progress import ProgressCallback
 
 if TYPE_CHECKING:
     from mcp_synology.modules.filestation.runtime import FileStationRuntime

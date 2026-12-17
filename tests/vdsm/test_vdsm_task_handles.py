@@ -40,13 +40,10 @@ from mcp_synology.modules.filestation.operations import (
     rename,
     restore_from_recycle_bin,
 )
-from mcp_synology.modules.filestation.tasks import (
-    TaskRecords,
-    _list_running,
-    discover_running_tasks,
-    file_task,
-    taskid_started,
-)
+from mcp_synology.modules.filestation.tasks.file_task import file_task
+from mcp_synology.modules.filestation.tasks.progress import taskid_started
+from mcp_synology.modules.filestation.tasks.records import TaskRecords
+from mcp_synology.modules.filestation.tasks.running import _list_running, discover_running_tasks
 from tests.vdsm.conftest import _ssh
 from tests.vdsm.golden_image import load_golden_meta
 from tests.vdsm.transport import rewrite_client

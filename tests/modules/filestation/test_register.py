@@ -952,7 +952,7 @@ class TestFileTaskAndHandoff:
     async def test_file_task_invocation_shares_records(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from mcp_synology.modules.filestation.tasks import TaskRecords
+        from mcp_synology.modules.filestation.tasks.records import TaskRecords
 
         mock = AsyncMock(return_value="<<file_task>>")
         monkeypatch.setattr("mcp_synology.modules.filestation.tools.tasks.file_task", mock)
@@ -1165,7 +1165,7 @@ class TestDiscoveryAtFirstConnection:
         manager.get_client = AsyncMock(return_value=mock_client)
         register(ctx)
         await server._tool_manager._tools["file_task"].fn()
-        from mcp_synology.modules.filestation.tasks import Handle
+        from mcp_synology.modules.filestation.tasks.records import Handle
 
         records = file_task_mock.await_args.kwargs["records"]
         record = records.get(Handle("delete", "FileStation_D1"))
@@ -1193,7 +1193,9 @@ class TestDiscoveryAtFirstConnection:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         boom = AsyncMock(side_effect=RuntimeError("boom"))
-        monkeypatch.setattr("mcp_synology.modules.filestation.tasks.discover_running_tasks", boom)
+        monkeypatch.setattr(
+            "mcp_synology.modules.filestation.tasks.running.discover_running_tasks", boom
+        )
         server, manager, ctx = _make_ctx()
         self._wire(manager, MagicMock(), monkeypatch)
         register(ctx)
@@ -1206,7 +1208,7 @@ class TestDiscoveryAtFirstConnection:
         """A read-only connection can't follow up on a task, so it isn't told about one."""
         discover = AsyncMock(return_value="Note: something")
         monkeypatch.setattr(
-            "mcp_synology.modules.filestation.tasks.discover_running_tasks", discover
+            "mcp_synology.modules.filestation.tasks.running.discover_running_tasks", discover
         )
         server, manager, ctx = _make_ctx(allowed={"list_shares"})
         self._wire(manager, MagicMock(), monkeypatch)
@@ -1220,7 +1222,7 @@ class TestDiscoveryAtFirstConnection:
         """A failed login doesn't use up the one discovery."""
         discover = AsyncMock(return_value=None)
         monkeypatch.setattr(
-            "mcp_synology.modules.filestation.tasks.discover_running_tasks", discover
+            "mcp_synology.modules.filestation.tasks.running.discover_running_tasks", discover
         )
         server, manager, ctx = _make_ctx()
         self._wire(manager, MagicMock(), monkeypatch)

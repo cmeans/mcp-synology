@@ -9,7 +9,7 @@ Two parts:
   behavior is known to get wrong, each with the issue that fixes it. A fix that closes a gap fails
   here until its cell leaves the table; a change that opens one fails too.
 - **The structural test**: no module but ``batch.py`` calls ``poll_task``, and none but it and
-  ``tasks.py`` stops a task or writes a ``TaskRecord``, or sends a start, status read or stop
+  ``tasks/`` stops a task or writes a ``TaskRecord``, or sends a start, status read or stop
   named by a literal method (directly or through ``task_request``) other than Search's and
   DirSize's, named by a literal API.
 """
@@ -32,9 +32,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core.display import shown
 from mcp_synology.core.errors import DsmReplyError, RequestTooLongError
 from mcp_synology.core.formatting import path_list
-from mcp_synology.modules.filestation import batch, operations, tasks
+from mcp_synology.modules.filestation import batch, operations
 from mcp_synology.modules.filestation.batch import BATCH_TOOLS, BatchOutcome
-from mcp_synology.modules.filestation.tasks import TaskRecords, parse_handle
+from mcp_synology.modules.filestation.tasks import polling
+from mcp_synology.modules.filestation.tasks.records import TaskRecords, parse_handle
 from tests.modules.filestation.fake_dsm import (
     CANCEL,
     FINISHED,
@@ -818,7 +819,7 @@ def test_a_path_ending_in_a_dot_keeps_it() -> None:
         )
     )
     outcome = batch.ItemOutcome(
-        batch.Item("/s/d0", None), "failed", stop=tasks.StopResult.CONFIRMED
+        batch.Item("/s/d0", None), "failed", stop=polling.StopResult.CONFIRMED
     )
     message = json.loads(str(batch._with_stop(error, outcome)))["error"]["message"]
     assert message == (
@@ -829,7 +830,7 @@ def test_a_path_ending_in_a_dot_keeps_it() -> None:
 def test_an_error_that_isnt_an_envelope_is_left_as_it_is() -> None:
     error = ToolError("plain text")
     outcome = batch.ItemOutcome(
-        batch.Item("/s/a", None), "failed", stop=tasks.StopResult.UNANSWERED
+        batch.Item("/s/a", None), "failed", stop=polling.StopResult.UNANSWERED
     )
     assert batch._with_stop(error, outcome) is error
 
@@ -847,14 +848,14 @@ async def test_stop_results_for_errors_outside_dsm(raised: Exception, expected: 
         async def request(self, *args: Any, **kwargs: Any) -> Any:
             raise raised
 
-    result = await tasks._stop_background_task(
+    result = await polling._stop_background_task(
         Client(),  # type: ignore[arg-type]
         "SYNO.FileStation.Delete",
         '"t"',
         2,
         logging.getLogger("test"),
     )
-    assert result is tasks.StopResult(expected)
+    assert result is polling.StopResult(expected)
 
 
 def test_known_gaps_name_real_cells() -> None:
@@ -889,17 +890,15 @@ def _modules() -> list[tuple[str, ast.Module]]:
 
 
 def test_only_the_runner_starts_polls_stops_and_records() -> None:
+    here = "mcp_synology/modules/filestation"
+    runner, polling_ = f"{here}/batch.py", f"{here}/tasks/polling.py"
+    follow_up = f"{here}/tasks/follow_up.py"
     rules = {
-        "poll_task": {"mcp_synology/modules/filestation/batch.py"},
-        "_stop_background_task": {
-            "mcp_synology/modules/filestation/batch.py",
-            "mcp_synology/modules/filestation/tasks.py",
-        },
-        "TaskRecord": {
-            "mcp_synology/modules/filestation/batch.py",
-            "mcp_synology/modules/filestation/tasks.py",
-        },
+        "poll_task": {runner},
+        "_stop_background_task": {runner, polling_},
+        "TaskRecord": {runner, f"{here}/tasks/records.py", f"{here}/tasks/running.py"},
     }
+    asks = {runner, polling_, follow_up}
     found: list[str] = []
     for rel, tree in _modules():
         for call in _calls(tree):
@@ -907,7 +906,7 @@ def test_only_the_runner_starts_polls_stops_and_records() -> None:
             allowed = rules.get(name)
             if allowed is not None and rel not in allowed:
                 found.append(f"{rel}:{call.lineno} {name}(")
-            # records.add(...): a task record written outside the runner and tasks.py.
+            # records.add(...): a task record written outside the runner and the records' files.
             func = call.func
             if (
                 isinstance(func, ast.Attribute)
@@ -925,7 +924,7 @@ def test_only_the_runner_starts_polls_stops_and_records() -> None:
             ):
                 found.append(f"{rel}:{call.lineno} .add(TaskRecord(")
             # A task's start, status read or stop, positionally or by keyword: outside the runner
-            # and tasks.py, only Search's and DirSize's, named by a literal API. An API in a
+            # and tasks/, only Search's and DirSize's, named by a literal API. An API in a
             # variable, an attribute or a constant could be Delete's or CopyMove's.
             # `task_request(client, api, method, …)`, Search's and DirSize's helper, takes them
             # after the client.
@@ -936,7 +935,7 @@ def test_only_the_runner_starts_polls_stops_and_records() -> None:
             if (
                 isinstance(method, ast.Constant)
                 and method.value in ("start", "status", "stop")
-                and rel not in rules["_stop_background_task"]
+                and rel not in asks
                 and not (
                     isinstance(api, ast.Constant)
                     and isinstance(api.value, str)

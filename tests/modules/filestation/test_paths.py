@@ -1260,7 +1260,8 @@ class TestPathListsQuoteACommaName:
         assert text == f"Already copied before this failure:\n  {self.COMMA!r}\n  /s/b", text
 
     def test_handoffs_lists(self) -> None:
-        from mcp_synology.modules.filestation.tasks import Handle, handoff_reply
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.replies import handoff_reply
 
         text = handoff_reply(
             verb="Still copying",
@@ -1275,7 +1276,7 @@ class TestPathListsQuoteACommaName:
         assert f"Not started: {(self.COMMA + '2')!r}." in text, text
 
     def test_where_it_went(self) -> None:
-        from mcp_synology.modules.filestation.tasks import where_it_went
+        from mcp_synology.modules.filestation.tasks.replies import where_it_went
 
         assert where_it_went("/s/b", {"/s/b": self.COMMA}, "/s/d") == f"/s/b (to {self.COMMA!r})"
 
@@ -1408,7 +1409,7 @@ class TestOnePathPerLine:
 
     def test_a_source_named_like_where_it_went_is_quoted(self) -> None:
         """#693: ``/s/b (to photos)`` read as a source that went to photos."""
-        from mcp_synology.modules.filestation.tasks import where_it_went
+        from mcp_synology.modules.filestation.tasks.replies import where_it_went
 
         went = {"/s/b (to photos)": "/s/x"}
         assert where_it_went("/s/b (to photos)", went, "/s/d") == "'/s/b (to photos)' (to /s/x)"
@@ -1417,7 +1418,7 @@ class TestOnePathPerLine:
         assert where_it_went("/s/b", {}, "/s/d") == "/s/b"
 
     def test_where_to_look(self) -> None:
-        from mcp_synology.modules.filestation.tasks import _where_to_look
+        from mcp_synology.modules.filestation.tasks.replies import _where_to_look
 
         assert _where_to_look("copying", "/s/d", ["/s/a"]).startswith("List /s/d to see")
         # Two paths are a list too: "List X and Y" read "a and photos" as two (pre-QA r1).
@@ -1430,7 +1431,7 @@ class TestOnePathPerLine:
         ), many
 
     def test_skipped_line(self) -> None:
-        from mcp_synology.modules.filestation.tasks import skipped_line
+        from mcp_synology.modules.filestation.tasks.replies import skipped_line
 
         line = skipped_line(True, ["/s/a", "/s/b", "/s/c"], ["/s/a", "/s/b"])
         lines = line.splitlines()
@@ -1442,7 +1443,8 @@ class TestOnePathPerLine:
         assert lines[8].startswith("For the others, pass overwrite=true"), line
 
     def test_handoff_not_started_advice_after_the_list(self) -> None:
-        from mcp_synology.modules.filestation.tasks import Handle, handoff_reply
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.replies import handoff_reply
 
         text = handoff_reply(
             verb="Still copying",
@@ -1491,7 +1493,8 @@ class TestOnePathPerLine:
 
     def test_finished_task_errors_list_two(self) -> None:
         from mcp_synology.modules.filestation.operations import _delete_result
-        from mcp_synology.modules.filestation.tasks import Handle, _generic_final
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.results import _generic_final
 
         errors = [{"path": "/s/a", "code": 900}, {"path": "/s/b", "code": 900}]
         with pytest.raises(ToolError) as exc:
@@ -1557,7 +1560,7 @@ class TestOnePathPerLine:
             ("listing.py", "_recycle_column"),  # task kinds
             ("operations.py", "_skip_report"),  # counts
             ("search.py", "search_files"),  # filters
-            ("tasks.py", "_list_reply"),  # the table cell (#693's exception)
+            ("tasks/file_task.py", "_list_reply"),  # the table cell (#693's exception)
             ("photos/tasks.py", "_what"),  # counts
             # A description can't take a line per folder; `shown_local` quotes each (#697).
             ("core/local_paths.py", "roots_for_description"),
@@ -1756,7 +1759,8 @@ class TestPaddedPathsAreShownQuoted:
 
     def test_handoff_waits_on_a_padded_path(self) -> None:
         """#679: the not-started line names the path it waits on, quoted when padded."""
-        from mcp_synology.modules.filestation.tasks import Handle, handoff_reply
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.replies import handoff_reply
 
         text = handoff_reply(
             verb="Still deleting",
@@ -1918,7 +1922,8 @@ class TestPaddedPathsAreShownQuoted:
         assert _names_path(f"Delete files failed: not found for {QUOTED}.", PADDED)
 
     def test_handoff_lists(self) -> None:
-        from mcp_synology.modules.filestation.tasks import Handle, handoff_reply
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.replies import handoff_reply
 
         reply = handoff_reply(
             verb="Still deleting",
@@ -2010,7 +2015,8 @@ class TestMoreShownSites:
         assert f"on path: {QUOTED} (" in _error(exc)["message"]
 
     def test_file_task_failed_list(self) -> None:
-        from mcp_synology.modules.filestation.tasks import Handle, _generic_final
+        from mcp_synology.modules.filestation.tasks.records import Handle
+        from mcp_synology.modules.filestation.tasks.results import _generic_final
 
         text = _generic_final(
             Handle("copy", "T1"),
@@ -3029,7 +3035,7 @@ class TestToolWiring:
 def test_task_kind_reads_any_bin(paths: list[str], kind: str) -> None:
     """A discovered CopyMove out of any bin, a user's home bin included, is a restore (one
     bin rule, #510)."""
-    from mcp_synology.modules.filestation.tasks import _task_kind
+    from mcp_synology.modules.filestation.tasks.running import _task_kind
 
     assert _task_kind("SYNO.FileStation.CopyMove", {"remove_src": True}, paths) == kind
 
@@ -3517,7 +3523,8 @@ async def test_a_settings_escaped_parent_gets_the_callers_advice() -> None:
 def test_handoff_lead_line_quotes_a_padded_path(stall: str | None) -> None:
     import httpx
 
-    from mcp_synology.modules.filestation.tasks import Handle, handoff_reply
+    from mcp_synology.modules.filestation.tasks.records import Handle
+    from mcp_synology.modules.filestation.tasks.replies import handoff_reply
 
     reply = handoff_reply(
         verb="Still deleting",
@@ -3819,7 +3826,7 @@ class TestPathBeforeItsSeparator:
         """Pre-QA r4 on #717: before `" (to "`, a trailing `:` read as the line's `": "`, as
         before `" ("` (QA r1 on #717)."""
         from mcp_synology.core.display import shown_beside
-        from mcp_synology.modules.filestation.tasks import where_it_went
+        from mcp_synology.modules.filestation.tasks.replies import where_it_went
 
         assert where_it_went("/s/x:", {"/s/x:": "/s/e"}, "/s/d") == "'/s/x:' (to /s/e)"
         assert shown_beside("/s/x:", ": ") == "/s/x:"
@@ -3832,7 +3839,7 @@ class TestPathBeforeItsSeparator:
 
     def test_a_task_description_quotes_a_path_holding_its_paren(self) -> None:
         """Pre-QA r1 on #706: `_describe` carries the path in a variable, then `(<progress>)`."""
-        from mcp_synology.modules.filestation.tasks import _describe
+        from mcp_synology.modules.filestation.tasks.replies import _describe
 
         assert "'/video/a (100%)'" in _describe("delete", ["/video/a (100%)"], None)
 
@@ -3857,7 +3864,7 @@ class TestPathBeforeItsSeparator:
         """Pre-QA r2 on #706: paths that reach their separator through a variable, `+=` or
         another field, which the AST guard can't see."""
         from mcp_synology.modules.filestation.operations import _already_running, _partial_note
-        from mcp_synology.modules.filestation.tasks import _describe
+        from mcp_synology.modules.filestation.tasks.replies import _describe
 
         assert "'/s/a (to elsewhere)' (to /s/d/)" in _already_running(
             "Copy", "/s/a (to elsewhere)", "/s/d"
@@ -3916,7 +3923,7 @@ class TestPathBeforeItsSeparator:
 
     def test_a_task_description_quotes_a_source_holding_to(self) -> None:
         """QA r1 on #717: `copying /s/a to b to /s/d/`."""
-        from mcp_synology.modules.filestation.tasks import _describe
+        from mcp_synology.modules.filestation.tasks.replies import _describe
 
         assert _describe("copy", ["/s/a to b"], "/s/d") == "copying '/s/a to b' to /s/d/"
 

@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field
 
-from mcp_synology.modules.filestation.tasks import file_task, parse_handle
+from mcp_synology.modules.filestation.tasks.file_task import file_task
+from mcp_synology.modules.filestation.tasks.records import parse_handle
 
 if TYPE_CHECKING:
     from mcp_synology.modules.filestation.runtime import FileStationRuntime
