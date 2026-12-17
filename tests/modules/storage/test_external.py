@@ -89,7 +89,7 @@ async def test_usb_failures_are_noted_like_every_section(reply: Any, note: str) 
 
 async def test_usb_api_missing_is_noted() -> None:
     def setup(_: Replay, client: Any) -> None:
-        del client._api_cache["SYNO.Core.ExternalDevice.Storage.USB"]
+        del client.apis["SYNO.Core.ExternalDevice.Storage.USB"]
 
     text, _ = await run(list_external_storage, setup=setup)
     assert "  - USB drives: not available on this NAS" in text

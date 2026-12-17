@@ -21,12 +21,8 @@ if TYPE_CHECKING:
 
 def _install_system_apis(client: DsmClient) -> None:
     """Add SYNO.DSM.Info and SYNO.Core.System to the client's API cache."""
-    client._api_cache["SYNO.DSM.Info"] = ApiInfoEntry(
-        path="entry.cgi", min_version=1, max_version=3
-    )
-    client._api_cache["SYNO.Core.System"] = ApiInfoEntry(
-        path="entry.cgi", min_version=1, max_version=3
-    )
+    client.apis["SYNO.DSM.Info"] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3)
+    client.apis["SYNO.Core.System"] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3)
 
 
 def _mock_response(request: httpx.Request, responses: dict[str, dict[str, Any]]) -> httpx.Response:
@@ -110,7 +106,7 @@ class TestGetSystemInfo:
     @respx.mock
     async def test_success_dsm_only_no_core(self, mock_client: DsmClient) -> None:
         """Core.System missing from API cache should still produce output from DSM.Info."""
-        mock_client._api_cache["SYNO.DSM.Info"] = ApiInfoEntry(
+        mock_client.apis["SYNO.DSM.Info"] = ApiInfoEntry(
             path="entry.cgi", min_version=1, max_version=3
         )
         # Intentionally do not install SYNO.Core.System — _fetch_core_system_info
@@ -222,7 +218,7 @@ _SOURCES = (
 def _serve_capture(client: DsmClient, name: str) -> list[str]:
     """Answer every system API from a captured reply; returns the APIs called."""
     for api in _SOURCES:
-        client._api_cache[api] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3)
+        client.apis[api] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3)
     capture = json.loads((_FIXTURES / name).read_text())
     called: list[str] = []
 

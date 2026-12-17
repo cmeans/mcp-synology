@@ -122,7 +122,7 @@ The real NAS (DSM 7.1.1) answered every call the 7.1 vdsm did except the `BtrfsD
 
 ### Snapshots: `list` v1 hides snapshots
 
-`SYNO.Core.Share.Snapshot list` **v1 answers `{"snapshots": [], "total": 0}` even when the share has a snapshot**; v2 lists it (verified on all four vdsm versions: one snapshot created on `writable`, v1 total 0, v2 total 1). The tool pins v2 (`negotiate_version(..., min_version=2)`).
+`SYNO.Core.Share.Snapshot list` **v1 answers `{"snapshots": [], "total": 0}` even when the share has a snapshot**; v2 lists it (verified on all four vdsm versions: one snapshot created on `writable`, v1 total 0, v2 total 1). The tool pins v2 (`negotiate_version(..., min_version=2, max_version=2)`).
 
 - The parameter is `name` (the share name, JSON-quoted). Without it the call answers **403** (verified), which is what made Snapshot Replication look missing during the first sweep.
 - `list` is sent with `offset: 0, limit: -1` (as captured) and the tool pages the result itself, newest first; whether v2 honors `offset` and `limit` isn't verified.

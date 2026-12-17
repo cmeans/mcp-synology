@@ -40,7 +40,7 @@ async def _send(
     params: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, Any] | None, RewritingTransport]:
     """Send one call as GET with ``_sid`` in the query, rewritten by ``mode``."""
-    info = client.api_cache[api]
+    info = client.apis[api]
     transport = RewritingTransport(httpx.AsyncHTTPTransport(), mode)
     query = {"api": api, "method": method, "version": str(version), **(params or {})}
     query["_sid"] = client.sid or ""
@@ -102,7 +102,7 @@ async def test_reads_match_get(sid_client: Any, mode: str) -> None:
     client, _auth, _config, _paths = sid_client
     assert not client._get_http().cookies, "login set a cookie, so cookie modes prove nothing"
     for api, method, version, params in _READS:
-        if api not in client.api_cache:
+        if api not in client.apis:
             continue
         get_status, get_body, _ = await _send(client, "get", api, method, version, params)
         status, body, transport = await _send(client, mode, api, method, version, params)
@@ -182,7 +182,7 @@ async def test_post_needs_api_method_version_in_body(sid_client: Any) -> None:
     The rewrite puts them in the body; this pins why (also seen on Photos, #258).
     """
     client, _auth, _config, _paths = sid_client
-    info = client.api_cache["SYNO.FileStation.Info"]
+    info = client.apis["SYNO.FileStation.Info"]
     query = {"api": "SYNO.FileStation.Info", "method": "get", "version": "2", "_sid": client.sid}
     async with httpx.AsyncClient(timeout=30) as http:
         resp = await http.post(f"{client._base_url}/webapi/{info.path}", params=query, data={})

@@ -9,6 +9,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Any
 
+from mcp_synology.core.client.catalog import ApiCatalog
+
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Iterator
 
@@ -197,11 +199,11 @@ def make_test_config(**overrides: Any) -> AppConfig:
 def make_client(api_cache: dict[str, ApiInfoEntry] | None = None) -> DsmClient:
     """Build a sync `DsmClient` for tests that don't need the async `mock_client` fixture.
 
-    Pass `api_cache` to seed `client._api_cache`; omit for an empty cache.
+    Pass `api_cache` to seed `client.apis`; omit for an empty cache.
     """
     client = DsmClient(base_url=BASE_URL)
     if api_cache:
-        client._api_cache = api_cache
+        client.apis = ApiCatalog(api_cache)
     return client
 
 
@@ -276,7 +278,7 @@ def mock_config() -> AppConfig:
 async def mock_client() -> AsyncGenerator[DsmClient, None]:
     """Provide a DsmClient with a mocked API cache."""
     client = DsmClient(base_url=BASE_URL)
-    client._api_cache = make_api_cache()
+    client.apis = ApiCatalog(make_api_cache())
     async with client:
         yield client
 

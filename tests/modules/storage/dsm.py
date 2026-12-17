@@ -17,6 +17,7 @@ import httpx
 import respx
 
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
 from tests.conftest import BASE_URL
 
@@ -104,7 +105,7 @@ class Replay:
 
 async def make_client(replay: Replay, **cache_kwargs: Any) -> DsmClient:
     client = DsmClient(base_url=BASE_URL)
-    client._api_cache = api_cache(**cache_kwargs)
+    client.apis = ApiCatalog(api_cache(**cache_kwargs))
     respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=replay.handler)
     return client
 

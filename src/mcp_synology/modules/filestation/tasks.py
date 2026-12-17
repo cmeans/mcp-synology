@@ -1613,7 +1613,7 @@ async def _file_task_reply(
     what: str,
 ) -> str:
     """`file_task`'s reply for a handle, ``what`` naming its task's paths."""
-    version = min(2, client.negotiate_version(parsed.api, max_version=2))
+    version = client.apis.negotiate_version(parsed.api, max_version=2)
     taskid = dsm_str(parsed.taskid)
 
     # A stop ends by STOP_DEADLINE from here, however slow DSM is (#630); a status check

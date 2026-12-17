@@ -509,7 +509,7 @@ async def find_missing_paths(
     ``as_sent``: each path as it was sent, not as DSM's entry spells it, for a caller that
     matches the result against its own paths (pre-QA r4 on #714).
     """
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     missing: list[tuple[str, int]] = []
     for path in paths:
         data = await client.request(
@@ -528,7 +528,7 @@ async def path_exists(client: DsmClient, path: str) -> bool | None:
     None when the answer shows neither (no entry, or another code such as 407). A failed
     request raises for the caller to handle.
     """
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     data = await client.request(
         "SYNO.FileStation.List", "getinfo", version=version, params={"path": path}
     )
@@ -600,7 +600,7 @@ async def folder_kind(client: DsmClient, path: str) -> FolderKind | None:
     `get_dir_size`'s pre-check, and so does a proxy's error status or a reply that isn't DSM's
     (`DsmHttpError`, `DsmReplyError`), which is how a proxy reports the same stall (#282). A
     refused re-login raises too: it's the login's own answer, not "can't tell" (#448, #705)."""
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     try:
         data = await client.request(
             "SYNO.FileStation.List",
@@ -687,7 +687,7 @@ async def paths_isdir(client: DsmClient, paths: list[str]) -> dict[str, bool]:
     failed request raises ``SynologyError``, or a transport error with no answer, for the caller
     to handle.
     """
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     kinds: dict[str, bool] = {}
     for path in paths:
         data = await client.request(
@@ -714,7 +714,7 @@ async def files_above(client: DsmClient, missing: Sequence[tuple[str, int]]) -> 
     `missing_text` alone would call "can't be read". `_file_above` finds the file; a path whose
     parents don't show one is left out, so its 401 stands. A NAS that doesn't answer raises, as
     in `folder_kind`."""
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     found: dict[str, str] = {}
     seen: dict[str, dict[str, Any]] = {}  # parents read, shared by the paths' searches
     for path, code in missing:
@@ -738,7 +738,7 @@ async def diagnose_under_file(client: DsmClient, path: str) -> str | None:
     DEBUG, no answer at WARNING). A check *before* a request (a getinfo 401 entry, as in
     `get_dir_size`, `download_file` and the copy or move destination) uses `files_above`
     instead, which lets no answer end the call (pre-QA r2 on #702)."""
-    version = min(2, client.negotiate_version("SYNO.FileStation.List", max_version=2))
+    version = client.apis.negotiate_version("SYNO.FileStation.List", max_version=2)
     try:
         return await _file_above(client, path, version)
     except Exception:

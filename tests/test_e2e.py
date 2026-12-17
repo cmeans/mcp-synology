@@ -6,6 +6,7 @@ import httpx
 import respx
 
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.modules.filestation.listing import list_shares
 from mcp_synology.modules.filestation.operations import move_files
 from mcp_synology.modules.filestation.search import search_files
@@ -82,7 +83,7 @@ class TestEndToEnd:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
 
         client = DsmClient(base_url=BASE_URL)
-        client._api_cache = make_api_cache()
+        client.apis = ApiCatalog(make_api_cache())
         async with client:
             # Step 1: List shares
             shares_result = await list_shares(client)
@@ -137,7 +138,7 @@ class TestEndToEnd:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
 
         client = DsmClient(base_url=BASE_URL)
-        client._api_cache = make_api_cache()
+        client.apis = ApiCatalog(make_api_cache())
         async with client:
             search_result = await search_files(
                 client, folder_path="/video/Downloads", pattern="*.mkv"

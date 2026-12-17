@@ -18,7 +18,7 @@ from mcp_synology.core.errors import NOT_DSM_HINT
 from mcp_synology.core.redaction import redact_urls
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from mcp_synology.core.config import AppConfig
     from mcp_synology.core.state import ApiInfoEntry
@@ -215,11 +215,11 @@ def _module_apis(config: AppConfig) -> list[str]:
     return module_api_names(config)
 
 
-def _report_api_requirements(config: AppConfig, api_cache: dict[str, ApiInfoEntry]) -> None:
+def _report_api_requirements(config: AppConfig, apis: Mapping[str, ApiInfoEntry]) -> None:
     """Warn about each API an enabled module calls that this NAS doesn't offer (#910)."""
     from mcp_synology.server.registry import api_requirement_notices
 
-    notices = api_requirement_notices(config, api_cache)
+    notices = api_requirement_notices(config, apis)
     for notice in notices:
         say(f"Warning: {notice}", fg="yellow", err=True)
     if not notices:
@@ -272,7 +272,7 @@ async def _check_login(config: object) -> None:
             except SynologyError as e:
                 say(f"Error: DSM API query failed: {e}", fg="red", err=True)
                 sys.exit(1)
-            _report_api_requirements(config, client.api_cache)
+            _report_api_requirements(config, client.apis)
 
             # On a full path nothing else stops this first send, so whose password it is has to be
             # asked here (QA round 3 on #559; maintainer, 2026-11-05). With no person at a terminal

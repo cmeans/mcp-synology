@@ -209,7 +209,7 @@ async def test_a_disk_whose_flag_cant_be_read_is_a_note(tool: Any, reply: Any) -
 @pytest.mark.parametrize("tool", [list_disks, get_storage_overview], ids=["list", "overview"])
 async def test_without_the_smart_api_one_note(tool: Any) -> None:
     def setup(replay: Replay, client: Any) -> None:
-        client._api_cache.pop("SYNO.Storage.CGI.Smart", None)
+        client.apis.pop("SYNO.Storage.CGI.Smart", None)
 
     text, replay = await run(tool, setup=setup)
     assert text.count("Low-performance-in-RAID flags: not available on this NAS") == 1
@@ -250,7 +250,7 @@ async def test_no_disks_no_flag_note(fixture: str) -> None:
     """Without disks there's nothing to flag: no note even when the API is missing."""
 
     def setup(replay: Replay, client: Any) -> None:
-        client._api_cache.pop("SYNO.Storage.CGI.Smart", None)
+        client.apis.pop("SYNO.Storage.CGI.Smart", None)
 
     text, _ = await run(get_storage_overview, fixture, setup=setup)
     assert "Low-performance-in-RAID" not in text
@@ -381,7 +381,7 @@ async def test_skipped_sections_share_one_note() -> None:
     optional.notes.append("earlier: couldn't be read (no answer: ReadTimeout)")
 
     class _Client:
-        _api_cache = {"API": object()}
+        apis = {"API": object()}
 
     for n in range(20):
         assert await optional.get(_Client(), f"s{n} schedule", "API", "get_schedule") is None  # type: ignore[arg-type]

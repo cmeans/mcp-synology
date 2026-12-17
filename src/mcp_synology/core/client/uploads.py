@@ -54,17 +54,10 @@ class Uploads(Transport):
         Returns the parsed data dict from the JSON response envelope.
         """
         api = "SYNO.FileStation.Upload"
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
         # Pin to v2 — v3 uses JSON request format that is incompatible with
         # our multipart POST. Same issue as CopyMove/Delete.
         resolved_version = (
-            version if version is not None else min(self._api_cache[api].max_version, 2)
+            version if version is not None else min(self.apis.require(api).max_version, 2)
         )
         fields: dict[str, str] = {
             "path": dest_folder,
@@ -112,15 +105,7 @@ class Uploads(Transport):
         """
         http = self._get_http_once()  # never reused (#222)
 
-        if api not in self._api_cache:
-            from mcp_synology.core.errors import ApiNotFoundError
-
-            raise ApiNotFoundError(
-                f"API '{api}' not found. Call query_api_info() first.",
-                code=102,
-            )
-
-        url = f"{self._base_url}/webapi/{self._api_cache[api].path}"
+        url = f"{self._base_url}/webapi/{self.apis.require(api).path}"
         form_data: dict[str, str] = {"api": api, "version": str(version), "method": method}
         form_data.update(fields)
         # The session goes as the id cookie (#176); the Upload API doesn't read
@@ -226,8 +211,8 @@ class Uploads(Transport):
         http = self._get_http_once()  # never reused (#222)
 
         # Raises ApiNotFoundError (102 absent / 104 no v2) — no fallback exists.
-        resolved_version = self.negotiate_version(api, min_version=2, max_version=2)
-        url = f"{self._base_url}/webapi/{self._api_cache[api].path}"
+        resolved_version = self.apis.negotiate_version(api, min_version=2, max_version=2)
+        url = f"{self._base_url}/webapi/{self.apis[api].path}"
 
         form_data: dict[str, str] = {
             "api": api,

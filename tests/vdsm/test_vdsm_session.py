@@ -28,7 +28,7 @@ _MAX_LOGINS = 3000
 
 async def _sid_in_query_works(client: Any, sid: str) -> bool:
     """Send one call with ``_sid`` in the query string, as the client used to."""
-    path = client.api_cache["SYNO.FileStation.List"].path
+    path = client.apis["SYNO.FileStation.List"].path
     async with httpx.AsyncClient(timeout=30) as http:
         resp = await http.get(
             f"{client._base_url}/webapi/{path}",

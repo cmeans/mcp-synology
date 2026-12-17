@@ -42,7 +42,7 @@ async def _photos(
 @pytest.fixture
 async def photos_client(nas_client: Any, dsm_version: str, photos_apis: None) -> DsmClient:
     client: DsmClient = nas_client[0]
-    reason = photos_skip_reason(load_golden_meta(dsm_version), client.api_cache)
+    reason = photos_skip_reason(load_golden_meta(dsm_version), client.apis)
     if reason is not None:
         pytest.skip(reason)
     return client
@@ -75,7 +75,7 @@ async def test_fresh_user_has_no_photos_privilege(
     fresh_client: Any, dsm_version: str, photos_apis: None
 ) -> None:
     client: DsmClient = fresh_client[0]
-    if photos_skip_reason(load_golden_meta(dsm_version), client.api_cache):
+    if photos_skip_reason(load_golden_meta(dsm_version), client.apis):
         pytest.skip("Synology Photos isn't in this golden image")
     with pytest.raises(SynologyError) as exc:
         await _photos(client, "SYNO.Foto.UserInfo", "me")

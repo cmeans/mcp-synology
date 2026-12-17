@@ -44,7 +44,7 @@ async def test_snapshot_replication_is_installed(admin_client: Any, dsm_version:
     writing the Storage spec; the module will pin v2)."""
     assert "ReplicationService" in load_golden_meta(dsm_version).get("dsm_packages", [])
     client = admin_client[0]
-    assert "SYNO.Btrfs.Replica.Core" in client.api_cache
+    assert "SYNO.Btrfs.Replica.Core" in client.apis
     taken = await client.request(
         "SYNO.Core.Share.Snapshot",
         "create",

@@ -95,7 +95,7 @@ class TestGetSchedule:
     async def test_ds2_absent_gets_flags_and_plan_unavailable_note(
         self, mock_client: DsmClient
     ) -> None:
-        del mock_client.api_cache[SCHED_DS2]
+        del mock_client.apis[SCHED_DS2]
         get_route(SCHED_V1, "getconfig", version=1).respond(json=captured("schedule_getconfig"))
         result = await get_schedule(mock_client)
         assert "weekly plan not available" in result
@@ -220,7 +220,7 @@ class TestSetSchedule:
     async def test_ds2_fields_without_ds2_api_are_refused_before_any_write(
         self, mock_client: DsmClient
     ) -> None:
-        del mock_client.api_cache[SCHED_DS2]
+        del mock_client.apis[SCHED_DS2]
         v1 = get_route(SCHED_V1, "setconfig", version=1).respond(json=ok())
         with pytest.raises(ToolError, match="weekly plan"):
             await set_schedule(mock_client, enabled=True, schedule_plan="1" * 168)

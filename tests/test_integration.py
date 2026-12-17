@@ -250,9 +250,9 @@ class TestConnection:
     async def test_api_info_populated(self, nas_client: Any) -> None:
         """API cache should contain FileStation APIs."""
         client, _, _, _ = _unpack(nas_client)
-        assert "SYNO.FileStation.List" in client._api_cache
-        assert "SYNO.FileStation.Search" in client._api_cache
-        assert "SYNO.FileStation.CopyMove" in client._api_cache
+        assert "SYNO.FileStation.List" in client.apis
+        assert "SYNO.FileStation.Search" in client.apis
+        assert "SYNO.FileStation.CopyMove" in client.apis
 
     async def test_dsm_info(self, nas_client: Any) -> None:
         """Should be able to fetch DSM version info."""
@@ -270,7 +270,7 @@ class TestConnection:
             "SYNO.FileStation.CopyMove",
             "SYNO.FileStation.Delete",
         ]:
-            entry = client._api_cache.get(api_name)
+            entry = client.apis.get(api_name)
             assert entry is not None, f"{api_name} not in API cache"
             logger.info(
                 "%s: v%d–v%d, request_format=%s",

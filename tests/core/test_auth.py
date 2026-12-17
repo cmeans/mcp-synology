@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.auth import AuthManager, LoginRefusals, resolve_credentials
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.config import AppConfig
 from mcp_synology.core.errors import (
     NOT_DSM_HINT,
@@ -40,10 +41,12 @@ def _make_config(**overrides: Any) -> AppConfig:
 
 def _make_client() -> DsmClient:
     client = DsmClient(base_url=BASE_URL)
-    client._api_cache = {
-        "SYNO.API.Auth": ApiInfoEntry(path="entry.cgi", min_version=1, max_version=7),
-        "SYNO.FileStation.List": ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2),
-    }
+    client.apis = ApiCatalog(
+        {
+            "SYNO.API.Auth": ApiInfoEntry(path="entry.cgi", min_version=1, max_version=7),
+            "SYNO.FileStation.List": ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2),
+        }
+    )
     return client
 
 

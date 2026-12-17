@@ -30,7 +30,7 @@ class DsmClient(Uploads, Downloads):
 
         Returns an empty dict if the API is unavailable.
         """
-        if "SYNO.DSM.Info" not in self._api_cache:
+        if "SYNO.DSM.Info" not in self.apis:
             logger.debug("SYNO.DSM.Info not in API cache, skipping hostname fetch")
             return {}
         try:

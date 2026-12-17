@@ -1434,7 +1434,7 @@ class CopyMoveAdapter:
 
         # Pin to version 2 — v3 uses JSON request format with different
         # parameter encoding that our path-as-form-param shape doesn't support.
-        self._version = min(2, client.negotiate_version("SYNO.FileStation.CopyMove", max_version=2))
+        self._version = client.apis.negotiate_version("SYNO.FileStation.CopyMove", max_version=2)
 
         # With overwrite, which sources' names are already at the destination, so the reply can
         # say what was replaced or merged into (#620, 0.11.0rc3 live test: an overwrite read like
@@ -1914,7 +1914,7 @@ class DeleteAdapter:
                 suggestion=suggestion,
             )
         # Pin to v2 — v3 uses JSON request format with different parameter encoding.
-        self._version = min(2, client.negotiate_version("SYNO.FileStation.Delete", max_version=2))
+        self._version = client.apis.negotiate_version("SYNO.FileStation.Delete", max_version=2)
 
     def start_guard(self, item: Item) -> AbstractAsyncContextManager[Any]:
         return contextlib.nullcontext()

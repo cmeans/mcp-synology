@@ -240,7 +240,7 @@ async def search_files(
 
     # Pin to version 2 — v3 uses JSON request format with different parameter encoding
     # that causes silent failures (same issue as CopyMove/Delete).
-    search_version = min(2, client.negotiate_version("SYNO.FileStation.Search", max_version=2))
+    search_version = client.apis.negotiate_version("SYNO.FileStation.Search", max_version=2)
     logger.debug("Using Search API v%d", search_version)
 
     _refuse_a_bin(normalized, folder_path)

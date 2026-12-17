@@ -50,7 +50,7 @@ def snapshot_time(name: str) -> str:
 
 
 def require_snapshot_api(client: DsmClient) -> int:
-    if _SNAPSHOT not in client._api_cache:
+    if _SNAPSHOT not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
             f"{OPERATION} failed: snapshots need the Snapshot Replication package.",
@@ -60,7 +60,7 @@ def require_snapshot_api(client: DsmClient) -> int:
     # v1 answers an empty list even when the share has snapshots; v2 lists them. Pinned to
     # exactly v2, the version verified on all four DSM versions.
     try:
-        return client.negotiate_version(_SNAPSHOT, min_version=2, max_version=2)
+        return client.apis.negotiate_version(_SNAPSHOT, min_version=2, max_version=2)
     except SynologyError:
         error_response(
             ErrorCode.NOT_SUPPORTED,

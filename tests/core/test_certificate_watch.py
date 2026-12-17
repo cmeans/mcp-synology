@@ -15,6 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core import tls
 from mcp_synology.core.certificate_watch import note_certificate_failure, watch_certificates
 from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules.filestation import metadata, search, tasks
 from mcp_synology.server import create_server
@@ -111,7 +112,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> DsmClient:
         for m in _MODULE_REGISTRY.values()
         for r in m.MODULE_INFO.required_apis
     }
-    dsm._api_cache = {**others, **make_api_cache(), **api_cache()}
+    dsm.apis = ApiCatalog({**others, **make_api_cache(), **api_cache()})
 
     async def get_client(_: object) -> DsmClient:
         return dsm
