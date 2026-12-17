@@ -3,15 +3,22 @@ transfer."""
 
 from __future__ import annotations
 
-from typing import NoReturn
+import json
+from typing import TYPE_CHECKING, NoReturn
 
 import httpx
 
+from mcp_synology.core.certificate_watch import certificate_failure_told
 from mcp_synology.core.client import dsm_call_of, may_repeat, transfer_timeout_of
 from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode
-from mcp_synology.core.formatting import error_response
+from mcp_synology.core.formatting import error_response, rewrapped_error
 from mcp_synology.core.redaction import redact_urls
 from mcp_synology.server.registry import _MODULE_REGISTRY
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from mcp_synology.core.certificate_watch import CertificateWatch
 
 
 def _unreachable_error(base_url: str, timeout: float, exc: httpx.TransportError) -> NoReturn:
@@ -87,6 +94,18 @@ def _port_of(where: str | None, exc: httpx.TransportError) -> int | None:
 def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.TransportError) -> None:
     """A certificate the connection doesn't trust is a setting to fix, not a network blip:
     not retryable, with what to check (#577)."""
+    if (explained := _certificate_advice(where, port, exc)) is None:
+        return
+    certificate_failure_told()
+    message, suggestion = explained
+    error_response(ErrorCode.UNAVAILABLE, message, retryable=False, suggestion=suggestion)
+
+
+def _certificate_advice(
+    where: str | None, port: int | None, exc: httpx.TransportError
+) -> tuple[str, str] | None:
+    """What's wrong with the certificate and what the model should do, or None when the
+    certificate isn't what failed."""
     from mcp_synology.core.tls import (
         CertificateChanged,
         failure_advice,
@@ -95,23 +114,54 @@ def _refuse_certificate_at(where: str | None, port: int | None, exc: httpx.Trans
     )
 
     if (failure := tls_failure(exc)) is None:
-        return
+        return None
     what = (
         "the certificate presented at the NAS's address isn't the one this config pins"
         if isinstance(failure, CertificateChanged)
         else "the certificate presented at the NAS's address didn't verify against "
         "connection.tls_ca_file"
     )
-    error_response(
-        ErrorCode.UNAVAILABLE,
+    return (
         failure_advice(where, failure, port=port),
-        retryable=False,
-        suggestion=(
-            f"Tell the user: {what}, and only they can say whether that's expected. Don't retry."
-            if untrusted_signer(failure)
-            else f"Tell the user. {CHECK_COMMAND} shows the same error."
-        ),
+        f"Tell the user: {what}, and only they can say whether that's expected. Don't retry."
+        if untrusted_signer(failure)
+        else f"Tell the user. {CHECK_COMMAND} shows the same error.",
     )
+
+
+def _unexplained(watch: CertificateWatch) -> tuple[str, str] | None:
+    """The advice for a certificate failure a module caught and reported in its own words."""
+    if watch.failure is None or watch.told:
+        return None
+    return _certificate_advice(None, _port_of(None, watch.failure), watch.failure)
+
+
+def certificate_note(watch: CertificateWatch) -> str:
+    """For a reply that worked in part (a section left out, a task handed off), or empty (#886)."""
+    if (explained := _unexplained(watch)) is None:
+        return ""
+    return f"\n\nA request in this call didn't reach the NAS: {' '.join(explained)}"
+
+
+def with_certificate_failure(error: ToolError, watch: CertificateWatch) -> ToolError:
+    """``error`` with the certificate failure behind it explained (#886). What the module says
+    stays, such as the items done before it; its advice, often to retry, comes after, and the
+    error isn't retryable until the certificate is settled."""
+    if (explained := _unexplained(watch)) is None:
+        return error
+    advice = " ".join(explained)
+    text = str(error)
+    start = max(text.find("{"), 0)
+    prefix = text[:start]
+    try:
+        body = json.loads(text[start:])  # this server's own error envelope
+        details = body["error"]
+        details["retryable"] = False
+        own = details.get("suggestion")
+    except (ValueError, KeyError, TypeError):  # not a structured error
+        return type(error)(f"{error}\n\n{advice}")
+    details["suggestion"] = f"{advice} Once that's settled: {own}" if own else advice
+    return type(error)(f"{prefix}{rewrapped_error(body)}")
 
 
 def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
@@ -170,7 +220,8 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
 # (#784). One that isn't here has no setting: Surveillance Station's live image waits a fixed time.
 # Photos' uploads and downloads report a network error on the item's own row and stop the call, and
 # a Download Station .torrent upload isn't marked as a transfer (`_guarded_post` reports it as
-# DsmTimeoutError or DsmUnavailableError, saying DSM may still have applied it).
+# DsmTimeoutError or DsmUnavailableError, saying DSM may still have applied it, unless the
+# certificate was refused: nothing was sent, #886).
 _TRANSFERS = {
     call: transfer
     for m in _MODULE_REGISTRY.values()

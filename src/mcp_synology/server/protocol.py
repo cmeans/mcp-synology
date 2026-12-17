@@ -12,6 +12,7 @@ from mcp.shared.exceptions import MCPError, UrlElicitationRequiredError
 from mcp.types import CallToolResult, Icon, TextContent
 from pydantic import ValidationError
 
+from mcp_synology.core.certificate_watch import watch_certificates
 from mcp_synology.core.errors import SynologyError
 from mcp_synology.core.formatting import forges, synology_error_response
 from mcp_synology.core.redaction import redact_urls
@@ -23,7 +24,11 @@ from mcp_synology.server.arguments import (
     _sdk_parses,
     _validation_error_response,
 )
-from mcp_synology.server.errors import _transport_error_response
+from mcp_synology.server.errors import (
+    _transport_error_response,
+    certificate_note,
+    with_certificate_failure,
+)
 from mcp_synology.server.replies import (
     REPLY_LABEL,
     _labeled,
@@ -100,6 +105,8 @@ class _SynologyServer(MCPServer):
     ) -> CallToolResult | InputRequiredResult:
         """Run the tool (``_call_tool``), then add a pending update notice to its result.
 
+        A certificate failure the tool met and reported in its own words is explained too (#886).
+
         The notice goes on the first result after the background check finds a version
         to announce, for any module's tool and for an error too (#314). Before, only File
         Station's tools carried it. It's taken only for a result that can carry it (not an
@@ -107,10 +114,12 @@ class _SynologyServer(MCPServer):
         """
         self._recheck_updates()
         try:
-            result = await self._call_tool(name, arguments, context)
+            with watch_certificates() as watch:
+                result = await self._call_tool(name, arguments, context)
         except ToolError as exc:
             notice = await self._take_update_notice()
-            text = _scrubbed(str(exc), "error", name) + _scrubbed(notice, "error", name)
+            told = str(with_certificate_failure(exc, watch))
+            text = _scrubbed(told, "error", name) + _scrubbed(notice, "error", name)
             raise type(exc)(f"{REPLY_LABEL}\n{text}") from exc.__cause__
         except MCPError as exc:
             # A protocol error a tool raised goes to the client as it is: its message and data
@@ -130,7 +139,7 @@ class _SynologyServer(MCPServer):
         if not isinstance(result, CallToolResult):
             # An input request (elicitation): its messages are text the client shows.
             return cast("InputRequiredResult", _scrubbed_model(result, name, "input request"))
-        notice = await self._take_update_notice()
+        notice = certificate_note(watch) + await self._take_update_notice()
         if notice:
             texts = [i for i, c in enumerate(result.content) if isinstance(c, TextContent)]
             if texts:

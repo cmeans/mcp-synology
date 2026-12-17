@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 import httpx
 
+from mcp_synology.core.certificate_watch import WatchedHttpClient, note_certificate_failure
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
     MAY_HAVE_APPLIED,
@@ -52,6 +53,7 @@ from mcp_synology.core.formatting import (
 )
 from mcp_synology.core.redaction import redact_uri_list, redact_urls
 from mcp_synology.core.state import ApiInfoEntry
+from mcp_synology.core.tls import tls_failure
 
 logger = logging.getLogger(__name__)
 
@@ -345,8 +347,8 @@ async def _guarded_post(
     """Send a non-idempotent POST, mapping transport and HTTP failures to typed errors.
 
     Shared by URI create (form POST) and torrent/NZB create (multipart, #154).
-    DSM may already have created the task, so every failure is non-retryable,
-    and the message is never empty (httpx's ``ConnectTimeout('')`` is).
+    DSM may already have created the task, so each of these is non-retryable, and never
+    empty (httpx's ``ConnectTimeout('')`` is). A refused certificate is raised as it is (#886).
     """
     try:
         resp = await send()
@@ -358,6 +360,8 @@ async def _guarded_post(
     except httpx.DecodingError as e:
         raise _undecodable(label, e, may_have_applied=True) from e
     except httpx.TransportError as e:
+        if tls_failure(e) is not None:
+            raise  # refused in the handshake: nothing was sent, so nothing was applied (#886)
         detail = f": {e}" if str(e) else ""
         raise DsmUnavailableError(
             f"{label}: couldn't reach DSM ({type(e).__name__}{detail}).",
@@ -712,6 +716,7 @@ class DsmClient:
                 return
             if self._login_attempts != attempt and self._login_failure is not None:
                 logger.debug("Re-login failed while this request waited; not repeating it.")
+                note_certificate_failure(self._login_failure)  # met in another call (#886)
                 raise detached_copy(self._login_failure) or self._login_failure
             self._login_failure = None
             try:
@@ -751,9 +756,9 @@ class DsmClient:
             fingerprint=self._tls_fingerprint,
             ca_file=os.path.expanduser(self._tls_ca_file) if self._tls_ca_file else None,
         )
-        self._http = httpx.AsyncClient(verify=verify, timeout=self._timeout, cookies=jar)
+        self._http = WatchedHttpClient(verify=verify, timeout=self._timeout, cookies=jar)
         # Never reuses a connection: writes, downloads and a read's resend (#222).
-        self._http_once = httpx.AsyncClient(
+        self._http_once = WatchedHttpClient(
             verify=verify,
             timeout=self._timeout,
             cookies=jar,
