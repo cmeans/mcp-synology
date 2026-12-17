@@ -176,7 +176,28 @@ async def test_a_second_cancel_gives_the_start_up(caplog: pytest.LogCaptureFixtu
         await asyncio.wait_for(call, 5)
     await asyncio.sleep(0)
     assert start.canceled and start.stopped == []
-    assert "X start unanswered after a cancel" in caplog.text
+    assert "X start: a second cancel ended the wait for its answer" in caplog.text
+    assert "unanswered" not in caplog.text  # it may have answered had it been given the time
+
+
+async def test_a_second_cancel_during_the_stop_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """Pre-QA r2 on #394: a plain asyncio cancel during the stop ended it without a word."""
+    start = _Start()
+    stopping = asyncio.Event()
+
+    async def stop(answer: Any) -> None:
+        stopping.set()
+        await asyncio.sleep(50)
+
+    call = asyncio.ensure_future(start_task(start.request(), stop, what="X start"))
+    await start.sent.wait()
+    call.cancel()
+    start.release.set()
+    await stopping.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(call, 5)
+    assert "X start: a second cancel ended its stop: the task may still be running" in caplog.text
 
 
 def test_it_waits_as_long_as_a_request() -> None:
@@ -250,28 +271,66 @@ async def test_a_failed_logins_password_isnt_kept(mock_client: DsmClient) -> Non
             gc.enable()
 
 
+_SENDERS = ("request", "call", "request_form_post", "upload_multipart", "task_request")
+
+
+def _starts(tree: ast.Module) -> list[ast.Call]:
+    """The requests that start a background task: a literal ``"start"`` method, or an API
+    ending in ``BackgroundTask.File`` (Photos', ``FotoTeam.`` too), sent by any of the client's
+    senders or File Station's ``task_request``, positionally or by keyword. It sees literals
+    only: a start whose method and API are both held in variables isn't seen, nor one sent by
+    a helper of another name; those are kept to ``start_task`` by review (pre-QA r2 on #394)."""
+    found = []
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        func = call.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name not in _SENDERS:
+            continue
+        given = [*call.args, *(k.value for k in call.keywords)]
+        values = [a.value for a in given if isinstance(a, ast.Constant)]
+        if "start" in values or any(
+            isinstance(v, str) and v.endswith("BackgroundTask.File") for v in values
+        ):
+            found.append(call)
+    return found
+
+
+def _loose_starts(tree: ast.Module) -> list[int]:
+    inside = {
+        id(node)
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "start_task"
+        for node in ast.walk(call)
+    }
+    return [call.lineno for call in _starts(tree) if id(call) not in inside]
+
+
 def test_every_task_start_goes_through_it() -> None:
-    """A request that starts a background task (a literal ``"start"``, or Photos'
-    ``BackgroundTask.File``) is sent through ``start_task``."""
+    """Every request that starts a background task is sent through ``start_task``."""
     starts, loose = 0, []
     for path in sorted((SRC / "modules").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        inside = {
-            id(node)
-            for call in ast.walk(tree)
-            if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "start_task"
-            for node in ast.walk(call)
-        }
-        for call in ast.walk(tree):
-            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
-                continue
-            if call.func.attr not in ("request", "call"):
-                continue
-            given = [*call.args, *(k.value for k in call.keywords)]
-            values = {a.value for a in given if isinstance(a, ast.Constant)}
-            if "start" in values or "BackgroundTask.File" in values:
-                starts += 1
-                if id(call) not in inside:
-                    loose.append(f"{path.relative_to(SRC)}:{call.lineno}")
+        starts += len(_starts(tree))
+        loose += [f"{path.relative_to(SRC)}:{line}" for line in _loose_starts(tree)]
     assert loose == []
     assert starts == 4  # the batch runner, Search, DirSize and Photos
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'client.request("SYNO.X", "start")',
+        'ph.call("BackgroundTask.File", "copy")',
+        'ph.call("FotoTeam.BackgroundTask.File", "copy")',
+        'client.request_form_post("SYNO.X", "start")',
+        'task_request(client, "SYNO.X", "start")',
+        'task_request(client, api="SYNO.X", method="start")',
+        'client.upload_multipart("SYNO.X", "start")',
+    ],
+)
+def test_a_start_sent_outside_it_is_seen(source: str) -> None:
+    """Pre-QA r2 on #394: the guard saw only `.request` and `.call`, and Photos' API unprefixed."""
+    tree = ast.parse(f"async def planted(client, ph):\n    await {source}\n")
+    assert _loose_starts(tree) == [2]

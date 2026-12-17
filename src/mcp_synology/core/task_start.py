@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from typing import TYPE_CHECKING, TypeVar
 
@@ -69,8 +68,17 @@ async def start_task(
 async def _stop_what_started(
     start: asyncio.Future[T], stop: Callable[[T], Awaitable[None]], *, what: str, wait: float
 ) -> None:
-    with contextlib.suppress(asyncio.CancelledError):
+    try:
         await asyncio.wait({start}, timeout=wait)
+    except asyncio.CancelledError:
+        # Another cancel (a plain asyncio one: an anyio scope's shield keeps it out).
+        start.cancel()
+        logger.warning(
+            "%s: a second cancel ended the wait for its answer: a task it started can't be "
+            "stopped or followed",
+            what,
+        )
+        return
     if not start.done():
         start.cancel()
         logger.warning(
@@ -83,5 +91,8 @@ async def _stop_what_started(
         return  # no task started, or none DSM said it started
     try:
         await stop(start.result())
+    except asyncio.CancelledError:
+        logger.warning("%s: a second cancel ended its stop: the task may still be running", what)
+        raise
     except Exception as e:  # never in place of the cancellation
         logger.warning("%s: stopping what it started failed: %s", what, type(e).__name__)
