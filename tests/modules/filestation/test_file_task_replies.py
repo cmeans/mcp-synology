@@ -58,6 +58,9 @@ NOTHING_YET = {**RUNNING, "processed_num": 0, "processed_size": 0, "progress": 0
 MOVED = {**RUNNING, "processed_size": 6144, "progress": 0.75}
 FINISHED = {"finished": True, "processed_num": 2, "processed_size": 8192, "progress": 1}
 FAILED = {**FINISHED, "error": {"code": 1002, "errors": [{"code": 414, "path": "/s/a"}]}}
+# A Delete's own failure, as DSM lists a folder a non-recursive delete left (QA R1 on #173): a
+# record that says the delete wasn't recursive advises differently.
+DELETE_FAILED = {**FINISHED, "errors": [{"code": 900, "path": "/s/a"}]}
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,7 @@ READS: dict[str, list[Answer]] = {
     "moved": [ok(MOVED)],
     "finished": [ok(FINISHED)],
     "failed": [ok(FAILED)],
+    "delete failed": [ok(DELETE_FAILED)],
     "gone": [code(599)],
     "gone once": [code(599), ok(RUNNING)],
     "gone, slowly": [code(599, 14.5)],
@@ -165,6 +169,7 @@ RECORDS: dict[str, Callable[[], TaskRecord | None]] = {
     "copy": lambda: _record("copy", ["/s/a"]),
     "move, others before it": lambda: _record("move", ["/s/a"], **EARLIER),
     "delete": lambda: _record("delete", ["/s/a"], recursive=True),
+    "delete, not recursive": lambda: _record("delete", ["/s/a"], recursive=False),
     "delete, bin known": lambda: _record("delete", ["/s/a"], recycle={"s": True}),
     "delete of two": lambda: _record("delete", ["/s/a", "/s/b"], recursive=True),
     "restore": lambda: _record("restore", ["/s/#recycle/a"]),
@@ -203,7 +208,20 @@ class Scenario:
         return f"{self.action}: " + " | ".join(parts)
 
 
-ENDS_A_STOP = ("finished", "finished, slowly", "failed", "105", "403", "a page")
+# The status reads after which a stop sends no stop request.
+ENDS_A_STOP = (
+    "finished",
+    "finished, slowly",
+    "failed",
+    "delete failed",
+    "105",
+    "403",
+    "414",
+    "a page",
+    "expired, login refused",
+    "expired, login 502",
+    "expired, login silent",
+)
 
 
 def _scenarios() -> list[Scenario]:
@@ -212,7 +230,7 @@ def _scenarios() -> list[Scenario]:
         for action in ("status", "stop")
         for record in RECORDS
         for before in READS
-        # A stop after one of these goes on to the stop request, below.
+        # A stop after any other read goes on to the stop request: those come below.
         if action == "status" or before in ENDS_A_STOP
     ]
     late = "finished, at the last moment"  # no time left for the details
@@ -223,7 +241,7 @@ def _scenarios() -> list[Scenario]:
             every += [Scenario(a, record, before, details="slow") for a in ("status", "stop")]
     # The stop's own answer, after each kind of read, then the read that says what happened.
     for before in READS:
-        if before.startswith("finished") or before == "failed":
+        if before in ENDS_A_STOP:
             continue
         few = before not in ("running", "gone")
         for record in ("no record", "copy") if few else ("no record", "copy", "stop noted"):
