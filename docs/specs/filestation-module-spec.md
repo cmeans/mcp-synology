@@ -485,7 +485,7 @@ Upload a local file from this machine to a NAS folder.
 
 **Annotations:** `destructiveHint=true`: with `overwrite=true` it replaces the NAS file. Annotations are static, so they can't depend on `overwrite` (#183).
 
-**DSM API:** `SYNO.FileStation.Upload` / `upload` (POST multipart — one of the exceptions to the GET-only rule, with Download Station `Task.create` (#123) and the `SYNO.API.Auth` login (#235); see CLAUDE.md)
+**DSM API:** `SYNO.FileStation.Upload` / `upload` (POST multipart — one of the exceptions to the GET-only rule, with Download Station `Task.create` (#123) and the `SYNO.API.Auth` login (#235); see `src/mcp_synology/core/CLAUDE.md`)
 
 **Tool description (LLM-facing):**
 > Upload one file from this machine (where this server runs) to a NAS folder; a local folder can't
@@ -513,7 +513,7 @@ Upload a local file from this machine to a NAS folder.
 ```
 
 **Design notes:**
-- Upload uses POST multipart, one of the scoped exceptions to the GET-only rule (with Download Station `Task.create`, #123, and the login, #235; see CLAUDE.md). `send_file` in `filestation/transfer.py` sends it.
+- Upload uses POST multipart, one of the scoped exceptions to the GET-only rule (with Download Station `Task.create`, #123, and the login, #235; see `src/mcp_synology/core/CLAUDE.md`). `send_file` in `filestation/transfer.py` sends it.
 - File is streamed from disk, not buffered in memory.
 - On session error (106/107/119), re-auth and retry with a fresh file handle.
 - **An overwrite says what it replaced (#620, 0.11.0rc3 live test).** With `overwrite=true`, `upload_file` looks the target name up first (`getinfo`) and adds `It replaced the <name> that was there.` when a file of that name was there, then `A file replaced this way may not be in the recycle bin.` (whether Upload keeps it there isn't probed). A folder of that name gets no note: what DSM's Upload does with one under `overwrite=true` isn't captured. A lookup that fails adds `Couldn't check whether a file named <name> was already there.` and the upload goes ahead, unless the lookup couldn't connect in time: that ends the call, since the upload would only wait as long again (#874).

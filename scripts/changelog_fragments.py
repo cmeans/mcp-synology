@@ -2,11 +2,11 @@
 """Check the CHANGELOG fragments in `changelog.d/` (#731).
 
 Each PR writes its CHANGELOG entry as a file there, and the release PR assembles them with
-towncrier (CLAUDE.md, "Bumping the version for a release"). towncrier's own checks leave two gaps
-this one closes: `towncrier build` would leave a misnamed file out of the notes (here it's
-refused), and `towncrier check` passes any PR that edits `CHANGELOG.md` (here a PR passes only by
-adding or changing a fragment named for its own number and removing none, as a release PR that
-assembled every fragment, or with the `no changelog` label).
+towncrier (docs/releasing.md, "Bumping the version for a release"). towncrier's own checks leave
+two gaps this one closes: `towncrier build` would leave a misnamed file out of the notes (here
+it's refused), and `towncrier check` passes any PR that edits `CHANGELOG.md` (here a PR passes
+only by adding or changing a fragment named for its own number and removing none, as a release PR
+that assembled every fragment, or with the `no changelog` label).
 
 Each problem prints as a GitHub Actions error. How a fragment renders is read with `cmarkgfm`,
 the Python binding of cmark-gfm, the parser GitHub's Markdown is built on (QA r3 on #732; cmark-gfm
@@ -130,7 +130,7 @@ def _raw_tag_at(text: str) -> int | None:
     return min(starts, default=None)
 
 
-# The pinned towncrier, as CLAUDE.md's release step 4 and CI's draft run it (a test checks the
+# The pinned towncrier, as docs/releasing.md's step 4 and CI's draft run it (a test checks the
 # three agree): towncrier isn't a project dependency, so a bare `towncrier` is missing or
 # unpinned (#735).
 TOWNCRIER = (
@@ -683,7 +683,7 @@ def branch_problem(root: Path, base: str, pr: int, labels: list[str]) -> str | N
         return (
             f"this PR bumps the version to {_head_version(root)} and adds or changes a release's "
             f"own text ({_named(release_texts)}), but CHANGELOG.md has no section for it yet: "
-            f"run `{TOWNCRIER} build --version {_head_version(root)} --yes` (CLAUDE.md, release "
+            f"run `{TOWNCRIER} build --version {_head_version(root)} --yes` (docs/releasing.md, "
             f"step 4), which assembles the text and every fragment into it."
         )
     if release_texts and _release_version(root, base) is None:

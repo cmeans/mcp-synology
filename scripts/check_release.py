@@ -36,7 +36,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-_RELEASE_STEPS = "CLAUDE.md's 'Bumping the version for a release'"
+_RELEASE_STEPS = "docs/releasing.md's 'Bumping the version for a release'"
 _TAG_THE_MERGE = (
     "tag its squash commit on origin/main (for a backport, its commit on the "
     "release/<major>.<minor>.x branch)"

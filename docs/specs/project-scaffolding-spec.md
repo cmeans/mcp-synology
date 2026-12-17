@@ -110,7 +110,7 @@ mcp-synology/
 │
 ├── pyproject.toml                   # Build config, dependencies, entry points
 ├── README.md                        # User-facing docs: install, configure, usage
-├── CLAUDE.md                        # Claude Code instructions for this repo
+├── CLAUDE.md                        # Claude Code instructions for this repo; each part's detail is in its folder's own
 ├── LICENSE                          # Apache 2.0
 ├── .gitignore
 └── .github/
@@ -464,67 +464,7 @@ async def test_list_shares(mock_client):
 
 ## CLAUDE.md
 
-Detailed instructions for Claude Code when working on this repo:
-
-```markdown
-# CLAUDE.md — mcp-synology
-
-## Project Overview
-MCP server for Synology NAS devices. Layered architecture:
-- **Core** (`core/`): DSM API client, auth manager, config loader, formatters, errors
-- **Modules** (`modules/`): Feature-specific tool handlers (File Station first)
-- **Server** (`server/`): `MCPServer` initialization, module loading, startup sequence
-- **CLI** (`cli/`): click-based CLI with serve/setup/check subcommands
-
-## Architecture & Design Docs
-Design decisions and tool specifications live in `docs/specs/`:
-- `architecture.md` — layered architecture, auth strategy chain, session lifecycle
-- `filestation-module-spec.md` — all 15 File Station tools with parameters and response shapes
-- `config-schema-spec.md` — YAML config structure, validation rules, env var overrides
-
-**Read the relevant spec before implementing.** These docs record design decisions
-and their rationale — don't reinvent or contradict them without discussion.
-
-## Key Conventions
-
-### SDK & Dependencies
-- `mcp.server.mcpserver` from the official `mcp` package — NOT the standalone `fastmcp` by PrefectHQ
-- `httpx` for all HTTP (async), `respx` for mocking in tests
-- `click` for CLI, `pydantic` for validation, `keyring` for credentials
-- A SafeLoader ONLY (`yaml.safe_load()`, or `parse_config_text` for config files) — never `yaml.load()` with any other loader
-
-### Code Style
-- Python 3.11+, async throughout
-- Type hints on all functions and variables; `mypy --strict` must pass
-- `ruff` for linting and formatting (line length 100)
-- Imports sorted by ruff's isort rules
-
-### Response Formatting
-- ALL tool output goes through formatters in `core/formatting.py`
-- Never format strings inline in tool handlers
-- Formatters produce plain text optimized for LLM consumption
-
-### Module Organization
-- Tool handlers grouped by domain: `listing.py`, `search.py`, `metadata.py`, `operations/`, `transfer.py`, `tasks/`
-- Module-specific helpers (size parsing, async polling) in `helpers.py`; path rules every module shares in `core/nas_paths.py`
-- Each module declares `MODULE_INFO` with `ModuleInfo` dataclass including API requirements and tool metadata
-
-### Error Handling
-- DSM API errors → typed exceptions via `core/errors.py`
-- Tool handlers catch exceptions and return `format_error()` output
-- Session errors (106/107/119) trigger transparent re-auth — modules never see them
-
-## Testing
-- `uv run pytest -n auto` — unit + module tests in parallel (mocked HTTP, fast)
-- `uv run pytest -m integration` — real NAS tests (requires `tests/integration_config.yaml`); never with `-n`, since they run in order
-- Mock at the HTTP layer with `respx`, not at the function/method level
-- Test files mirror source files: `listing.py` → `test_listing.py`
-
-## Common Tasks
-- Add a new File Station tool: add handler in the appropriate domain file, the function clients call in `tools/<that file>`, its entry in `MODULE_INFO.tools`, and tests
-- Add a new module: create `modules/<name>/` with `__init__.py` (MODULE_INFO + register), domain files and `tools/` (a file for each domain file that has tools), add to config schema
-- Run all checks: `uv run ruff check src/ tests/ && uv run mypy src/ && uv run pytest -n auto`
-```
+Instructions for whoever works on this repository with Claude Code (#910). The root `CLAUDE.md` has what every change needs, in under 16 KiB, since it's loaded into every session. The detail for one part of the code is in a `CLAUDE.md` in that folder, loaded when a file there is read or changed: `cli/`, `core/`, `server/`, `modules/` and each module's that has any, `tests/` and `tests/vdsm/`. The root's table lists them, and `tests/test_claude_md.py` checks the size and the table. The wheel leaves them out. Changelog entries and releases are in `docs/releasing.md`.
 
 ---
 

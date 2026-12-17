@@ -156,7 +156,7 @@ def quoted_name(
 
     ``unnamed`` (the server's placeholder, unquoted) when it has none. A name that isn't
     text (``0``) is shown as text. A name made of words is shown as it is: wording isn't a
-    boundary (CLAUDE.md)."""
+    boundary (core/CLAUDE.md)."""
     text = "" if name is None else str(name)
     if not text:
         return unnamed

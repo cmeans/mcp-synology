@@ -927,14 +927,14 @@ def test_the_towncrier_pins_agree() -> None:
     pins = set()
     for path in (
         ROOT / ".github" / "workflows" / "ci.yml",
-        ROOT / "CLAUDE.md",
+        ROOT / "docs" / "releasing.md",
         ROOT / "pyproject.toml",
     ):
         pins |= set(
             _re.findall(r"towncrier==([0-9][0-9.]*[0-9])", path.read_text(encoding="utf-8"))
         )
     assert len(pins) == 1, pins
-    for path in (ROOT / ".github" / "workflows" / "ci.yml", ROOT / "CLAUDE.md"):
+    for path in (ROOT / ".github" / "workflows" / "ci.yml", ROOT / "docs" / "releasing.md"):
         assert "towncrier==" in path.read_text(encoding="utf-8"), path
 
 
@@ -1611,7 +1611,7 @@ def test_towncriers_dependencies_are_pinned_alike() -> None:
     build could differ. CI, the release step and the script's advice (#735) run the same one."""
     pattern = r"uvx --from towncrier==[0-9.]+(?: --with [a-z0-9-]+==[0-9.]+)+ towncrier"
     commands = {script.TOWNCRIER}
-    for path in (ROOT / ".github" / "workflows" / "ci.yml", ROOT / "CLAUDE.md"):
+    for path in (ROOT / ".github" / "workflows" / "ci.yml", ROOT / "docs" / "releasing.md"):
         found = re.findall(pattern, path.read_text(encoding="utf-8"))
         assert len(found) == 1, (path, found)
         commands.add(found[0])
@@ -1704,6 +1704,11 @@ def test_fragment_only_prs_skip_vdsm() -> None:
     docs_only = re.compile(found.group(1))
     for path in ("changelog.d/731.fixed.md", "changelog.d/+security.release.md", "README.md"):
         assert docs_only.search(path), path
+    # Notes beside the code (#910), but not the server's own instructions in src/.
+    for path in ("CLAUDE.md", "src/mcp_synology/core/CLAUDE.md", "tests/vdsm/CLAUDE.md"):
+        assert docs_only.search(path), path
+    for path in ("src/NOTCLAUDE.md", "src/CLAUDE.md.py"):
+        assert not docs_only.search(path), path
     for path in ("changelog.d/sub/731.fixed.md", "changelog.d/731.py", "src/x.md", "scripts/a.py"):
         assert not docs_only.search(path), path
 

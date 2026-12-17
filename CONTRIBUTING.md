@@ -107,7 +107,8 @@ Requires **Python 3.11+**.
 
 Architecture overview, design specs, and module conventions live in
 [`CLAUDE.md`](CLAUDE.md) and [`docs/specs/`](docs/specs/) — read the
-relevant spec before touching a module.
+relevant spec before touching a module, and the `CLAUDE.md` in the folder you
+change: the detail for each part of the code is there.
 
 ## PR requirements
 

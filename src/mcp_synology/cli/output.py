@@ -16,8 +16,8 @@ CLI builds from its own words and values escaped at the source (``repr``,
 `core.client.replies._loads`); click's own rendering of a `ClickException`; and Python's
 traceback for an unhandled crash. ``tests/test_redaction_sinks.py`` fails on any other terminal
 write in ``src/`` (``click.echo``, ``print``, a stream write, an exit with a message, a click
-exception, …: CLAUDE.md's class entry point bullet lists them); a stream held in a variable can't
-be told apart from another object's ``write``, so that one is review's to catch.
+exception, …: core/CLAUDE.md's class entry point bullet lists them); a stream held in a variable
+can't be told apart from another object's ``write``, so that one is review's to catch.
 """
 
 from __future__ import annotations
