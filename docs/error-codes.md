@@ -467,8 +467,8 @@ Common causes:
 - The request was too large for DSM to accept (HTTP 414 "Request-URI Too Large").
   Long magnet links and multi-URI lists are sent in the request body to avoid
   this; if it still happens, split the request. A login refused that way,
-  or the API list read before it, is [`unavailable`](#unavailable) instead: their URLs are
-  always short (#929).
+  the API list read before it, and some of `file_task`'s and `photo_task`'s requests are
+  [`unavailable`](#unavailable) instead: their URLs are always short (#929).
 - A Download Station task ID that is empty or holds a comma or whitespace (#872). DSM reads
   a comma as separating IDs, so `dbid_1,dbid_2` would act on two tasks. Give each ID as its
   own list item, exactly as `list_downloads` shows it.
@@ -865,7 +865,8 @@ isn't retryable (#886).
 An HTTP 414 "Request-URI Too Large" for the login, or for the API list read before it
 (`SYNO.API.Info/query`), is `unavailable` with `retryable=false` (#929): their URLs are
 short, so something in front of the NAS, such as a reverse proxy, has a very low limit on a
-URL's length. Raise that limit. `mcp-synology check` says the same.
+URL's length. Raise that limit. `mcp-synology check` says the same. So do `file_task` and
+`photo_task` when a task's status or stop request, or `photo_task`'s clear, is refused that way.
 
 `search_files` answers `unavailable`, retryable, when DSM's search couldn't open a folder
 (#892): DSM answered the search with 600 "Search folder access denied", and then a check of

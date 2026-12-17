@@ -14,6 +14,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import DsmHttpError, DsmReplyError, RequestTooLongError
 from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 from mcp_synology.modules.filestation.tasks import (
@@ -3254,11 +3255,7 @@ class TestFileTask:
         from mcp_synology.modules.filestation.tasks import file_task
 
         async def login() -> None:
-            raise RequestTooLongError(
-                "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 (Request-URI Too "
-                "Large).",
-                suggestion=SHORT_REQUEST_414,
-            )
+            raise _too_long("SYNO.API.Auth/login", short=True)
 
         mock_client.set_re_auth_callback(login)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router({"status": _err(119)}))

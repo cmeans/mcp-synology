@@ -13,13 +13,12 @@ import pytest
 
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.calls import CallTrace, trace_calls
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
-    RequestTooLongError,
 )
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
-from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 from mcp_synology.modules.surveillance import cutoff, export, helpers
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
 from tests.modules.surveillance.dsm import (
@@ -1331,7 +1330,7 @@ class TestQaRound1:
                 lambda: _read_json(httpx.Response(200, text="<html/>", headers=HTML), label)
             ),
             "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
-            "414": lambda: RequestTooLongError("x", suggestion=SHORT_REQUEST_414),
+            "414": lambda: _too_long(label, short=True),
             "refused": lambda: httpx.ConnectError("refused"),
             "412": lambda: error_from_code(412, "SYNO.API.Auth"),
         }[case]()
@@ -1347,6 +1346,8 @@ class TestQaRound1:
             **by_camera(),
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
+        if case == "414":
+            assert error["code"] == "unavailable"  # #929: nothing the caller sent
         if own and "Try again shortly; if it keeps happening," in own:
             # #894 pre-QA r3: the opening dropped, the new call and one more try first.
             rest = own.replace(

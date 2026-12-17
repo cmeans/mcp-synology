@@ -232,11 +232,7 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
     # r3). Retryable as its suggestion says (`_after_export`): not after advice to fix
     # something first.
-    hint = None
-    if isinstance(cause, RequestTooLongError):
-        hint = SHORT_REQUEST_414
-    elif isinstance(cause, SynologyError):
-        hint = cause.suggestion
+    hint = cause.suggestion if isinstance(cause, SynologyError) else None
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
     # answer at all reads as a busy NAS.
     busy = isinstance(cause, httpx.TransportError)

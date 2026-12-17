@@ -12,6 +12,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -1577,7 +1578,7 @@ class TestPhotoTaskDeadline:
         client = make_client()
 
         async def failing_login() -> None:
-            raise RequestTooLongError("SYNO.API.Auth/login: DSM rejected it with HTTP 414.")
+            raise _too_long("SYNO.API.Auth/login", short=True)
 
         client.set_re_auth_callback(failing_login)
         async with client:
@@ -1595,12 +1596,7 @@ class TestPhotoTaskDeadline:
         [
             # Pre-QA r13: a 414 has no DSM code ("DSM error None").
             (
-                # Built as the client raises a login's (#929).
-                RequestTooLongError(
-                    "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 "
-                    "(Request-URI Too Large).",
-                    suggestion=SHORT_REQUEST_414,
-                ),
+                _too_long("SYNO.API.Auth/login", short=True),
                 "(HTTP 414)",
                 False,
             ),
