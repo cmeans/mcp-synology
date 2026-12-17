@@ -1,7 +1,7 @@
 """Every certificate failure met during a tool call, for the server to explain (#886).
 
 A certificate the connection doesn't trust is a setting to fix, but it reaches a module as an
-`httpx.ConnectError`, which some 30 places catch to report what was done, hand a task off or
+`httpx.ConnectError`, which many places catch to report what was done, hand a task off or
 leave a section out: each read as a network blip. They keep doing that, and the server adds
 what's wrong with the certificate to the reply (`server/errors.py` `with_certificate_failure`).
 """

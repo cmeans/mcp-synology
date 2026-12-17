@@ -347,8 +347,8 @@ async def _guarded_post(
     """Send a non-idempotent POST, mapping transport and HTTP failures to typed errors.
 
     Shared by URI create (form POST) and torrent/NZB create (multipart, #154).
-    DSM may already have created the task, so every failure is non-retryable,
-    and the message is never empty (httpx's ``ConnectTimeout('')`` is).
+    DSM may already have created the task, so each of these is non-retryable, and never
+    empty (httpx's ``ConnectTimeout('')`` is). A refused certificate is raised as it is (#886).
     """
     try:
         resp = await send()

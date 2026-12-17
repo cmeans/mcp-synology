@@ -276,6 +276,12 @@ class TestWatch:
         assert certificate_note(watch) == ""
         assert with_certificate_failure(error, watch) is error
 
+    def test_a_later_network_error_doesnt_replace_it(self) -> None:
+        with watch_certificates() as watch:
+            note_certificate_failure(changed_certificate())
+            note_certificate_failure(httpx.PoolTimeout(""))
+        assert EXPLAINED in certificate_note(watch)
+
     def test_the_tools_own_words_stay(self) -> None:
         body = {"error": {"message": "Already deleted: /s/a", "retryable": True}}
         for own in (None, "Try again."):
@@ -283,6 +289,7 @@ class TestWatch:
             with watch_certificates() as watch:
                 note_certificate_failure(changed_certificate())
             told = str(with_certificate_failure(ToolError(f"x: {json.dumps(given)}"), watch))
+            assert told.startswith("x: ")
             error = json.loads(told.removeprefix("x: "))["error"]
             assert error["message"] == "Already deleted: /s/a"
             assert error["retryable"] is False

@@ -220,7 +220,8 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
 # (#784). One that isn't here has no setting: Surveillance Station's live image waits a fixed time.
 # Photos' uploads and downloads report a network error on the item's own row and stop the call, and
 # a Download Station .torrent upload isn't marked as a transfer (`_guarded_post` reports it as
-# DsmTimeoutError or DsmUnavailableError, saying DSM may still have applied it).
+# DsmTimeoutError or DsmUnavailableError, saying DSM may still have applied it, unless the
+# certificate was refused: nothing was sent, #886).
 _TRANSFERS = {
     call: transfer
     for m in _MODULE_REGISTRY.values()

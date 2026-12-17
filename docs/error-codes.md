@@ -715,7 +715,7 @@ Common causes:
   before running it again; it isn't retryable, alone too. When the start's connection
   couldn't be opened (`ConnectError`, `ConnectTimeout`), it never reached DSM: "DSM
   couldn't be reached for <path> (…); it wasn't started", retryable when nothing before
-  it was done; with other paths, it's listed under `Not started` (#665).
+  it was done, unless the certificate is the reason (#886); with other paths, it's listed under `Not started` (#665).
 - `file_task` didn't get an answer to its status or stop request for a
   handle. A stop whose status read gets no answer sends the stop anyway (unless
   the task's final result is remembered, or under 2 s of the stop's 45 s are left, which
@@ -805,7 +805,8 @@ Otherwise:
    sent, because DSM may already have done it: check whether it applied before trying
    again (#452). One whose connection couldn't be opened never reached DSM, so it's
    retryable (for a batch, when nothing before it was done, #665), except a
-   `create_download`, which is never retried blindly; in the server's own error, so is
+   `create_download`, which is never retried blindly, and a certificate the connection
+   doesn't trust, which needs fixing first (#886); in the server's own error, so is
    one that found no connection free, a proxy refused, or httpx refused to send (the batch
    tools and a multi-path `create_folder` don't count those yet: #442). A write that sets a value (`edit_download`, `set_download_config`,
    `set_schedule`, `edit_person`, a `photo_share_link` update) is marked the same way,
