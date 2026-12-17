@@ -688,14 +688,16 @@ def test_long_uri_lists_take_linear_time(
     (#864): under CI's coverage run on a slow runner, the linear code took 1.2 s of CPU time
     for 5,000 URIs, over the 1 s limit the other inputs here use.
 
-    `assert_linear` times it: 2,500 against 10,000, not
+    `assert_linear` times the `uri-list-*` cases at 2,500 against 10,000, not
     1,250 against 5,000: coverage slows the linear Python part but not a substring compare done
     in C, and at the smaller sizes such a quadratic compare grew only 7.2x on the DS2 list
     under coverage; at these it grows 10.5x there and 13.2x on the v1 list. Measured on the
     linear code (pre-QA r2 on #864): the lists grow about 4x; one long URI about 5.2x under
     coverage and 5.9x to 6.4x without, a step at these sizes (about 4x at a quarter of them,
-    4.4x to 4.8x at four times them)."""
-    small_in, large_in = build(2_500), build(10_000)
+    4.4x to 4.8x at four times them). The `uri-*` cases run at four times the sizes (#944): at
+    2,500 against 10,000 the step took one long URI up to 8.0x, the limit, in best-of-three runs."""
+    n = 10_000 if redact is redact_uri else 2_500
+    small_in, large_in = build(n), build(4 * n)
 
     redact(build(250))
     assert_linear(lambda: redact(small_in), lambda: redact(large_in))
