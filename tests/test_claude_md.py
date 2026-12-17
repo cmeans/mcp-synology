@@ -8,21 +8,26 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from tests.test_hidden_characters import _tracked_files
+
 if TYPE_CHECKING:
     import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 16 * 1024
-# Claude Code cuts a folder's file at 40,000 characters in its smaller context window.
+# A folder's file stays small enough to read whole alongside the code it's about.
 FOLDER_LIMIT = 40_000
 
 
 def _folder_notes() -> set[str]:
-    """Each folder with a CLAUDE.md of its own, as the root's table writes it."""
+    """Each folder with a CLAUDE.md of its own, as the root's table writes it: every tracked one
+    but the root's, wherever it is (pre-QA r2: `src/` and `tests/` only missed `scripts/`). Git's
+    list, not the file system's, which in a checkout holds worktrees' copies too; outside a
+    checkout the tests that use it skip, as the hidden-character guard does."""
     return {
         f"{path.parent.relative_to(ROOT).as_posix()}/"
-        for top in ("src", "tests")
-        for path in (ROOT / top).rglob("CLAUDE.md")
+        for path in _tracked_files()
+        if path.name == "CLAUDE.md" and path.parent != ROOT
     }
 
 

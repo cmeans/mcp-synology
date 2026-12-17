@@ -2,6 +2,8 @@
 
 The repository's `CLAUDE.md` has the rules for the whole project; this file has the rest for this folder.
 
+The rules for `core/display.py` (`shown`, `shown_local`), `core/local_paths.py`, `core/task_start.py` and `core/deadline.py` are in `../modules/filestation/CLAUDE.md` (Paths, Background tasks), and for `core/nas_paths.py` in `../modules/CLAUDE.md` too: they're File Station's first, and every module's.
+
 ## Logging
 
 - Every module uses `logging.getLogger(__name__)` — log output includes the full module path for traceability

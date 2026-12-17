@@ -464,7 +464,7 @@ async def test_list_shares(mock_client):
 
 ## CLAUDE.md
 
-Instructions for whoever works on this repository with Claude Code (#910). The root `CLAUDE.md` has what every change needs, in under 16 KiB, since it's loaded into every session. The detail for one part of the code is in a `CLAUDE.md` in that folder, loaded when a file there is read or changed: `core/`, `server/`, `modules/` and each module's that has any, `tests/` and `tests/vdsm/`. The root's table lists them, and `tests/test_claude_md.py` checks the size and the table. The wheel leaves them out. Changelog entries and releases are in `docs/releasing.md`.
+Instructions for whoever works on this repository with Claude Code (#910). The root `CLAUDE.md` has what every change needs, in under 16 KiB, since it's loaded into every session. The detail for one part of the code is in a `CLAUDE.md` in that folder, loaded when a file there is read or changed: `cli/`, `core/`, `server/`, `modules/` and each module's that has any, `tests/` and `tests/vdsm/`. The root's table lists them, and `tests/test_claude_md.py` checks the size and the table. The wheel leaves them out. Changelog entries and releases are in `docs/releasing.md`.
 
 ---
 

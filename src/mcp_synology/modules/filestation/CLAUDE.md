@@ -2,6 +2,8 @@
 
 The repository's `CLAUDE.md` has the rules for the whole project; this file has the rest for this folder.
 
+- `docs/specs/filestation-module-spec.md` — all 15 File Station tools with parameters, response shapes, error codes
+
 ## Class entry points
 
 - **File Station paths: `filestation/paths.py` `resolve_paths` (#510).** Every path argument of every File Station tool goes through it, with a role in `PATH_PARAMS` (READ, WRITE_TARGET, DEST, NEW_FOLDER, SHARE); restore's bin items through `resolve_bin_items`; new names through `refuse_bad_name`. Operations take `ResolvedPath` (from `resolve_paths`, or built by the server from a checked path), so `mypy src/` rejects an unchecked string. Guards: `tests/modules/filestation/test_paths.py` (`test_every_path_argument_is_registered`, which also requires every name argument in `NAME_PARAMS`; `PLANTED_BIN_TOOLS` for tools that put sources into a destination; the hostile-spelling matrix over every tool and path argument) and `tests/vdsm/test_vdsm_paths.py`

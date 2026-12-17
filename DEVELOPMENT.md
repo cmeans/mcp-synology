@@ -11,9 +11,9 @@ uv sync --extra dev                        # Install dependencies
 ## Commands
 
 ```bash
-uv run ruff check src/ tests/              # Lint
-uv run ruff format --check src/ tests/     # Format check
-uv run ruff format src/ tests/             # Auto-format
+uv run ruff check src/ tests/ scripts/              # Lint
+uv run ruff format --check src/ tests/ scripts/     # Format check
+uv run ruff format src/ tests/ scripts/             # Auto-format
 uv run mypy src/                           # Type check (strict mode)
 uv run pytest -n auto                      # Run unit tests in parallel (no NAS needed)
 uv run pytest -n auto --cov=mcp_synology   # Tests with coverage
