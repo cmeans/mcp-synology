@@ -32,6 +32,7 @@ from mcp_synology.core.errors import (
     DsmReplyError,
     DsmTimeoutError,
     DsmUnavailableError,
+    ErrorCode,
     RememberedRefusalError,
     RequestTooLongError,
     SynologyError,
@@ -42,6 +43,7 @@ from mcp_synology.core.errors import (
 )
 from mcp_synology.core.redaction import redact_uri_list, redact_urls
 from mcp_synology.core.tls import tls_failure
+from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +92,19 @@ def _log_safe(
     return {k: top(k, v) for k, v in params.items()}
 
 
+def _too_long(label: str, *, short: bool = False) -> RequestTooLongError:
+    """The error for an HTTP 414. ``short``: a request whose URL is short whatever the caller
+    sends (a login, the API list read before it), so it met a proxy's limit (#929)."""
+    error = RequestTooLongError(
+        f"{label}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
+        suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
+    )
+    if short:
+        error.error_code = ErrorCode.UNAVAILABLE
+        error.suggestion = SHORT_REQUEST_414
+    return error
+
+
 async def _guarded_post(
     label: str, send: Callable[[], Awaitable[httpx.Response]]
 ) -> httpx.Response:
@@ -117,10 +132,7 @@ async def _guarded_post(
             suggestion=MAY_HAVE_APPLIED,
         ) from e
     if resp.status_code == 414:
-        raise RequestTooLongError(
-            f"{label}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
-            suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
-        )
+        raise _too_long(label)
     if resp.status_code >= 400:
         raise DsmUnavailableError(
             f"{label}: DSM answered HTTP {resp.status_code}.",
@@ -389,6 +401,8 @@ class Transport:
             )
         except httpx.DecodingError as e:
             raise _undecodable("SYNO.API.Info/query", e) from e
+        if resp.status_code == 414:
+            raise _too_long("SYNO.API.Info/query", short=True)
         _check_status(resp, "SYNO.API.Info/query")
         body = _read_json(resp, "SYNO.API.Info/query")
 
@@ -518,10 +532,7 @@ class Transport:
             error = _undecodable(f"{api}/{method}", e)
             raise (_may_have_applied(error) if changes else error) from e
         if resp.status_code == 414:
-            raise RequestTooLongError(
-                f"{api}/{method}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
-                suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
-            )
+            raise _too_long(f"{api}/{method}", short=api == "SYNO.API.Auth")
         try:
             _check_status(resp, f"{api}/{method}")
             body = _read_json(resp, f"{api}/{method}")

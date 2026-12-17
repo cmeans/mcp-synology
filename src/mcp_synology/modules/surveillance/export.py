@@ -225,18 +225,14 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     if not isinstance(cause, (SynologyError, httpx.TransportError)):
         raise cause from None  # anything else stays as it was raised
     # The login error's own advice first, as file_task's and photo_task's are (#851): a
-    # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`. A
-    # 414's (make the request smaller) doesn't fit a login. Advice that says when to try
+    # 402's application privilege, a 407's Auto Block, a proxy's `mcp-synology check`, a
+    # 414's URL length limit (#929). Advice that says when to try
     # again (an Auto Block, a privilege) is followed by what a new call does; advice whose
     # "Try again shortly" opening `_no_retry_signal` drops (a proxy's 5xx or page, the
     # keyring) gets the new call and one more try first, as the fetch's does (#894 pre-QA
     # r3). Retryable as its suggestion says (`_after_export`): not after advice to fix
     # something first.
-    hint = None
-    if isinstance(cause, RequestTooLongError):
-        hint = SHORT_REQUEST_414
-    elif isinstance(cause, SynologyError):
-        hint = cause.suggestion
+    hint = cause.suggestion if isinstance(cause, SynologyError) else None
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
     # answer at all reads as a busy NAS.
     busy = isinstance(cause, httpx.TransportError)

@@ -1488,14 +1488,13 @@ def _unreadable(
     note: str,
 ) -> NoReturn:
     """Raise the structured error for a status or stop request answered with an HTTP error
-    status or something that isn't a DSM reply (a proxy's 502 or login page, #282). A 414
-    comes from a proxy too: a status or stop URL is short, so its own suggestion (make the
-    request smaller) doesn't apply (#325)."""
+    status or something that isn't a DSM reply (a proxy's 502 or login page, #282). A 414 is
+    a proxy's limit too: a status or stop URL is short (#325, #929)."""
     follow_up = (
         "Call file_task with this handle to see whether the task is still running, or list "
         "the path to see what's left."
     )
-    hint = None if isinstance(exc, RequestTooLongError) else exc.suggestion
+    hint = SHORT_REQUEST_414 if isinstance(exc, RequestTooLongError) else exc.suggestion
     if note == STOP_MAY_HAVE_WORKED:
         hint = check_before_another_stop(hint)
     error_response(
@@ -1527,9 +1526,8 @@ def _relogin_failed(
         why = "an answer that isn't DSM's"
         busy, retryable = False, exc.retryable
     elif isinstance(exc, RequestTooLongError):
-        # No DSM code, and its own advice (make the request smaller) doesn't fit a login (#852).
-        why = "HTTP 414"
-        busy, retryable, advice = False, False, SHORT_REQUEST_414
+        why = "HTTP 414"  # it has no DSM code (#852)
+        busy, retryable = False, False
     else:
         # A DSM error code from the login other than refused credentials (those raise
         # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own

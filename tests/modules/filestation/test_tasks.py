@@ -14,7 +14,9 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import DsmHttpError, DsmReplyError, RequestTooLongError
+from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 from mcp_synology.modules.filestation.tasks import (
     STOP_WAIT,
     DiscoveryNote,
@@ -1449,7 +1451,7 @@ class TestFileTask:
         assert err["message"].endswith("Nothing was stopped.") is (action == "stop")
         assert not any(w in err["message"] for w in ("login", "Bad Gateway", "Forbidden"))
         assert "file_task with this handle" in err["suggestion"]
-        assert "Reduce the size" not in err["suggestion"]
+        assert err["suggestion"].startswith(SHORT_REQUEST_414) is (reply.status_code == 414)  # #929
         assert ("SYNO.FileStation.Delete", "stop") not in calls
 
     @pytest.mark.parametrize(
@@ -3253,11 +3255,7 @@ class TestFileTask:
         from mcp_synology.modules.filestation.tasks import file_task
 
         async def login() -> None:
-            raise RequestTooLongError(
-                "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 (Request-URI Too "
-                "Large).",
-                suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
-            )
+            raise _too_long("SYNO.API.Auth/login", short=True)
 
         mock_client.set_re_auth_callback(login)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router({"status": _err(119)}))

@@ -560,9 +560,6 @@ def _relogin_failure(exc: Exception) -> _Relogin:
         return _Relogin(why, cause.retryable, cause.suggestion, cause.status >= 500)
     if isinstance(cause, DsmReplyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
-    if isinstance(cause, RequestTooLongError):
-        # Its own advice (make the request smaller) doesn't fit a login (pre-QA r13).
-        return _Relogin(why, False, SHORT_REQUEST_414, False)
     if isinstance(cause, SynologyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
     return _Relogin(why, True, None, True)
@@ -627,8 +624,10 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     else:
         code, detail = ErrorCode.UNAVAILABLE, str(exc)
         retryable = bool(getattr(exc, "retryable", True))
-        # A 414's own suggestion (make the request smaller) doesn't fit a short URL.
-        hint = None if isinstance(exc, RequestTooLongError) else getattr(exc, "suggestion", None)
+        # A status or stop URL is short, so a 414 is a proxy's limit (#929).
+        hint = getattr(exc, "suggestion", None)
+        if isinstance(exc, RequestTooLongError):
+            hint = SHORT_REQUEST_414
         if stop_sent:
             hint = check_before_another_stop(hint)
         suggestion = f"{hint} {follow_up}" if hint else follow_up

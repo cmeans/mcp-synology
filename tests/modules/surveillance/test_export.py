@@ -13,10 +13,10 @@ import pytest
 
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.calls import CallTrace, trace_calls
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
-    RequestTooLongError,
 )
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
 from mcp_synology.modules.surveillance import cutoff, export, helpers
@@ -1307,7 +1307,7 @@ class TestQaRound1:
             ("403", "HTTP 403", False),  # a proxy's refusal keeps its check advice
             ("page", "no DSM reply", False),  # a proxy's page
             ("502", "HTTP 502", True),
-            ("414", "HTTP 414", False),  # its own advice (make it smaller) doesn't fit
+            ("414", "HTTP 414", False),  # a proxy's URL length limit
             ("refused", "ConnectError", True),
             ("412", "DSM error 412", False),  # a DSM code with no advice of its own
         ],
@@ -1330,16 +1330,11 @@ class TestQaRound1:
                 lambda: _read_json(httpx.Response(200, text="<html/>", headers=HTML), label)
             ),
             "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
-            "414": lambda: RequestTooLongError("x", suggestion="Reduce the size of the request."),
+            "414": lambda: _too_long(label, short=True),
             "refused": lambda: httpx.ConnectError("refused"),
             "412": lambda: error_from_code(412, "SYNO.API.Auth"),
         }[case]()
         own = getattr(login_error, "suggestion", None)
-        if case == "414":
-            own = (
-                "Something in front of the NAS (a reverse proxy) refused this short request: "
-                "check its URL length limit."
-            )
 
         async def failing_login() -> None:
             raise login_error
@@ -1351,6 +1346,8 @@ class TestQaRound1:
             **by_camera(),
         )
         assert f"logging in again failed ({why})" in error["message"], error["message"]
+        if case == "414":
+            assert error["code"] == "unavailable"  # #929: nothing the caller sent
         if own and "Try again shortly; if it keeps happening," in own:
             # #894 pre-QA r3: the opening dropped, the new call and one more try first.
             rest = own.replace(

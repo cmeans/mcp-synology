@@ -12,6 +12,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.client.transport import _too_long
 from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
@@ -20,6 +21,7 @@ from mcp_synology.core.errors import (
     SynologyError,
     error_from_code,
 )
+from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 from mcp_synology.modules.photos import tasks
 from mcp_synology.modules.photos.tasks import (
     copy_or_move,
@@ -745,6 +747,7 @@ class TestPhotoTask:
         assert "Reduce the size" not in err["suggestion"]
         if "DSM reply" in detail:  # the error's own hint comes first, as in file_task
             assert "reverse proxy" in err["suggestion"]
+        assert err["suggestion"].startswith(SHORT_REQUEST_414) is ("414" in detail)  # #929
         assert len(fake.of(INFO, "abort_task")) == (action == "stop")
 
     @pytest.mark.parametrize(
@@ -1117,7 +1120,7 @@ class TestPhotoTask:
                 await photo_task(client, handle="photos:5", action="stop")
         err = _error(exc)
         assert err["message"].endswith("HTTP 414 (Request-URI Too Large). Nothing was stopped.")
-        assert "Reduce the size" not in err["suggestion"]
+        assert err["suggestion"].startswith(SHORT_REQUEST_414)
 
     @respx.mock
     async def test_list_without_answer_is_structured(self) -> None:
@@ -1575,7 +1578,7 @@ class TestPhotoTaskDeadline:
         client = make_client()
 
         async def failing_login() -> None:
-            raise RequestTooLongError("SYNO.API.Auth/login: DSM rejected it with HTTP 414.")
+            raise _too_long("SYNO.API.Auth/login", short=True)
 
         client.set_re_auth_callback(failing_login)
         async with client:
@@ -1591,15 +1594,9 @@ class TestPhotoTaskDeadline:
     @pytest.mark.parametrize(
         ("failure", "why", "retryable"),
         [
-            # Pre-QA r13: a 414 has no DSM code ("DSM error None"), and its own advice (make
-            # the request smaller) doesn't fit a login.
+            # Pre-QA r13: a 414 has no DSM code ("DSM error None").
             (
-                # Built as the client raises it: no DSM code, and its own advice.
-                RequestTooLongError(
-                    "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 "
-                    "(Request-URI Too Large).",
-                    suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
-                ),
+                _too_long("SYNO.API.Auth/login", short=True),
                 "(HTTP 414)",
                 False,
             ),
