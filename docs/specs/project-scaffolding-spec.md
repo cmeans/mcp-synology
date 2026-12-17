@@ -252,7 +252,7 @@ addopts = "-m 'not integration'"
 ## CLI Design (click)
 
 ```python
-# cli sketch
+# cli/ sketch
 
 import click
 

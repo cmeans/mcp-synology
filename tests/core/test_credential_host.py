@@ -2856,7 +2856,7 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         def closed(*_args: object, **_kwargs: object) -> None:
             raise OSError("closed")
 
-        monkeypatch.setattr("mcp_synology.cli.setup.command.click.echo", closed)
+        monkeypatch.setattr("mcp_synology.cli.output.click.echo", closed)
         with pytest.raises(OSError, match="closed"):
             _store_keyring(self.SERVICE, "me", "pw", "nas.home", 5000)
         assert store.values[(self.SERVICE, "password")] == "pw"

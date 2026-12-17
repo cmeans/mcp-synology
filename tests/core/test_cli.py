@@ -162,7 +162,7 @@ class TestCli:
     def test_setup_discovery_malformed_yaml_clean_error(self, tmp_path: Path) -> None:
         """setup (no -c) with a malformed discovered config should exit cleanly.
 
-        Exercises the discovery path in setup/command.py that uses load_config(None).
+        Exercises the discovery path in setup/command.py that uses load_or_exit(None).
         Uses MCP_SYNOLOGY_CONFIG to force discovery to point at the bad file.
         """
         config_file = tmp_path / "discovered.yaml"

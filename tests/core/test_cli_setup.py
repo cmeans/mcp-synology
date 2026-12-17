@@ -554,7 +554,7 @@ class TestUsernameTheServerUses:
 
 class TestSetupCommandErrorPaths:
     def test_setup_with_invalid_config_path_exits_nonzero(self, tmp_path: Path) -> None:
-        """`setup -c <bad>` triggers _setup_with_config's load_config exception path."""
+        """`setup -c <bad>` triggers _setup_with_config's load_or_exit exception path."""
         config_file = tmp_path / "broken.yaml"
         config_file.write_text(
             "schema_version: 999\n"
