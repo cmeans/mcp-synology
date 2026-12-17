@@ -20,13 +20,13 @@ from mcp_synology.core.client.calls import (
     may_repeat,
 )
 from mcp_synology.core.client.replies import (
-    _MAY_HAVE_APPLIED,
     _check_status,
     _may_have_applied,
     _read_json,
     _undecodable,
 )
 from mcp_synology.core.errors import (
+    MAY_HAVE_APPLIED,
     DsmHttpError,
     DsmReplyError,
     DsmTimeoutError,
@@ -104,7 +104,7 @@ async def _guarded_post(
     except httpx.TimeoutException as e:
         raise DsmTimeoutError(
             f"{label}: request to DSM timed out ({type(e).__name__}).",
-            suggestion=_MAY_HAVE_APPLIED,
+            suggestion=MAY_HAVE_APPLIED,
         ) from e
     except httpx.DecodingError as e:
         raise _undecodable(label, e, may_have_applied=True) from e
@@ -114,7 +114,7 @@ async def _guarded_post(
         detail = f": {e}" if str(e) else ""
         raise DsmUnavailableError(
             f"{label}: couldn't reach DSM ({type(e).__name__}{detail}).",
-            suggestion=_MAY_HAVE_APPLIED,
+            suggestion=MAY_HAVE_APPLIED,
         ) from e
     if resp.status_code == 414:
         raise RequestTooLongError(
@@ -124,7 +124,7 @@ async def _guarded_post(
     if resp.status_code >= 400:
         raise DsmUnavailableError(
             f"{label}: DSM answered HTTP {resp.status_code}.",
-            suggestion=_MAY_HAVE_APPLIED,
+            suggestion=MAY_HAVE_APPLIED,
         )
     return resp
 

@@ -1,5 +1,5 @@
-"""What a DSM call is and how it went: reads, calls safe to repeat, the call an error came from,
-and the calls a tool call made."""
+"""What a DSM call is and how it went: reads, calls safe to repeat, the call (and
+transfer timeout) an error came from, and whether a re-login was under way (`trace_calls`)."""
 
 from __future__ import annotations
 

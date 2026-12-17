@@ -332,7 +332,7 @@ Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`,
 - `warning` — configuration issues (plain HTTP, SSL verification off, unknown modules, deprecated settings).
 - `error` — failures that prevent operation, plus the security warnings, which show at any level (#533).
 
-All modules use `logging.getLogger(__name__)` so log output includes the full module path (e.g., `mcp_synology.core.client`), making it easy to trace messages to source.
+All modules use `logging.getLogger(__name__)` so log output includes the full module path (e.g., `mcp_synology.core.client.transport`), making it easy to trace messages to source.
 
 ---
 

@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
-    MAY_HAVE_APPLIED,
     NO_FILE_NOTE,
     DsmHttpError,
     DsmReplyError,
@@ -27,9 +26,6 @@ if TYPE_CHECKING:
     import httpx
 
 logger = logging.getLogger(__name__)
-
-_MAY_HAVE_APPLIED = MAY_HAVE_APPLIED
-
 
 _NOT_A_REPLY = (
     "A reverse proxy or captive portal in front of the NAS may be answering instead of "
