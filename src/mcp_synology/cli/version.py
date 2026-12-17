@@ -323,7 +323,7 @@ def _global_state_path() -> Path:
 
 def _load_global_state() -> dict[str, Any]:
     """Load global (non-instance) state for version tracking."""
-    from mcp_synology.core.config import parse_config_text
+    from mcp_synology.core.config.parsing import parse_config_text
 
     try:
         path = _global_state_path()

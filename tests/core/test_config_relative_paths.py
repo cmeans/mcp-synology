@@ -7,15 +7,19 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from mcp_synology.cli.logging_ import _configure_logging
-from mcp_synology.core.config import AppConfig, _config_has_a_folder, load_config
+from mcp_synology.core.config.discovery import _config_has_a_folder
+from mcp_synology.core.config.loading import load_config
 from mcp_synology.server.instructions import _read_instructions_file
 from mcp_synology.server.registry import _MODULE_REGISTRY
 from mcp_synology.server.validation import validate_config
+
+if TYPE_CHECKING:
+    from mcp_synology.core.config.models import AppConfig
 
 
 def _file(folder: Path, extra: str) -> Path:

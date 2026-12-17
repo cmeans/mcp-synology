@@ -21,7 +21,7 @@ import pytest
 
 from mcp_synology.core.auth import AuthManager
 from mcp_synology.core.client import DsmClient
-from mcp_synology.core.config import AppConfig
+from mcp_synology.core.config.models import AppConfig
 from tests.personas import Persona
 from tests.vdsm.config import (
     DEFAULT_DSM_VERSION,

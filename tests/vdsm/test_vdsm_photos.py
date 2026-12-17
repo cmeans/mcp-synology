@@ -31,12 +31,7 @@ from mcp_synology.core.errors import SynologyError
 from mcp_synology.modules.photos.albums import delete_photo_albums, photo_album, photo_share_link
 from mcp_synology.modules.photos.browse import get_photo, list_photo_collections, list_photos
 from mcp_synology.modules.photos.helpers import Photos, Space, encode
-from mcp_synology.modules.photos.organize import (
-    edit_photo,
-    photo_folder,
-    photo_request,
-    tag_photos,
-)
+from mcp_synology.modules.photos.organize import edit_photo, photo_folder, photo_request, tag_photos
 from mcp_synology.modules.photos.tasks import (
     copy_or_move,
     delete_photo_folders,
@@ -51,7 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from tests.vdsm.container import VirtualDsmContainer
 
 pytestmark = pytest.mark.vdsm

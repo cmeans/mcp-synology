@@ -10,17 +10,12 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from mcp_synology.core.config import (
-    _INVALID_HOST,
-    AppConfig,
-    EnvVarError,
-    format_validation_error,
-    format_yaml_error,
-    host_problems,
-    load_config,
-    parse_config_text,
-    parse_env_value,
-)
+from mcp_synology.core.config.environment import EnvVarError, parse_env_value
+from mcp_synology.core.config.errors import format_validation_error, format_yaml_error
+from mcp_synology.core.config.host import _INVALID_HOST, host_problems
+from mcp_synology.core.config.loading import load_config
+from mcp_synology.core.config.models import AppConfig
+from mcp_synology.core.config.parsing import parse_config_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -583,14 +578,14 @@ class TestHost:
     ) -> None:
         """Pre-QA r1: `[fd00::1]` is the right form, so `[fd00::1]:5001` gets the port
         advice, not a complaint about its brackets."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert [p.split(":")[0].removeprefix("has a ") for p in host_problems(host)] == kinds
 
     @pytest.mark.parametrize("host", ["999.1.1.1", "1.2.3.999", "01.2.3.4", "Ⓝas", "ä" * 70])
     def test_a_host_the_url_library_refuses_is_refused_here(self, host: str) -> None:
         """Pre-QA r2: these looked bare but crashed later with httpx.InvalidURL."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         (problem,) = host_problems(host)
         assert problem.startswith("isn't a valid host name or IP address")
@@ -631,7 +626,7 @@ class TestHost:
         """Pre-QA r3: the resolver expands `192.168.1` to 192.168.0.1, the router, so the
         password went there. A host whose last part is a number must be a whole IPv4
         address."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems(host) == [
             "ends in a number, so it's read as an IPv4 address, but it isn't a whole one: "
@@ -641,18 +636,18 @@ class TestHost:
     @pytest.mark.parametrize("host", ["192.168.1.100.", "192.168.1.100。"])
     def test_a_dot_after_an_ipv4_address_is_refused(self, host: str) -> None:
         """Pre-QA r4: it resolves nowhere, and derived the instance ID `192`."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems(host) == ["has a dot after the IPv4 address: drop it"]
 
     @pytest.mark.parametrize("host", ["192.168.1.100", "nas.local.", "nas1", "1nas.local"])
     def test_a_whole_ipv4_address_or_a_name_with_digits_loads(self, host: str) -> None:
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems(host) == []
 
     def test_a_tilde_is_refused(self) -> None:
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems("na~s") == ["has a character a host name can't have"]
 
@@ -663,13 +658,13 @@ class TestHost:
     def test_the_ipv6_advice_fits_its_source(self, kwargs: dict[str, str], form: str) -> None:
         """Quotes only in the config file: typed into setup or an env var, they'd be part
         of the host (pre-QA r3)."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert form in host_problems("fd00::1", **kwargs)[0]
         assert form.split(", ")[-1] in host_problems("[nas]", **kwargs)[0]
 
     def test_an_empty_host_gets_no_hiding_note(self) -> None:
-        from mcp_synology.core.config import host_message, host_problems
+        from mcp_synology.core.config.host import host_message, host_problems
 
         assert host_message(host_problems("")) == (
             "must be a bare host name or IP address, and it is empty."
@@ -683,7 +678,7 @@ class TestHost:
         ],
     )
     def test_the_https_advice_names_its_source(self, kwargs: dict[str, str], says: str) -> None:
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert says in host_problems("http://nas", **kwargs)[0]
 
@@ -692,7 +687,7 @@ class TestHost:
         """QA round 1 on #532: reading `url.host` decoded the `xn--` label, and idna's own
         error (a UnicodeError, its text decoded from the host) escaped. Pre-QA after it:
         such a host meets every rule the general advice states, so it gets its own."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems(host) == [
             "starts with a part beginning xn--, which isn't valid punycode: write the name "
@@ -727,7 +722,7 @@ class TestHost:
     )
     def test_an_ipv6_zone_takes_only_unreserved_characters(self, host: str, ok: bool) -> None:
         """QA round 1 on #532: ipaddress takes any zone text."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems(host) == (
             []
@@ -740,7 +735,7 @@ class TestHost:
 
     def test_a_part_longer_than_63_characters_is_refused(self) -> None:
         """QA round 1 on #532: the error states this rule, which httpx doesn't check."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert host_problems("a" * 63 + ".local") == []
         (problem,) = host_problems("a" * 64 + ".local")
@@ -760,7 +755,7 @@ class TestHost:
     )
     def test_the_63_character_rule_measures_the_host_as_sent(self, host: str, ok: bool) -> None:
         """QA round 2 on #532: a 67-character `xn--` label passed."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert (host_problems(host) == []) is ok
 
@@ -809,7 +804,7 @@ class TestHost:
         self, kwargs: dict[str, str], says: str
     ) -> None:
         """QA round 1 on #532: setup and SYNOLOGY_HOST got the file's advice."""
-        from mcp_synology.core.config import host_problems
+        from mcp_synology.core.config.host import host_problems
 
         assert says in host_problems("admin@nas", **kwargs)[0]
 
@@ -927,7 +922,7 @@ class TestEmptyValues:
         self, tmp_path: Path, length: int, ok: bool
     ) -> None:
         """QA round 2 on #532: a very long one crashed setup with the keyring written."""
-        from mcp_synology.core.config import instance_id_problem
+        from mcp_synology.core.config.models import instance_id_problem
 
         value = "a" * length
         assert (instance_id_problem(value) is None) is ok

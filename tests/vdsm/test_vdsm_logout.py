@@ -30,7 +30,7 @@ import pytest
 import yaml
 
 if TYPE_CHECKING:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 pytestmark = pytest.mark.vdsm
 

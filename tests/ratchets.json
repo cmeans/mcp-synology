@@ -13,9 +13,9 @@
     "src/mcp_synology/core/client/downloads.py::Downloads._download_binary": 23,
     "src/mcp_synology/core/client/downloads.py::_checked_decode": 15,
     "src/mcp_synology/core/client/transport.py::Transport.request": 17,
-    "src/mcp_synology/core/config.py::AppConfig._validate_config": 17,
-    "src/mcp_synology/core/config.py::_resolve_paths_against_the_file": 12,
-    "src/mcp_synology/core/config.py::host_problems": 25,
+    "src/mcp_synology/core/config/host.py::host_problems": 25,
+    "src/mcp_synology/core/config/loading.py::_resolve_paths_against_the_file": 12,
+    "src/mcp_synology/core/config/models.py::AppConfig._validate_config": 17,
     "src/mcp_synology/core/errors.py::error_from_code": 17,
     "src/mcp_synology/modules/downloadstation/config.py::set_schedule": 20,
     "src/mcp_synology/modules/downloadstation/sources.py::_check_uri": 31,
@@ -72,9 +72,8 @@
     "src/mcp_synology/server/protocol.py::_SynologyServer._call_tool": 12
   },
   "lines": {
-    "src/mcp_synology/cli/setup.py": 1224,
+    "src/mcp_synology/cli/setup.py": 1215,
     "src/mcp_synology/core/auth.py": 1099,
-    "src/mcp_synology/core/config.py": 1933,
     "src/mcp_synology/modules/downloadstation/tasks.py": 1305,
     "src/mcp_synology/modules/photos/helpers.py": 1015,
     "src/mcp_synology/modules/surveillance/helpers.py": 1016

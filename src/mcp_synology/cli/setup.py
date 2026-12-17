@@ -26,7 +26,7 @@ from mcp_synology.core.errors import CLI
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from mcp_synology.core.tls import Probe
 
 logger = logging.getLogger(__name__)
@@ -72,9 +72,9 @@ def setup(config: str | None, list_configs: bool, verbose: bool) -> None:
             say(f"Error: {e}", fg="red", err=True)
             sys.exit(1)
         # No config file found — enter interactive creation mode. One that's there and isn't
-        # loaded is named, since "no file found" would be false (#552). Imported here: at the top,
-        # every command would load pydantic, `--version` included.
-        from mcp_synology.core.config import WorkingFolderConfigNotLoadedError
+        # loaded is named, since "no file found" would be false (#552). Imported here: no command,
+        # `--version` included, loads the config code at import (`test_config_parity.py`).
+        from mcp_synology.core.config.discovery import WorkingFolderConfigNotLoadedError
 
         _setup_interactive(
             verbose, str(e) if isinstance(e, WorkingFolderConfigNotLoadedError) else None
@@ -93,13 +93,10 @@ def _shown_name(name: str | Path) -> str:
 
 def _list_configurations() -> None:
     """List existing configuration files in the config directory."""
-    from mcp_synology.core.config import (
-        alias_problem,
-        format_yaml_error,
-        host_problems,
-        instance_id_problem,
-        parse_config_text,
-    )
+    from mcp_synology.core.config.errors import format_yaml_error
+    from mcp_synology.core.config.host import host_problems
+    from mcp_synology.core.config.models import alias_problem, instance_id_problem
+    from mcp_synology.core.config.parsing import parse_config_text
 
     # By scandir: `Path.exists` swallows every OSError on Python 3.14, and `glob` on all of them,
     # which would read as no configurations (QA round 2 on #541).
@@ -169,12 +166,8 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
     else:
         say("No configuration file found. Let's create one.\n")
 
-    from mcp_synology.core.config import (
-        alias_problem,
-        host_message,
-        host_problems,
-        instance_id_problem,
-    )
+    from mcp_synology.core.config.host import host_message, host_problems
+    from mcp_synology.core.config.models import alias_problem, instance_id_problem
 
     # Prompt for connection details. The host is checked here, by the config's own rule,
     # so a URL, port or user name gets advice and another try instead of a failure after
@@ -210,7 +203,7 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
     )
 
     # Derive instance_id for file naming
-    from mcp_synology.core.config import _derive_instance_id
+    from mcp_synology.core.config.models import _derive_instance_id
 
     instance_id = _derive_instance_id(host)
     # An IPv6 address, or a name with characters outside a-z, 0-9 and hyphens, gives no
@@ -265,7 +258,9 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
     # Validate before writing
     from pydantic import ValidationError
 
-    from mcp_synology.core.config import AppConfig, format_validation_error, warn_if_proxied
+    from mcp_synology.core.config.errors import format_validation_error
+    from mcp_synology.core.config.models import AppConfig
+    from mcp_synology.core.config.warnings import warn_if_proxied
 
     try:
         app_config = AppConfig(**config_dict)
@@ -356,7 +351,7 @@ def _setup_interactive(verbose: bool, not_loaded: str | None = None) -> None:
         sys.exit(1)
     say(f"\nConfig written to {config_path}")
     # Discovery reads config.yaml, not this file, so a bare `check` wouldn't find it.
-    from mcp_synology.core.config import quoted_path
+    from mcp_synology.core.config.discovery import quoted_path
 
     lead = "To use it, name it" if keyring_ok else "With those variables set, test it"
     say(f"{lead}: {CLI} check --config {quoted_path(config_path)}")
@@ -478,7 +473,8 @@ def _points_at(config_path: Path) -> str:
     character isn't valid."""
     import stat
 
-    from mcp_synology.core.config import host_problems, parse_config_text
+    from mcp_synology.core.config.host import host_problems
+    from mcp_synology.core.config.parsing import parse_config_text
 
     try:
         with config_path.open("rb") as f:
@@ -499,7 +495,7 @@ def _points_at(config_path: Path) -> str:
     if host_problems(host):
         return " (it names a host that isn't valid)"
     # Port and https as the config reads them (`port: "5443"`, `https: on`).
-    from mcp_synology.core.config import ConnectionConfig
+    from mcp_synology.core.config.models import ConnectionConfig
 
     try:
         read = ConnectionConfig.model_validate(
@@ -520,7 +516,7 @@ def _setup_with_config(config_path_str: str, verbose: bool) -> None:
 
 def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
     """Credential setup flow for an existing config."""
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     if not isinstance(app_config, AppConfig):
         raise RuntimeError("Expected AppConfig instance")
@@ -561,7 +557,7 @@ def _setup_credential_flow(app_config: Any, verbose: bool) -> None:
             _exit_nothing_changed()
         keyring_ok = result["keyring_ok"]
     if not keyring_ok:
-        from mcp_synology.core.config import quoted_path
+        from mcp_synology.core.config.discovery import quoted_path
         from mcp_synology.core.errors import CHECK_NO_FILE
 
         # On variables alone (the Docker path) there's no file, and the bare command finds them.
@@ -586,7 +582,7 @@ def _may_replace_entry(
     that stops here (QA round 1 on #559). Any exception counts: backends raise their own types.
     ``config`` is the file being set up; interactive setup hasn't written one yet."""
     from mcp_synology.core.auth import check_route, own_instance_id_clause
-    from mcp_synology.core.config import comparable_host, comparable_target
+    from mcp_synology.core.config.environment import comparable_host, comparable_target
 
     try:
         import keyring
@@ -665,7 +661,7 @@ def _echo_two_fa_advice() -> None:
 def _variable_lines(username: str, *, windows: bool = os.name == "nt") -> str:
     """The credential variables as a shell sets them. `NAME=value` alone doesn't reach a command
     run after it, and PowerShell is what a Windows terminal opens."""
-    from mcp_synology.core.config import quoted_text
+    from mcp_synology.core.config.discovery import quoted_text
 
     if windows:
         # PowerShell needs quotes around any text, and takes curly quotes as closing them.
@@ -709,7 +705,7 @@ def _store_keyring(
     and the variables are the way forward.
     """
     from mcp_synology.core.auth import no_keyring_here
-    from mcp_synology.core.config import comparable_target
+    from mcp_synology.core.config.environment import comparable_target
 
     before: dict[str, str | None] | None = None
     same_host = stored = False
@@ -912,12 +908,7 @@ async def _attempt_login(
     Returns dict with 'success' bool, and optionally 'sid' and, on 2FA success, 'device_id' for
     the caller to store with the rest (#454).
     """
-    from mcp_synology.core.errors import (
-        NOT_DSM_HINT,
-        DsmHttpError,
-        DsmReplyError,
-        SynologyError,
-    )
+    from mcp_synology.core.errors import NOT_DSM_HINT, DsmHttpError, DsmReplyError, SynologyError
 
     result: dict[str, Any] = {"success": False}
     device_id: Any = None
@@ -1060,7 +1051,7 @@ async def _connect_and_login(
     ``store`` runs right after the login succeeds. The hostname only suggests an alias, so a failed
     read costs that and nothing else: the login worked, and its code is spent."""
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     if not isinstance(config, AppConfig):
         raise RuntimeError("Expected AppConfig instance")
@@ -1117,7 +1108,7 @@ async def _setup_login(
 ) -> dict[str, Any]:
     """Attempt login during setup, handle 2FA if needed, then store the credentials."""
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     if not isinstance(config, AppConfig):
         raise RuntimeError("Expected AppConfig instance")
@@ -1172,7 +1163,7 @@ def _hostname_alias_fits(config_dict: dict[str, Any], hostname: str) -> bool:
     """Whether the NAS's host name, as the alias, keeps the server name `setup` suggests within
     Claude Desktop's limit (#682). If not, it isn't offered, and setup says why: it would be
     offered and then warned about under the snippet."""
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from mcp_synology.server.validation import server_name_problem, suggested_server_name
 
     candidate = AppConfig(**{**config_dict, "alias": hostname})

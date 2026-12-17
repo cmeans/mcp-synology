@@ -26,7 +26,7 @@ from mcp_synology.cli import main
 from mcp_synology.cli.setup import _points_at
 from mcp_synology.core import tls
 from mcp_synology.core.client import DsmClient
-from mcp_synology.core.config import AppConfig
+from mcp_synology.core.config.models import AppConfig
 
 # The module, not the click command of the same name that mcp_synology.cli exports.
 _setup_cli = importlib.import_module("mcp_synology.cli.setup")
@@ -942,7 +942,7 @@ class TestConfig:
     def test_a_fingerprint_without_https_names_what_turned_it_off(
         self, tmp_path: Path, env: dict[str, str], said: str
     ) -> None:
-        from mcp_synology.core.config import load_config
+        from mcp_synology.core.config.loading import load_config
 
         path = tmp_path / "c.yaml"
         https = "true" if env else "false"
@@ -956,7 +956,7 @@ class TestConfig:
         assert said in str(e.value)
 
     def test_a_relative_ca_file_is_read_from_the_config_folder(self, tmp_path: Path) -> None:
-        from mcp_synology.core.config import load_config
+        from mcp_synology.core.config.loading import load_config
 
         (tmp_path / "ca.pem").write_text("x")
         path = tmp_path / "c.yaml"
@@ -1053,7 +1053,10 @@ class TestPointsAt:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", configs),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
             result = CliRunner().invoke(main, ["setup"], input="nas.home\nn\n\nread\n\nn\n")

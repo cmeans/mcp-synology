@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 # Helper used across multiple test classes
 def _make_test_app_config(host: str = "1.2.3.4", https: bool = False) -> Any:
     """Build an AppConfig pointing at the given host/protocol."""
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
     raw: dict[str, Any] = {
         "schema_version": 1,
@@ -528,7 +528,10 @@ class TestUsernameTheServerUses:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=False),
             # No login: the test is about the prompt (pre-QA r2 on #627: it reached the network).
             patch(
@@ -585,7 +588,7 @@ class TestSetupCommandErrorPaths:
 
         runner = CliRunner()
         with (
-            patch("mcp_synology.core.config.discover_config_path", return_value=good),
+            patch("mcp_synology.core.config.loading.discover_config_path", return_value=good),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch(
                 "mcp_synology.cli.setup.asyncio.run",
@@ -619,7 +622,7 @@ class TestSetupCommandErrorPaths:
         runner = CliRunner()
         with (
             patch(
-                "mcp_synology.core.config.discover_config_path",
+                "mcp_synology.core.config.loading.discover_config_path",
                 return_value=bad,
             ),
             patch.dict(os.environ, clean_env, clear=True),
@@ -647,7 +650,7 @@ class TestSetupInteractiveValidationFailure:
         """
         from pydantic import ValidationError
 
-        from mcp_synology.core.config import AppConfig
+        from mcp_synology.core.config.models import AppConfig
 
         try:
             AppConfig.model_validate(
@@ -663,8 +666,11 @@ class TestSetupInteractiveValidationFailure:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
-            patch("mcp_synology.core.config.AppConfig", side_effect=error),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
+            patch("mcp_synology.core.config.models.AppConfig", side_effect=error),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
             # host, https, port, permission, alias: fewer prompts since validation fails
@@ -680,7 +686,10 @@ class TestSetupInteractiveValidationFailure:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=False),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
@@ -708,7 +717,10 @@ class TestSetupInteractiveValidationFailure:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch(
                 "mcp_synology.cli.setup._store_keyring",
@@ -734,7 +746,10 @@ class TestSetupInteractiveValidationFailure:
         """Pre-QA r6 on #532: quotes are for the file's form, not an answer to a question."""
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=False),
             patch.dict(os.environ, self._clean_env(), clear=True),
         ):
@@ -750,7 +765,10 @@ class TestSetupInteractiveValidationFailure:
         stored: list[str] = []
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.core.auth.no_keyring_here", return_value=True),
             patch(
                 "mcp_synology.cli.setup._store_keyring",
@@ -788,7 +806,10 @@ class TestSetupInteractiveValidationFailure:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup._connect_and_login", side_effect=fake_connect),
             patch.dict(os.environ, self._clean_env(), clear=True),
@@ -826,7 +847,10 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -856,7 +880,10 @@ class TestEmitClaudeDesktopSnippetLinuxFallback:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),
@@ -896,7 +923,10 @@ class TestSetupAtomicConfigWrite:
         runner = CliRunner()
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", config_dir),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
             patch("mcp_synology.cli.setup._store_keyring", return_value=True),
             patch("mcp_synology.cli.setup.asyncio.run", return_value=connect_result),
             patch.dict(os.environ, clean_env, clear=True),

@@ -25,7 +25,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.auth import AuthManager
 from mcp_synology.core.client import DsmClient
-from mcp_synology.core.config import AppConfig
+from mcp_synology.core.config.models import AppConfig
 from mcp_synology.modules.filestation.listing import list_files, list_recycle_bin, list_shares
 from mcp_synology.modules.filestation.metadata import get_dir_size, get_file_info
 from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files

@@ -62,7 +62,7 @@ def write_offline_config(directory: Path) -> Path:
 
 
 def _served(config_path: Path) -> tuple[list[dict[str, Any]], str]:
-    from mcp_synology.core.config import load_config
+    from mcp_synology.core.config.loading import load_config
     from mcp_synology.server import create_server
 
     server = create_server(load_config(str(config_path)))

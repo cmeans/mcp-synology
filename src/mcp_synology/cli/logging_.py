@@ -82,7 +82,7 @@ def _init_early_logging(*, verbose: bool = False) -> None:
         # Read as the config reads it (#511): an invalid value is INFO here, and a config
         # load that follows reports it, naming the variable (none does when discovery
         # fails first, or when setup goes on to create a config).
-        from mcp_synology.core.config import ENV_VAR_MAP, EnvVarError, parse_env_value
+        from mcp_synology.core.config.environment import ENV_VAR_MAP, EnvVarError, parse_env_value
 
         name = "info"
         raw = os.environ.get("SYNOLOGY_LOG_LEVEL", "")
@@ -104,7 +104,7 @@ def _init_early_logging(*, verbose: bool = False) -> None:
 def _configure_logging(level: str, log_file: str | None = None) -> None:
     """Reconfigure logging from loaded config values, and put what was logged while the
     config loaded into the file: what the level allows, and the security warnings at any
-    level, as on stderr (`config._warn_always`)."""
+    level, as on stderr (`core/config/warnings.py` `_warn_always`)."""
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     early = _take_early_records()

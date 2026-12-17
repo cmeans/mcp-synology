@@ -48,7 +48,7 @@ from tests.vdsm.transport import rewrite_client
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
     from tests.personas import ReauthSpy
     from tests.vdsm.container import VirtualDsmContainer
 

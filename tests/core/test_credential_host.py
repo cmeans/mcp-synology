@@ -17,7 +17,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -33,10 +33,14 @@ from mcp_synology.cli.main import main
 from mcp_synology.cli.setup import _attempt_login, _may_replace_entry, _store_keyring
 from mcp_synology.core.auth import AuthManager, check_route, how_to_record, resolve_credentials
 from mcp_synology.core.client import DsmClient
-from mcp_synology.core.config import AppConfig, comparable_host, comparable_target, load_config
+from mcp_synology.core.config.environment import comparable_host, comparable_target
+from mcp_synology.core.config.loading import load_config
 from mcp_synology.core.errors import AuthenticationError, CredentialHostError, SynologyError
 from mcp_synology.core.formatting import synology_error_response
 from tests.memory_keyring import MemoryKeyring
+
+if TYPE_CHECKING:
+    from mcp_synology.core.config.models import AppConfig
 
 
 @pytest.fixture
@@ -2074,7 +2078,7 @@ class TestQaRoundThree:
             with (
                 patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
                 patch(
-                    "mcp_synology.core.config.discover_config_path",
+                    "mcp_synology.core.config.loading.discover_config_path",
                     side_effect=FileNotFoundError,
                 ),
                 patch("mcp_synology.cli.setup._connect_and_login", _logs_in),
@@ -2387,7 +2391,10 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
     def _interactive(self, tmp_path: Path, answers: str) -> Result:
         with (
             patch("mcp_synology.cli.setup._CONFIG_DIR", tmp_path / "config"),
-            patch("mcp_synology.core.config.discover_config_path", side_effect=FileNotFoundError),
+            patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            ),
         ):
             return CliRunner().invoke(main, ["setup"], input=self.ANSWERS + answers)
 

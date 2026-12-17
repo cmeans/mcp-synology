@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_synology import __version__
 
 if TYPE_CHECKING:
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 logger = logging.getLogger(__name__)
 

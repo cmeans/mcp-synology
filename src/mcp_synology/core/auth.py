@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mcp_synology.core.client import DsmClient
-    from mcp_synology.core.config import AppConfig
+    from mcp_synology.core.config.models import AppConfig
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ def _entry_target(config: AppConfig) -> str:
     """What this config's keyring entry has to record: its host and port (#562)."""
     if config.connection is None:  # the config's own validation requires it
         raise RuntimeError("Config missing connection settings")
-    from mcp_synology.core.config import comparable_target
+    from mcp_synology.core.config.environment import comparable_target
 
     return comparable_target(config.connection.host, config.connection.port)
 
@@ -80,7 +80,7 @@ def _recorded_host(config: AppConfig, service: str) -> str | None:
     what the keyring raises."""
     recorded = (kr.get_password(service, "host") or "").strip() or None
     if recorded is not None and config.connection is not None:
-        from mcp_synology.core.config import comparable_host
+        from mcp_synology.core.config.environment import comparable_host
 
         if recorded == comparable_host(config.connection.host):
             return None
@@ -400,7 +400,7 @@ def _refuse_another_hosts_credentials(config: AppConfig, service: str, *, may_re
     # name from the reply. `check` adds it. The first-use conditions and the command that records
     # are in the docs and `check`'s output, not here: see `_advice_for_the_model`.
     host = config.connection.host
-    from mcp_synology.core.config import comparable_host
+    from mcp_synology.core.config.environment import comparable_host
 
     if recorded and recorded.startswith(f"{comparable_host(host)}:"):
         # Another NAS behind this name, or this one on a new port (#562).
