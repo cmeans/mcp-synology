@@ -1,4 +1,4 @@
-"""The reply for one task: its status or result, and stopping it."""
+"""The reply for one task: its status or result. stopping.py stops it."""
 
 from __future__ import annotations
 
@@ -238,7 +238,8 @@ class TaskFollowUp:
         """The task's status, or None when DSM keeps saying it doesn't have it (599). One 599 isn't
         a verdict (#521): a stop dropped on it would leave a running delete going. Once a final
         result is remembered it is: DSM forgets a task after one read, and the result can't change.
-        ``reads`` sets how many 599s are. Any other failure is raised as it came."""
+        ``reads`` sets how many 599s in a row are a verdict. Data that isn't an object raises
+        ``NotAnObjectError``; any other failure is raised as it came."""
         self.cut_short = False
         if reads is None:
             reads = 1 if self.remembered is not None else _LOST_TASK_READS
@@ -456,9 +457,9 @@ class TaskFollowUp:
         )
 
     def wrote_something(self, status: dict[str, Any]) -> bool:
-        """Whether unchanged counts suggest a stop took effect: only for a copy or move that has
-        written something. A delete counts finished items, and a CopyMove can read 0 bytes while
-        it writes (DSM 7.1.1; QA round 1 on #660)."""
+        """Whether unchanged counts suggest a stop took effect: only for a copy, move or restore
+        that has written something. A delete counts finished items, and a CopyMove can read 0 bytes
+        while it writes (DSM 7.1.1; QA round 1 on #660)."""
         counts = progress_mark(status) or ()
         return self.handle.kind != "delete" and any(
             isinstance(v, int | float) and v > 0 for v in counts

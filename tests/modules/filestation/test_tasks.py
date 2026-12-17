@@ -3576,7 +3576,7 @@ class TestFileTask:
         assert record is not None and record.stop is not None
         assert "sending the stop anyway" in caplog.text
 
-    @pytest.mark.parametrize("status", [500, 502, 503, 504])  # follow_up._BUSY_STATUSES
+    @pytest.mark.parametrize("status", [500, 502, 503, 504])  # stopping._BUSY_STATUSES
     @respx.mock
     async def test_a_stop_after_an_unreadable_status_is_sent(
         self, mock_client: DsmClient, status: int
