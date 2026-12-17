@@ -3883,6 +3883,7 @@ class TestFileTask:
         assert error["param"] == "handle"
         assert "Stopping needs a handle" in error["message"]
         assert "file_task without a handle" in error["suggestion"]
+        assert error["retryable"] is False
         assert not route.called
 
     @respx.mock
