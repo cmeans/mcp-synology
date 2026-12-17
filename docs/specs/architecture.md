@@ -383,8 +383,8 @@ $ mcp-synology setup --config ~/.config/mcp-synology/primary.yaml
 - **Idempotent:** running setup again updates stored credentials. Handles password rotation and device token refresh.
 - **Handles both 2FA and non-2FA:** skips OTP prompt if the NAS doesn't require it
 - **Validates before storing:** the login that's stored is the one DSM just accepted
-- **Stores last:** every question is answered and the config file written before the keyring is touched
-- **Degrades gracefully:** if keyring is unavailable, `setup` still writes the config and lists the variables to set, except for a 2FA account whose new token couldn't be stored, or an entry left partly written
+- **Stores last:** every question is answered before anything is written to the keyring (plain `setup` writes its config file first)
+- **Degrades gracefully:** if keyring is unavailable, plain `setup` still writes the config and lists the variables to set, except for a 2FA account whose new token couldn't be stored; that, and an entry left partly written, end it with exit code 1 and the command that finishes it
 
 **Additional CLI commands:**
 

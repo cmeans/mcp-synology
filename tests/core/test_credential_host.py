@@ -3175,6 +3175,25 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         assert "run this again" in result.output
 
     @respx.mock
+    def test_ctrl_c_while_storing_says_how_to_finish(
+        self, store: MemoryKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pre-QA r2 on #877: the config is written by then, and only "Aborted!" showed."""
+
+        def interrupted(service: str, key: str, value: str) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(store, "set_password", interrupted)
+        _dsm(_LOGGED_IN)
+        result = self._interactive(tmp_path, "admin\npw\n")
+        assert result.exit_code == 1
+        written = tmp_path / "config" / "nas.yaml"
+        assert written.exists()
+        assert f"The config is written, so run it as: mcp-synology setup --config {written}" in (
+            result.output
+        )
+
+    @respx.mock
     def test_stopping_at_the_alias_question_stores_nothing(
         self, store: MemoryKeyring, tmp_path: Path
     ) -> None:

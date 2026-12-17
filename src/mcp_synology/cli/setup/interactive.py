@@ -101,8 +101,9 @@ def _setup_interactive(not_loaded: str | None = None) -> None:
     _write_config(config_path, config_dict)
     try:
         keyring_ok = _store_keyring(service, username, password, host, port, login.device_id)
-    except SystemExit:
-        # It has said what's wrong and to run setup again.
+    except (SystemExit, KeyboardInterrupt):
+        # It has said what's wrong and to run setup again; or Ctrl-C, which may have left the
+        # entry partly written (pre-QA r2 on #877).
         say(
             f"The config is written, so run it as: {CLI} setup --config {quoted_path(config_path)}",
             err=True,

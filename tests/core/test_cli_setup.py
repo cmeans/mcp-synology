@@ -1,8 +1,8 @@
 """Tests for cli/setup/ — interactive setup, credential flow, 2FA bootstrap.
 
 cli/setup.py (one file then) was at 63% (86/233 missing) after PR #16. The remaining gaps
-are concentrated in two async helpers — `_attempt_login` and `log_in`
-— plus a handful of small error paths in the synchronous
+were in the login helpers (now `_attempt_login` and `log_in`), plus a handful of small error
+paths in the synchronous
 flow (`_setup_credential_flow`, `_setup_with_config`, the load_config
 validation-error branch in the `setup` command itself).
 
