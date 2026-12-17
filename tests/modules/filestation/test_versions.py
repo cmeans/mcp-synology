@@ -8,7 +8,7 @@ from pathlib import Path
 from mcp_synology.modules import filestation
 
 # Functions whose call takes the highest version the NAS offers.
-UNCAPPED: set[str] = set()
+UNCAPPED = {"fetch_file"}  # Download: no NAS captured offers more than v2
 
 
 def test_every_negotiated_version_stops_at_2() -> None:
@@ -31,5 +31,5 @@ def test_every_negotiated_version_stops_at_2() -> None:
                 caps = [k.value for k in node.keywords if k.arg == "max_version"]
                 if [ast.unparse(c) for c in caps] != ["2"]:
                     uncapped.add(function.name)
-    assert calls >= 12
+    assert calls >= 14
     assert uncapped == UNCAPPED

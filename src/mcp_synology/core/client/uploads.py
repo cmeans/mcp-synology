@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
     from pathlib import Path
 
 import httpx
@@ -38,45 +38,18 @@ logger = logging.getLogger(__name__)
 class Uploads(Transport):
     """Uploading a file."""
 
-    async def upload(
-        self,
-        dest_folder: str,
-        file_path: Path,
-        filename: str,
-        *,
-        overwrite: bool = False,
-        create_parents: bool = True,
-        version: int | None = None,
-        timeout: float = 300.0,
-    ) -> dict[str, Any]:
-        """Upload a file to the NAS via SYNO.FileStation.Upload (POST multipart).
-
-        Returns the parsed data dict from the JSON response envelope.
-        """
-        api = "SYNO.FileStation.Upload"
-        # Pin to v2 — v3 uses JSON request format that is incompatible with
-        # our multipart POST. Same issue as CopyMove/Delete.
-        resolved_version = (
-            version if version is not None else min(self.apis.require(api).max_version, 2)
-        )
-        fields: dict[str, str] = {
-            "path": dest_folder,
-            "create_parents": str(create_parents).lower(),
-        }
-        # Only send overwrite=true. DSM reads overwrite=false as "skip": it answers success
-        # with data.blSkip=true and leaves the existing file alone. With the parameter
-        # omitted it fails with 414 (file exists) instead (#195, DSM 7.1 and 7.2.2).
-        if overwrite:
-            fields["overwrite"] = "true"
-        return await self.upload_multipart(
-            api,
-            "upload",
-            resolved_version,
-            fields,
-            file_path=file_path,
-            filename=filename,
-            timeout=timeout,
-        )
+    @staticmethod
+    def _upload_reply(resp: httpx.Response, label: str, *, creates: bool) -> Any:
+        """DSM's answer to an upload. DSM may have stored the file before a proxy's error or a
+        page that isn't DSM's (#452)."""
+        if creates:  # an HTTP error was refused before this (`_guarded_post`)
+            return _read_json(resp, label, may_have_applied=True)
+        try:
+            _check_status(resp, label)
+            return _read_json(resp, label)
+        except (DsmHttpError, DsmReplyError) as e:
+            _may_have_applied(e)
+            raise
 
     async def upload_multipart(
         self,
@@ -90,13 +63,19 @@ class Uploads(Transport):
         file_field: str = "file",
         content_type: str = "application/octet-stream",
         timeout: float = 300.0,
+        creates: bool = False,
         _is_retry: bool = False,
     ) -> dict[str, Any]:
-        """Upload a file as a multipart POST: File Station's Upload, Photos' Upload.Item.
+        """Upload a file as a multipart POST: File Station's Upload, Photos' Upload.Item,
+        Download Station's create from a file.
 
         ``fields`` are sent as form fields, already encoded as the API expects them
         (JSON-format APIs need JSON-encoded strings); ``api``/``method``/``version`` go
         with them. The file part comes last, named ``file_field``.
+
+        ``creates``: sending it again would make a second item, so a failure to reach DSM (except a
+        certificate the connection doesn't trust, #886) or an HTTP error raises a
+        ``SynologyError`` that isn't retryable, as ``request_form_post``'s does.
 
         The file is opened (or re-opened on retry) within this method so the
         stream is always fresh.
@@ -108,8 +87,8 @@ class Uploads(Transport):
         url = f"{self._base_url}/webapi/{self.apis.require(api).path}"
         form_data: dict[str, str] = {"api": api, "version": str(version), "method": method}
         form_data.update(fields)
-        # The session goes as the id cookie (#176); the Upload API doesn't read
-        # _sid from multipart form data.
+        # The session goes as the id cookie (#176); the Upload APIs don't read _sid from
+        # multipart form data.
 
         log_data = _log_safe(form_data)
         retry_tag = " (retry)" if _is_retry else ""
@@ -128,14 +107,18 @@ class Uploads(Transport):
 
         fh = _open_file()
         sent_sid, headers = self._session()
-        try:
-            resp = await http.post(
+
+        def send() -> Awaitable[httpx.Response]:
+            return http.post(
                 url,
                 headers=headers,
                 data=form_data,
                 files={file_field: (filename, fh, content_type)},
                 timeout=self._transfer_timeouts(timeout),
             )
+
+        try:
+            resp = await (_guarded_post(f"{api}/{method}", send) if creates else send())
         except httpx.TransportError as e:
             mark_transfer_error(e, f"{api}/{method}", timeout)
             raise
@@ -145,13 +128,7 @@ class Uploads(Transport):
         finally:
             fh.close()
 
-        try:
-            _check_status(resp, f"{api}/{method}")
-            body = _read_json(resp, f"{api}/{method}")
-        except (DsmHttpError, DsmReplyError) as e:
-            # The upload was sent: DSM may have stored it before a proxy's error (#452).
-            _may_have_applied(e)
-            raise
+        body = self._upload_reply(resp, f"{api}/{method}", creates=creates)
 
         if body.get("success"):
             logger.debug("DSM response: %s/%s — success", api, method)
@@ -182,102 +159,8 @@ class Uploads(Transport):
                 file_field=file_field,
                 content_type=content_type,
                 timeout=timeout,
+                creates=creates,
                 _is_retry=True,
             )
 
         raise error_from_code(code, api, error.get("errors"))
-
-    async def create_download_task_with_file(
-        self,
-        file_path: Path,
-        filename: str,
-        *,
-        destination: str | None = None,
-        timeout: float = 300.0,
-        _is_retry: bool = False,
-    ) -> dict[str, Any]:
-        """Create a Download Station task by uploading a .torrent or .nzb file.
-
-        Multipart POST against ``SYNO.DownloadStation2.Task.create`` v2. The
-        v1 ``SYNO.DownloadStation.Task`` multipart path returns DSM 101 on DSM
-        7.2.2 in every layout and version tried (#123), so there is no v1
-        fallback. DS2 is a JSON-format API: string fields are JSON-encoded,
-        the file part is named ``torrent`` (referenced by ``file=["torrent"]``)
-        and goes last. Same re-auth-on-session-error retry and session
-        cookie as ``upload()``. Returns the ``data`` dict
-        (``{"task_id": [...], "list_id": [...]}``).
-        """
-        api = "SYNO.DownloadStation2.Task"
-        http = self._get_http_once()  # never reused (#222)
-
-        # Raises ApiNotFoundError (102 absent / 104 no v2) — no fallback exists.
-        resolved_version = self.apis.negotiate_version(api, min_version=2, max_version=2)
-        url = f"{self._base_url}/webapi/{self.apis[api].path}"
-
-        form_data: dict[str, str] = {
-            "api": api,
-            "version": str(resolved_version),
-            "method": "create",
-            "type": json.dumps("file"),
-            "file": json.dumps(["torrent"]),
-            "create_list": "false",
-            "size": str(file_path.stat().st_size),
-        }
-        if destination is not None:
-            form_data["destination"] = json.dumps(destination)
-
-        # The session goes as the id cookie (#176), as for the File Station Upload API.
-
-        log_data = _log_safe(form_data)
-        retry_tag = " (retry)" if _is_retry else ""
-        logger.debug(
-            "DSM POST%s: %s/create v%d — %s, file=%s",
-            retry_tag,
-            api,
-            resolved_version,
-            log_data,
-            filename,
-        )
-
-        def _open_file() -> BinaryIO:
-            return open(file_path, "rb")  # noqa: SIM115
-
-        fh = _open_file()
-        sent_sid, headers = self._session()
-        try:
-            resp = await _guarded_post(
-                f"{api}/create",
-                lambda: http.post(
-                    url,
-                    headers=headers,
-                    data=form_data,
-                    files={"torrent": (filename, fh, "application/x-bittorrent")},
-                    timeout=self._transfer_timeouts(timeout),
-                ),
-            )
-        finally:
-            fh.close()
-
-        body = _read_json(resp, f"{api}/create", may_have_applied=True)
-
-        if body.get("success"):
-            logger.debug("DSM response: %s/create — success", api)
-            data: dict[str, Any] = body.get("data", {})
-            return data
-
-        code = body.get("error", {}).get("code", 0)
-        logger.debug("DSM response: %s/create — error code %d", api, code)
-
-        # Re-auth on session errors (file must be re-opened on retry)
-        if code in _SESSION_ERROR_CODES and not _is_retry and self._re_auth_callback:
-            logger.info("Session error %d on %s/create, attempting re-auth.", code, api)
-            await self._re_authenticate(code, api, sent_sid)
-            return await self.create_download_task_with_file(
-                file_path,
-                filename,
-                destination=destination,
-                timeout=timeout,
-                _is_retry=True,
-            )
-
-        raise error_from_code(code, api)

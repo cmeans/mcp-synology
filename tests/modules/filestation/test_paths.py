@@ -515,7 +515,7 @@ class _FakeClient:
     def destination_lock(self, _dest: str) -> asyncio.Lock:
         return asyncio.Lock()
 
-    async def upload(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    async def upload_multipart(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {"blSkip": True}
 
     async def request(self, api: str, method: str, **kwargs: Any) -> dict[str, Any]:
@@ -2284,7 +2284,7 @@ class _UnderFile(_FakeClient):
         super().__init__()
         self.fails = fails or {}
 
-    async def upload(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    async def upload_multipart(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
         from mcp_synology.core.errors import error_from_code
 
         if "upload" in self.fails:
@@ -2516,7 +2516,7 @@ class TestPathUnderAFile:
             async def refused(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
                 raise AuthenticationError("Disabled account", code=401)
 
-            client.upload = refused  # type: ignore[method-assign]
+            client.upload_multipart = refused  # type: ignore[method-assign]
         else:
             client.fails = {"upload": 401}
         with pytest.raises(ToolError) as exc:
@@ -2813,9 +2813,6 @@ class TestPathUnderAFile:
         from mcp_synology.modules.filestation.transfer import download_file
 
         class _No(_FakeClient):
-            async def download(self, *_args: Any, **_kwargs: Any) -> Any:
-                raise DownloadHttpError("HTTP 404 from download API", 404)
-
             async def download_binary(self, *_args: Any, **_kwargs: Any) -> Any:
                 raise DownloadHttpError("HTTP 404 from download API", 404)
 

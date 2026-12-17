@@ -2,8 +2,7 @@
 upload_multipart and download_binary, split by whether repeating it is safe (#452).
 
 Not seen by the guard: `query_api_info` (SYNO.API.Info/query, a read, in
-`TestMayRepeat.test_reads`), `create_download_task_with_file` (never retryable, through
-`_guarded_post`), and calls in tests that replace one of those methods themselves.
+`TestMayRepeat.test_reads`) and calls in tests that replace one of those methods themselves.
 
 `tests/conftest.py` fails a test that sends a call missing here, and `test_client.py`
 `TestMayRepeat.test_known_calls` checks `may_repeat` against each. A new call goes in

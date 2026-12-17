@@ -106,6 +106,62 @@ def _expand_home(operation: str, param: str, value: str) -> Path:
         )
 
 
+async def send_file(
+    client: DsmClient,
+    dest_folder: str,
+    file_path: Path,
+    filename: str,
+    *,
+    overwrite: bool = False,
+    create_parents: bool = True,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """``SYNO.FileStation.Upload``, a multipart POST; DSM's ``data``."""
+    api = "SYNO.FileStation.Upload"
+    fields = {"path": dest_folder, "create_parents": str(create_parents).lower()}
+    # Only send overwrite=true. DSM reads overwrite=false as "skip": it answers success
+    # with data.blSkip=true and leaves the existing file alone. With the parameter
+    # omitted it fails with 414 (file exists) instead (#195, DSM 7.1 and 7.2.2).
+    if overwrite:
+        fields["overwrite"] = "true"
+    return await client.upload_multipart(
+        api,
+        "upload",
+        # Pin to v2 — v3 uses JSON request format that is incompatible with
+        # our multipart POST. Same issue as CopyMove/Delete.
+        client.apis.negotiate_version(api, max_version=2),
+        fields,
+        file_path=file_path,
+        filename=filename,
+        timeout=timeout,
+    )
+
+
+async def fetch_file(
+    client: DsmClient,
+    path: str,
+    dest_file: Path,
+    *,
+    timeout: float = 300.0,
+    progress_callback: ProgressCallback | None = None,
+    overwrite: bool = True,
+    expected_size: int | None = None,
+) -> int:
+    """``SYNO.FileStation.Download``, streamed to ``dest_file``; the bytes written."""
+    api = "SYNO.FileStation.Download"
+    return await client.download_binary(
+        api,
+        "download",
+        client.apis.negotiate_version(api),
+        {"path": path, "mode": "download"},
+        dest_file,
+        timeout=timeout,
+        progress_callback=progress_callback,
+        overwrite=overwrite,
+        expected_size=expected_size,
+    )
+
+
 async def upload_file(
     client: DsmClient,
     *,
@@ -197,7 +253,8 @@ async def upload_file(
             unchecked = True
 
     try:
-        data = await client.upload(
+        data = await send_file(
+            client,
             dest,
             local,
             effective_name,
@@ -235,7 +292,7 @@ async def upload_file(
 
     if data.get("blSkip"):
         # DSM skipped the file and kept the existing one (it does this for overwrite=false,
-        # which upload() no longer sends). Never report it as uploaded (#195).
+        # which send_file no longer sends). Never report it as uploaded (#195).
         already_exists()
 
     # Report completion
@@ -393,8 +450,8 @@ async def download_file(
 
     # Pre-flight disk space check using NAS file metadata.
     # Best-effort: if the API call fails, skip the check and let the
-    # download proceed (client.download() also checks Content-Length),
-    # unless it couldn't connect in time (#874).
+    # download proceed (the download also checks Content-Length), unless it
+    # couldn't connect in time (#874).
     # It also tells a missing file apart: DSM answers the download of one with an HTTP
     # 502 and its own error page (DSM 7.1 and 7.2.2, #292), the same status a proxy
     # gives for a server error (#324). So does a path the user can't read, and a share's
@@ -522,7 +579,8 @@ async def download_file(
             )
 
     try:
-        bytes_written = await client.download(
+        bytes_written = await fetch_file(
+            client,
             nas_path,
             dest_file,
             timeout=timeout,
@@ -535,7 +593,7 @@ async def download_file(
         # The local file appeared while the download streamed; overwrite=False holds.
         _already_there(dest_file, raced=True, chosen=bool(filename))
     except SynologyError as e:
-        # client.download() streams to a temp file and removes it on failure,
+        # The download streams to a temp file and removes it on failure,
         # so there is nothing to clean up here. Never unlink dest_file: with
         # overwrite=True it is the user's pre-existing file.
         if (exists or unanswered) and isinstance(e, DownloadHttpError) and e.status >= 500:

@@ -241,7 +241,7 @@ class DsmUnavailableError(SynologyError):
 
     Other calls raise ``DsmHttpError``. Raised only for the Download Station
     ``Task.create`` POSTs (``request_form_post`` and
-    ``create_download_task_with_file``), also when DSM can't be reached, except
+    ``upload_multipart`` with ``creates``), also when DSM can't be reached, except
     for a certificate the connection doesn't trust (#886). DSM may already have
     applied the request, so a blind retry could duplicate it: not retryable.
     """
