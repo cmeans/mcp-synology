@@ -74,13 +74,14 @@ async def test_a_notice_delivered_during_a_check_is_not_queued_again(
 async def test_a_check_stuck_on_the_state_lock_doesnt_pile_up_threads(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """global.yaml.lock held by another process that never lets go: a check gives up after
-    its timeout but its thread stays blocked, so hourly re-checks must not start more."""
+    """global.yaml.lock held by another process that doesn't let go: a check gives up
+    after its timeout but its thread is still waiting, so hourly re-checks must not start more."""
     import fcntl
 
     import mcp_synology.cli.version as ver
 
     monkeypatch.setattr(ver, "_global_state_path", lambda: tmp_path / "global.yaml")
+    monkeypatch.setattr(ver, "LOCK_WAIT", 600.0)  # longer than any stall of this machine
     clock = [1_800_000_000.0]
     monkeypatch.setattr(srv.time, "time", lambda: clock[0])
     import concurrent.futures as cf

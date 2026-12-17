@@ -68,7 +68,7 @@ def test_the_auto_upgrade_check_is_skipped(
     monkeypatch.setattr(v, "_load_global_state", lambda: {"auto_upgrade": True})
     with (
         patch("mcp_synology.cli.main.detect_installer", return_value="uv"),
-        patch("mcp_synology.cli.main._check_for_update") as check,
+        patch.object(v, "_get_latest_pypi_version") as check,
         patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
     ):
         result = _run()
@@ -113,7 +113,8 @@ def test_an_auto_upgrade_check_whose_save_fails_doesn_t_upgrade(
     monkeypatch.setattr(v, "_save_global_state", full)
     with (
         patch("mcp_synology.cli.main.detect_installer", return_value="uv"),
-        patch("mcp_synology.cli.main._check_for_update", return_value="99.0.0") as check,
+        patch.object(v, "_get_latest_pypi_version", return_value="99.0.0") as check,
+        patch.object(v, "_is_security_release", return_value=False),
         patch("mcp_synology.cli.main._do_auto_upgrade") as upgrade,
     ):
         result = _run()

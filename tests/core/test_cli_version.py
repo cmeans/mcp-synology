@@ -15,7 +15,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
@@ -421,122 +422,49 @@ class TestGlobalStateLock:
         assert lock_dir.is_dir()
         assert (lock_dir / "global.yaml.lock").exists()
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="no fcntl: there's no lock to wait for")
+    def test_a_lock_another_process_keeps_is_given_up_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#875: it waited with no limit, and so did a tool's reply, behind the claim."""
+        import fcntl
 
-# ---------- _check_for_update ----------
+        now = [100.0]  # simulated: no real waiting
+        monkeypatch.setattr(
+            v,
+            "time",
+            SimpleNamespace(
+                monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)
+            ),
+        )
+        monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+        ran: list[str] = []
+        with (tmp_path / "global.yaml.lock").open("a+") as held:
+            fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+            with pytest.raises(TimeoutError, match="another mcp-synology process") as stuck:
+                v.claim_announcement("9.9.9", _C)
+            assert stuck.value.filename == str(tmp_path / "global.yaml.lock")
+            assert now[0] - 100 == pytest.approx(1, abs=0.1)
+            now[0] = 100.0
+            saved, _ = v.update_state("x", lambda _: ran.append("x"), tell=False)
+            assert (saved, ran) == (False, [])
+            assert now[0] - 100 == pytest.approx(5, abs=0.1)
+        assert v.claim_announcement("9.9.9", _C) is True  # free again
 
-
-class TestCheckForUpdate:
-    def test_force_bypasses_cache_and_fetches(self) -> None:
-        state: dict[str, Any] = {
-            "last_version_check": "2200-01-01T00:00:00+00:00",  # far in the future
-            "latest_known_version": "0.0.1",
-        }
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such lock")
+    def test_a_taken_lock_answered_with_eacces_is_waited_for(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(v, "_global_state_path", lambda: tmp_path / "global.yaml")
+        answers = [PermissionError(13, "Permission denied"), None, None]
+        with patch("fcntl.flock", side_effect=answers):
+            assert v.claim_announcement("9.9.9", _C) is True
+        monkeypatch.setattr(v, "CLAIM_WAIT", 0)  # one that lasts may be a real refusal
         with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="9.9.9"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
+            patch("fcntl.flock", side_effect=PermissionError(13, "Permission denied")),
+            pytest.raises(PermissionError, match="Permission denied"),
         ):
-            assert v._check_for_update(state, force=True) == "9.9.9"
-        assert state["latest_known_version"] == "9.9.9"
-
-    def test_cache_valid_and_newer_returns_cached(self) -> None:
-        from datetime import UTC, datetime
-
-        state: dict[str, Any] = {
-            "last_version_check": datetime.now(tz=UTC).isoformat(),
-            "latest_known_version": "9.9.9",
-        }
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version") as fetch,
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) == "9.9.9"
-        fetch.assert_not_called()  # cache hit, no network call
-
-    def test_cache_valid_and_not_newer_returns_none(self) -> None:
-        from datetime import UTC, datetime
-
-        state: dict[str, Any] = {
-            "last_version_check": datetime.now(tz=UTC).isoformat(),
-            "latest_known_version": "0.5.0",
-        }
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version") as fetch,
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) is None
-        fetch.assert_not_called()
-
-    def test_cache_stale_triggers_fetch(self) -> None:
-        state: dict[str, Any] = {
-            "last_version_check": "2000-01-01T00:00:00+00:00",  # very old
-            "latest_known_version": "0.0.1",
-        }
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="0.6.0"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) == "0.6.0"
-
-    def test_cache_corrupt_timestamp_falls_through_to_fetch(self) -> None:
-        state: dict[str, Any] = {
-            "last_version_check": "not a timestamp",
-            "latest_known_version": "0.0.1",
-        }
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="0.6.0"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) == "0.6.0"
-
-    def test_pypi_returns_none_returns_none(self) -> None:
-        state: dict[str, Any] = {}
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value=None),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) is None
-        # A failure is retried hourly, not stamped as the day's check (QA round 1 on #433)
-        assert "last_version_check" not in state
-        with patch("mcp_synology.cli.version._get_latest_pypi_version") as pypi:
-            assert v._check_for_update(state) is None
-        pypi.assert_not_called()
-
-    def test_pypi_returns_same_version(self) -> None:
-        state: dict[str, Any] = {}
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="0.5.0"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) is None
-        assert state["latest_known_version"] == "0.5.0"
-
-    def test_pypi_returns_newer_version(self) -> None:
-        state: dict[str, Any] = {}
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="9.9.9"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-        ):
-            assert v._check_for_update(state) == "9.9.9"
-
-    def test_rc_install_sees_the_final_release(self) -> None:
-        # #411: 0.10.0rc11 couldn't be parsed, so an rc install never heard of 0.10.0.
-        state: dict[str, Any] = {}
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="0.10.0"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.10.0rc11"),
-        ):
-            assert v._check_for_update(state) == "0.10.0"
-
-    def test_does_not_ask_github(self) -> None:
-        # Auto-upgrade needs no security flag; the notices use refresh_update_check.
-        state: dict[str, Any] = {}
-        with (
-            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value="9.9.9"),
-            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("mcp_synology.cli.version._is_security_release") as sec,
-        ):
-            assert v._check_for_update(state) == "9.9.9"
-        sec.assert_not_called()
+            v.claim_announcement("9.9.9", _C)
 
 
 class TestRefreshUpdateCheck:
@@ -636,6 +564,92 @@ class TestRefreshUpdateCheck:
             patch("mcp_synology.cli.version._is_security_release", return_value=False),
         ):
             assert v.refresh_update_check(force=True)[:2] == ("9.9.9", False)
+
+    @pytest.mark.parametrize(
+        ("state", "pypi", "current", "expected"),
+        [
+            ({"last_version_check": "2000-01-01T00:00:00+00:00"}, "0.6.0", "0.5.0", "0.6.0"),
+            ({"last_version_check": "not a timestamp"}, "0.6.0", "0.5.0", "0.6.0"),
+            ({}, "0.5.0", "0.5.0", None),
+            # #411: an rc install never heard of the final release.
+            ({}, "0.10.0", "0.10.0rc11", "0.10.0"),
+        ],
+    )
+    def test_asks_when_due_and_compares_with_this_install(
+        self, state: dict[str, Any], pypi: str, current: str, expected: str | None
+    ) -> None:
+        v._save_global_state({"latest_known_version": "0.0.1", **state})
+        with (
+            patch("mcp_synology.cli.version._get_latest_pypi_version", return_value=pypi),
+            patch("mcp_synology.cli.version._get_current_version", return_value=current),
+            patch("mcp_synology.cli.version._is_security_release", return_value=False),
+        ):
+            assert v.refresh_update_check()[0] == expected
+        assert v._load_global_state()["latest_known_version"] == pypi
+
+    def test_an_automatic_upgrade_goes_by_pypis_last_answer(self) -> None:
+        """Pre-QA r1 on #875: with the newest version ever seen, a release withdrawn from PyPI
+        was installed again by every command, and an offline command ran the installer."""
+        ask = patch("mcp_synology.cli.version._get_latest_pypi_version")
+        with (
+            ask as pypi,
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.13.0"),
+            patch("mcp_synology.cli.version._is_security_release", return_value=False),
+        ):
+
+            def answer(version: str | None) -> str | None:
+                state = v._load_global_state()
+                state.pop("last_version_check", None)
+                state.pop("version_check_failed_at", None)
+                v._save_global_state(state)
+                pypi.return_value = version
+                return v.upgrade_to()
+
+            assert answer("0.13.1") == "0.13.1"
+            assert v.upgrade_to() == "0.13.1"
+            assert pypi.call_count == 1  # within the day: not asked again
+            assert answer(None) is None
+            assert v.upgrade_to() is None  # nor within the hour, from the cache
+            assert answer("0.13.0") is None  # 0.13.1 withdrawn
+            assert v.refresh_update_check()[0] == "0.13.1"  # the notices never go backwards
+            assert answer("0.13.2") == "0.13.2"
+
+    @pytest.mark.parametrize(
+        ("state", "expected"),
+        [
+            # 0.13.2 was seen and withdrawn: PyPI's answer is still newer than this install.
+            ({"pypi_answer": {"version": "0.13.1", "at": "{now}"}}, "0.13.1"),
+            ({"pypi_answer": {"version": "0.13.0", "at": "{now}"}}, None),
+            # An older mcp-synology sharing the file asked since: it records no answer.
+            ({"pypi_answer": {"version": "0.13.1", "at": "2026-01-01T00:00:00+00:00"}}, "0.13.2"),
+            ({}, "0.13.2"),
+            ({"pypi_answer": "not a mapping"}, "0.13.2"),
+            # 0.12.1 and older stamped a failure beside a fresh answer.
+            ({"version_check_failed_at": "{now}"}, "0.13.2"),
+        ],
+    )
+    def test_an_automatic_upgrade_reads_the_state_it_finds(
+        self, state: dict[str, Any], expected: str | None
+    ) -> None:
+        """Pre-QA r2 on #875: three of these left automatic upgrade off."""
+        now = datetime.now(tz=UTC).isoformat()
+        state = {k: now if x == "{now}" else x for k, x in state.items()}
+        if isinstance(answer := state.get("pypi_answer"), dict) and answer["at"] == "{now}":
+            state["pypi_answer"] = {**answer, "at": now}
+        v._save_global_state(
+            {
+                "latest_known_version": "0.13.2",
+                "latest_is_security": False,
+                "last_version_check": now,
+                **state,
+            }
+        )
+        with (
+            patch("mcp_synology.cli.version._get_latest_pypi_version") as pypi,
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.13.0"),
+        ):
+            assert v.upgrade_to() == expected
+        pypi.assert_not_called()  # within the day
 
     def test_network_runs_outside_the_lock(self) -> None:
         # A connection claiming an announcement mustn't wait on another's PyPI or GitHub
