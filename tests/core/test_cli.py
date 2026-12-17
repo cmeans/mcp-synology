@@ -1154,7 +1154,9 @@ class TestSetupConnectionFailures:
                 args, answers = ["setup"], "127.0.0.1\nn\n\nread\n\nadmin\npassword\n"
             result = CliRunner().invoke(main, args, input=answers)
         assert result.exit_code == 1, result.output
-        assert "Error: DSM API query failed: " in result.output
+        # DSM's own message, on stderr, and no login tried after it.
+        assert "Error: DSM API query failed: API does not exist\n" in result.stderr
+        assert "Login failed" not in result.output
         assert result.output.rstrip().endswith("Nothing was changed."), result.output
         assert isinstance(result.exception, SystemExit), result.exception
         assert not entry.called
