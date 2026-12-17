@@ -694,8 +694,8 @@ def test_long_uri_lists_take_linear_time(
     under coverage; at these it grows 10.5x there and 13.2x on the v1 list. Measured on the
     linear code (pre-QA r2 on #864): the lists grow about 4x; one long URI about 5.2x under
     coverage and 5.9x to 6.4x without, a step at these sizes (about 4x at a quarter of them,
-    4.4x to 4.8x at four times them). The `uri-*` cases run at four times the sizes: there the
-    step took the linear code to 8.0x, the limit, in best-of-three runs (#944)."""
+    4.4x to 4.8x at four times them). The `uri-*` cases run at four times the sizes (#944): at
+    2,500 against 10,000 the step took one long URI up to 8.0x, the limit, in best-of-three runs."""
     n = 10_000 if redact is redact_uri else 2_500
     small_in, large_in = build(n), build(4 * n)
 

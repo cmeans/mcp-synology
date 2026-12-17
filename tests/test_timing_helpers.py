@@ -67,14 +67,14 @@ class TestAssertLinear:
 
     def test_really_quadratic_code_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The small run takes 10 ms or more, as `assert_linear` asks: at 2 ms, quadratic code got
-        through on a busy runner (#944)."""
+        through once on CI (#944)."""
         monkeypatch.setattr(linear_time, "MAX_ROUNDS", MIN_ROUNDS)  # quick: it fails anyway
 
         def pairs(n: int) -> int:
             return sum(1 for a in range(n) for b in range(n) if a == b)
 
         with pytest.raises(AssertionError, match="limit 8x"):
-            assert_linear(lambda: pairs(1_000), lambda: pairs(4_000))
+            assert_linear(lambda: pairs(1_200), lambda: pairs(4_800))
 
 
 class TestVirtualClock:

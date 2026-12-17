@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 LIMIT = 8.0  # halfway, as a factor, between linear's 4x and quadratic's 16x (a linear case can
-# measure over 4x: one long URI in `redact_uri` grows about 7x at its sizes)
+# measure over 4x: one long URI in `redact_uri_list` grows over 5x at its sizes)
 MIN_ROUNDS = 3
 MAX_ROUNDS = 12
 MAX_CPU = 30.0  # seconds: quadratic code is slow, so it fails without all the rounds
