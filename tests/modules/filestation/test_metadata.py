@@ -898,3 +898,77 @@ class TestGetDirSizeCancellation:
             await blocked.wait()
             tg.cancel_scope.cancel()
         assert "stop-done" in calls
+
+    @respx.mock
+    async def test_a_call_canceled_during_the_start_stops_the_task(
+        self, mock_client: DsmClient
+    ) -> None:
+        """#394 C3: DSM had started the task, but its ID hadn't arrived, so nothing stopped it."""
+        import asyncio
+
+        import anyio
+
+        sent, release = asyncio.Event(), asyncio.Event()
+        stopped: list[tuple[str, str]] = []
+
+        async def side_effect(request: httpx.Request) -> httpx.Response:
+            params = dict(request.url.params)
+            if params.get("method") == "start":
+                sent.set()
+                await release.wait()
+                return httpx.Response(200, json={"success": True, "data": {"taskid": "t-1"}})
+            if "taskid" in params:
+                stopped.append((params["method"], params["taskid"]))
+            return httpx.Response(200, json={"success": True, "data": {}})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+
+        async def run() -> None:
+            await get_dir_size(mock_client, path="/video/TV")
+
+        async def answer() -> None:
+            await asyncio.sleep(0.01)
+            release.set()
+
+        async with asyncio.timeout(5), anyio.create_task_group() as tg:
+            tg.start_soon(run)
+            await sent.wait()
+            answering = asyncio.ensure_future(answer())
+            tg.cancel_scope.cancel()
+        await answering
+        assert stopped == [("stop", '"t-1"')]
+
+    @respx.mock
+    async def test_a_cleanup_dsm_never_answers_is_cut_off(
+        self,
+        mock_client: DsmClient,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """It's shielded, so it would hold a canceled call open for the client's timeout."""
+        import asyncio
+
+        import anyio
+
+        import mcp_synology.modules.filestation.metadata as module
+
+        monkeypatch.setattr(module, "REQUEST_WAIT", 0.01)
+        asked: list[str] = []
+
+        async def side_effect(request: httpx.Request) -> httpx.Response:
+            method = dict(request.url.params).get("method", "")
+            if method in ("stop", "clean"):
+                asked.append(method)
+                await anyio.sleep_forever()
+            data = (
+                {"taskid": "t-1"}
+                if method == "start"
+                else {"finished": True, "total_size": 1, "num_file": 1, "num_dir": 0}
+            )
+            return httpx.Response(200, json={"success": True, "data": data})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
+        async with asyncio.timeout(5):
+            await get_dir_size(mock_client, path="/video/TV")
+        assert asked == ["stop"]
+        assert "cleanup" in caplog.text

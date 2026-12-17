@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import anyio
 
+from mcp_synology.core.deadline import REQUEST_WAIT
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.dsm_values import dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
@@ -21,6 +22,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.nas_paths import BIN_IS, bin_index, normalize_path
+from mcp_synology.core.task_start import start_task
 from mcp_synology.modules.filestation.helpers import (
     doesnt_exist_text,
     file_type_icon,
@@ -41,10 +43,15 @@ if TYPE_CHECKING:
 async def _cleanup_search_task(
     client: DsmClient, taskid: str, version: int, logger: logging.Logger
 ) -> None:
-    """Stop and clean a search task. Logs warnings on failure instead of silently suppressing."""
+    """Stop and clean a search task. Logs warnings on failure instead of silently suppressing.
+    Each request is cut off at ``REQUEST_WAIT``: it's shielded, so a NAS that doesn't answer
+    would hold a canceled call open."""
     for method in ("stop", "clean"):
         try:
-            await task_request(client, "SYNO.FileStation.Search", method, taskid, version=version)
+            with anyio.fail_after(REQUEST_WAIT):
+                await task_request(
+                    client, "SYNO.FileStation.Search", method, taskid, version=version
+                )
         except SynologyError as e:
             logger.warning("Search task cleanup (%s) failed for %s: %s", method, taskid, e)
         except Exception:
@@ -163,9 +170,18 @@ async def _run_search(
     for a task it doesn't know (#121), so it's a lost task, never "0 results". A DSM error on
     `list` ends the polling and comes back in ``error``, and so does a 600 on `start` (no task
     then); any other DSM error on `start` is reported at once."""
+
+    async def stop(started: dict[str, Any]) -> None:
+        if started.get("taskid"):
+            await _cleanup_search_task(client, started["taskid"], version, logger)
+
     try:
-        start_data = await client.request(
-            "SYNO.FileStation.Search", "start", version=version, params=start_params
+        start_data = await start_task(
+            client.request(
+                "SYNO.FileStation.Search", "start", version=version, params=start_params
+            ),
+            stop,
+            what="SYNO.FileStation.Search start",
         )
     except SynologyError as e:
         if e.code == _FOLDER_REFUSED:

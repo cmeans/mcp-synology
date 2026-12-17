@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import anyio
 import httpx
 
+from mcp_synology.core.deadline import REQUEST_WAIT
 from mcp_synology.core.display import shown
 from mcp_synology.core.errors import ErrorCode, SynologyError, error_from_code
 from mcp_synology.core.formatting import (
@@ -25,6 +26,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.nas_paths import normalize_path
+from mcp_synology.core.task_start import start_task
 from mcp_synology.modules.filestation.helpers import (
     NO_PERMISSION_CODES,
     entry_code,
@@ -47,10 +49,30 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def _stop_dirsize_task(client: DsmClient, taskid: str) -> None:
-    """Stop a DirSize background task. Logs warnings on failure."""
+async def _start_dirsize_task(client: DsmClient, path: str) -> str:
+    """Start a DirSize task: its ID. A call canceled meanwhile stops it (#394)."""
+
+    async def stop(started: dict[str, Any]) -> None:
+        if started.get("taskid"):
+            await _stop_dirsize_task(client, started["taskid"])
+
     try:
-        await task_request(client, "SYNO.FileStation.DirSize", "stop", taskid)
+        started = await start_task(
+            client.request("SYNO.FileStation.DirSize", "start", params={"path": path}),
+            stop,
+            what="SYNO.FileStation.DirSize start",
+        )
+    except SynologyError as e:
+        synology_error_response("Get directory size", e)
+    return str(started.get("taskid", ""))
+
+
+async def _stop_dirsize_task(client: DsmClient, taskid: str) -> None:
+    """Stop a DirSize background task. Logs warnings on failure. Cut off at ``REQUEST_WAIT``,
+    as a search's cleanup is."""
+    try:
+        with anyio.fail_after(REQUEST_WAIT):
+            await task_request(client, "SYNO.FileStation.DirSize", "stop", taskid)
     except SynologyError as e:
         if e.code == 599:
             # DSM drops a DirSize task once its finished status has been read.
@@ -347,16 +369,7 @@ async def get_dir_size(
     if read_denied(entry):
         _refuse_path(normalized, path, 407, [(normalized, 407)])
 
-    try:
-        start_data = await client.request(
-            "SYNO.FileStation.DirSize",
-            "start",
-            params={"path": normalized},
-        )
-    except SynologyError as e:
-        synology_error_response("Get directory size", e)
-
-    taskid = start_data.get("taskid", "")
+    taskid = await _start_dirsize_task(client, normalized)
 
     # Poll for completion. Use try/finally to ensure task is always stopped,
     # preventing orphaned processes that consume CPU on the NAS.
