@@ -1527,7 +1527,7 @@ def _relogin_failed(
         why = "an answer that isn't DSM's"
         busy, retryable = False, exc.retryable
     elif isinstance(exc, RequestTooLongError):
-        # No DSM code, and its own advice (make the request smaller) doesn't fit a login (#852).
+        # No DSM code (#852); a login's own advice (#929).
         why = "HTTP 414"
         busy, retryable, advice = False, False, SHORT_REQUEST_414
     else:

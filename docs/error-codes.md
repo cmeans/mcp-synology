@@ -466,7 +466,8 @@ Common causes:
   `filestation` module settings). The error's `param` is `dest_folder`.
 - The request was too large for DSM to accept (HTTP 414 "Request-URI Too Large").
   Long magnet links and multi-URI lists are sent in the request body to avoid
-  this; if it still happens, split the request.
+  this; if it still happens, split the request. A login refused that way is
+  [`unavailable`](#unavailable) instead: it's always short (#929).
 - A Download Station task ID that is empty or holds a comma or whitespace (#872). DSM reads
   a comma as separating IDs, so `dbid_1,dbid_2` would act on two tasks. Give each ID as its
   own list item, exactly as `list_downloads` shows it.
@@ -859,6 +860,10 @@ changing anything. A tool that went on without the NAS, or had already done part
 the work, reports that first and may call it a lost connection; the certificate's
 explanation follows it (an error's `suggestion`, or the end of the reply), and the error
 isn't retryable (#886).
+
+A login answered with HTTP 414 "Request-URI Too Large" is `unavailable` with
+`retryable=false` (#929): a login is short, so something in front of the NAS, such as a
+reverse proxy, has a very low limit on a URL's length. Raise that limit.
 
 `search_files` answers `unavailable`, retryable, when DSM's search couldn't open a folder
 (#892): DSM answered the search with 600 "Search folder access denied", and then a check of

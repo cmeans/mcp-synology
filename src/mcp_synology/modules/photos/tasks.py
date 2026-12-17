@@ -561,7 +561,7 @@ def _relogin_failure(exc: Exception) -> _Relogin:
     if isinstance(cause, DsmReplyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)
     if isinstance(cause, RequestTooLongError):
-        # Its own advice (make the request smaller) doesn't fit a login (pre-QA r13).
+        # A login's own advice (#929).
         return _Relogin(why, False, SHORT_REQUEST_414, False)
     if isinstance(cause, SynologyError):
         return _Relogin(why, cause.retryable, cause.suggestion, False)

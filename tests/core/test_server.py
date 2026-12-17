@@ -1326,6 +1326,32 @@ class TestNoSecretsInErrors:
 
     @respx.mock
     @pytest.mark.usefixtures("creds")
+    @pytest.mark.parametrize("expired", [False, True], ids=["the first login", "a later one"])
+    async def test_a_login_refused_as_too_long(
+        self, caplog: pytest.LogCaptureFixture, expired: bool
+    ) -> None:
+        """#929: a proxy's 414 to the login was the caller's "invalid_parameter", with advice to
+        send fewer URIs."""
+        too_long = httpx.Response(414, text="<html>Request-URI Too Large</html>")
+        logged_in = httpx.Response(200, json={"success": True, "data": {"sid": "SIDSECRET"}})
+        respx.get(f"{BASE_URL}/webapi/query.cgi").respond(json=self._INFO)
+        respx.post(f"{BASE_URL}/webapi/auth.cgi").mock(
+            side_effect=[logged_in, too_long] if expired else [too_long]
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 119}}
+        )
+        text = await self._call(caplog)
+        err = json.loads(text.removeprefix("Error executing tool list_shares: "))["error"]
+        assert "SYNO.API.Auth/login: DSM rejected the request with HTTP 414" in err["message"]
+        assert (err["code"], err["retryable"]) == ("unavailable", False)
+        assert err["suggestion"] == (
+            "Something in front of the NAS (a reverse proxy) refused this short request: "
+            "check its URL length limit."
+        )
+
+    @respx.mock
+    @pytest.mark.usefixtures("creds")
     async def test_tool_http_error(self, caplog: pytest.LogCaptureFixture) -> None:
         respx.get(f"{BASE_URL}/webapi/query.cgi").respond(json=self._INFO)
         respx.post(f"{BASE_URL}/webapi/auth.cgi").respond(
