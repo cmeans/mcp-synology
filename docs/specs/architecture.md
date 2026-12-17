@@ -30,7 +30,7 @@ Shared infrastructure used by all modules.
 
 #### DSM API Client (`core/client/`)
 
-`DsmClient` (`__init__.py`) is the client everything else calls DSM through; a few callers also take helpers from the package's other files. It's `Uploads` and `Downloads` (`uploads.py`, `downloads.py`) over one `Transport` (`transport.py`: the HTTP clients, the session and re-login, and the JSON calls). Its `apis` is the `ApiCatalog` (`catalog.py`): the APIs `SYNO.API.Info` lists, where each is, and the version to use (`negotiate_version`). `replies.py` reads DSM's answers, and `calls.py` says which calls only read, which are safe to repeat and which one an error came from.
+`DsmClient` (`__init__.py`) is the client everything else calls DSM through; a few callers also take helpers from the package's other files. It's `Uploads` and `Downloads` (`uploads.py`, `downloads.py`) over one `Transport` (`transport.py`: the HTTP clients, the session and re-login, and the JSON calls). Its `apis` is the `ApiCatalog` (`catalog.py`): the APIs `SYNO.API.Info` lists, where each is, and the version to use (`negotiate_version`). `replies.py` reads DSM's answers, and `calls.py` says which calls only read, which are safe to repeat and which one an error came from. A transfer opens, reads, writes and flushes its local file in a worker thread, so a slow disk or network folder doesn't hold the other tool calls.
 
 A thin async HTTP client that knows DSM request/response conventions but nothing about specific APIs (File Station, Download Station, etc.).
 
