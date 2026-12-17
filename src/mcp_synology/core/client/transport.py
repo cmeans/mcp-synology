@@ -1,4 +1,4 @@
-"""The connection to DSM: its HTTP clients, session, API versions and JSON calls."""
+"""The connection to DSM: its HTTP clients, session and JSON calls."""
 
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ ReAuthCallback = Callable[[], Coroutine[Any, Any, None]]
 
 
 class Transport:
-    """One connection to a NAS, its session and its API versions."""
+    """One connection to a NAS and its session; ``apis`` is what the NAS offers."""
 
     def __init__(
         self,
