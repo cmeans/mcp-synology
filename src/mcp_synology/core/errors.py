@@ -224,8 +224,8 @@ class RequestTooLongError(SynologyError):
     """DSM rejected the request URL as too long (HTTP 414).
 
     ``code`` stays None: 414 here is an HTTP status, not a DSM error code
-    (File Station's DSM code 414 means "file already exists"). A login's is ``unavailable``:
-    the caller sent nothing too long (#929).
+    (File Station's DSM code 414 means "file already exists"). A login's, and
+    the API list's read before it, is ``unavailable``: the caller sent nothing too long (#929).
     """
 
     error_code = ErrorCode.INVALID_PARAMETER

@@ -1489,13 +1489,13 @@ def _unreadable(
 ) -> NoReturn:
     """Raise the structured error for a status or stop request answered with an HTTP error
     status or something that isn't a DSM reply (a proxy's 502 or login page, #282). A 414
-    comes from a proxy too: a status or stop URL is short, so its own suggestion (make the
-    request smaller) doesn't apply (#325)."""
+    comes from a proxy too: a status or stop URL is short (#325), so the advice is the proxy's
+    limit (#929)."""
     follow_up = (
         "Call file_task with this handle to see whether the task is still running, or list "
         "the path to see what's left."
     )
-    hint = None if isinstance(exc, RequestTooLongError) else exc.suggestion
+    hint = SHORT_REQUEST_414 if isinstance(exc, RequestTooLongError) else exc.suggestion
     if note == STOP_MAY_HAVE_WORKED:
         hint = check_before_another_stop(hint)
     error_response(

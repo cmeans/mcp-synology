@@ -19,6 +19,7 @@ from mcp_synology.core.errors import (
     RequestTooLongError,
 )
 from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
+from mcp_synology.core.transport_errors import SHORT_REQUEST_414
 from mcp_synology.modules.surveillance import cutoff, export, helpers
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
 from tests.modules.surveillance.dsm import (
@@ -1307,7 +1308,7 @@ class TestQaRound1:
             ("403", "HTTP 403", False),  # a proxy's refusal keeps its check advice
             ("page", "no DSM reply", False),  # a proxy's page
             ("502", "HTTP 502", True),
-            ("414", "HTTP 414", False),  # its own advice (make it smaller) doesn't fit
+            ("414", "HTTP 414", False),  # a proxy's URL length limit
             ("refused", "ConnectError", True),
             ("412", "DSM error 412", False),  # a DSM code with no advice of its own
         ],
@@ -1330,16 +1331,11 @@ class TestQaRound1:
                 lambda: _read_json(httpx.Response(200, text="<html/>", headers=HTML), label)
             ),
             "502": lambda: self._raised(lambda: _check_status(httpx.Response(502), label)),
-            "414": lambda: RequestTooLongError("x", suggestion="Reduce the size of the request."),
+            "414": lambda: RequestTooLongError("x", suggestion=SHORT_REQUEST_414),
             "refused": lambda: httpx.ConnectError("refused"),
             "412": lambda: error_from_code(412, "SYNO.API.Auth"),
         }[case]()
         own = getattr(login_error, "suggestion", None)
-        if case == "414":
-            own = (
-                "Something in front of the NAS (a reverse proxy) refused this short request: "
-                "check its URL length limit."
-            )
 
         async def failing_login() -> None:
             raise login_error

@@ -150,7 +150,7 @@ def exit_on_connection_failure(base_url: str, host: str, *, note: str = "") -> I
     line and exit 1 instead of a traceback (check and setup, #191)."""
     import httpx
 
-    from mcp_synology.core.errors import DsmHttpError, DsmReplyError
+    from mcp_synology.core.errors import DsmHttpError, DsmReplyError, RequestTooLongError
 
     try:
         yield
@@ -158,6 +158,8 @@ def exit_on_connection_failure(base_url: str, host: str, *, note: str = "") -> I
         message = connection_failure_message(base_url, host, e)
     except DsmHttpError as e:
         message = not_dsm_message(base_url, e.status)
+    except RequestTooLongError as e:  # the API list's: a proxy's limit, not a wrong port (#929)
+        message = f"{base_url} answered HTTP 414 (Request-URI Too Large). {e.suggestion}"
     except DsmReplyError:
         message = not_dsm_message(base_url, None)
     else:
@@ -262,13 +264,14 @@ async def _check_login(config: object) -> None:
                 DsmHttpError,
                 DsmReplyError,
                 LoginRefusedError,
+                RequestTooLongError,
                 SynologyError,
             )
 
             try:
                 await client.query_api_info(_module_apis(config))
-            except (DsmHttpError, DsmReplyError):
-                raise  # not DSM's API: exit_on_connection_failure says so
+            except (DsmHttpError, DsmReplyError, RequestTooLongError):
+                raise  # not DSM's API, or a proxy's: exit_on_connection_failure says so
             except SynologyError as e:
                 say(f"Error: DSM API query failed: {e}", fg="red", err=True)
                 sys.exit(1)

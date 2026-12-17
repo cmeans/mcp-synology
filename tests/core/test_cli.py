@@ -970,6 +970,19 @@ class TestCheckConnectionFailures:
         assert not isinstance(result.exception, httpx.HTTPError)
 
     @respx.mock
+    def test_a_url_length_limit_is_the_proxys(self, tmp_path: Path) -> None:
+        """#929: the API list is the first request a low limit refuses. It isn't a wrong port."""
+        respx.get("http://127.0.0.1:5000/webapi/query.cgi").respond(414, text="<html>x</html>")
+        result = CliRunner().invoke(main, ["check", "-c", str(_check_config(tmp_path, 5000))])
+        assert result.exit_code == 1, result.output
+        assert (
+            "Error: http://127.0.0.1:5000 answered HTTP 414 (Request-URI Too Large). Something in "
+            "front of the NAS (a reverse proxy) refused this short request: check its URL length "
+            "limit.\n"
+        ) in result.output
+        assert "host, port" not in result.output
+
+    @respx.mock
     def test_http_400_over_plain_http_suggests_https(self, tmp_path: Path) -> None:
         """DSM's nginx answers plain HTTP on its HTTPS port (5001) with 400."""
         respx.get("http://127.0.0.1:5001/webapi/query.cgi").mock(
@@ -1049,6 +1062,8 @@ class TestSetupConnectionFailures:
         [
             (httpx.Response(404, text="nope"), "answered HTTP 404, not a DSM API response."),
             (httpx.Response(200, text="<html></html>"), "didn't return a DSM API response"),
+            # #929: a proxy's limit, not a wrong port.
+            (httpx.Response(414, text="x"), "answered HTTP 414 (Request-URI Too Large). Something"),
         ],
     )
     @pytest.mark.parametrize("which", ["_connect_and_login", "_setup_login"])
@@ -1074,7 +1089,9 @@ class TestSetupConnectionFailures:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert f"Error: http://127.0.0.1:5000 {expected}" in err
-        assert "Is this a Synology DSM address?" in err
+        too_long = response.status_code == 414
+        assert ("Is this a Synology DSM address?" in err) is not too_long
+        assert ("check its URL length limit." in err) is too_long
 
 
 class TestCheckCommand:

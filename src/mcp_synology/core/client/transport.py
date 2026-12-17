@@ -92,14 +92,14 @@ def _log_safe(
     return {k: top(k, v) for k, v in params.items()}
 
 
-def _too_long(label: str, *, login: bool = False) -> RequestTooLongError:
-    """The error for an HTTP 414. A login is short and the same every time, so one refused for
-    its length is a proxy's limit, not the caller's input (#929)."""
+def _too_long(label: str, *, short: bool = False) -> RequestTooLongError:
+    """The error for an HTTP 414. ``short``: a request whose URL is short whatever the caller
+    sends (a login, the API list read before it), so it met a proxy's limit (#929)."""
     error = RequestTooLongError(
         f"{label}: DSM rejected the request with HTTP 414 (Request-URI Too Large).",
         suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
     )
-    if login:
+    if short:
         error.error_code = ErrorCode.UNAVAILABLE
         error.suggestion = SHORT_REQUEST_414
     return error
@@ -401,6 +401,8 @@ class Transport:
             )
         except httpx.DecodingError as e:
             raise _undecodable("SYNO.API.Info/query", e) from e
+        if resp.status_code == 414:
+            raise _too_long("SYNO.API.Info/query", short=True)
         _check_status(resp, "SYNO.API.Info/query")
         body = _read_json(resp, "SYNO.API.Info/query")
 
@@ -530,7 +532,7 @@ class Transport:
             error = _undecodable(f"{api}/{method}", e)
             raise (_may_have_applied(error) if changes else error) from e
         if resp.status_code == 414:
-            raise _too_long(f"{api}/{method}", login=api == "SYNO.API.Auth")
+            raise _too_long(f"{api}/{method}", short=api == "SYNO.API.Auth")
         try:
             _check_status(resp, f"{api}/{method}")
             body = _read_json(resp, f"{api}/{method}")
