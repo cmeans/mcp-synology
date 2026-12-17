@@ -755,9 +755,11 @@ class TestPhotoTask:
             (_keyring_gave_nothing(),
              "Check the task before sending another stop. If it keeps happening, run setup. "
              "Call photo_task"),
+            (AuthenticationError("Refused.", suggestion="Check username and password."),
+             "Check username and password. Once that's fixed, call photo_task"),
             (None, "Call photo_task"),
         ],
-        ids=["a proxy", "the keyring", "an expired session that stays"],
+        ids=["a proxy", "the keyring", "refused credentials", "an expired session that stays"],
     )  # fmt: skip
     @respx.mock
     async def test_a_stop_dsm_accepted_is_checked_before_another(
@@ -1073,19 +1075,35 @@ class TestPhotoTask:
         assert len(fake.of(INFO, "clear_completed_task")) == 1
 
     @respx.mock
-    async def test_stop_request_fails_may_have_taken_effect(self) -> None:
-        fake = FakePhotos().on(INFO, "abort_task", 1, lambda _p: httpx.Response(502, text="x"))
+    @pytest.mark.parametrize(
+        ("reply", "shown"),
+        [
+            (httpx.Response(502, text="x"), "DSM answered HTTP 502."),
+            (
+                httpx.Response(
+                    200, text="<html>login</html>", headers={"content-type": "text/html"}
+                ),
+                "the answer wasn't a DSM reply (Content-Type text/html).",
+            ),
+        ],
+        ids=["502", "a page"],
+    )
+    async def test_stop_request_fails_may_have_taken_effect(
+        self, reply: httpx.Response, shown: str
+    ) -> None:
+        fake = FakePhotos().on(INFO, "abort_task", 1, lambda _p: reply)
         install(fake)
         client = make_client()
         async with client:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle="photos:5", action="stop")
         assert _error(exc)["message"] == (
-            f"Photo task failed for `photos:5`: {INFO}/abort_task: DSM answered HTTP 502. "
+            f"Photo task failed for `photos:5`: {INFO}/abort_task: {shown} "
             "The stop may or may not have taken effect."
         )
         assert _error(exc)["retryable"] is False  # #848
         assert "Try again shortly" not in _error(exc)["suggestion"]
+        assert "Check the task before sending another stop" in _error(exc)["suggestion"]
         assert not fake.of(INFO, "get_status")
 
     @respx.mock

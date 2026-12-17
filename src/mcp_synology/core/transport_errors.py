@@ -1,5 +1,6 @@
 """How a failed request is named in a reply, shared by every module (#910): a transport error
-(no answer, a dropped connection), or a DSM error or what came back instead of a DSM reply."""
+(no answer, a dropped connection), or a DSM error or what came back instead of a DSM reply.
+And what the replies of both modules with tasks say after a stop that failed (#848)."""
 
 from __future__ import annotations
 

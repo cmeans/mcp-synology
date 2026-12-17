@@ -149,7 +149,8 @@ def _may_have_applied(error: SynologyError) -> SynologyError:
     reports it as it is (`synology_error_response`) then says it isn't retryable and to check
     first. Only the flag is set: a module that knows its write is safe to repeat (an existing
     folder isn't an error with ``force_parent``; clearing finished tasks again) reads ``retryable``
-    and ``suggestion`` as the failure gave them; a stop's clears the flag (#848)."""
+    and ``suggestion`` as the failure gave them, or clears the flag. A stop does neither: its
+    error is never retryable after one (#848)."""
     if error.retryable:
         error.may_have_applied = True
     return error

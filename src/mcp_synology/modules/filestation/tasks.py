@@ -1534,7 +1534,7 @@ def _relogin_failed(
         # A DSM error code from the login other than refused credentials (those raise
         # AuthenticationError, which gives its own error): 402, 407 (QA r2 on #847). DSM's own
         # text for the code, never a value from the request.
-        why = f"DSM error {exc.code}: {str(exc).rstrip('.')}"
+        why = f"DSM error {exc.code}: {exc}"
         busy, retryable = False, exc.retryable
     then = (
         "Try the stop again shortly: DSM may be busy."

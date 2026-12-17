@@ -815,9 +815,9 @@ Otherwise:
    repeat stay retryable, without "DSM may still have applied the request; check before
    retrying": `create_folder` with `force_parent` (its own advice, for a request DSM
    didn't answer, is to check with `list_files` first), a restore re-creating its original
-   folders, a `file_task` or `photo_task` stop, `photo_task`'s clearing of finished tasks,
-   and `photo_share_link` after it newly shares an album (its advice is to send
-   `action=update` again).
+   folders, `photo_task`'s clearing of finished tasks, and `photo_share_link` after it
+   newly shares an album (its advice is to send `action=update` again). A `file_task` or
+   `photo_task` stop DSM may have got isn't one of them (#848): check the task first.
 
 ## unavailable
 

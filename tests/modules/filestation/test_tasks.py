@@ -1489,6 +1489,8 @@ class TestFileTask:
         assert err["message"].endswith(f"{shown} {note}")
         # #848: never "try again shortly" with no check first.
         assert "Try again shortly" not in err["suggestion"]
+        tries_again = "Content-Type" in shown or "503" in shown  # the advice for these did
+        assert ("Check the task before sending another stop" in err["suggestion"]) is tries_again
 
     @respx.mock
     @pytest.mark.parametrize("code", [401, 599])
@@ -3166,7 +3168,7 @@ class TestFileTask:
         assert err["message"] == (
             f"Stop task failed: the session had expired when the {on} request for "
             f"`copy:FileStation_C1` was sent, and logging in again failed (DSM error {code}: "
-            f"{str(refused).rstrip('.')}). Nothing was stopped."
+            f"{refused}). Nothing was stopped."
         ), err
         assert err["retryable"] is refused.retryable
         assert "busy" not in err["suggestion"]
@@ -3350,8 +3352,9 @@ class TestFileTask:
             await file_task(
                 mock_client, records=records, handle="delete:FileStation_D1", action="stop"
             )
-        message = json.loads(str(exc.value))["error"]["message"]
-        assert message.endswith("The stop may or may not have taken effect."), message
+        err = json.loads(str(exc.value))["error"]
+        assert err["message"].endswith("The stop may or may not have taken effect."), err
+        assert err["retryable"] is False  # #848
         record = records.get(Handle("delete", "FileStation_D1"))
         assert record is not None and record.stop is None
 
@@ -3552,9 +3555,10 @@ class TestFileTask:
             await file_task(
                 mock_client, records=records, handle="delete:FileStation_D1", action="stop"
             )
-        message = json.loads(str(exc_info.value))["error"]["message"]
+        err = json.loads(str(exc_info.value))["error"]
         assert [m for _, m in calls] == ["status", "stop"]
-        assert message.endswith("The stop may or may not have taken effect."), message
+        assert err["message"].endswith("The stop may or may not have taken effect."), err
+        assert err["retryable"] is False  # #848
         record = records.get(handle)
         assert record is not None and record.stop is None
 

@@ -26,6 +26,7 @@ import httpx
 
 from mcp_synology.core.deadline import CallDeadline, during_relogin
 from mcp_synology.core.errors import (
+    AuthenticationError,
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
@@ -583,6 +584,7 @@ def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoR
 
 
 _FOLLOW_UP = "Call photo_task with this handle to see whether the task is still running."
+_ONCE_FIXED = f"Once that's fixed, call{_FOLLOW_UP.removeprefix('Call')}"
 # How the error ends when DSM accepted the stop and the status read after it failed.
 _STOP_REQUESTED = " The stop was requested; its status couldn't be read."
 
@@ -599,7 +601,7 @@ def _request_failed(op: str, task_id: int, exc: Exception, *, request: str, note
     if during_relogin(exc):
         why, retryable, hint, busy = _relogin_failure(exc)
         if not busy:  # calling again meets the same login (pre-QA r14, as file_task's)
-            follow_up = f"Once that's fixed, call{follow_up.removeprefix('Call')}"
+            follow_up = _ONCE_FIXED
         if stop_sent:
             hint = check_before_another_stop(hint)
         error_response(
@@ -848,9 +850,11 @@ async def photo_task(
                 text = str(e).rstrip()
                 stop = "" if text.endswith((".", "!", "?")) else "."
                 e.args = (f"{text}{stop}{_STOP_REQUESTED}",)
+                # A login DSM refused: calling again meets the same one, as _request_failed says.
+                fix_first = isinstance(e, AuthenticationError) and not e.retryable
                 e.retryable = False
                 hint = check_before_another_stop(e.suggestion)
-                e.suggestion = f"{hint} {_FOLLOW_UP}".strip()
+                e.suggestion = f"{hint} {_ONCE_FIXED if fix_first else _FOLLOW_UP}".strip()
             raise
         if status is None:
             not_found(
