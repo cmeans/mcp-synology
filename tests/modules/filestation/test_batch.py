@@ -980,34 +980,65 @@ def test_the_runner_sends_the_start() -> None:
 
 
 def _reaching_the_runner(modules: list[tuple[str, ast.Module]]) -> set[str]:
-    """The public functions that reach ``run_batch``, their calls followed from file to file."""
+    """The public functions that reach ``run_batch``, their calls followed from file to file:
+    by a name imported from a module (under its own name or another), or through a module
+    imported whole (``from pkg import mod``, ``import a.b as m``, ``import a.b``)."""
     defs: dict[tuple[str, str], ast.AsyncFunctionDef | ast.FunctionDef] = {}
-    imports: dict[str, dict[str, tuple[str, str]]] = {}
+    names_in: dict[str, dict[str, tuple[str, str]]] = {}
+    modules_in: dict[str, dict[str, str]] = {}
+    known = {
+        rel.removesuffix(".py").removesuffix("/__init__").replace("/", ".") for rel, _ in modules
+    }
     for rel, tree in modules:
         module = rel.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        imports[module] = {
-            alias.asname or alias.name: (node.module, alias.name)
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.module
-            for alias in node.names
-        }
+        names_in[module], modules_in[module] = {}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                for alias in node.names:
+                    whole = f"{node.module}.{alias.name}"
+                    if whole in known:
+                        modules_in[module][alias.asname or alias.name] = whole
+                    else:
+                        names_in[module][alias.asname or alias.name] = (node.module, alias.name)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    modules_in[module][alias.asname or alias.name] = alias.name
         for node in tree.body:
             if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
                 defs[module, node.name] = node
 
-    def reaches(key: tuple[str, str], seen: frozenset[tuple[str, str]]) -> bool:
-        if key not in defs or key in seen:
-            return False
-        names = {_name(c) for c in _calls(defs[key])}
-        return "run_batch" in names or any(
-            reaches(imports[key[0]].get(name, (key[0], name)), seen | {key}) for name in names
-        )
+    def target(module: str, call: ast.Call) -> tuple[str, str] | None:
+        func = call.func
+        if isinstance(func, ast.Name):
+            return names_in[module].get(func.id, (module, func.id))
+        if isinstance(func, ast.Attribute):
+            prefix = ast.unparse(func.value)
+            if prefix in modules_in[module]:
+                return modules_in[module][prefix], func.attr
+            if prefix in known:  # `import a.b` called as `a.b.f()`
+                return prefix, func.attr
+            return module, func.attr
+        return None
 
-    return {
-        key[1]
-        for key in defs
-        if not key[1].startswith("_") and key[1] != "run_batch" and reaches(key, frozenset())
-    }
+    # The functions each one calls, then every caller of a function that reaches the runner,
+    # found backward from the runner's own callers: each function once.
+    callers: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    reached: set[tuple[str, str]] = set()
+    for key, node in defs.items():
+        for call in _calls(node):
+            t = target(key[0], call)
+            if t is None:
+                continue
+            if t[1] == "run_batch":
+                reached.add(key)
+            callers.setdefault(t, set()).add(key)
+    todo = list(reached)
+    while todo:
+        for caller in callers.get(todo.pop(), ()):
+            if caller not in reached:
+                reached.add(caller)
+                todo.append(caller)
+    return {key[1] for key in reached if not key[1].startswith("_") and key[1] != "run_batch"}
 
 
 def test_every_tool_reaching_the_runner_is_in_the_matrix() -> None:
@@ -1026,6 +1057,33 @@ def test_a_tool_that_reaches_the_runner_through_another_file_is_seen() -> None:
     )
     rel = "mcp_synology/modules/filestation/operations/duplicate.py"
     assert "duplicate_files" in _reaching_the_runner([*_modules(), (rel, planted)])
+
+
+_FS = "mcp_synology.modules.filestation"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"from {_FS}.operations import copy_move\nasync def duplicate_files():\n"
+        "    return await copy_move._copy_move()\n",
+        f"from {_FS}.operations import copy_move as cm\nasync def duplicate_files():\n"
+        "    return await cm._copy_move()\n",
+        f"import {_FS}.operations.copy_move as cm\nasync def duplicate_files():\n"
+        "    return await cm._copy_move()\n",
+        f"import {_FS}.operations.copy_move\nasync def duplicate_files():\n"
+        f"    return await {_FS}.operations.copy_move._copy_move()\n",
+        f"from {_FS}.batch import run_batch as rb\nasync def duplicate_files():\n"
+        "    return await rb()\n",
+        f"from {_FS} import batch\nasync def duplicate_files():\n"
+        "    return await batch.run_batch()\n",
+    ],
+    ids=["module", "module as", "import as", "import", "run_batch as", "batch.run_batch"],
+)
+def test_a_tool_that_reaches_the_runner_through_a_module_or_alias_is_seen(source: str) -> None:
+    """Pre-QA r2 on #910's operations/ split: the walk followed only `from X import name`."""
+    rel = "mcp_synology/modules/filestation/operations/duplicate.py"
+    assert "duplicate_files" in _reaching_the_runner([*_modules(), (rel, ast.parse(source))])
 
 
 @pytest.mark.parametrize("tool", TOOLS, ids=[t.name for t in TOOLS])
