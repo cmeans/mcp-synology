@@ -21,5 +21,6 @@ _TRANSFER_THREADS = anyio.CapacityLimiter(20)
 
 async def off_the_loop(step: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     """``step``'s result, run in a worker thread. A canceled call waits for it, so nothing
-    writes after the cleanup that follows; a signal that ends the server doesn't wait."""
+    writes after the cleanup that follows. A signal that ends the server waits only for a write
+    or an upload's read, which closing the file waits for."""
     return await anyio.to_thread.run_sync(partial(step, *args, **kwargs), limiter=_TRANSFER_THREADS)

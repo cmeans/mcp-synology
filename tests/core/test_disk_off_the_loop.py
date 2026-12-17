@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import shutil
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import anyio
@@ -15,6 +16,7 @@ import httpx
 import pytest
 import respx
 
+import mcp_synology
 from mcp_synology.core.client import disk, downloads, uploads
 from mcp_synology.core.client.disk import off_the_loop
 from mcp_synology.core.errors import SynologyError
@@ -22,7 +24,6 @@ from tests.conftest import BASE_URL, make_api_cache, make_client
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
-    from pathlib import Path
 
 URL = f"{BASE_URL}/webapi/entry.cgi"
 OCTETS = {"content-type": "application/octet-stream"}
@@ -159,6 +160,17 @@ async def test_stuck_transfers_leave_the_servers_threads_free() -> None:
             free.set()
 
 
+def test_only_disk_py_hands_work_to_anyios_threads() -> None:
+    """Anywhere else, it would run on the default ones, which the server's own I/O needs."""
+    src = Path(mcp_synology.__file__).parent
+    users = {
+        file.relative_to(src).as_posix()
+        for file in src.rglob("*.py")
+        if "anyio.to_thread" in file.read_text(encoding="utf-8")
+    }
+    assert users == {"core/client/disk.py"}
+
+
 @respx.mock
 async def test_a_canceled_uploads_read_ends_before_its_file_closes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -236,10 +248,10 @@ async def test_an_upload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, create
 
 
 @respx.mock
-async def test_the_loop_runs_while_a_write_waits(
+async def test_the_loop_runs_while_a_flush_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The write under way can only end once the loop has run something else."""
+    """The flush under way can only end once the loop has run something else."""
     ran = threading.Event()
     flush = downloads._flush_to_disk
 

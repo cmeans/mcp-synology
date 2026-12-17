@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn
 
 import anyio
-import anyio.to_thread
 import httpx
 
 from mcp_synology.core.client.calls import trace_calls
+from mcp_synology.core.client.disk import off_the_loop
 from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import (
@@ -608,7 +608,7 @@ async def download_recording(
     else:
         try:
             # Off the event loop: a body of many tiny boxes takes a while (pre-QA r2).
-            end_at = await anyio.to_thread.run_sync(_trim, dest, written)
+            end_at = await off_the_loop(_trim, dest, written)
         except OSError as e:
             logger.warning("Couldn't trim the saved export %s: %s", dest, e)
             if isinstance(e, _ChangedError):  # QA r2 on #842
