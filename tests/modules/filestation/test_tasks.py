@@ -3527,7 +3527,8 @@ class TestFileTask:
         def side_effect(request: httpx.Request) -> httpx.Response:
             calls.append(("", _method(request)))
             if _method(request) == "status":
-                clock[0] += follow_up.STOP_DEADLINE - 1.0  # a read ate the time
+                # A read (and a re-login) ate the time.
+                clock[0] += follow_up.STOP_DEADLINE - 1.0
                 if read == "503":
                     return httpx.Response(503, text="<html>busy</html>")
                 if read == "not-an-object":

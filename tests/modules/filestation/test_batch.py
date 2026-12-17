@@ -906,7 +906,7 @@ def test_only_the_runner_starts_polls_stops_and_records() -> None:
             allowed = rules.get(name)
             if allowed is not None and rel not in allowed:
                 found.append(f"{rel}:{call.lineno} {name}(")
-            # records.add(...): a task record written outside the runner and tasks/.
+            # records.add(...): a task record written outside the runner and the records' files.
             func = call.func
             if (
                 isinstance(func, ast.Attribute)
