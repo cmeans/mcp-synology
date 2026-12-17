@@ -73,9 +73,9 @@ class Uploads(Transport):
         (JSON-format APIs need JSON-encoded strings); ``api``/``method``/``version`` go
         with them. The file part comes last, named ``file_field``.
 
-        ``creates``: sending it again would make a second item, so a failure to reach DSM or an
-        HTTP error raises a ``SynologyError`` that isn't retryable, as ``request_form_post``'s
-        does, instead of httpx's own.
+        ``creates``: sending it again would make a second item, so a failure to reach DSM (except a
+        certificate the connection doesn't trust, #886) or an HTTP error raises a
+        ``SynologyError`` that isn't retryable, as ``request_form_post``'s does.
 
         The file is opened (or re-opened on retry) within this method so the
         stream is always fresh.

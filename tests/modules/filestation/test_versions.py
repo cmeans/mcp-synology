@@ -8,7 +8,7 @@ from pathlib import Path
 from mcp_synology.modules import filestation
 
 # Functions whose call takes the highest version the NAS offers.
-UNCAPPED = {"fetch_file"}  # Download is sent in the query string
+UNCAPPED = {"fetch_file"}  # Download: no NAS captured offers more than v2
 
 
 def test_every_negotiated_version_stops_at_2() -> None:

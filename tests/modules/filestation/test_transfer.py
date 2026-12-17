@@ -2222,6 +2222,7 @@ class TestLocalPathsShown:
             # written (an f-string, a `path_list` item), not under another loop name.
             "core/local_paths.py": {"value", "path", "refused", "resolved", "entry", "r"},
             "modules/downloadstation/tasks.py": {"torrent_file_path", "path", "raw"},
+            "modules/downloadstation/torrent.py": {"path"},
             "modules/downloadstation/tools/tasks.py": {"torrent_file_path"},
             "modules/surveillance/cameras.py": {"dest", "dest_folder", "local_dir"},
             "modules/surveillance/tools/cameras.py": {"dest_folder"},
@@ -2393,7 +2394,8 @@ class TestSendFile:
 
     @respx.mock
     async def test_upload_stays_at_v2_on_a_nas_that_offers_v3(self, tmp_path: Path) -> None:
-        """Every captured NAS offers v3, whose JSON format a multipart POST doesn't use."""
+        """Every captured NAS offers v3, whose JSON format a multipart POST doesn't use.
+        The name and the content type are the ones given, not guessed from the local file."""
         cache = make_api_cache()
         cache["SYNO.FileStation.Upload"] = cache["SYNO.FileStation.Upload"].model_copy(
             update={"max_version": 3}
@@ -2404,11 +2406,11 @@ class TestSendFile:
             json={"success": True, "data": {}}
         )
         async with make_client(cache) as client:
-            await send_file(client, "/video", local, "a", create_parents=False)
+            await send_file(client, "/video", local, "b.txt", create_parents=False)
         body = route.calls.last.request.content
         assert self._field(body, "version", "2")
         assert self._field(body, "create_parents", "false")
-        assert b"Content-Type: application/octet-stream" in body
+        assert b'filename="b.txt"\r\nContent-Type: application/octet-stream' in body
 
     @respx.mock
     async def test_a_download_asks_for_the_file_at_the_highest_version(

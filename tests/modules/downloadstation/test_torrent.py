@@ -98,7 +98,7 @@ class TestCreateWithFile:
         cache = make_api_cache()
         task = cache["SYNO.DownloadStation2.Task"]
         cache["SYNO.DownloadStation2.Task"] = task.model_copy(update={"max_version": 3})
-        torrent = tmp_path / "x.torrent"
+        torrent = tmp_path / "x.nzb"  # httpx would guess another content type
         torrent.write_bytes(b"x")
         expired = httpx.Response(200, json={"success": False, "error": {"code": 119}})
         route = respx.post(f"{BASE_URL}/webapi/entry.cgi").mock(
