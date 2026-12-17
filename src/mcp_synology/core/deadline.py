@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, TypeVar
 import anyio
 import httpx
 
-from mcp_synology.core.client import trace_calls
+from mcp_synology.core.client.calls import trace_calls
 from mcp_synology.core.errors import AuthenticationError, SynologyError
 
 if TYPE_CHECKING:

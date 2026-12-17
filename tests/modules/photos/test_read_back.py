@@ -20,7 +20,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.client import _is_read as client_reads
+from mcp_synology.core.client.calls import _is_read as client_reads
 from mcp_synology.modules.photos.albums import photo_album, photo_share_link
 from mcp_synology.modules.photos.organize import (
     edit_person,
@@ -296,7 +296,7 @@ ROOT = Path(__file__).parents[3] / "src" / "mcp_synology" / "modules" / "photos"
 
 
 def _reads(method: str) -> bool:
-    """A DSM method that only reads: the client's own rule (core/client.py), plus `peek`."""
+    """A DSM method that only reads: the client's own rule (core/client/calls.py), plus `peek`."""
     return client_reads(method) or method.startswith("peek")
 
 

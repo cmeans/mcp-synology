@@ -1473,7 +1473,7 @@ class TestToolErrorDetail:
 
     @staticmethod
     def _on(call: str, exc: httpx.TransportError) -> httpx.TransportError:
-        from mcp_synology.core.client import _DSM_CALL_ATTR
+        from mcp_synology.core.client.calls import _DSM_CALL_ATTR
 
         setattr(exc, _DSM_CALL_ATTR, call)
         return exc
@@ -1513,7 +1513,7 @@ class TestToolErrorDetail:
     def _transfer_error(
         call: str, exc: httpx.TransportError, timeout: float = 300.0
     ) -> httpx.TransportError:
-        from mcp_synology.core.client import mark_transfer_error
+        from mcp_synology.core.client.calls import mark_transfer_error
 
         mark_transfer_error(exc, call, timeout)
         return exc

@@ -126,7 +126,7 @@ _PAGING = r"(?!(?:next[_-])?(?:page|next|continuation|cursor)[_-]token\b)"
 _KEY = rf"{_PAGING}(?:[A-Za-z0-9]{{1,32}}[_-]){{0,3}}(?:{_CREDENTIAL_KEYS})"
 # Only where query or form syntax puts an item: after `?`, `&` or `;`. A bare `sid=1.pdf` or
 # `/share/token=abc/file.txt` is a name (decided in pre-QA r6 on #514); a logged form body is
-# masked by parameter name (`client._log_safe`). A prefix joins with `_` or `-` (`access-token`).
+# masked by parameter name (`transport._log_safe`). A prefix joins with `_` or `-` (`access-token`).
 _CREDENTIAL_PARAM = re.compile(rf"""(?i)(?<=[?&;])({_KEY}=)("[^"\n]*"?|'[^'\n]*'?|[^\s&;#"'<>]+)""")
 # Names mode's credential pass reads a URL's query items only inside a match of this: as
 # `_URL_IN_TEXT`, but where a credential key's `=` (after `?`, `&` or `;`, as
@@ -933,7 +933,7 @@ def redact_urls(text: str) -> str:
         (
             _redact_secrets,
             partial(_redact_secrets, names=True),
-            # A log record's full pass reads a logged dict's repr (`client._log_safe`). `repr`
+            # A log record's full pass reads a logged dict's repr (`transport._log_safe`). `repr`
             # picks its quotes from the text (`'…\\'…'` or `"…'…"`), so each reading's escaped
             # quotes are read as plain ones: one masking a `"` would otherwise show every `'` as
             # new text, and #823's reading was dropped (pre-QA r6 on #912).

@@ -28,7 +28,9 @@
 
 Shared infrastructure used by all modules.
 
-#### DSM API Client (`core/client.py`)
+#### DSM API Client (`core/client/`)
+
+`DsmClient` (`__init__.py`) is the client everything else calls DSM through; a few callers also take helpers from the package's other files. It's `Uploads` and `Downloads` (`uploads.py`, `downloads.py`) over one `Transport` (`transport.py`: the HTTP clients, the session and re-login, the API versions and the JSON calls). `replies.py` reads DSM's answers, and `calls.py` says which calls only read, which are safe to repeat and which one an error came from.
 
 A thin async HTTP client that knows DSM request/response conventions but nothing about specific APIs (File Station, Download Station, etc.).
 
@@ -408,7 +410,7 @@ Documentation should strongly recommend:
 
 ### Approach
 
-Every module uses `logging.getLogger(__name__)` so log output includes the full module path (e.g., `mcp_synology.core.client`, `mcp_synology.core.auth`). This makes it easy to trace log messages to their source file during debugging.
+Every module uses `logging.getLogger(__name__)` so log output includes the full module path (e.g., `mcp_synology.core.client.transport`, `mcp_synology.core.auth`). This makes it easy to trace log messages to their source file during debugging.
 
 ### Log Level Guidelines
 

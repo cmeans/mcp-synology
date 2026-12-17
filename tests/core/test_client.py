@@ -1,4 +1,4 @@
-"""Tests for core/client.py — DSM API client."""
+"""Tests for core/client/ — DSM API client."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ class TestStaleConnection:
         ],
     )
     def test_read_or_write(self, method: str, read: bool) -> None:
-        from mcp_synology.core.client import _is_read
+        from mcp_synology.core.client.calls import _is_read
 
         assert _is_read(method) is read
 
@@ -586,7 +586,7 @@ class TestUndecodableReply:
     instead of failing as "the answer wasn't a DSM reply"."""
 
     def test_bad_bytes_become_replacement_characters(self) -> None:
-        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.client.replies import _read_json
 
         resp = httpx.Response(
             200,
@@ -598,7 +598,7 @@ class TestUndecodableReply:
         assert body == {"success": True, "data": {"value": "\\x1ey\ufffd\\x1b", "ok": "fine"}}
 
     def test_bad_bytes_are_logged_at_debug(self, caplog: pytest.LogCaptureFixture) -> None:
-        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.client.replies import _read_json
 
         resp = httpx.Response(
             200,
@@ -613,13 +613,13 @@ class TestUndecodableReply:
         ) in caplog.text
 
     def test_bad_bytes_in_a_download_error_envelope(self) -> None:
-        from mcp_synology.core.client import _error_envelope
+        from mcp_synology.core.client.replies import _error_envelope
 
         body = b'{"success": false, "error": {"code": 408, "errors": [{"path": "/a\xecb"}]}}'
         assert _error_envelope(body) == {"code": 408, "errors": [{"path": "/a\ufffdb"}]}
 
     def test_bad_bytes_in_a_page_still_not_a_reply(self) -> None:
-        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.client.replies import _read_json
         from mcp_synology.core.errors import DsmReplyError
 
         resp = httpx.Response(
@@ -945,7 +945,7 @@ class TestACompressedDownloadIsChecked:
         """Pre-QA r8: a chunk after the stream's end, arriving on its own, is refused too."""
         import zlib
 
-        from mcp_synology.core.client import _checked_decode
+        from mcp_synology.core.client.downloads import _checked_decode
 
         async def source() -> AsyncIterator[bytes]:
             for chunk in chunks:
@@ -978,7 +978,7 @@ class TestACompressedDownloadIsChecked:
     )
     def test_a_zlib_header_is_told_from_raw_deflate(self, head: bytes, zlib_wrapped: bool) -> None:
         """RFC 1950: the deflate method (8), and the two bytes read as a multiple of 31."""
-        from mcp_synology.core.client import _is_zlib_header
+        from mcp_synology.core.client.downloads import _is_zlib_header
 
         assert _is_zlib_header(head) is zlib_wrapped
 
@@ -1010,7 +1010,7 @@ class TestAProxysContentTypeCantForgeALine:
         ],
     )
     def test_the_header_is_escaped(self, raw: bytes) -> None:
-        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.client.replies import _read_json
         from mcp_synology.core.errors import DsmReplyError
         from mcp_synology.core.formatting import forges
 
@@ -1399,7 +1399,7 @@ class TestDownloadIsTheFile:
     async def test_a_larger_body_of_another_type_isn_t_sniffed(self, tmp_path: Path) -> None:
         """Only a body small enough to be an envelope is read back: a large text file is
         saved as it is."""
-        from mcp_synology.core.client import _ENVELOPE_SNIFF_LIMIT
+        from mcp_synology.core.client.downloads import _ENVELOPE_SNIFF_LIMIT
 
         body = b"x" * (_ENVELOPE_SNIFF_LIMIT + 1)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
@@ -1490,7 +1490,7 @@ class TestDownloadIsTheFile:
     ) -> None:
         """An envelope with an errors list padded to the limit is DSM's error; one byte
         more is saved as it is, since a body that size is read back only when small."""
-        from mcp_synology.core.client import _ENVELOPE_SNIFF_LIMIT
+        from mcp_synology.core.client.downloads import _ENVELOPE_SNIFF_LIMIT
 
         assert _ENVELOPE_SNIFF_LIMIT == 4096
         body = self._padded_envelope(size)
@@ -1597,7 +1597,7 @@ class TestRequestPostForm:
         """#824: Download Station's create sends its URIs as one parameter (DS2's JSON
         list, v1's comma-joined list); each is parsed as one URL, so a quoted value is masked,
         as the log record's own pass then leaves it."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
         from mcp_synology.core.redaction import redact_secrets
 
         logged = redact_secrets(str(_log_safe({name: value})))
@@ -1605,7 +1605,7 @@ class TestRequestPostForm:
 
     def test_log_safe_masks_share_passphrase(self) -> None:
         """A Photos share link's passphrase is its secret, as a password is."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         safe = _log_safe({"passphrase": "AbCd1234", "password": "pw", "album_id": 4})
         assert safe == {"passphrase": "***", "password": "***", "album_id": 4}
@@ -1641,7 +1641,7 @@ class TestTransportErrorNamesTheCall:
 
     @respx.mock
     async def test_request(self) -> None:
-        from mcp_synology.core.client import dsm_call_of
+        from mcp_synology.core.client.calls import dsm_call_of
 
         client = make_client(make_api_cache())
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ReadTimeout(""))
@@ -1652,7 +1652,7 @@ class TestTransportErrorNamesTheCall:
 
     @respx.mock
     async def test_upload(self, tmp_path: Path) -> None:
-        from mcp_synology.core.client import dsm_call_of
+        from mcp_synology.core.client.calls import dsm_call_of
 
         client = make_client(make_api_cache())
         local = tmp_path / "a.txt"
@@ -1664,7 +1664,7 @@ class TestTransportErrorNamesTheCall:
         assert dsm_call_of(exc.value) == "SYNO.FileStation.Upload/upload"
 
     def test_untagged(self) -> None:
-        from mcp_synology.core.client import dsm_call_of
+        from mcp_synology.core.client.calls import dsm_call_of
 
         assert dsm_call_of(httpx.ReadTimeout("")) is None
 
@@ -2416,7 +2416,7 @@ class TestGeneralTransfers:
     @respx.mock
     async def test_a_download_network_error_is_marked_as_a_transfer(self, tmp_path: Path) -> None:
         """#784: the stream's own timeout names its call and the download's timeout."""
-        from mcp_synology.core.client import dsm_call_of, transfer_timeout_of
+        from mcp_synology.core.client.calls import dsm_call_of, transfer_timeout_of
 
         client = make_client(self._cache())
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=httpx.ReadTimeout(""))
@@ -2430,7 +2430,7 @@ class TestGeneralTransfers:
 
     @respx.mock
     async def test_an_upload_network_error_is_marked_as_a_transfer(self, tmp_path: Path) -> None:
-        from mcp_synology.core.client import dsm_call_of, transfer_timeout_of
+        from mcp_synology.core.client.calls import dsm_call_of, transfer_timeout_of
 
         client = make_client(self._cache())
         local = tmp_path / "a.jpg"
@@ -2504,7 +2504,7 @@ class TestGeneralTransfers:
     ) -> None:
         """#784 pre-QA r1: the wrapper relabeled the re-login's timeout as the download's,
         so the advice named download_timeout for a wait bounded by connection.timeout."""
-        from mcp_synology.core.client import dsm_call_of, is_transfer_error
+        from mcp_synology.core.client.calls import dsm_call_of, is_transfer_error
 
         client = make_client(self._cache())
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
@@ -2719,7 +2719,7 @@ class TestNasTextIsEscaped:
     def test_every_string_in_a_reply_is_escaped(self, raw: str, escaped: str) -> None:
         import json as _json
 
-        from mcp_synology.core.client import _read_json
+        from mcp_synology.core.client.replies import _read_json
 
         body = {"success": True, "data": {"files": [{"name": raw, raw: [raw]}]}}
         resp = httpx.Response(200, content=_json.dumps(body).encode())
@@ -2734,12 +2734,12 @@ def test_every_dsm_reply_is_read_through_one_parser() -> None:
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[2] / "src" / "mcp_synology"
-    client = (src / "core" / "client.py").read_text()
-    assert client.count("json.loads(") == 2  # both in _loads
+    replies = src / "core" / "client" / "replies.py"
+    assert replies.read_text().count("json.loads(") == 2  # both in _loads
     for path in src.rglob("*.py"):
         text = path.read_text().replace("``resp.json()``", "")
         assert ".json()" not in text, path.name
-        if path.name == "client.py" or path.parts[-3:-1] == ("mcp_synology", "cli"):
+        if path == replies or path.parts[-3:-1] == ("mcp_synology", "cli"):
             continue  # cli parses local files and PyPI, not DSM
         for alias in ("import json as", "from json import", "JSONDecoder"):
             assert alias not in text, f"{path.name}: {alias}"
@@ -2759,7 +2759,8 @@ def test_every_dsm_reply_is_read_through_one_parser() -> None:
 
 
 def test_a_reply_nested_too_deep_is_not_a_reply() -> None:
-    from mcp_synology.core.client import DsmReplyError, _read_json
+    from mcp_synology.core.client.replies import _read_json
+    from mcp_synology.core.errors import DsmReplyError
 
     resp = httpx.Response(200, content=b"[" * 100_000 + b"]" * 100_000)
     with pytest.raises(DsmReplyError):
@@ -2767,7 +2768,7 @@ def test_a_reply_nested_too_deep_is_not_a_reply() -> None:
 
 
 def test_a_reply_with_nothing_to_escape_is_returned_as_parsed() -> None:
-    from mcp_synology.core.client import _read_json
+    from mcp_synology.core.client.replies import _read_json
 
     resp = httpx.Response(200, content=b'{"success": true, "data": {"name": "a\\\\nb"}}')
     assert _read_json(resp, "x")["data"] == {"name": "a\\nb"}
@@ -2775,7 +2776,7 @@ def test_a_reply_with_nothing_to_escape_is_returned_as_parsed() -> None:
 
 def test_a_lone_surrogate_is_escaped() -> None:
     """A reply holding one couldn't be sent to the model at all."""
-    from mcp_synology.core.client import _read_json
+    from mcp_synology.core.client.replies import _read_json
 
     resp = httpx.Response(200, content=b'{"success": true, "data": {"name": "a\\ud800b"}}')
     assert _read_json(resp, "x")["data"] == {"name": "a\\ud800b"}
@@ -2784,21 +2785,22 @@ def test_a_lone_surrogate_is_escaped() -> None:
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-32"])
 def test_a_reply_in_any_encoding_json_reads_still_parses(encoding: str) -> None:
     """QA round 1 on #605: parsing the bytes read these, and the first decode read only UTF-8."""
-    from mcp_synology.core.client import _read_json
+    from mcp_synology.core.client.replies import _read_json
 
     resp = httpx.Response(200, content='{"success": true, "data": {"a": "x\\ny"}}'.encode(encoding))
     assert _read_json(resp, "x")["data"] == {"a": "x\\ny"}
 
 
 def test_a_reply_with_a_bom_and_bytes_that_arent_utf8_still_parses() -> None:
-    from mcp_synology.core.client import _read_json
+    from mcp_synology.core.client.replies import _read_json
 
     resp = httpx.Response(200, content=b'\xef\xbb\xbf{"success": true, "data": {"v": "\xec"}}')
     assert _read_json(resp, "x")["data"] == {"v": "\ufffd"}
 
 
 def test_a_reply_too_deep_with_bytes_that_arent_utf8_is_not_a_reply() -> None:
-    from mcp_synology.core.client import DsmReplyError, _read_json
+    from mcp_synology.core.client.replies import _read_json
+    from mcp_synology.core.errors import DsmReplyError
 
     resp = httpx.Response(200, content=b"\xec" + b"[" * 100_000 + b"]" * 100_000)
     with pytest.raises(DsmReplyError):
@@ -2809,7 +2811,8 @@ def test_a_reply_whose_keys_collide_says_so_and_isnt_retryable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """QA round 2 on #605: it read as a proxy's page, retryable, with nothing logged."""
-    from mcp_synology.core.client import DsmReplyError, _read_json
+    from mcp_synology.core.client.replies import _read_json
+    from mcp_synology.core.errors import DsmReplyError
 
     resp = httpx.Response(200, content=b'{"success": true, "data": {"a\\n": 1, "a\\\\n": 2}}')
     with caplog.at_level("WARNING"), pytest.raises(DsmReplyError) as exc:
@@ -2821,7 +2824,8 @@ def test_a_reply_whose_keys_collide_says_so_and_isnt_retryable(
 
 def test_a_download_error_whose_keys_collide_says_so() -> None:
     """Pre-QA on #605: the download path raised a bare ValueError."""
-    from mcp_synology.core.client import DsmReplyError, _error_envelope
+    from mcp_synology.core.client.replies import _error_envelope
+    from mcp_synology.core.errors import DsmReplyError
 
     body = b'{"success": false, "error": {"code": 408}, "a\\n": 1, "a\\\\n": 2}'
     with pytest.raises(DsmReplyError, match="read the same once escaped"):
@@ -2830,7 +2834,7 @@ def test_a_download_error_whose_keys_collide_says_so() -> None:
 
 def test_a_surrogate_encoded_in_utf8_reads_as_parsing_the_bytes_did() -> None:
     """QA round 5 on #605: `surrogatepass` keeps it a lone surrogate, which is then escaped."""
-    from mcp_synology.core.client import _loads
+    from mcp_synology.core.client.replies import _loads
 
     assert _loads(b'{"a":"\xed\xa0\x80"}', "t") == {"a": "\\ud800"}
 
@@ -2838,7 +2842,7 @@ def test_a_surrogate_encoded_in_utf8_reads_as_parsing_the_bytes_did() -> None:
 def test_log_safe_redacts_list_items() -> None:
     """`_log_safe` redacts a list value's items (#458, #514). Today's callers send URI lists as
     one string, redacted already; this covers a caller that doesn't."""
-    from mcp_synology.core.client import _log_safe
+    from mcp_synology.core.client.transport import _log_safe
 
     logged = _log_safe({"uri": ["https://u:CANARY@h/x", "magnet:?xt=urn:btih:a&tr=x"], "n": 2})
     assert "CANARY" not in str(logged)
@@ -2856,7 +2860,7 @@ def test_log_safe_redacts_list_items() -> None:
 def test_log_safe_keeps_a_uri_list_with_an_at_in_a_name() -> None:
     """A DS2 create list as one JSON string: an `@` in a magnet's name isn't userinfo of the
     URL before it (pre-QA r5 on #514)."""
-    from mcp_synology.core.client import _log_safe
+    from mcp_synology.core.client.transport import _log_safe
 
     uris = '["https://mirror.example","magnet:?xt=urn:btih:abc&dn=Show@Group"]'
     assert "mirror.example" in _log_safe({"url": uris})["url"]
@@ -2976,7 +2980,7 @@ class TestMayRepeat:
         ],
     )
     def test_reads(self, call: str) -> None:
-        from mcp_synology.core.client import may_repeat
+        from mcp_synology.core.client.calls import may_repeat
 
         assert may_repeat(call)
 
@@ -3010,14 +3014,14 @@ class TestMayRepeat:
         ],
     )
     def test_writes(self, call: str) -> None:
-        from mcp_synology.core.client import may_repeat
+        from mcp_synology.core.client.calls import may_repeat
 
         assert not may_repeat(call)
 
     def test_known_calls(self) -> None:
         """Every call the suite sends, as `tests/conftest.py` `_known_dsm_calls` requires,
         classified as its table says (pre-QA r3 on #452)."""
-        from mcp_synology.core.client import may_repeat
+        from mcp_synology.core.client.calls import may_repeat
         from tests.core.dsm_calls import READS, WRITES
 
         assert not READS & WRITES

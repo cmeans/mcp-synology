@@ -1267,7 +1267,9 @@ class TestDownloadFile:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             content=b"data", headers={"content-type": "application/octet-stream"}
         )
-        with patch("mcp_synology.core.client.os.link", side_effect=PermissionError("no links")):
+        with patch(
+            "mcp_synology.core.client.downloads.os.link", side_effect=PermissionError("no links")
+        ):
             await download_file(mock_client, path="/docs/a.txt", dest_folder=str(tmp_path))
         assert (tmp_path / "a.txt").read_bytes() == b"data"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["a.txt"]
@@ -1284,7 +1286,10 @@ class TestDownloadFile:
 
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=self._stream(body()))
         with (
-            patch("mcp_synology.core.client.os.link", side_effect=OSError(errno.EPERM, "no links")),
+            patch(
+                "mcp_synology.core.client.downloads.os.link",
+                side_effect=OSError(errno.EPERM, "no links"),
+            ),
             pytest.raises(ToolError) as exc_info,
         ):
             await download_file(mock_client, path="/docs/a.txt", dest_folder=str(tmp_path))
@@ -1307,7 +1312,7 @@ class TestDownloadFile:
             raise OSError(errno.EIO, "publish failed")
 
         with (
-            patch("mcp_synology.core.client._publish_download", side_effect=publish),
+            patch("mcp_synology.core.client.downloads._publish_download", side_effect=publish),
             pytest.raises(ToolError) as exc_info,
         ):
             await download_file(mock_client, path="/docs/a.txt", dest_folder=str(tmp_path))
@@ -1330,7 +1335,7 @@ class TestDownloadFile:
 
         with (
             patch(
-                "mcp_synology.core.client._publish_download",
+                "mcp_synology.core.client.downloads._publish_download",
                 side_effect=OSError(errno.EIO, "publish failed"),
             ),
             patch.object(Path, "unlink", unlink),
@@ -1347,7 +1352,7 @@ class TestDownloadFile:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             content=b"data", headers={"content-type": "application/octet-stream"}
         )
-        with patch("mcp_synology.core.client.os.fsync") as fsync:
+        with patch("mcp_synology.core.client.downloads.os.fsync") as fsync:
             await download_file(mock_client, path="/docs/a.txt", dest_folder=str(tmp_path))
         fsync.assert_called_once()
 
@@ -1444,7 +1449,10 @@ class TestDownloadFile:
             ]
         )
         with (
-            patch("mcp_synology.core.client.shutil.disk_usage", return_value=MagicMock(free=1)),
+            patch(
+                "mcp_synology.core.client.downloads.shutil.disk_usage",
+                return_value=MagicMock(free=1),
+            ),
             pytest.raises(ToolError) as exc_info,
         ):
             await download_file(mock_client, path="/video/a.mkv", dest_folder=str(tmp_path))

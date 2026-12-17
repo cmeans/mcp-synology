@@ -167,7 +167,7 @@ class TestListShares:
         """#409: the share's setting (admin only) says whether a share with no #recycle has
         its bin on or off: SYNO.Core.Share, or for /home (a new account's home has no
         #recycle yet) the user home service's; both answers are definite and cached."""
-        from mcp_synology.core.client import ApiInfoEntry
+        from mcp_synology.core.state import ApiInfoEntry
 
         for api in ("SYNO.Core.Share", "SYNO.Core.User.Home"):
             mock_client._api_cache[api] = ApiInfoEntry(

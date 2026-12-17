@@ -243,7 +243,7 @@ class TestRedactUri:
     def test_a_comma_in_a_ds2_uri_doesnt_show_its_credential(self, uris: list[str]) -> None:
         """QA r1 on #858: DS2's list is read before the mask, so a comma in a URI's path no
         longer splits it, and the piece after the comma can't pass as no URL."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         for value in (json.dumps(uris), ",".join(u.replace(",", "\\,") for u in uris)):
             shown = redact_secrets(repr(_log_safe({"url": value, "uri": value})))
@@ -253,7 +253,7 @@ class TestRedactUri:
     def test_an_unprintable_character_in_userinfo_doesnt_show_the_password(self, odd: str) -> None:
         """Pre-QA r5 on #858: ``urlsplit`` dropped ``#x@nas.example/f``, and with it the ``@``
         the log's userinfo rule needed. A URI that isn't printable is shown as its scheme."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         uri = f"https://john.doe:hunter22{odd}#x@nas.example/f"
         for value in (uri, json.dumps([uri])):
@@ -264,7 +264,7 @@ class TestRedactUri:
     def test_a_list_nested_past_pythons_limit_is_still_masked(self) -> None:
         """Pre-QA r6 on #858: `json.loads` raised RecursionError out of `_log_safe`, so
         `create_download` failed before sending anything."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         shown = redact_secrets(repr(_log_safe({"uri": "[" * 5000 + "http://u:pw@h/?password=x"})))
         assert "pw@" not in shown and "password=x" not in shown
@@ -272,7 +272,7 @@ class TestRedactUri:
     def test_a_v1_list_splits_only_at_unescaped_commas(self) -> None:
         """A v1 list split at the escaped commas too showed short values the whole-value scan
         masked (pre-QA r6's mutant)."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         value = "https://u:p@h/a\\,b?id=\u79d8\u5bc6,https://h/x\\,y#k=Ab1"
         shown = redact_secrets(repr(_log_safe({"uri": value})))
@@ -281,7 +281,7 @@ class TestRedactUri:
     def test_a_word_in_any_script_the_whole_scan_hid_stays_hidden(self) -> None:
         """An earlier URI's unclosed quote runs on through the next one in the whole value's
         scan; the next one, read alone, would show its fragment (pre-QA r6)."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         uris = ['http://h/p a?api_key="vZq', "udp://?h/f.iso#pwd=\u0436\u043d\u0436\u0449"]
         shown = redact_secrets(repr(_log_safe({"uri": ",".join(uris)})))
@@ -300,7 +300,7 @@ class TestRedactUri:
     def test_a_non_ascii_password_in_a_ds2_list_stays_hidden(self, uri: str) -> None:
         """DS2's list is sent ASCII-escaped (`json.dumps`), so the whole-value check read
         `ss\\u00e9word` as two short words and missed it in the decoded URI (pre-QA r7)."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         shown = redact_secrets(repr(_log_safe({"url": json.dumps([uri])})))
         assert f'{uri.split(":")[0]}://***"]' in shown, shown
@@ -329,7 +329,7 @@ class TestRedactUri:
         """Pre-QA r8: DS2's list read first put a lone surrogate into the parse's quoting,
         which raised UnicodeEncodeError out of `_log_safe` before the request was sent. A
         magnet's tracker URL holding one is now masked where it's quoted (QA r1 on #912)."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         shown = redact_secrets(repr(_log_safe({"url": json.dumps([uri])})))
         assert "u:p@" not in shown and "passkey=1" not in shown, shown
@@ -337,7 +337,7 @@ class TestRedactUri:
     def test_a_word_after_a_backslash_stays_hidden(self) -> None:
         """Pre-QA r8: a backslash took the character after it, so a 4-character word after
         one was read as 3 and missed."""
-        from mcp_synology.core.client import _log_safe
+        from mcp_synology.core.client.transport import _log_safe
 
         value = (
             "http://h.example/thunder?tr='udp://t.example/ann?passkey=abcdefgh,"

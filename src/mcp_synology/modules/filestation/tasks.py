@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, get_args
 import anyio
 import httpx
 
-from mcp_synology.core.client import trace_calls
+from mcp_synology.core.client.calls import trace_calls
 from mcp_synology.core.deadline import CALL_DEADLINE, MIN_READ, REQUEST_WAIT, CallDeadline
 from mcp_synology.core.display import shown, shown_beside
 from mcp_synology.core.dsm_values import dsm_str

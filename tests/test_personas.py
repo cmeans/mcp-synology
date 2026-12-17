@@ -12,7 +12,7 @@ from tests.personas import reauth_spy_on
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_client_log = logging.getLogger("mcp_synology.core.client")
+_client_log = logging.getLogger("mcp_synology.core.client.transport")
 
 
 class _FakeAuth:

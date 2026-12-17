@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NoReturn
 import httpx
 
 from mcp_synology.core.certificate_watch import certificate_failure_told
-from mcp_synology.core.client import dsm_call_of, may_repeat, transfer_timeout_of
+from mcp_synology.core.client.calls import dsm_call_of, may_repeat, transfer_timeout_of
 from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode
 from mcp_synology.core.formatting import error_response, rewrapped_error
 from mcp_synology.core.redaction import redact_urls

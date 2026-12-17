@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
-from mcp_synology.core.client import dsm_call_of, mark_transfer_error
+from mcp_synology.core.client.calls import dsm_call_of, mark_transfer_error
 from mcp_synology.core.display import shown, shown_beside, shown_local, shown_local_beside
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
@@ -52,7 +52,8 @@ from mcp_synology.modules.filestation.helpers import (
 )
 
 if TYPE_CHECKING:
-    from mcp_synology.core.client import DsmClient, ProgressCallback
+    from mcp_synology.core.client import DsmClient
+    from mcp_synology.core.client.downloads import ProgressCallback
     from mcp_synology.modules.filestation.paths import ResolvedPath
 
 logger = logging.getLogger(__name__)

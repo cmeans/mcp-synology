@@ -28,7 +28,13 @@ mcp-synology/
 │       │
 │       ├── core/
 │       │   ├── __init__.py
-│       │   ├── client.py            # DSM API client (async httpx)
+│       │   ├── client/              # DSM API client (async httpx)
+│       │   │   ├── __init__.py      # DsmClient
+│       │   │   ├── calls.py         # Which calls only read, and which are safe to repeat
+│       │   │   ├── replies.py       # Reading DSM's answers
+│       │   │   ├── transport.py     # The HTTP clients, the session and re-login, JSON calls
+│       │   │   ├── uploads.py
+│       │   │   └── downloads.py
 │       │   ├── auth.py              # Auth manager (session lifecycle, 2FA)
 │       │   ├── config.py            # YAML config loading + Pydantic validation
 │       │   ├── formatting.py        # Shared response formatters (table, kv, status, tree, error)
