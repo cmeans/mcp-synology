@@ -13,10 +13,11 @@ from mcp_synology.core.formatting import (
     path_list,
     synology_error_response,
 )
-from mcp_synology.modules.filestation.tasks.follow_up import _file_task_reply
+from mcp_synology.modules.filestation.tasks.follow_up import TaskFollowUp
 from mcp_synology.modules.filestation.tasks.progress import progress_text, taskid_started
 from mcp_synology.modules.filestation.tasks.records import Handle, TaskRecords, parse_handle
 from mcp_synology.modules.filestation.tasks.running import _list_running
+from mcp_synology.modules.filestation.tasks.stopping import TaskStop
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -116,7 +117,8 @@ async def file_task(
         if paths
         else f"`{parsed}`"
     )
-    reply = await _file_task_reply(client, records, parsed, record, action, paths, what)
+    task = (TaskStop if action == "stop" else TaskFollowUp)(client, records, parsed, record, what)
+    reply = await task.reply()
     if many:
         reply = f"{reply}\n{path_list('Its items', [shown(p) for p in paths])}"
     return reply

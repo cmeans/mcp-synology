@@ -1,6 +1,6 @@
 """What ``file_task`` says and sends about a task, for each way DSM can answer (#910, Phase 5).
 
-The safety net for turning ``_file_task_reply`` into a class: each scenario scripts the answers to
+The safety net for ``TaskFollowUp`` and ``TaskStop``: each scenario scripts the answers to
 the status read, the stop and the reads after it, and the snapshot holds the reply, the requests,
 the time taken, and the stop note and final result left on the record. The list of tasks, a stop
 with no handle and a stop with no time left to check are in ``test_tasks.py``, which also says
@@ -26,7 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core import deadline
 from mcp_synology.core.errors import AuthenticationError, DsmHttpError
-from mcp_synology.modules.filestation.tasks import follow_up, progress
+from mcp_synology.modules.filestation.tasks import follow_up, progress, stopping
 from mcp_synology.modules.filestation.tasks.file_task import file_task
 from mcp_synology.modules.filestation.tasks.progress import progress_mark, progress_text
 from mcp_synology.modules.filestation.tasks.records import Handle, StopNote, TaskRecord, TaskRecords
@@ -368,7 +368,7 @@ async def _replies(monkeypatch: pytest.MonkeyPatch) -> str:
     clock = VirtualClock(monkeypatch)
     clock.patch_module(deadline)
     fake = types.SimpleNamespace(monotonic=clock.now, time=clock.now)
-    for module in (follow_up, progress):
+    for module in (follow_up, progress, stopping):
         monkeypatch.setattr(module, "time", fake)
     given: dict[str, list[str]] = {}
     async with make_client(make_api_cache()) as client:
