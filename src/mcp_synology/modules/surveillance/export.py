@@ -38,7 +38,7 @@ from mcp_synology.core.formatting import (
     format_size,
     synology_error_response,
 )
-from mcp_synology.core.transport_errors import failure
+from mcp_synology.core.transport_errors import SHORT_REQUEST_414, failure
 from mcp_synology.modules.surveillance import cutoff
 from mcp_synology.modules.surveillance.cameras import local_folder, local_name, refuse_existing
 from mcp_synology.modules.surveillance.cutoff import (
@@ -234,7 +234,7 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     # something first.
     hint = None
     if isinstance(cause, RequestTooLongError):
-        hint = _PROXY_414
+        hint = SHORT_REQUEST_414
     elif isinstance(cause, SynologyError):
         hint = cause.suggestion
     # Every DsmHttpError carries advice of its own (`_check_status`), so with none, only no
@@ -258,12 +258,6 @@ def _relogin_failed(job: _Job, during: str, cause: BaseException, *, finished: b
     )
 
 
-_PROXY_414 = (
-    "Something in front of the NAS (a reverse proxy) refused this short request: "
-    "check its URL length limit."
-)
-
-
 def _http_advice(e: SynologyError) -> str | None:
     """The suggestion after the start for an error with no DSM code (an HTTP status, a
     proxy's refusal): None (the default new-call advice) when the client marks it
@@ -273,7 +267,7 @@ def _http_advice(e: SynologyError) -> str | None:
         return None
     # A download's 414 is a DsmHttpError, a request()'s a RequestTooLongError.
     if isinstance(e, RequestTooLongError) or (isinstance(e, DsmHttpError) and e.status == 414):
-        return _PROXY_414
+        return SHORT_REQUEST_414
     return (
         e.suggestion
         or "Check what's in front of the NAS (a reverse proxy): it refused the request."

@@ -62,6 +62,15 @@ def _items(*ids: int) -> dict[str, Any]:
 _DEST = {"folder": {"id": 14, "name": "/mcp-spec-capture/dest", "parent": 10}}
 
 
+def _keyring_gave_nothing() -> AuthenticationError:
+    """As core/auth.py words one: the only refused login that's retryable."""
+    error = AuthenticationError(
+        "No password.", suggestion="Try again shortly. If it keeps happening, run setup."
+    )
+    error.retryable = True
+    return error
+
+
 class TestCopyMove:
     @respx.mock
     async def test_a_destination_holding_the_space_marker_is_quoted(self) -> None:
@@ -727,7 +736,8 @@ class TestPhotoTask:
         note = " The stop was requested; its status couldn't be read." if action == "stop" else ""
         assert err["code"] == code
         assert err["message"] == f"Photo task failed for `photos:5`: {detail}{note}"
-        assert err["retryable"] is retryable
+        # #848: a stop DSM accepted isn't sent again blindly.
+        assert err["retryable"] is (retryable and action == "status")
         assert (err["param"], err["value"]) == ("handle", "photos:5")
         assert err["suggestion"].endswith(
             "Call photo_task with this handle to see whether the task is still running."
@@ -736,6 +746,45 @@ class TestPhotoTask:
         if "DSM reply" in detail:  # the error's own hint comes first, as in file_task
             assert "reverse proxy" in err["suggestion"]
         assert len(fake.of(INFO, "abort_task")) == (action == "stop")
+
+    @pytest.mark.parametrize(
+        ("login", "advice"),
+        [
+            (DsmHttpError("bad gateway", 502, suggestion="Try again shortly."),
+             "Check the task before sending another stop. Call photo_task"),
+            (_keyring_gave_nothing(),
+             "Check the task before sending another stop. If it keeps happening, run setup. "
+             "Call photo_task"),
+            (AuthenticationError("Refused.", suggestion="Check username and password."),
+             "Check username and password. Once that's fixed, call photo_task"),
+            (None, "Call photo_task"),
+        ],
+        ids=["a proxy", "the keyring", "refused credentials", "an expired session that stays"],
+    )  # fmt: skip
+    @respx.mock
+    async def test_a_stop_dsm_accepted_is_checked_before_another(
+        self, login: Exception | None, advice: str
+    ) -> None:
+        """#848: the status read after an accepted stop meets an expired session."""
+        expired = httpx.Response(200, json={"success": False, "error": {"code": 119}})
+        fake = FakePhotos().on(INFO, "abort_task", 1, {})
+        install(fake.on(INFO, "get_status", 1, lambda _p: expired))
+
+        async def log_in() -> None:
+            if login is not None:
+                raise login
+            client.sid = "new"
+
+        client = make_client()
+        client.set_re_auth_callback(log_in)
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_task(client, handle="photos:5", action="stop")
+        err = _error(exc)
+        assert "The stop was requested; its status couldn't be read." in err["message"]
+        assert err["retryable"] is False
+        assert "Try again shortly" not in err["suggestion"]
+        assert advice in err["suggestion"]
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -763,6 +812,7 @@ class TestPhotoTask:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle="photos:5", action="stop")
         assert _error(exc)["message"] == f"Photo task failed for `photos:5`: {detail} {note}"
+        assert _error(exc)["retryable"] is (note == "Nothing was stopped.")  # #848
         assert not fake.of(INFO, "get_status")
 
     @respx.mock
@@ -1025,17 +1075,35 @@ class TestPhotoTask:
         assert len(fake.of(INFO, "clear_completed_task")) == 1
 
     @respx.mock
-    async def test_stop_request_fails_may_have_taken_effect(self) -> None:
-        fake = FakePhotos().on(INFO, "abort_task", 1, lambda _p: httpx.Response(502, text="x"))
+    @pytest.mark.parametrize(
+        ("reply", "shown"),
+        [
+            (httpx.Response(502, text="x"), "DSM answered HTTP 502."),
+            (
+                httpx.Response(
+                    200, text="<html>login</html>", headers={"content-type": "text/html"}
+                ),
+                "the answer wasn't a DSM reply (Content-Type text/html).",
+            ),
+        ],
+        ids=["502", "a page"],
+    )
+    async def test_stop_request_fails_may_have_taken_effect(
+        self, reply: httpx.Response, shown: str
+    ) -> None:
+        fake = FakePhotos().on(INFO, "abort_task", 1, lambda _p: reply)
         install(fake)
         client = make_client()
         async with client:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle="photos:5", action="stop")
         assert _error(exc)["message"] == (
-            f"Photo task failed for `photos:5`: {INFO}/abort_task: DSM answered HTTP 502. "
+            f"Photo task failed for `photos:5`: {INFO}/abort_task: {shown} "
             "The stop may or may not have taken effect."
         )
+        assert _error(exc)["retryable"] is False  # #848
+        assert "Try again shortly" not in _error(exc)["suggestion"]
+        assert "Check the task before sending another stop" in _error(exc)["suggestion"]
         assert not fake.of(INFO, "get_status")
 
     @respx.mock
@@ -1515,7 +1583,7 @@ class TestPhotoTaskDeadline:
                 await photo_task(client, handle="photos:5", action="stop")
         error = _error(exc)
         assert error["suggestion"] == (
-            f"{tasks._SHORT_REQUEST_414} Once that's fixed, call photo_task with this handle "
+            f"{tasks.SHORT_REQUEST_414} Once that's fixed, call photo_task with this handle "
             "to see whether the task is still running."
         ), error
 
@@ -1571,7 +1639,7 @@ class TestPhotoTaskDeadline:
         ), error
         assert error["retryable"] is retryable, error
         if isinstance(failure, RequestTooLongError):
-            assert error["suggestion"] == tasks._SHORT_REQUEST_414, error
+            assert error["suggestion"] == tasks.SHORT_REQUEST_414, error
         else:
             assert error["suggestion"] == failure.suggestion or failure.suggestion is None, error
 

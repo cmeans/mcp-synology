@@ -1456,7 +1456,8 @@ class TestFileTask:
         ("reply", "shown", "retryable"),
         [
             (httpx.Response(200, text="<html>login</html>", headers={"content-type": "text/html"}),
-             "the answer wasn't a DSM reply (Content-Type text/html).", True),
+             "the answer wasn't a DSM reply (Content-Type text/html).", False),
+            (httpx.Response(503, text="Busy"), "DSM answered HTTP 503.", False),
             (httpx.Response(403, text="Forbidden"), "DSM answered HTTP 403.", False),
             (httpx.Response(414, text="Too long"), "HTTP 414 (Request-URI Too Large).", False),
         ],
@@ -1486,6 +1487,10 @@ class TestFileTask:
             else "The stop may or may not have taken effect."
         )
         assert err["message"].endswith(f"{shown} {note}")
+        # #848: never "try again shortly" with no check first.
+        assert "Try again shortly" not in err["suggestion"]
+        tries_again = "Content-Type" in shown or "503" in shown  # the advice for these did
+        assert ("Check the task before sending another stop" in err["suggestion"]) is tries_again
 
     @respx.mock
     @pytest.mark.parametrize("code", [401, 599])
@@ -1741,6 +1746,7 @@ class TestFileTask:
         assert error["message"].startswith("Stop task failed: DSM ")
         assert "the stop request for `delete:FileStation_D1`" in error["message"]
         assert "The stop may or may not have taken effect." in error["message"]
+        assert error["retryable"] is False  # #848: check first, don't send it again blindly
         assert "file_task" in error["suggestion"]
 
     @staticmethod
@@ -3237,8 +3243,34 @@ class TestFileTask:
         assert [m for _, m in calls] == ["status", "stop"]
         assert "DSM couldn't be reached for the stop request" in message, message
         assert message.endswith("Nothing was stopped."), message
+        assert json.loads(str(exc.value))["error"]["retryable"] is True  # #848
         record = records.get(Handle("delete", "FileStation_D1"))
         assert record is not None and record.stop is None
+
+    @respx.mock
+    async def test_a_414_to_the_login_reads_as_one(self, mock_client: DsmClient) -> None:
+        """#852: "DSM error None", a doubled period and advice to make the request smaller."""
+        from mcp_synology.modules.filestation.tasks import file_task
+
+        async def login() -> None:
+            raise RequestTooLongError(
+                "SYNO.API.Auth/login: DSM rejected the request with HTTP 414 (Request-URI Too "
+                "Large).",
+                suggestion="Reduce the size of the request (e.g. fewer URIs per call).",
+            )
+
+        mock_client.set_re_auth_callback(login)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_router({"status": _err(119)}))
+        with pytest.raises(ToolError) as exc:
+            await file_task(
+                mock_client, records=TaskRecords(), handle="copy:FileStation_C1", action="stop"
+            )
+        err = json.loads(str(exc.value))["error"]
+        assert err["message"].endswith("logging in again failed (HTTP 414). Nothing was stopped.")
+        assert err["retryable"] is False
+        assert err["suggestion"].startswith("Something in front of the NAS (a reverse proxy)")
+        assert "Reduce the size" not in err["suggestion"]
+        assert "busy" not in err["suggestion"]
 
     @respx.mock
     async def test_a_status_calls_failed_relogin_is_a_check_error(
@@ -3320,8 +3352,9 @@ class TestFileTask:
             await file_task(
                 mock_client, records=records, handle="delete:FileStation_D1", action="stop"
             )
-        message = json.loads(str(exc.value))["error"]["message"]
-        assert message.endswith("The stop may or may not have taken effect."), message
+        err = json.loads(str(exc.value))["error"]
+        assert err["message"].endswith("The stop may or may not have taken effect."), err
+        assert err["retryable"] is False  # #848
         record = records.get(Handle("delete", "FileStation_D1"))
         assert record is not None and record.stop is None
 
@@ -3522,9 +3555,10 @@ class TestFileTask:
             await file_task(
                 mock_client, records=records, handle="delete:FileStation_D1", action="stop"
             )
-        message = json.loads(str(exc_info.value))["error"]["message"]
+        err = json.loads(str(exc_info.value))["error"]
         assert [m for _, m in calls] == ["status", "stop"]
-        assert message.endswith("The stop may or may not have taken effect."), message
+        assert err["message"].endswith("The stop may or may not have taken effect."), err
+        assert err["retryable"] is False  # #848
         record = records.get(handle)
         assert record is not None and record.stop is None
 
