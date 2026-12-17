@@ -24,6 +24,7 @@ from click.testing import CliRunner
 import mcp_synology.cli
 from mcp_synology.cli import logging_
 from mcp_synology.cli.main import main
+from mcp_synology.cli.setup.login import Login
 from mcp_synology.core import local_paths
 from mcp_synology.core.config import discovery, parsing
 from mcp_synology.core.config.discovery import discover_config_path
@@ -1247,12 +1248,12 @@ class TestAWorkingFolderConfigIsntLoaded:
     def _no_nas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Setup as far as writing its file: no keyring, no NAS, and a home folder of its own."""
 
-        async def logged_in(*_: Any) -> dict[str, Any]:
-            return {"success": True, "keyring_ok": True}
+        async def logged_in(*_: Any, **__: Any) -> Login:
+            return Login()
 
         monkeypatch.setattr("mcp_synology.cli.setup.folder._CONFIG_DIR", tmp_path / "home'configs")
         monkeypatch.setattr("mcp_synology.cli.setup.interactive._store_keyring", lambda *_: True)
-        monkeypatch.setattr("mcp_synology.cli.setup.interactive._connect_and_login", logged_in)
+        monkeypatch.setattr("mcp_synology.cli.setup.credentials.log_in", logged_in)
 
     def test_setup_says_how_to_use_the_config_it_makes_here(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -31,7 +31,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.cli.check import _asked_to_send, _stdin_is_a_terminal
 from mcp_synology.cli.main import main
 from mcp_synology.cli.setup.keyring_entry import _may_replace_entry, _store_keyring
-from mcp_synology.cli.setup.login import _attempt_login
+from mcp_synology.cli.setup.login import Login, _attempt_login
 from mcp_synology.core.auth import AuthManager, check_route, how_to_record, resolve_credentials
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config.environment import comparable_host, comparable_target
@@ -63,10 +63,9 @@ def store(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Me
     return backend
 
 
-async def _logs_in(*args: Any, **_kwargs: Any) -> dict[str, Any]:
-    """Stands in for `_setup_login` or `_connect_and_login` when DSM accepts the login."""
-    store = next(arg for arg in args if callable(arg))
-    return {"success": True, "keyring_ok": store(None)}
+async def _logs_in(*_args: Any, **_kwargs: Any) -> Login:
+    """Stands in for `log_in` when DSM accepts the login."""
+    return Login()
 
 
 def _record(host: str, port: int = 5000) -> str:
@@ -496,8 +495,7 @@ class TestAnEntryWithNoRecordedHost:
         )
         with patch("click.prompt", return_value="123456"):
             result = asyncio.run(_attempt_login(client, "admin", "pw"))
-        assert result["success"]
-        assert result["device_id"] == "token"
+        assert result == Login(device_id="token")
         assert ("mcp-synology/nas", "device_id") not in store.values
         with pytest.raises(SystemExit) as stopped:
             _store_keyring("mcp-synology/nas", "admin", "pw", "nas", 5000, "token")
@@ -1657,7 +1655,7 @@ class TestSetup:
 
     def test_accepting_replaces_it(self, store: MemoryKeyring, tmp_path: Path) -> None:
         _entry(store, "nas", "nas.home")
-        with patch("mcp_synology.cli.setup.credentials._setup_login", _logs_in):
+        with patch("mcp_synology.cli.setup.credentials.log_in", _logs_in):
             result = CliRunner().invoke(
                 main,
                 ["setup", "--config", str(_file(tmp_path, "nas.office"))],
@@ -2082,7 +2080,7 @@ class TestQaRoundThree:
                     "mcp_synology.core.config.loading.discover_config_path",
                     side_effect=FileNotFoundError,
                 ),
-                patch("mcp_synology.cli.setup.interactive._connect_and_login", _logs_in),
+                patch("mcp_synology.cli.setup.credentials.log_in", _logs_in),
             ):
                 result = CliRunner().invoke(main, ["setup"], input=answers)
             assert store.values[("mcp-synology/nas", "host")] == "nas.home:5001", result.output
@@ -2211,7 +2209,7 @@ class TestSetupForAnotherPort:
 
     def test_setup_with_a_config_uses_its_port(self, store: MemoryKeyring, tmp_path: Path) -> None:
         _entry(store, "nas", "nas.home")
-        with patch("mcp_synology.cli.setup.credentials._setup_login", _logs_in):
+        with patch("mcp_synology.cli.setup.credentials.log_in", _logs_in):
             declined = CliRunner().invoke(
                 main, ["setup", "--config", str(_port_file(tmp_path, 18103))], input="n\n"
             )
@@ -3154,7 +3152,7 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         assert "Nothing was changed." in result.output
 
     @respx.mock
-    def test_no_config_is_mentioned_when_the_token_stops_a_bare_setup(
+    def test_a_token_that_stops_a_bare_setup_leaves_a_config_to_rerun(
         self, store: MemoryKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         self._old(store)
@@ -3170,8 +3168,58 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         result = self._interactive(tmp_path, "someone-else\npw\n123456\n")
         assert result.exit_code == 1
         assert "the old 2FA device token was removed" in result.output
-        assert "No config was written." in result.output
+        written = tmp_path / "config" / "nas.yaml"
+        assert written.exists()
+        rerun = f"The config is written, so run it as: mcp-synology setup --config {written}"
+        assert rerun in result.output
         assert "run this again" in result.output
+
+    @respx.mock
+    def test_ctrl_c_while_storing_says_how_to_finish(
+        self, store: MemoryKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pre-QA r2 on #877: the config is written by then, and only "Aborted!" showed."""
+
+        def interrupted(service: str, key: str, value: str) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(store, "set_password", interrupted)
+        _dsm(_LOGGED_IN)
+        result = self._interactive(tmp_path, "admin\npw\n")
+        assert result.exit_code == 1
+        written = tmp_path / "config" / "nas.yaml"
+        assert written.exists()
+        assert f"The config is written, so run it as: mcp-synology setup --config {written}" in (
+            result.output
+        )
+
+    @respx.mock
+    def test_stopping_at_the_alias_question_stores_nothing(
+        self, store: MemoryKeyring, tmp_path: Path
+    ) -> None:
+        """#877: the keyring was written during the login, before this question."""
+        before = self._old(store)
+        _dsm(_LOGGED_IN, hostname="MyNAS")
+        result = self._interactive(tmp_path, "someone-else\npw\n")  # nothing left to answer it
+        assert "Use as alias?" in result.output
+        assert result.exit_code == 1
+        assert store.values == before
+        assert not (tmp_path / "config").exists()
+        assert respx.calls.last.request.url.params.get("method") == "logout"
+
+    @respx.mock
+    def test_a_config_that_cant_be_written_stores_nothing(
+        self, store: MemoryKeyring, tmp_path: Path
+    ) -> None:
+        before = self._old(store)
+        _dsm(_LOGGED_IN)
+        (tmp_path / "config").write_text("a file where the folder goes")
+        result = self._interactive(tmp_path, "someone-else\npw\n")
+        assert result.exit_code == 1
+        assert "Couldn't write" in result.output
+        assert "Nothing was changed." in result.output
+        assert "Credentials stored" not in result.output
+        assert store.values == before
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -3224,7 +3272,7 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
         assert "Credentials stored" not in result.output
         assert (self.SERVICE, "device_id") not in store.values
         assert store.values[(self.SERVICE, "username")] == "someone-else"
-        assert not (tmp_path / "config" / "nas.yaml").exists()
+        assert (tmp_path / "config" / "nas.yaml").exists() is (flow == "_interactive")
         assert respx.calls.last.request.url.params.get("method") == "logout"
 
     @respx.mock
