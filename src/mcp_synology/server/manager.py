@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# How long shutdown waits for DSM to answer the logout (#402).
+# How long shutdown waits for a re-login under way (#850) and DSM's answer to the logout (#402).
 LOGOUT_TIMEOUT = 5.0
 
 
@@ -142,7 +142,8 @@ class SharedClientManager:
         asyncio can no longer resolve a host ("cannot schedule new futures after
         interpreter shutdown"), so the logout never completed and each exit left its DSM
         session open until DSM's own timeout. Shielded so a cancelled run still logs out,
-        and bounded by ``LOGOUT_TIMEOUT`` so a NAS that doesn't answer can't hold up exit.
+        and bounded by ``LOGOUT_TIMEOUT``, a re-login under way included, so a NAS that doesn't
+        answer can't hold up exit.
         """
         auth, client = self._auth, self._client
         self._auth = self._client = None

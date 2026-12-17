@@ -1623,8 +1623,8 @@ async def _file_task_reply(
 
     def wait_left() -> float:
         """A request's read timeout during a stop: STOP_WAIT, or less as the deadline nears.
-        The stop itself always has STOP_WAIT and CUT_GRACE left, by the waits of the reads before
-        it, so one that can't connect ends at its own timeout, as not sent."""
+        The stop always has STOP_WAIT and CUT_GRACE left, so one that can't connect usually ends
+        at its connect timeout, as unsent (not after a slow TCP connect and TLS handshake: #850)."""
         return max(MIN_READ, min(STOP_WAIT, time_left()))
 
     async def ask(method: str, *, login_error: bool = False) -> Any:
@@ -1922,8 +1922,8 @@ async def _file_task_reply(
         running, so its being gone now is the stop working; otherwise it was gone before.
 
         As in ``status_or_none``, one 599 isn't a verdict (#521): it's read again, a few times
-        within ``_LOST_TASK_BOUND``. Each read waits at most ``STOP_WAIT``, so the whole stop
-        stays under an MCP client's 60 s limit."""
+        within ``_LOST_TASK_BOUND``. Each read waits at most ``STOP_WAIT`` plus ``CUT_GRACE``, so
+        the whole stop stays under an MCP client's 60 s limit."""
         now: dict[str, Any] | None = None
         unknown = ""  # why the status couldn't be read, when it couldn't
         cut_short = False  # DSM said no such task, with no time left to read again (#643)

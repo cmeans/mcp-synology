@@ -2044,6 +2044,53 @@ class TestTheReloginOutlivesItsCaller:
 
         await asyncio.wait_for(close_during_a_login(), 5)  # if it isn't ended: fails, not hangs
 
+    async def test_a_request_on_an_older_session_joins_the_login_under_way(self) -> None:
+        """Pre-QA r2: a request sent on S0 met its 119 while S1, which had replaced S0, was
+        being replaced in turn. It saw a session other than its own, retried on S1 and got
+        119 again; it waits for that login instead."""
+        go = asyncio.Event()
+        async with _make_client() as client:
+            calls = self._slow(client, go)
+            client.sid = "s1"  # S0 was replaced; S1 has expired too
+            first = asyncio.create_task(client._re_authenticate(119, "X", "s1"))
+            await asyncio.sleep(0)
+            older = asyncio.create_task(client._re_authenticate(119, "X", "s0"))
+            await asyncio.sleep(0)
+            assert not older.done()  # waiting for the login, not retrying on S1
+            go.set()
+            await asyncio.gather(first, older)
+            assert client.sid == "new-sid"
+        assert calls == [1]
+
+    async def test_a_login_that_never_ends_is_ended(self) -> None:
+        """Pre-QA r2: a login reply that trickled in held every request that met the expired
+        session, since httpx's read timeout is per chunk. It ends within twice the client's
+        timeout, and the next request logs in afresh."""
+        calls: list[int] = []
+
+        async def reauth() -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                await asyncio.Event().wait()  # never answers
+            client.sid = "new-sid"
+
+        async def run() -> None:
+            async with DsmClient(base_url=BASE_URL, timeout=0.01) as c:
+                nonlocal client
+                client = c
+                c.sid = "old-sid"
+                c.set_re_auth_callback(reauth)
+                waiting = [c._re_authenticate(119, "X", "old-sid") for _ in range(3)]
+                results = await asyncio.gather(*waiting, return_exceptions=True)
+                assert all(isinstance(r, httpx.ReadTimeout) for r in results), results
+                assert "no answer to the login within 0.02 s" in str(results[0])
+                await c._re_authenticate(119, "X", "old-sid")
+                assert c.sid == "new-sid"
+
+        client: DsmClient
+        await asyncio.wait_for(run(), 5)  # if it isn't ended: fails, not hangs
+        assert calls == [1, 1]
+
     @pytest.mark.parametrize(
         "fails", [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no")]
     )

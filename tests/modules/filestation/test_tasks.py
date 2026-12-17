@@ -3317,7 +3317,7 @@ class TestFileTask:
 
         async def login() -> None:
             logins.append("started")
-            await asyncio.sleep(90)
+            await asyncio.sleep(50)  # past the call's 45 s, within the login's own 60 s
             mock_client.sid = "new"
             logins.append("done")
 

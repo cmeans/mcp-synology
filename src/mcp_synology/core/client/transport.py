@@ -281,11 +281,13 @@ class Transport:
         """
         if self._re_auth_callback is None:
             raise error_from_code(code, api)
-        if self._sid is not None and self._sid != failed_sid:
-            logger.debug("Session already replaced by another request's re-login.")
-            return
         login = self._relogin
         shared = login is not None and not login.done()
+        # A login under way is joined first: the session that replaced this request's may have
+        # expired too, and that login is for it (pre-QA r2 on #850).
+        if not shared and self._sid is not None and self._sid != failed_sid:
+            logger.debug("Session already replaced by another request's re-login.")
+            return
         if login is None or not shared:
             login = self._relogin = asyncio.create_task(
                 self._log_in_again(self._re_auth_callback, code, api)
@@ -310,9 +312,18 @@ class Transport:
     async def _log_in_again(
         self, callback: ReAuthCallback, code: int, api: str
     ) -> Exception | None:
-        """The re-login itself; returns how it failed, since whoever started it may be gone."""
+        """The re-login itself; returns how it failed, since whoever started it may be gone.
+
+        It ends within twice the client's timeout (a connect and a read), since every request
+        that meets the expired session waits for it, and httpx's read timeout is per chunk: a
+        reply that trickles in would otherwise hold them all (pre-QA r2 on #850)."""
+        limit = 2 * self._timeout
         try:
-            await callback()
+            try:
+                async with asyncio.timeout(limit):
+                    await callback()
+            except TimeoutError:
+                raise httpx.ReadTimeout(f"no answer to the login within {limit:g} s") from None
         except Exception as e:  # noqa: BLE001 - raised by the requests waiting for it
             # A transport error or anything unexpected: its type only, since its text can quote
             # the request (QA round 3 on #461). A remembered refusal was logged when it was new.
