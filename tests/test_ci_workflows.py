@@ -1828,7 +1828,7 @@ case "$*" in
   "pr view 7 --repo o/r --json headRefOid,labels"*)
     grep -qx FAIL "$F/pr" && exit 1
     JSON="$F/pr" jq_on "$@"; exit 0 ;;
-  "api repos/o/r/commits/abc/status --jq"*)
+  "api repos/o/r/commits/abc/status?per_page=100 --jq"*)
     echo "read status" >> "$F/calls.log"
     grep -qx FAIL "$F/status" && exit 1
     JSON="$F/status" jq_on "$@"; exit 0 ;;
@@ -1969,6 +1969,20 @@ def test_a_failed_reset_still_moves_the_labels_then_fails_the_run(push: _PushGit
         "pr comment",
     ]
     assert "::error::Couldn't reset QA Gate to pending on abc" in done.stdout
+
+
+@_NEEDS_JQ
+@pytest.mark.parametrize("failures", [1, 2])
+def test_a_push_whose_reset_succeeds_on_a_retry_passes(push: _PushGitHub, failures: int) -> None:
+    done = push.run(("QA Approved",), post_failures=failures)
+    assert done.returncode == 0, done.stderr
+    assert push.calls() == [
+        "pr edit --remove-label QA Approved",
+        *["post-failed", "sleep 5"] * failures,
+        "post pending QA Gate",
+        _AWAITING,
+    ]
+    assert "::error::" not in done.stdout
 
 
 @_NEEDS_JQ

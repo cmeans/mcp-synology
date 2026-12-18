@@ -73,7 +73,8 @@ jobs:
             echo "QA Approved removed: resetting QA Gate"
             RESET=true
           else
-            GATE=$(gh api "repos/$REPO/commits/$HEAD/status" \
+            # per_page=100: the combined status is paginated (30 contexts a page by default).
+            GATE=$(gh api "repos/$REPO/commits/$HEAD/status?per_page=100" \
               --jq '[.statuses[] | select(.context == "QA Gate")][0].state // ""') || GATE=unknown
             if [ "$GATE" = success ]; then
               echo "QA Gate was success on $HEAD with no QA Approved: resetting it"
