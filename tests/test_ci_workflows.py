@@ -1398,7 +1398,7 @@ def test_a_push_reads_the_labels_now_not_from_the_event() -> None:
     """#565: the event's stale list said Awaiting CI was there, after on-label had removed it."""
     step = _workflows()["pr-labels.yml"]["jobs"]["on-push"]["steps"][0]
     assert "PR_LABELS" not in step["env"]
-    assert 'gh pr view "$PR" --repo "$REPO" --json labels' in step["run"]
+    assert 'gh pr view "$PR" --repo "$REPO" --json headRefOid,labels' in step["run"]
 
 
 @pytest.mark.parametrize("label", ["QA Active", "Ready for QA Signoff", "QA Approved", "QA Failed"])
@@ -1796,4 +1796,190 @@ def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
         "EVENT_SHA": "${{ github.event.pull_request.head.sha }}",
         "ACTION": "${{ github.event.action }}",
         "LABEL": "${{ github.event.label.name }}",
+    }
+
+
+# --- on-push resets QA Gate (#969) ---------------------------------------------------------------
+
+
+def _on_push() -> dict[str, Any]:
+    step: dict[str, Any] = _workflows()["pr-labels.yml"]["jobs"]["on-push"]["steps"][0]
+    return step
+
+
+class _PushGitHub:
+    """A stand-in `gh` for on-push's script. `pr` is the PR as `gh pr view --json` gives it, or
+    FAIL; `status` is the head's combined status as GitHub's API gives it, or FAIL; a status post
+    fails while `post_failures` is above zero. Every write is logged in order."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.log = folder / "calls.log"
+        stub = folder / "gh"
+        stub.write_text(
+            rf"""#!/bin/bash
+F="{folder}"
+jq_on() {{
+  while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
+  [ $# -ge 2 ] || {{ echo "unexpected: no --jq" >> "$F/calls.log"; exit 1; }}
+  jq -r "$2" "$JSON"
+}}
+case "$*" in
+  "pr view 7 --repo o/r --json headRefOid,labels"*)
+    grep -qx FAIL "$F/pr" && exit 1
+    JSON="$F/pr" jq_on "$@"; exit 0 ;;
+  "api repos/o/r/commits/abc/status --jq"*)
+    echo "read status" >> "$F/calls.log"
+    grep -qx FAIL "$F/status" && exit 1
+    JSON="$F/status" jq_on "$@"; exit 0 ;;
+  "api repos/o/r/statuses/abc --method POST"*)
+    n=$(cat "$F/post_failures")
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$F/post_failures"; echo "post-failed" >> "$F/calls.log"; exit 1
+    fi
+    state=$(printf '%s\n' "$@" | sed -n 's/^state=//p')
+    ctx=$(printf '%s\n' "$@" | sed -n 's/^context=//p')
+    desc=$(printf '%s\n' "$@" | sed -n 's/^description=//p')
+    echo "$desc" > "$F/description"
+    echo "post $state $ctx" >> "$F/calls.log"; exit 0 ;;
+  "pr edit 7 --repo o/r "*)
+    echo "pr edit ${{*:6}}" >> "$F/calls.log"; exit 0 ;;
+  "pr comment 7 --repo o/r --body "*)
+    echo "pr comment" >> "$F/calls.log"; exit 0 ;;
+esac
+echo "unexpected: $*" >> "$F/calls.log"; exit 1
+""",
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        sleep = folder / "sleep"
+        sleep.write_text(
+            f'#!/bin/bash\necho "sleep $*" >> "{folder}/calls.log"\n', encoding="utf-8"
+        )
+        sleep.chmod(0o755)
+
+    def run(
+        self,
+        labels: tuple[str, ...] | None,
+        status: str = "",
+        post_failures: int = 0,
+    ) -> subprocess.CompletedProcess[str]:
+        """`labels` None: the PR can't be read."""
+        pr = {"headRefOid": "abc", "labels": [{"name": n} for n in labels or ()]}
+        (self.folder / "pr").write_text(
+            "FAIL\n" if labels is None else json.dumps(pr), encoding="utf-8"
+        )
+        (self.folder / "status").write_text(status or _combined(), encoding="utf-8")
+        (self.folder / "post_failures").write_text(str(post_failures), encoding="utf-8")
+        self.log.unlink(missing_ok=True)
+        return subprocess.run(
+            ["bash", "-e", "-c", _COMMENT_LINE.sub("", _on_push()["run"])],
+            env={
+                **os.environ,
+                "PATH": f"{self.folder}{os.pathsep}{os.environ['PATH']}",
+                "GH_TOKEN": "x",
+                "PR": "7",
+                "REPO": "o/r",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def calls(self) -> list[str]:
+        calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        assert not [c for c in calls if c.startswith("unexpected")], calls
+        return calls
+
+
+def _combined(*statuses: tuple[str, str]) -> str:
+    """The head's combined status, newest first, as `gh api repos/o/r/commits/abc/status` gives."""
+    return json.dumps({"statuses": [{"context": c, "state": s} for c, s in statuses]})
+
+
+@pytest.fixture
+def push(tmp_path: Path) -> _PushGitHub:
+    return _PushGitHub(tmp_path)
+
+
+_REMOVE = "pr edit --remove-label QA Approved,QA Active"
+_AWAITING = "pr edit --add-label Awaiting CI"
+
+
+@_NEEDS_JQ
+def test_a_push_resets_qa_gate_after_removing_qa_approved(push: _PushGitHub) -> None:
+    """#969: the removal starts no qa-gate.yml run, so on-push posts pending itself, and after the
+    removal, so a qa-gate.yml success that lands later finds the label gone and takes it back."""
+    done = push.run(("QA Approved", "QA Active"))
+    assert done.returncode == 0, done.stderr
+    assert push.calls() == [_REMOVE, "post pending QA Gate", _AWAITING, "pr comment"]
+    assert "QA Gate: pending on abc" in done.stdout
+
+
+@_NEEDS_JQ
+@pytest.mark.parametrize(
+    ("status", "reset"),
+    [
+        (_combined(("QA Gate", "success")), True),
+        (_combined(("CodeQL", "success"), ("QA Gate", "success")), True),
+        (_combined(("QA Gate", "pending"), ("QA Gate", "success")), False),
+        (_combined(("QA Gate", "pending")), False),
+        (_combined(), False),
+        ("FAIL", True),
+    ],
+    ids=["success", "success under another check", "newest pending", "pending", "none", "unread"],
+)
+def test_a_push_without_qa_approved_resets_only_a_green_gate(
+    push: _PushGitHub, status: str, reset: bool
+) -> None:
+    """A re-run (the label already gone) heals a gate left green; a failed read resets too."""
+    done = push.run(("Ready for QA",), status)
+    assert done.returncode == 0, done.stderr
+    posts = ["post pending QA Gate"] if reset else []
+    expected = ["pr edit --remove-label Ready for QA", "read status", *posts, _AWAITING]
+    assert push.calls() == expected
+
+
+@_NEEDS_JQ
+def test_a_failed_reset_still_moves_the_labels_then_fails_the_run(push: _PushGitHub) -> None:
+    done = push.run(("QA Approved", "QA Active"), post_failures=3)
+    assert done.returncode == 1
+    assert push.calls() == [
+        _REMOVE,
+        "post-failed",
+        "sleep 5",
+        "post-failed",
+        "sleep 5",
+        "post-failed",
+        _AWAITING,
+        "pr comment",
+    ]
+    assert "::error::Couldn't reset QA Gate to pending on abc" in done.stdout
+
+
+@_NEEDS_JQ
+def test_a_push_changes_nothing_when_it_cant_read_the_pr(push: _PushGitHub) -> None:
+    done = push.run(None)
+    assert done.returncode != 0
+    assert push.calls() == []
+
+
+@_NEEDS_JQ
+def test_on_push_posts_the_same_pending_text_as_qa_gate(push: _PushGitHub) -> None:
+    push.run(("QA Approved",))
+    posted = (push.folder / "description").read_text(encoding="utf-8").strip()
+    assert f'PENDING="{posted}"' in _qa_gate_script()
+
+
+def test_on_push_can_post_statuses_and_keeps_the_workflows_other_permissions() -> None:
+    """A job's permissions replace the workflow's, so on-push lists them all (#969)."""
+    workflow = _workflows()["pr-labels.yml"]
+    assert workflow["jobs"]["on-push"]["permissions"] == {
+        **workflow["permissions"],
+        "statuses": "write",
+    }
+    assert _on_push()["env"] == {
+        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+        "PR": "${{ github.event.pull_request.number }}",
+        "REPO": "${{ github.repository }}",
     }
