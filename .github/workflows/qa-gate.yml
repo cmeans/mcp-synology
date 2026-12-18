@@ -15,7 +15,7 @@ name: QA Gate
 #
 # No concurrency group: by default (queue: single) GitHub keeps one waiting run
 # per group and cancels the rest, which could drop the one run allowed to post
-# success. (queue: max, which keeps them all, is untested here: #970.) Runs may overlap
+# success. (queue: max, which keeps up to 100, is untested here: #970.) Runs may overlap
 # instead; each label run reads the live PR, and the success path checks again
 # after posting. If a late run leaves the gate pending with QA Approved on the
 # PR, remove the label and add it again. (Ported from
