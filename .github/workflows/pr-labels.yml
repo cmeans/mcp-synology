@@ -9,8 +9,8 @@ on:
 
 permissions:
   pull-requests: write
-  # on-unlabel has its own block. These two remain for on-push and on-label, unnarrowed since that
-  # can only be tried on a real run.
+  # on-push and on-unlabel have their own blocks (on-push's copies these two, #969). These two
+  # remain for on-label, unnarrowed since that can only be tried on a real run.
   actions: read
   contents: read
 
@@ -21,18 +21,30 @@ jobs:
   on-push:
     if: github.event.action == 'opened' || github.event.action == 'synchronize'
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # it writes QA Gate: a hung API call mustn't hold it for hours
+    # A job's own permissions replace the workflow's: the workflow's three, plus statuses.
+    permissions:
+      pull-requests: write
+      actions: read
+      contents: read
+      statuses: write  # the QA Gate reset, below (#969)
     steps:
       - name: Reset labels on new push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
         run: |
-          PR=${{ github.event.pull_request.number }}
-          REPO=${{ github.repository }}
-
+          # -e set here, not left to the runner's default shell: a failed read must stop the job
+          # before it writes. No pipefail: the only pipes are `echo | grep -q`, which can end early.
+          set -eu
           # Read now, not from the event: adding Dev Active just before a push removes Awaiting
           # CI in on-label while this runs, and the event's stale list then left the PR with no
-          # label at all (#565).
-          PR_LABELS=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '[.labels[].name]')
+          # label at all (#565). A failed read stops the job here, before any change.
+          INFO=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,labels \
+            --jq '[.headRefOid, ([.labels[].name] | tojson)] | @tsv')
+          HEAD=${INFO%%$'\t'*}
+          PR_LABELS=${INFO#*$'\t'}
 
           HAD_QA_ACTIVE=false
           if echo "$PR_LABELS" | grep -q '"QA Active"'; then
@@ -54,6 +66,52 @@ jobs:
             gh pr edit "$PR" --repo "$REPO" --remove-label "$REMOVE"
           fi
 
+          # A label removed with GITHUB_TOKEN doesn't run qa-gate.yml, so if QA Approved was added
+          # in the seconds after the push, QA Gate could stay green on this head with no label
+          # (#969). Reset it here, after the removal: a qa-gate.yml run that posts success later
+          # reads the PR again, finds the label gone, and takes it back. A re-run of this job (the
+          # label already gone) resets a success it finds on the head; so does a failed read.
+          # (Ported from cmeans/mcp-instructions-canary#13.)
+          RESET=false
+          if echo "$PR_LABELS" | grep -q '"QA Approved"'; then
+            echo "QA Approved removed: resetting QA Gate"
+            RESET=true
+          else
+            # per_page=100: the combined status is paginated (30 contexts a page by default).
+            GATE=$(gh api "repos/$REPO/commits/$HEAD/status?per_page=100" \
+              --jq '[.statuses[] | select(.context == "QA Gate")][0].state // ""') || GATE=unknown
+            if [ "$GATE" = success ]; then
+              echo "QA Gate was success on $HEAD," \
+                "with no QA Approved when the labels were read: resetting it"
+              RESET=true
+            elif [ "$GATE" = unknown ]; then
+              echo "Couldn't read QA Gate's status on $HEAD: resetting it"
+              RESET=true
+            fi
+          fi
+          # The same text as qa-gate.yml's PENDING (tests/test_ci_workflows.py checks it).
+          PENDING="Waiting for QA — add 'QA Approved' label when testing is complete"
+          GATE_FAILED=false
+          if [ "$RESET" = true ]; then
+            for i in 1 2 3; do
+              if gh api "repos/$REPO/statuses/$HEAD" --method POST -f state=pending \
+                  -f description="$PENDING" \
+                  -f context="QA Gate" > /dev/null; then
+                echo "QA Gate: pending on $HEAD"
+                break
+              fi
+              if [ "$i" = 3 ]; then
+                GATE_FAILED=true
+                # Said now, not at the end: a label write below that fails stops the job first.
+                # A re-run reads the labels as they are then, so it's safe only before they move.
+                echo "::error::Couldn't reset QA Gate to pending on $HEAD: re-run this job now," \
+                  "before the labels change (a later re-run removes the QA labels again)"
+              else
+                sleep 5
+              fi
+            done
+          fi
+
           # Add Awaiting CI (unless already present).
           # Dev Active is NOT removed — it coexists with Awaiting CI.
           if ! echo "$PR_LABELS" | grep -q '"Awaiting CI"'; then
@@ -64,6 +122,11 @@ jobs:
           if [ "$HAD_QA_ACTIVE" = true ]; then
             gh pr comment "$PR" --repo "$REPO" \
               --body "New commits pushed while QA was active. QA review invalidated — resetting to Awaiting CI."
+          fi
+
+          # Fail last, so the labels and the comment above still happen.
+          if [ "$GATE_FAILED" = true ]; then
+            exit 1
           fi
 
   # When Dev Active is removed manually, check whether the head commit's CI and
