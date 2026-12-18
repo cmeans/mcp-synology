@@ -1,5 +1,27 @@
 name: QA Gate
 
+# Posts a "QA Gate" commit status on a PR's head commit: success once QA
+# Approved is added to that commit; pending on a new commit, a reopen and the
+# label's removal. Only the maintainer applies QA Approved by convention; this
+# workflow doesn't check who added it (#654).
+#
+# - A new commit always resets the gate (#217).
+# - Only adding QA Approved posts success (#646): right after a push the label
+#   is still on the PR until pr-labels.yml removes it, and an unrelated label
+#   event in that window must not read it as approval of the new commit.
+# - The label's removal posts pending before reading anything, and each status
+#   post is retried.
+# - Success is checked again after it's posted, since runs aren't serialized.
+#
+# No concurrency group: GitHub keeps one waiting run per group and cancels the
+# rest, which could drop the one run allowed to post success. Runs may overlap
+# instead; each decides from the live PR, and the success path checks again
+# after posting. (Ported from cmeans/mcp-instructions-canary#7.)
+#
+# Fork PRs get a read-only token, which can't post a status, so the job skips
+# them: the status stays missing until a maintainer posts it by hand or
+# bypasses the ruleset. tests/test_ci_workflows.py runs this script against a
+# stand-in gh for every event.
 on:
   pull_request:
     branches: [main]
@@ -11,6 +33,7 @@ permissions:
 
 jobs:
   qa-approved:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Set QA status
@@ -20,19 +43,28 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           EVENT_SHA: ${{ github.event.pull_request.head.sha }}
           ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
         run: |
           set -euo pipefail
           PENDING="Waiting for QA — add 'QA Approved' label when testing is complete"
           post() {
-            gh api "repos/$REPO/statuses/$EVENT_SHA" --method POST \
-              -f state="$1" -f description="$2" -f context="QA Gate" > /dev/null
+            for i in 1 2 3; do
+              gh api "repos/$REPO/statuses/$EVENT_SHA" --method POST \
+                -f state="$1" -f description="$2" -f context="QA Gate" > /dev/null && break
+              [ "$i" = 3 ] && return 1
+              sleep 5
+            done
             echo "QA Gate: $1 on $EVENT_SHA"
+          }
+          live() {  # prints "<head sha> <true|false: QA Approved on the PR>"
+            gh api "repos/$REPO/pulls/$PR" \
+              --jq '[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv'
           }
 
           # A new commit can't have been approved yet (#217). The push event's label
           # list still holds "QA Approved" for a moment, until pr-labels.yml removes
           # it, and that removal (made with GITHUB_TOKEN) never triggers this
-          # workflow again, so reading labels here left new commits green.
+          # workflow again.
           case "$ACTION" in
             opened|synchronize|reopened)
               post pending "$PENDING"
@@ -40,16 +72,44 @@ jobs:
               ;;
           esac
 
-          # labeled / unlabeled: decide from the PR as it is now, not the event payload.
-          read -r HEAD APPROVED < <(gh api "repos/$REPO/pulls/$PR" \
-            --jq '[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv')
+          # The approval's removal: post pending before reading anything, so a
+          # failed read can't leave an earlier success standing. (Pending on a
+          # commit that's no longer the head is harmless.)
+          if [ "$ACTION" = unlabeled ] && [ "$LABEL" = "QA Approved" ]; then
+            post pending "$PENDING"
+            exit 0
+          fi
+
+          read -r HEAD APPROVED < <(live)
           if [ "$HEAD" != "$EVENT_SHA" ]; then
             # A newer commit landed after this label event; its own run sets its status.
             echo "Stale event: $EVENT_SHA is no longer the head ($HEAD); not changing QA Gate"
             exit 0
           fi
-          if [ "$APPROVED" = "true" ]; then
+
+          if [ "$ACTION" = labeled ] && [ "$LABEL" = "QA Approved" ]; then
+            if [ "$APPROVED" != "true" ]; then
+              post pending "$PENDING"
+              exit 0
+            fi
             post success "QA testing completed"
-          else
+            # Runs can overlap: if the label came off or a commit landed while
+            # this one ran, take the success back. A failed read takes it back
+            # too (and fails the run), since nothing else would.
+            if ! read -r HEAD APPROVED < <(live); then
+              post pending "$PENDING"
+              exit 1
+            fi
+            if [ "$HEAD" != "$EVENT_SHA" ] || [ "$APPROVED" != "true" ]; then
+              post pending "$PENDING"
+            fi
+            exit 0
+          fi
+
+          # Any other label event can only make the gate stricter: QA Approved
+          # still on the PR right after a push isn't approval of the new commit.
+          if [ "$APPROVED" != "true" ]; then
             post pending "$PENDING"
+          else
+            echo "QA Approved present, but this $ACTION event is for '$LABEL'; not changing QA Gate"
           fi

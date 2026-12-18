@@ -1562,3 +1562,180 @@ def test_dev_active_coming_off_doesnt_send_a_pr_back(github: _FakeGitHub, label:
 def test_dev_active_coming_off_uses_the_shared_script() -> None:
     run = _workflows()["pr-labels.yml"]["jobs"]["on-unlabel"]["steps"][-1]["run"]
     assert 'ADOPT=1 bash .github/scripts/pr-labels-settle.sh "$PR" "$HEAD_SHA"' in run
+
+
+# --- QA Gate (#646) ----------------------------------------------------------------------------
+
+
+def _qa_gate_script() -> str:
+    workflow = _workflows()["qa-gate.yml"]
+    (script,) = _workflow_scripts(workflow)
+    return script
+
+
+class _GateGitHub:
+    """A stand-in `gh` for qa-gate.yml's script. Each read of the PR takes the next line of
+    `reads` ("<head> <true|false>", or FAIL); a status post fails while `post_failures` is above
+    zero. Every call is logged in order, so a test sees what was read and posted, and when."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.log = folder / "calls.log"
+        stub = folder / "gh"
+        stub.write_text(
+            rf"""#!/bin/bash
+F="{folder}"
+case "$*" in
+  *"/statuses/"*"--method POST"*)
+    n=$(cat "$F/post_failures" 2>/dev/null || echo 0)
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$F/post_failures"; echo "post-failed" >> "$F/calls.log"; exit 1
+    fi
+    state=$(printf '%s\n' "$@" | sed -n 's/^state=//p')
+    sha=$(printf '%s\n' "$@" | sed -n 's|.*/statuses/||p')
+    echo "post $state $sha" >> "$F/calls.log"; exit 0 ;;
+  *"/pulls/7"*)
+    i=$(cat "$F/read_index" 2>/dev/null || echo 0); echo $((i + 1)) > "$F/read_index"
+    line=$(sed -n "$((i + 1))p" "$F/reads")
+    echo "read" >> "$F/calls.log"
+    [ -z "$line" ] || [ "$line" = FAIL ] && exit 1
+    printf '%s\t%s\n' $line; exit 0 ;;
+esac
+echo "unexpected: $*" >> "$F/calls.log"; exit 1
+""",
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        sleep = folder / "sleep"
+        sleep.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        sleep.chmod(0o755)
+
+    def run(
+        self,
+        action: str,
+        label: str = "",
+        reads: tuple[str, ...] = (),
+        post_failures: int = 0,
+    ) -> tuple[int, list[str]]:
+        (self.folder / "reads").write_text("".join(r + "\n" for r in reads), encoding="utf-8")
+        (self.folder / "post_failures").write_text(str(post_failures), encoding="utf-8")
+        for name in ("read_index", "calls.log"):
+            (self.folder / name).unlink(missing_ok=True)
+        done = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", _qa_gate_script()],
+            env={
+                **os.environ,
+                "PATH": f"{self.folder}{os.pathsep}{os.environ['PATH']}",
+                "GH_TOKEN": "x",
+                "REPO": "o/r",
+                "PR": "7",
+                "EVENT_SHA": "new",
+                "ACTION": action,
+                "LABEL": label,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        assert not [c for c in calls if c.startswith("unexpected")], calls
+        return done.returncode, calls
+
+
+@pytest.fixture
+def gate(tmp_path: Path) -> _GateGitHub:
+    return _GateGitHub(tmp_path)
+
+
+_QA = "QA Approved"
+_ON = "new true"  # the event's commit is the head, QA Approved on the PR
+_OFF = "new false"
+_MOVED = "newer true"
+
+
+@pytest.mark.parametrize(
+    ("action", "label", "reads", "expected"),
+    [
+        # A new commit or a reopen: pending, without reading anything (#217).
+        ("opened", "", (), ["post pending new"]),
+        ("synchronize", "", (), ["post pending new"]),
+        ("reopened", "", (), ["post pending new"]),
+        # Adding QA Approved is the only way to success, checked again after posting.
+        ("labeled", _QA, (_ON, _ON), ["read", "post success new", "read"]),
+        ("labeled", _QA, (_OFF,), ["read", "post pending new"]),
+        ("labeled", _QA, (_MOVED,), ["read"]),
+        # #646: another label event while QA Approved is still on the PR after a push.
+        ("labeled", "Dev Active", (_ON,), ["read"]),
+        ("unlabeled", "Dev Active", (_ON,), ["read"]),
+        ("labeled", "Dev Active", (_OFF,), ["read", "post pending new"]),
+        ("unlabeled", "Awaiting CI", (_OFF,), ["read", "post pending new"]),
+        ("labeled", "Dev Active", (_MOVED,), ["read"]),
+        # Removing QA Approved: pending before any read.
+        ("unlabeled", _QA, (), ["post pending new"]),
+    ],
+    ids=[
+        "opened",
+        "push",
+        "reopened",
+        "approved",
+        "label gone before the read",
+        "head moved before the read",
+        "other label added, QA Approved left over",
+        "other label removed, QA Approved left over",
+        "other label added, not approved",
+        "other label removed, not approved",
+        "other label, head moved",
+        "approval removed",
+    ],
+)
+def test_qa_gate_only_adding_qa_approved_posts_success(
+    gate: _GateGitHub, action: str, label: str, reads: tuple[str, ...], expected: list[str]
+) -> None:
+    code, calls = gate.run(action, label, reads)
+    assert (code, calls) == (0, expected)
+
+
+@pytest.mark.parametrize(
+    ("recheck", "code"),
+    [(_OFF, 0), (_MOVED, 0), ("FAIL", 1)],
+    ids=["label removed meanwhile", "commit pushed meanwhile", "recheck can't read"],
+)
+def test_qa_gate_takes_success_back_when_the_recheck_disagrees(
+    gate: _GateGitHub, recheck: str, code: int
+) -> None:
+    """Runs aren't serialized: an unlabeled run can post pending before this one posts success."""
+    assert gate.run("labeled", _QA, (_ON, recheck)) == (
+        code,
+        ["read", "post success new", "read", "post pending new"],
+    )
+
+
+@pytest.mark.parametrize("label", [_QA, "Dev Active"])
+def test_qa_gate_posts_nothing_when_it_cant_read_the_pr(gate: _GateGitHub, label: str) -> None:
+    code, calls = gate.run("labeled", label, ("FAIL",))
+    assert code != 0
+    assert calls == ["read"]
+
+
+def test_qa_gate_removal_posts_pending_even_when_reads_fail(gate: _GateGitHub) -> None:
+    assert gate.run("unlabeled", _QA, ("FAIL", "FAIL")) == (0, ["post pending new"])
+
+
+def test_qa_gate_retries_a_status_post(gate: _GateGitHub) -> None:
+    assert gate.run("synchronize", post_failures=2) == (
+        0,
+        ["post-failed", "post-failed", "post pending new"],
+    )
+    code, calls = gate.run("synchronize", post_failures=3)
+    assert code != 0
+    assert calls == ["post-failed"] * 3
+
+
+def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
+    """A concurrency group keeps one waiting run and cancels the rest, which could drop the run
+    that adds the approval (#646). Forks get a token that can't post a status."""
+    workflow = _workflows()["qa-gate.yml"]
+    assert "concurrency" not in workflow
+    (job,) = _jobs(workflow)
+    assert "concurrency" not in job
+    assert job["if"] == "github.event.pull_request.head.repo.full_name == github.repository"
