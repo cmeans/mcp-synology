@@ -19,8 +19,8 @@ name: QA Gate
 # after posting. (Ported from cmeans/mcp-instructions-canary#7.)
 #
 # Fork PRs get a read-only token, which can't post a status, so the job skips
-# them: the status stays missing until a maintainer posts it by hand or
-# bypasses the ruleset. tests/test_ci_workflows.py runs this script against a
+# them: the status stays missing, and the maintainer bypasses the ruleset (it
+# requires QA Gate from GitHub Actions, so a status posted by hand won't do). tests/test_ci_workflows.py runs this script against a
 # stand-in gh for every event.
 on:
   pull_request:

@@ -1575,8 +1575,9 @@ def _qa_gate_script() -> str:
 
 class _GateGitHub:
     """A stand-in `gh` for qa-gate.yml's script. Each read of the PR takes the next line of
-    `reads` ("<head> <true|false>", or FAIL); a status post fails while `post_failures` is above
-    zero. Every call is logged in order, so a test sees what was read and posted, and when."""
+    `reads`, the PR as GitHub's API returns it (JSON), or FAIL, and runs the script's own `--jq`
+    on it; a status post fails while `post_failures` is above zero. Every call is logged in
+    order, so a test sees what was read and posted, and when."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -1599,7 +1600,8 @@ case "$*" in
     line=$(sed -n "$((i + 1))p" "$F/reads")
     echo "read" >> "$F/calls.log"
     [ -z "$line" ] || [ "$line" = FAIL ] && exit 1
-    printf '%s\t%s\n' $line; exit 0 ;;
+    while [ "$1" != --jq ]; do shift; done
+    printf '%s\n' "$line" | jq -r "$2"; exit 0 ;;
 esac
 echo "unexpected: $*" >> "$F/calls.log"; exit 1
 """,
@@ -1648,9 +1650,16 @@ def gate(tmp_path: Path) -> _GateGitHub:
 
 
 _QA = "QA Approved"
-_ON = "new true"  # the event's commit is the head, QA Approved on the PR
-_OFF = "new false"
-_MOVED = "newer true"
+
+
+def _gate_pr(head: str, *labels: str) -> str:
+    """The PR as `gh api repos/o/r/pulls/7` gives it, the fields the gate reads."""
+    return json.dumps({"head": {"sha": head}, "labels": [{"name": n} for n in labels]})
+
+
+_ON = _gate_pr("new", "Dev Active", _QA)  # the event's commit is the head, QA Approved on the PR
+_OFF = _gate_pr("new", "Dev Active", "QA Approved?")  # a near-miss name isn't the label
+_MOVED = _gate_pr("newer", _QA)
 
 
 @pytest.mark.parametrize(
@@ -1739,3 +1748,13 @@ def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
     (job,) = _jobs(workflow)
     assert "concurrency" not in job
     assert job["if"] == "github.event.pull_request.head.repo.full_name == github.repository"
+    # What the script reads from the event: the stand-in above can't see these mappings.
+    (step,) = job["steps"]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+        "REPO": "${{ github.repository }}",
+        "PR": "${{ github.event.pull_request.number }}",
+        "EVENT_SHA": "${{ github.event.pull_request.head.sha }}",
+        "ACTION": "${{ github.event.action }}",
+        "LABEL": "${{ github.event.label.name }}",
+    }
