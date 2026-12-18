@@ -138,7 +138,7 @@ async def log_in(
     config: AppConfig, username: str, password: str, *, hostname: bool = False
 ) -> Login | None:
     """Log in to the config's NAS and out again: what the login gave, or None when DSM refused
-    it, which has been said. Nothing is stored.
+    it or answered the API list query with an error, which has been said. Nothing is stored.
 
     ``hostname`` reads the NAS's name too. It only suggests an alias, so a failed read costs that
     and nothing else: the login worked, and its code is spent."""
@@ -157,7 +157,8 @@ async def log_in(
             tls_ca_file=connection.tls_ca_file,
             timeout=connection.timeout,
         ) as client:
-            await client.query_api_info()
+            if not await _query_api_info(client):
+                return None
             # The logout runs whatever happens here, so a timeout, a dropped connection or an
             # interrupt doesn't leave the session open (#404).
             try:
@@ -168,6 +169,28 @@ async def log_in(
             finally:
                 if client.sid:
                     await _logout(client)
+
+
+async def _query_api_info(client: DsmClient) -> bool:
+    """The API list, read before the login: False when DSM answered it with an error code, which
+    has been said, as `check` says it (#930). No session exists yet, so there's nothing to close.
+    A reply that isn't DSM's, a proxy's or one too long raises on, for
+    ``exit_on_connection_failure`` to report as `check` does."""
+    from mcp_synology.core.errors import (
+        DsmHttpError,
+        DsmReplyError,
+        RequestTooLongError,
+        SynologyError,
+    )
+
+    try:
+        await client.query_api_info()
+    except (DsmHttpError, DsmReplyError, RequestTooLongError):
+        raise
+    except SynologyError as e:
+        say(f"Error: DSM API query failed: {e}", fg="red", err=True)
+        return False
+    return True
 
 
 async def _read_hostname(client: DsmClient) -> str:

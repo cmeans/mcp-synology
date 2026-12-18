@@ -1109,6 +1109,60 @@ class TestSetupConnectionFailures:
         assert ("Is this a Synology DSM address?" in err) is not too_long
         assert ("check its URL length limit." in err) is too_long
 
+    @pytest.mark.parametrize("with_config", [False, True])
+    @respx.mock
+    def test_a_dsm_error_to_the_api_list_query(self, tmp_path: Path, with_config: bool) -> None:
+        """#930: DSM answering the first request, the API list, with an error code ended setup
+        in an ApiNotFoundError traceback. It's reported as check reports it, nothing is sent
+        after it, and nothing is written."""
+        respx.get("http://127.0.0.1:5000/webapi/query.cgi").respond(
+            200, json={"success": False, "error": {"code": 102}}
+        )
+        entry = respx.route(path__startswith="/webapi/entry.cgi")
+        config_dir = tmp_path / "config"
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(
+            "schema_version: 1\nconnection:\n  host: 127.0.0.1\n  port: 5000\n"
+            "modules:\n  filestation: {}\n"
+        )
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("SYNOLOGY_")}
+        stores = [
+            patch(f"mcp_synology.cli.setup.{m}._store_keyring", return_value=True)
+            for m in ("interactive", "credentials")
+        ]
+        # Interactive setup finds no config to offer; --config names its own.
+        discover = (
+            contextlib.nullcontext()
+            if with_config
+            else patch(
+                "mcp_synology.core.config.loading.discover_config_path",
+                side_effect=FileNotFoundError,
+            )
+        )
+        with (
+            patch("mcp_synology.cli.setup.folder._CONFIG_DIR", config_dir),
+            discover,
+            patch("mcp_synology.core.auth.no_keyring_here", return_value=False),
+            stores[0] as interactive_store,
+            stores[1] as credentials_store,
+            patch.dict(os.environ, clean_env, clear=True),
+        ):
+            if with_config:
+                args, answers = ["setup", "-c", str(config_file)], "admin\npassword\n"
+            else:
+                # host, https (n), port (5000), permission, alias, username, password
+                args, answers = ["setup"], "127.0.0.1\nn\n\nread\n\nadmin\npassword\n"
+            result = CliRunner().invoke(main, args, input=answers)
+        assert result.exit_code == 1, result.output
+        # DSM's own message, on stderr, and no login tried after it.
+        assert "Error: DSM API query failed: API does not exist\n" in result.stderr
+        assert "Login failed" not in result.output
+        assert result.output.rstrip().endswith("Nothing was changed."), result.output
+        assert isinstance(result.exception, SystemExit), result.exception
+        assert not entry.called
+        assert not interactive_store.called and not credentials_store.called
+        assert not config_dir.exists()
+
 
 class TestCheckCommand:
     def test_check_reports_an_update_before_the_login(self, tmp_path: Path) -> None:
