@@ -181,7 +181,7 @@ Without a config file, mcp-synology always runs **File Station, read-only**. No 
 | `SYNOLOGY_USERNAME` | `auth.username` | the keyring |
 | `SYNOLOGY_PASSWORD` | `auth.password` | the keyring |
 | `SYNOLOGY_DEVICE_ID` | `auth.device_id` (2FA device token) | the keyring |
-| `SYNOLOGY_INSTANCE_ID` | `instance_id` (names the keyring entry and state folder) | derived from the host |
+| `SYNOLOGY_INSTANCE_ID` | `instance_id` (names the keyring entry) | derived from the host |
 | `SYNOLOGY_LOG_LEVEL` | `logging.level` (`debug`, `info`, `warning`, `error`) | `info` |
 | `SYNOLOGY_UPDATE_NOTICES` | `update_notices` (`all`, `security`, `off`) | `all` |
 

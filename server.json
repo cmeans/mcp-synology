@@ -25,16 +25,16 @@
       "environmentVariables": [
         {
           "name": "SYNOLOGY_HOST",
-          "description": "The NAS's host name or IP address, bare (no scheme, port or path). Needed unless ~/.config/mcp-synology/config.yaml exists: that is the only config file read here. The <instance_id>.yaml that 'mcp-synology setup' writes is read only if you add --config <its full path> to this server's command."
+          "description": "The NAS's host name or IP address, bare (no scheme, port or path). Needed unless ~/.config/mcp-synology/config.yaml exists. That is the only config file read unless this server's entry adds --config <its full path> after serve or sets MCP_SYNOLOGY_CONFIG to it, as the <instance_id>.yaml that 'mcp-synology setup' writes needs. Without a config file the server runs File Station only, read-only."
         },
         {
           "name": "SYNOLOGY_PORT",
-          "description": "DSM's port. Leave blank for the config file's, else 5001 with HTTPS and 5000 without.",
+          "description": "DSM's port. Leave blank for the config file's, else 5001 with HTTPS and 5000 without. Credentials 'mcp-synology setup' stored are tied to the host and port it used (by default HTTPS on 5001).",
           "format": "number"
         },
         {
           "name": "SYNOLOGY_HTTPS",
-          "description": "Connect over HTTPS: true or false. Leave blank for the config file's; with no config file, blank means plain HTTP, which sends the password unencrypted.",
+          "description": "Connect over HTTPS: true or false. Leave blank for the config file's, else false: plain HTTP, which sends the password unencrypted. With no config file, true needs a certificate this machine trusts (DSM's own is self-signed: use a config file to accept it).",
           "format": "boolean"
         },
         {
@@ -53,7 +53,7 @@
         },
         {
           "name": "SYNOLOGY_INSTANCE_ID",
-          "description": "Names the keyring entry and state folder to use. Leave blank for the config file's, else one derived from the host."
+          "description": "Names the keyring entry to use. Leave blank for the config file's, else one derived from the host."
         },
         {
           "name": "SYNOLOGY_LOG_LEVEL",
