@@ -1947,7 +1947,10 @@ def test_a_push_without_qa_approved_resets_only_a_green_gate(
     assert done.returncode == 0, done.stderr
     reason = {
         "FAIL": "Couldn't read QA Gate's status on abc: resetting it\n",
-    }.get(status, "QA Gate was success on abc with no QA Approved: resetting it\n")
+    }.get(
+        status,
+        "QA Gate was success on abc, with no QA Approved when the labels were read: resetting it\n",
+    )
     assert done.stdout == (f"{reason}QA Gate: pending on abc\n" if reset else "")
     posts = ["post pending QA Gate"] if reset else []
     expected = ["pr edit --remove-label Ready for QA", "read status", *posts, _AWAITING]
@@ -1968,7 +1971,7 @@ def test_a_failed_reset_still_moves_the_labels_then_fails_the_run(push: _PushGit
         _AWAITING,
         "pr comment",
     ]
-    assert "::error::Couldn't reset QA Gate to pending on abc" in done.stdout
+    assert "::error::Couldn't reset QA Gate to pending on abc: re-run this job now" in done.stdout
 
 
 @_NEEDS_JQ
@@ -2002,6 +2005,7 @@ def test_on_push_posts_the_same_pending_text_as_qa_gate(push: _PushGitHub) -> No
 def test_on_push_can_post_statuses_and_keeps_the_workflows_other_permissions() -> None:
     """A job's permissions replace the workflow's, so on-push lists them all (#969)."""
     workflow = _workflows()["pr-labels.yml"]
+    assert workflow["jobs"]["on-push"]["timeout-minutes"] == 5
     assert workflow["jobs"]["on-push"]["permissions"] == {
         **workflow["permissions"],
         "statuses": "write",

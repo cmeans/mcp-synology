@@ -2,9 +2,10 @@ name: QA Gate
 
 # Posts a "QA Gate" commit status on a PR's head commit: success once QA
 # Approved is added to that commit; pending on a new commit, a reopen and the
-# label's removal. pr-labels.yml's on-push also posts pending when it removes
-# the label after a push (#969). Only the maintainer applies QA Approved by
-# convention; this workflow doesn't check who added it (#654).
+# label's removal. pr-labels.yml's on-push also posts pending after a push when
+# it removes the label, finds the gate green without it, or can't read the gate
+# (#969). Only the maintainer applies QA Approved by convention; this workflow
+# doesn't check who added it (#654).
 #
 # - A new commit always resets the gate (#217).
 # - Only adding QA Approved posts success (#646): right after a push the label

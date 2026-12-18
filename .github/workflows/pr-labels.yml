@@ -21,6 +21,7 @@ jobs:
   on-push:
     if: github.event.action == 'opened' || github.event.action == 'synchronize'
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # it writes QA Gate: a hung API call mustn't hold it for hours
     # A job's own permissions replace the workflow's: the workflow's three, plus statuses.
     permissions:
       pull-requests: write
@@ -77,7 +78,8 @@ jobs:
             GATE=$(gh api "repos/$REPO/commits/$HEAD/status?per_page=100" \
               --jq '[.statuses[] | select(.context == "QA Gate")][0].state // ""') || GATE=unknown
             if [ "$GATE" = success ]; then
-              echo "QA Gate was success on $HEAD with no QA Approved: resetting it"
+              echo "QA Gate was success on $HEAD," \
+                "with no QA Approved when the labels were read: resetting it"
               RESET=true
             elif [ "$GATE" = unknown ]; then
               echo "Couldn't read QA Gate's status on $HEAD: resetting it"
@@ -112,10 +114,11 @@ jobs:
               --body "New commits pushed while QA was active. QA review invalidated — resetting to Awaiting CI."
           fi
 
-          # Fail last, so the labels and the comment above still happen; re-run this job to retry
-          # the reset.
+          # Fail last, so the labels and the comment above still happen. A re-run reads the labels
+          # as they are then, so it's safe only before they move on.
           if [ "$GATE_FAILED" = true ]; then
-            echo "::error::Couldn't reset QA Gate to pending on $HEAD: re-run this job"
+            echo "::error::Couldn't reset QA Gate to pending on $HEAD: re-run this job now," \
+              "before the labels change (a later re-run removes the QA labels again)"
             exit 1
           fi
 
