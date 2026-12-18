@@ -148,6 +148,52 @@ class TestGetSystemInfo:
         assert "105" in error["message"]
 
     @respx.mock
+    async def test_dsm_infos_own_refusal_names_no_other_api(self, mock_client: DsmClient) -> None:
+        """DSM.Info's own 105 is DSM's error, with its advice: not a pointer to Core.System's
+        administrator-only fields (pre-QA r2)."""
+        mock_client.apis["SYNO.DSM.Info"] = ApiInfoEntry(
+            path="entry.cgi", min_version=1, max_version=2
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 105}}
+        )
+
+        error = await _error(mock_client)
+        assert error["code"] == "permission_denied"
+        assert "Core.System" not in json.dumps(error)
+
+    @respx.mock
+    async def test_dsm_info_empty_and_a_refusal_is_no_information(
+        self, mock_client: DsmClient
+    ) -> None:
+        """A non-admin's Core.System refuses (1006) as it always does: with DSM.Info answering
+        empty, the reply is the one an administrator would get, retryable (pre-QA r2)."""
+        _install_system_apis(mock_client)
+
+        def dsm(request: httpx.Request) -> httpx.Response:
+            if request.url.params.get("api") == "SYNO.DSM.Info":
+                return httpx.Response(200, json={"success": True, "data": {}})
+            return httpx.Response(200, json={"success": False, "error": {"code": 1006}})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=dsm)
+
+        error = await _error(mock_client)
+        assert error["code"] == "unavailable"
+        assert error["retryable"] is True
+        assert "administrator" not in json.dumps(error)
+
+    @pytest.mark.parametrize("present", ["SYNO.DSM.Info", "SYNO.Core.System"])
+    @respx.mock
+    async def test_one_api_answering_empty_is_no_information(
+        self, mock_client: DsmClient, present: str
+    ) -> None:
+        mock_client.apis[present] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(json={"success": True, "data": {}})
+
+        error = await _error(mock_client)
+        assert (error["code"], error["retryable"]) == ("unavailable", True)
+
+    @respx.mock
     async def test_a_proxy_error_reads_as_one(self, mock_client: DsmClient) -> None:
         """A proxy's 502 is retryable and says nothing about permissions (#974)."""
         _install_system_apis(mock_client)
