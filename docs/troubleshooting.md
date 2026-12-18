@@ -406,11 +406,12 @@ User Home**. For 901, turn People on in Synology Photos' settings.
 
 ## System
 
-### "No system information available" or "No utilization data returned"
+### "DSM answered with no system information" or "No utilization data returned"
 
 **Why (not verified):** DSM answered but filled in nothing. Right after a boot or upgrade, DSM
 may still be starting its monitoring services. A non-admin isn't the cause of these messages:
 `get_system_info` still shows a non-admin the basic DSM fields, and a non-admin's
-`get_resource_usage` fails with `permission_denied` instead (System spec).
+`get_resource_usage` fails with `permission_denied` instead (System spec). When a request
+failed, `get_system_info` reports that failure instead (#974).
 
 **What to do:** retry after a minute. See [unavailable](error-codes.md#unavailable).

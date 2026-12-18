@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, format_key_value
+from mcp_synology.core.errors import CHECK_COMMAND, NO_FILE_NOTE, ErrorCode, SynologyError
+from mcp_synology.core.formatting import error_response, format_key_value, synology_error_response
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -63,20 +63,48 @@ _PCI_KEYS = {"Occupied", "Recognized", "cardName", "slot"}
 
 async def _fetch(
     client: DsmClient, api: str, method: str, version: int | None = None
-) -> tuple[dict[str, Any], bool]:
-    """One source's reply ({} when it has none), and whether DSM refused this account.
+) -> tuple[dict[str, Any], SynologyError | None]:
+    """One source's reply ({} when it has none), and the failure, if DSM's answer was one.
 
-    Only a refusal (105, 1006) means "needs an administrator": a proxy error or a
-    missing API is something else, and the reply mustn't send the user to an admin.
+    Only a refusal (105, 1006; ``_refused``) means "needs an administrator": a proxy error
+    or a missing API is something else, and the reply mustn't send the user to an admin.
     """
     if api not in client.apis:
-        return {}, False
+        return {}, None
     try:
         data = await client.request(api, method, version=version)
     except SynologyError as e:
         logger.debug("%s/%s failed (may require admin): %s", api, method, e)
-        return {}, e.code in _REFUSED
-    return (data if isinstance(data, dict) else {}), False
+        return {}, e
+    return (data if isinstance(data, dict) else {}), None
+
+
+def _refused(error: SynologyError | None) -> bool:
+    return error is not None and error.code in _REFUSED
+
+
+def _no_source(
+    client: DsmClient, dsm_error: SynologyError | None, core_error: SynologyError | None
+) -> NoReturn:
+    """Neither SYNO.DSM.Info nor SYNO.Core.System answered (#974): say why, as the failure
+    itself does (DSM.Info's first, the source every account may read), never "check the
+    permissions" for a failure that isn't one."""
+    error = dsm_error or core_error
+    if error is not None:
+        synology_error_response("System info", error)
+    if "SYNO.DSM.Info" not in client.apis and "SYNO.Core.System" not in client.apis:
+        error_response(
+            ErrorCode.NOT_SUPPORTED,
+            "System info failed: this NAS offers neither SYNO.DSM.Info nor SYNO.Core.System.",
+            retryable=False,
+            suggestion=f"Run {CHECK_COMMAND} {NO_FILE_NOTE} to see which APIs it's missing.",
+        )
+    error_response(
+        ErrorCode.UNAVAILABLE,
+        "System info failed: DSM answered with no system information.",
+        retryable=True,
+        suggestion="DSM may still be starting up: try again in a minute.",
+    )
 
 
 def _yes_no(value: Any) -> str:
@@ -159,8 +187,9 @@ async def get_system_info(client: DsmClient) -> str:
     firmware date, update status and devices; for anyone else the reply says plainly
     that those need an administrator.
     """
-    dsm, _ = await _fetch(client, "SYNO.DSM.Info", "getinfo")
-    core, core_refused = await _fetch(client, "SYNO.Core.System", "info", version=1)
+    dsm, dsm_error = await _fetch(client, "SYNO.DSM.Info", "getinfo")
+    core, core_error = await _fetch(client, "SYNO.Core.System", "info", version=1)
+    core_refused = _refused(core_error)
     # Only an admin gets Core.System; don't spend two more refused requests otherwise.
     ntp: dict[str, Any] = {}
     status: dict[str, Any] = {}
@@ -169,12 +198,7 @@ async def get_system_info(client: DsmClient) -> str:
         status, _ = await _fetch(client, "SYNO.Core.System.Status", "get", version=1)
 
     if not dsm and not core:
-        error_response(
-            ErrorCode.UNAVAILABLE,
-            "System info failed: No system information available.",
-            retryable=True,
-            suggestion="Check that the user has permission to query system info.",
-        )
+        _no_source(client, dsm_error, core_error)
 
     pairs: list[tuple[str, str]] = []
 
