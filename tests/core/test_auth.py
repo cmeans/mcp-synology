@@ -28,6 +28,7 @@ from mcp_synology.core.errors import (
     CredentialHostError,
     SynologyError,
 )
+from mcp_synology.core.keyring_threads import KeyringTimeout
 from mcp_synology.core.state import ApiInfoEntry
 
 if TYPE_CHECKING:
@@ -2110,16 +2111,50 @@ class TestTheReloginOutlivesItsCaller:
             async with DsmClient(base_url=BASE_URL, timeout=0.01) as c:
                 c.sid = "old-sid"
                 c.set_re_auth_callback(reauth)
-                with pytest.raises(AuthenticationError) as failed:
+                # An httpx timeout, so a task poll hands its task off (#321, pre-QA r3).
+                with pytest.raises(KeyringTimeout, match="keyring didn't answer within 0.02 s"):
                     await c._re_authenticate(119, "X", "old-sid")
-                assert "the OS keyring didn't answer within 0.02 s" in str(failed.value)
-                assert failed.value.retryable
-                assert "SYNOLOGY_PASSWORD" in (failed.value.suggestion or "")
 
         try:
             await asyncio.wait_for(run(), 5)  # if it isn't ended: fails, not hangs
         finally:
             release.set()
+
+    async def test_a_keyring_that_answers_leaves_a_slow_dsm_to_blame(self) -> None:
+        """Only a wait the limit cut short is the keyring's: one that answered at once,
+        followed by a login DSM is slow to answer, is still DSM's timeout."""
+        from mcp_synology.core.keyring_threads import keyring_off_the_loop
+
+        async def reauth() -> None:
+            await keyring_off_the_loop(lambda: None)
+            await asyncio.Event().wait()  # DSM never answers
+
+        async def run() -> None:
+            async with DsmClient(base_url=BASE_URL, timeout=0.01) as c:
+                c.sid = "old-sid"
+                c.set_re_auth_callback(reauth)
+                with pytest.raises(httpx.ReadTimeout) as failed:
+                    await c._re_authenticate(119, "X", "old-sid")
+                assert not isinstance(failed.value, KeyringTimeout)
+
+        await asyncio.wait_for(run(), 5)  # if it isn't ended: fails, not hangs
+
+    def test_the_keyring_timeout_reply_names_the_keyring(self) -> None:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_synology.server.errors import _transport_error_response
+
+        exc = KeyringTimeout(
+            "the OS keyring didn't answer within 60 s while logging in again; it may be "
+            "locked, or waiting for an unlock prompt"
+        )
+        with pytest.raises(ToolError) as raised:
+            _transport_error_response(exc)
+        reply = json.loads(str(raised.value)[str(raised.value).index("{") :])["error"]
+        assert reply["code"] == "timeout" and reply["retryable"] is True
+        assert reply["message"].startswith("The request wasn't sent: the OS keyring didn't")
+        assert "DSM" not in reply["message"]
+        assert "SYNOLOGY_PASSWORD" in reply["suggestion"]
 
     @pytest.mark.parametrize(
         "fails",

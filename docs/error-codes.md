@@ -658,6 +658,13 @@ Common causes:
   connection but didn't answer within …" (#254). Retry shortly; if it's often
   this slow, raise `connection.timeout`. `mcp-synology check` says the same
   ("… accepted the connection but didn't answer in time").
+- The OS keyring didn't answer in time while the server logged in again after DSM
+  ended the session (#973): "… wasn't sent: the OS keyring didn't answer within N s
+  while logging in again; it may be locked, or waiting for an unlock prompt." The
+  request wasn't done, so it's safe to retry once the keyring is unlocked. A copy,
+  move, delete or restore that met it while checking on its task is handed off,
+  as for a status request with no answer. Or set the credentials in
+  `SYNOLOGY_USERNAME` and `SYNOLOGY_PASSWORD`.
 - No connection was free in time for the API list or the login: "No
   connection to the NAS at … was free within N s (PoolTimeout…), so the
   request wasn't sent." Nothing reached the NAS, so it's safe to retry, and a

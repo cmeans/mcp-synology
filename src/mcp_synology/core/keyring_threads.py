@@ -8,6 +8,8 @@ import threading
 import weakref
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import httpx
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -28,6 +30,14 @@ WORKERS = 4
 _slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()
 )
+
+
+class KeyringTimeout(httpx.ReadTimeout):  # noqa: N818 - httpx's naming: what it is
+    """A re-login's time limit ran out while it waited on the keyring, not on DSM (#973). An
+    httpx timeout, so a task poll hands its task off as for any login with no answer (#321),
+    never stopping it; the reply names the keyring (`server/errors.py`)."""
+
+
 # Tasks that stopped waiting for the keyring because they were canceled (a time limit around a
 # re-login, say), so the one that set the limit can say it was the keyring, not DSM.
 _gave_up: weakref.WeakSet[asyncio.Task[Any]] = weakref.WeakSet()

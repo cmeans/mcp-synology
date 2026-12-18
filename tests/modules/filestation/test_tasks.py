@@ -4512,3 +4512,47 @@ class TestBusyPath:
         copying = self._task("copy", ["/a/b"], "/d")
         found = busy_path([moving, copying], "/d/b")
         assert found is not None and found[1] is copying and found[3] == "landing"
+
+
+async def test_a_keyring_timeout_hands_the_task_off() -> None:
+    """Pre-QA r3 on #973: a status read whose re-login ran out of time in the keyring isn't
+    DSM's verdict on the task: it's handed off, with nothing stopped (#321)."""
+    import threading
+
+    from mcp_synology.core.client import DsmClient
+    from mcp_synology.core.client.catalog import ApiCatalog
+    from mcp_synology.core.keyring_threads import KeyringTimeout, keyring_off_the_loop
+    from mcp_synology.core.state import ApiInfoEntry
+
+    api = "SYNO.FileStation.CopyMove"
+    methods: list[str | None] = []
+    release = threading.Event()
+
+    def dsm(request: httpx.Request) -> httpx.Response:
+        methods.append(request.url.params.get("method") or _form(request).get("method"))
+        return httpx.Response(200, json={"success": False, "error": {"code": 119}})
+
+    async def reauth() -> None:
+        await keyring_off_the_loop(release.wait, 30)  # 30 s: a hang guard
+
+    try:
+        with respx.mock:
+            respx.route(host="nas").mock(side_effect=dsm)
+            async with DsmClient(base_url="http://nas:5000", timeout=0.05) as client:
+                client.apis = ApiCatalog(
+                    {api: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3)}
+                )
+                client.sid = "old"
+                client.set_re_auth_callback(reauth)
+                result = await asyncio.wait_for(
+                    poll_task(client, api=api, version=3, taskid="t1", wait=5, label="copy"), 30
+                )
+    finally:
+        release.set()
+    assert result.outcome == "stalled"
+    assert isinstance(result.error, KeyringTimeout)
+    assert result.stop is None and methods == ["status"]
+
+
+def _form(request: httpx.Request) -> dict[str, str]:
+    return dict(httpx.QueryParams(request.content.decode())) if request.content else {}

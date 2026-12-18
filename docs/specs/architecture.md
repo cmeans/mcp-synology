@@ -57,7 +57,7 @@ Owns session lifecycle and credential retrieval. See [Auth Architecture](#auth-a
 
 **Responsibilities:**
 - Retrieve credentials from the storage hierarchy (env vars → config values → keyring)
-- Do its keyring work off the event loop every tool call shares (#973, `core/keyring_threads.py`): the lookup (and the #674 re-read's wait) in a daemon thread of its own, at most four at once, so a keyring that stops answering holds no other call and a time limit around the call can still end it. A re-login whose time limit runs out while it waits on the keyring says the keyring didn't answer, retryable, instead of blaming DSM. A call needing a login still waits for that login, the first one without a time limit
+- Do its keyring work off the event loop every tool call shares (#973, `core/keyring_threads.py`): the lookup (and the #674 re-read's wait) in a daemon thread of its own, at most four at once, so a keyring that stops answering holds no other call and a time limit around the call can still end it. A re-login whose time limit runs out while it waits on the keyring raises `KeyringTimeout`, an httpx `ReadTimeout`, so a task poll hands its task off as for any login with no answer (#321); the reply says the keyring didn't answer, retryable, instead of blaming DSM. A call needing a login still waits for that login, the first one without a time limit
 - Login, logout, session refresh via `SYNO.API.Auth` (v6 recommended)
 - Device token flow for 2FA-enabled accounts
 - Provide valid session ID to the DSM client on demand
