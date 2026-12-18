@@ -88,6 +88,9 @@ async def _in_a_thread(work: Callable[..., _T], args: tuple[Any, ...]) -> _T:
         error: BaseException | None = None
         try:
             result = work(*args)
+        except StopIteration as e:  # a Future refuses it, which would leave the caller waiting
+            error = RuntimeError(f"keyring work raised StopIteration: {e}")
+            error.__cause__ = e
         except BaseException as e:  # handed to the caller, as a direct call would raise it
             error = e
         with contextlib.suppress(RuntimeError):  # the loop has closed: nobody is waiting

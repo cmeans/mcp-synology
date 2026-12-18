@@ -2158,6 +2158,15 @@ class TestTheReloginOutlivesItsCaller:
         assert "answer" not in reply["message"].split("keyring")[0]  # DSM isn't blamed
         assert "SYNOLOGY_PASSWORD" in reply["suggestion"]
 
+        # A call the error is tagged with (a transfer's) is named.
+        from mcp_synology.core.client.calls import mark_transfer_error
+
+        tagged = KeyringTimeout("the OS keyring didn't answer within 60 s")
+        mark_transfer_error(tagged, "SYNO.FileStation.Download/download", 60)
+        with pytest.raises(ToolError) as raised:
+            _transport_error_response(tagged)
+        assert "SYNO.FileStation.Download/download wasn't done: DSM had ended" in str(raised.value)
+
     @pytest.mark.parametrize(
         "fails",
         [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no"), None],

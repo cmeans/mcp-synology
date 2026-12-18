@@ -114,3 +114,13 @@ async def test_a_thread_that_cannot_start_gives_its_slot_back() -> None:
     await asyncio.sleep(0)
     gate.set()
     assert await asyncio.wait_for(asyncio.gather(*calls), 30) == [True] * keyring_threads.WORKERS
+
+
+async def test_stop_iteration_reaches_the_caller() -> None:
+    """A Future refuses StopIteration, which would leave the caller waiting (pre-QA r6)."""
+
+    def stops() -> None:
+        raise StopIteration
+
+    with pytest.raises(RuntimeError, match="StopIteration"):
+        await asyncio.wait_for(keyring_off_the_loop(stops), 30)  # 30 s: a hang guard
