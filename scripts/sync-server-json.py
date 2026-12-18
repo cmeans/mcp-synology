@@ -11,6 +11,10 @@ Usage:
     python scripts/sync-server-json.py            # rewrite server.json in place
     python scripts/sync-server-json.py --check    # exit 1 if drift, 0 otherwise
 
+Both modes also refuse a package that doesn't pass `serve` as its first argument
+(#975): the bare CLI prints its help and exits, so a registry client would start a
+server that never answers.
+
 CI calls --check to fail PRs that would ship a version mismatch. Release
 flow calls the script without --check after bumping pyproject.toml.
 
@@ -87,6 +91,22 @@ def apply_version(server: ServerJson, version: str) -> ServerJson:
     return updated
 
 
+def launch_problems(server: ServerJson) -> list[str]:
+    """What keeps a registry client from starting the server (#975): with no subcommand the
+    CLI prints its help and exits, so every package passes `serve` as its first argument."""
+    problems: list[str] = []
+    for i, package in enumerate(server.get("packages") or []):
+        arguments = package.get("packageArguments") if isinstance(package, dict) else None
+        first = arguments[0] if isinstance(arguments, list) and arguments else None
+        if first != {"type": "positional", "value": "serve"}:
+            problems.append(
+                f"packages[{i}] must start its packageArguments with "
+                '{"type": "positional", "value": "serve"}: without it the CLI prints its '
+                "help and exits."
+            )
+    return problems
+
+
 def serialize(server: ServerJson) -> str:
     # Match the existing 2-space indent and trailing newline so diffs stay
     # quiet when only the version changed.
@@ -114,6 +134,10 @@ def main() -> int:
         or not all(isinstance(package, dict) for package in packages)
     ):
         print("server.json's packages must be a non-empty list of objects.", file=sys.stderr)
+        return 1
+    if problems := launch_problems(server):
+        for problem in problems:
+            print(problem, file=sys.stderr)
         return 1
 
     if args.check:

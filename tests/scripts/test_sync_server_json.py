@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -227,6 +228,8 @@ def test_serialize_lossless_round_trip(tmp_path: Path) -> None:
 
 # ---------- main() exit codes ----------
 
+SERVE = {"type": "positional", "value": "serve"}
+
 
 @pytest.fixture
 def fake_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -239,7 +242,7 @@ def fake_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         {
             "name": "io.github.example/x",
             "version": "0.5.0",
-            "packages": [{"identifier": "x", "version": "0.5.0"}],
+            "packages": [{"identifier": "x", "version": "0.5.0", "packageArguments": [SERVE]}],
         },
     )
     monkeypatch.setattr(sync, "PYPROJECT", pyproject)
@@ -363,3 +366,52 @@ def test_main_write_refuses_bad_packages_too(
     monkeypatch.setattr(sys, "argv", ["sync-server-json.py"])
     assert sync.main() == 1
     assert "non-empty list of objects" in capsys.readouterr().err
+
+
+# ---------- launching the server (#975) ----------
+
+_REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [None, [], [{"type": "positional", "value": "check"}], [{"type": "named", "name": "serve"}]],
+)
+@pytest.mark.parametrize("check", [True, False])
+def test_main_refuses_a_package_that_doesnt_launch_serve(
+    fake_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: Any,
+    check: bool,
+) -> None:
+    """With no subcommand the CLI prints its help and exits 0, so a registry client that builds
+    its command from server.json would start a server that never answers (#975)."""
+    package: dict[str, Any] = {"identifier": "x", "version": "0.5.0"}
+    if arguments is not None:
+        package["packageArguments"] = arguments
+    _write_server_json(fake_repo / "server.json", {"version": "0.5.0", "packages": [package]})
+    monkeypatch.setattr(sys, "argv", ["sync-server-json.py", *(["--check"] if check else [])])
+    assert sync.main() == 1
+    assert "serve" in capsys.readouterr().err
+
+
+def test_the_repos_server_json_launches_serve() -> None:
+    server = sync.load_server_json(_REPO / "server.json")
+    assert sync.launch_problems(server) == []
+    assert server["packages"][0]["packageArguments"] == [SERVE]
+
+
+def test_the_repos_server_json_declares_every_variable_the_config_reads() -> None:
+    """The variables are the config spec's table (Environment Variable Overrides) plus
+    MCP_SYNOLOGY_CONFIG, each optional, the credentials secret (#975)."""
+    spec = (_REPO / "docs/specs/config-schema-spec.md").read_text(encoding="utf-8")
+    in_spec = set(re.findall(r"^\| `(SYNOLOGY_[A-Z_]+)` \|", spec, flags=re.MULTILINE))
+    assert "SYNOLOGY_HOST" in in_spec
+    server = sync.load_server_json(_REPO / "server.json")
+    declared = {e["name"]: e for e in server["packages"][0]["environmentVariables"]}
+    assert set(declared) == in_spec | {"MCP_SYNOLOGY_CONFIG"}
+    secret = {name for name, e in declared.items() if e.get("isSecret")}
+    assert secret == {"SYNOLOGY_PASSWORD", "SYNOLOGY_DEVICE_ID"}
+    assert not any(e.get("isRequired") for e in declared.values())
+    assert all(e.get("description") for e in declared.values())

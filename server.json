@@ -15,7 +15,71 @@
       "version": "0.13.0",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "MCP_SYNOLOGY_CONFIG",
+          "description": "Full path to an mcp-synology config file (written by 'mcp-synology setup'). Leave it out to use the default location, or to configure the server with the SYNOLOGY_* variables alone.",
+          "format": "filepath"
+        },
+        {
+          "name": "SYNOLOGY_HOST",
+          "description": "The NAS's host name or IP address, bare (no scheme, port or path). Needed when no config file names the NAS."
+        },
+        {
+          "name": "SYNOLOGY_PORT",
+          "description": "DSM's port. Defaults to 5001 with HTTPS, 5000 without.",
+          "format": "number"
+        },
+        {
+          "name": "SYNOLOGY_HTTPS",
+          "description": "Connect over HTTPS: true or false. Defaults to false.",
+          "format": "boolean"
+        },
+        {
+          "name": "SYNOLOGY_USERNAME",
+          "description": "The DSM account to log in as. The OS keyring ('mcp-synology setup') is the recommended place for credentials."
+        },
+        {
+          "name": "SYNOLOGY_PASSWORD",
+          "description": "The DSM account's password. The OS keyring ('mcp-synology setup') is the recommended place for it.",
+          "isSecret": true
+        },
+        {
+          "name": "SYNOLOGY_DEVICE_ID",
+          "description": "A 2FA device token for this account, from 'mcp-synology setup'.",
+          "isSecret": true
+        },
+        {
+          "name": "SYNOLOGY_INSTANCE_ID",
+          "description": "Which connection's keyring entry and settings to use, when there are several."
+        },
+        {
+          "name": "SYNOLOGY_LOG_LEVEL",
+          "description": "Log level.",
+          "choices": [
+            "debug",
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        {
+          "name": "SYNOLOGY_UPDATE_NOTICES",
+          "description": "Which update notices reach the model.",
+          "choices": [
+            "all",
+            "security",
+            "off"
+          ]
+        }
+      ]
     }
   ]
 }
