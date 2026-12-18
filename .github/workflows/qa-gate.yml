@@ -63,8 +63,9 @@ jobs:
             echo "QA Gate: $1 on $EVENT_SHA"
           }
           # Sets HEAD and APPROVED (true|false: QA Approved on the PR) from the PR as
-          # it is now. Fails if gh fails or prints anything else: on an HTTP error gh
-          # prints the error's body, which mustn't be read as an answer.
+          # it is now. Fails if gh fails or the second field isn't true or false: on
+          # an HTTP error gh prints the error's body, which mustn't be read as an
+          # answer. (A head that isn't the event's commit is handled as stale.)
           live() {
             local out query
             query='[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv'
@@ -127,6 +128,7 @@ jobs:
           # Any other label event can only make the gate stricter: QA Approved
           # still on the PR right after a push isn't approval of the new commit.
           if [ "$APPROVED" != "true" ]; then
+            echo "QA Approved isn't on the PR"
             post pending "$PENDING"
           else
             echo "QA Approved present, but this $ACTION event is for '$LABEL'; not changing QA Gate"
