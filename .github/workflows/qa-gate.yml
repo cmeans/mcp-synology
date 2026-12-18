@@ -15,13 +15,18 @@ name: QA Gate
 #
 # No concurrency group: GitHub keeps one waiting run per group and cancels the
 # rest, which could drop the one run allowed to post success. Runs may overlap
-# instead; each decides from the live PR, and the success path checks again
-# after posting. (Ported from cmeans/mcp-instructions-canary#7.)
+# instead; each label run reads the live PR, and the success path checks again
+# after posting. If a late run leaves the gate pending with QA Approved on the
+# PR, remove the label and add it again. (Ported from
+# cmeans/mcp-instructions-canary#7.)
 #
 # Fork PRs get a read-only token, which can't post a status, so the job skips
-# them: the status stays missing, and the maintainer bypasses the ruleset (it
-# requires QA Gate from GitHub Actions, so a status posted by hand won't do). tests/test_ci_workflows.py runs this script against a
-# stand-in gh for every event.
+# them and the status stays missing. The ruleset requires QA Gate from GitHub
+# Actions, so a status posted by hand won't do: merging a fork PR needs a
+# ruleset bypass or a change to the ruleset.
+#
+# tests/test_ci_workflows.py runs this script against a stand-in gh for every
+# event.
 on:
   pull_request:
     branches: [main]

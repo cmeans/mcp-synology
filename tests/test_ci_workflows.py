@@ -1594,6 +1594,8 @@ case "$*" in
     fi
     state=$(printf '%s\n' "$@" | sed -n 's/^state=//p')
     sha=$(printf '%s\n' "$@" | sed -n 's|.*/statuses/||p')
+    ctx=$(printf '%s\n' "$@" | sed -n 's/^context=//p')
+    [ "$ctx" = "QA Gate" ] || {{ echo "unexpected context: $ctx" >> "$F/calls.log"; exit 1; }}
     echo "post $state $sha" >> "$F/calls.log"; exit 0 ;;
   *"/pulls/7"*)
     i=$(cat "$F/read_index" 2>/dev/null || echo 0); echo $((i + 1)) > "$F/read_index"
@@ -1662,6 +1664,7 @@ _OFF = _gate_pr("new", "Dev Active", "QA Approved?")  # a near-miss name isn't t
 _MOVED = _gate_pr("newer", _QA)
 
 
+@_NEEDS_JQ
 @pytest.mark.parametrize(
     ("action", "label", "reads", "expected"),
     [
@@ -1704,6 +1707,7 @@ def test_qa_gate_only_adding_qa_approved_posts_success(
     assert (code, calls) == (0, expected)
 
 
+@_NEEDS_JQ
 @pytest.mark.parametrize(
     ("recheck", "code"),
     [(_OFF, 0), (_MOVED, 0), ("FAIL", 1)],
@@ -1719,6 +1723,7 @@ def test_qa_gate_takes_success_back_when_the_recheck_disagrees(
     )
 
 
+@_NEEDS_JQ
 @pytest.mark.parametrize("label", [_QA, "Dev Active"])
 def test_qa_gate_posts_nothing_when_it_cant_read_the_pr(gate: _GateGitHub, label: str) -> None:
     code, calls = gate.run("labeled", label, ("FAIL",))
@@ -1726,10 +1731,12 @@ def test_qa_gate_posts_nothing_when_it_cant_read_the_pr(gate: _GateGitHub, label
     assert calls == ["read"]
 
 
+@_NEEDS_JQ
 def test_qa_gate_removal_posts_pending_even_when_reads_fail(gate: _GateGitHub) -> None:
     assert gate.run("unlabeled", _QA, ("FAIL", "FAIL")) == (0, ["post pending new"])
 
 
+@_NEEDS_JQ
 def test_qa_gate_retries_a_status_post(gate: _GateGitHub) -> None:
     assert gate.run("synchronize", post_failures=2) == (
         0,
@@ -1748,6 +1755,12 @@ def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
     (job,) = _jobs(workflow)
     assert "concurrency" not in job
     assert job["if"] == "github.event.pull_request.head.repo.full_name == github.repository"
+    # Without unlabeled, removing QA Approved would leave success standing.
+    assert workflow[True]["pull_request"] == {
+        "branches": ["main"],
+        "types": ["opened", "synchronize", "reopened", "labeled", "unlabeled"],
+    }
+    assert workflow["permissions"] == {"statuses": "write", "pull-requests": "read"}
     # What the script reads from the event: the stand-in above can't see these mappings.
     (step,) = job["steps"]
     assert step["env"] == {
