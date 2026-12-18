@@ -18,6 +18,7 @@ from mcp_synology.core.auth import (
 )
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.errors import detached_copy
+from mcp_synology.core.keyring_threads import keyring_off_the_loop
 from mcp_synology.server.errors import _unreachable_error
 from mcp_synology.server.registry import module_api_names
 
@@ -78,7 +79,8 @@ class SharedClientManager:
         """Build the client, read the API list and log in; on failure leave nothing open."""
         if self._login_refusals.any:
             # Answer credentials DSM already refused without contacting DSM at all (#447).
-            self._login_refusals.check(credentials_fingerprint(*resolve_credentials(self._config)))
+            credentials = await keyring_off_the_loop(resolve_credentials, self._config)
+            self._login_refusals.check(credentials_fingerprint(*credentials))
         conn = self._config.connection
         if conn is None:
             raise RuntimeError("Server started without connection config")

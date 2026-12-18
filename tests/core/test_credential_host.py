@@ -334,8 +334,16 @@ def _log_in(config: AppConfig, error: Exception | None = None) -> AuthManager:
     client = DsmClient(base_url="http://nas:5000")
     auth = AuthManager(config, client)
     with patch.object(client, "request", AsyncMock(return_value={"sid": "s"}, side_effect=error)):
-        asyncio.run(auth.login())
+        asyncio.run(_and_its_writes(auth))
     return auth
+
+
+async def _and_its_writes(auth: AuthManager) -> None:
+    """The login, then the host record it left in the background (#973)."""
+    try:
+        await auth.login()
+    finally:
+        await auth.keyring_writes.wait()
 
 
 class TestAnEntryWithNoRecordedHost:
@@ -386,7 +394,7 @@ class TestAnEntryWithNoRecordedHost:
         with patch.object(client, "request", refused):
             for _ in range(2):
                 with pytest.raises(AuthenticationError):
-                    asyncio.run(auth.login())
+                    asyncio.run(_and_its_writes(auth))
         assert refused.await_count == 1
         assert ("mcp-synology/nas", "host") not in store.values
 
@@ -454,7 +462,7 @@ class TestAnEntryWithNoRecordedHost:
             patch.object(client, "request", AsyncMock(return_value={})),
             pytest.raises(AuthenticationError),
         ):
-            asyncio.run(auth.login())
+            asyncio.run(_and_its_writes(auth))
         assert ("mcp-synology/nas", "host") not in store.values
 
     def test_check_mentions_an_entry_holding_only_a_token(
@@ -516,7 +524,7 @@ class TestAnEntryWithNoRecordedHost:
             return {"sid": "s"}
 
         with patch.object(client, "request", other_process_records):
-            asyncio.run(auth.login())
+            asyncio.run(_and_its_writes(auth))
         assert store.values[("mcp-synology/nas", "host")] == "nas.home:5000"
         assert auth.recorded_host is None
 
@@ -3316,13 +3324,13 @@ class TestTheKeyringIsWrittenOnlyAfterTheLogin:
             patch.object(client, "request", AsyncMock(return_value=sid)),
             pytest.raises(AuthenticationError, match="no session ID"),
         ):
-            asyncio.run(auth.login())
+            asyncio.run(_and_its_writes(auth))
         with (
             patch.dict(os.environ, {"SYNOLOGY_USERNAME": "u", "SYNOLOGY_PASSWORD": "p"}),
             patch.object(client, "request", AsyncMock(return_value={"sid": sid})),
             pytest.raises(AuthenticationError, match="no session ID"),
         ):
-            asyncio.run(auth.login())
+            asyncio.run(_and_its_writes(auth))
 
     @pytest.mark.parametrize(
         "old_host", ["nas.home", "nas.office"], ids=["same host", "other host"]
