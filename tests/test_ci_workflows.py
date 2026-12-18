@@ -1842,6 +1842,9 @@ case "$*" in
     desc=$(printf '%s\n' "$@" | sed -n 's/^description=//p')
     echo "$desc" > "$F/description"
     echo "post $state $ctx" >> "$F/calls.log"; exit 0 ;;
+  "pr edit 7 --repo o/r --add-label"*)
+    [ -f "$F/add_fails" ] && {{ echo "add-failed" >> "$F/calls.log"; exit 1; }}
+    echo "pr edit ${{*:6}}" >> "$F/calls.log"; exit 0 ;;
   "pr edit 7 --repo o/r "*)
     echo "pr edit ${{*:6}}" >> "$F/calls.log"; exit 0 ;;
   "pr comment 7 --repo o/r --body "*)
@@ -1864,6 +1867,7 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
         status: str = "",
         post_failures: int = 0,
         shell: tuple[str, ...] = ("bash", "-e"),
+        add_fails: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         """`labels` None: the PR can't be read."""
         pr = {"headRefOid": "abc", "labels": [{"name": n} for n in labels or ()]}
@@ -1872,6 +1876,9 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
         )
         (self.folder / "status").write_text(status or _combined(), encoding="utf-8")
         (self.folder / "post_failures").write_text(str(post_failures), encoding="utf-8")
+        (self.folder / "add_fails").unlink(missing_ok=True)
+        if add_fails:
+            (self.folder / "add_fails").write_text("", encoding="utf-8")
         self.log.unlink(missing_ok=True)
         return subprocess.run(
             [*shell, "-c", _COMMENT_LINE.sub("", _on_push()["run"])],
@@ -1972,6 +1979,16 @@ def test_a_failed_reset_still_moves_the_labels_then_fails_the_run(push: _PushGit
         _AWAITING,
         "pr comment",
     ]
+    assert "::error::Couldn't reset QA Gate to pending on abc: re-run this job now" in done.stdout
+
+
+@_NEEDS_JQ
+def test_a_failed_reset_is_reported_even_when_a_later_write_fails(push: _PushGitHub) -> None:
+    """Pre-QA r5 on #969: the error used to print at the end, which a failed label write (and
+    -e) never reached, so the log didn't say the gate wasn't reset."""
+    done = push.run(("QA Approved",), post_failures=3, add_fails=True)
+    assert done.returncode != 0
+    assert push.calls()[-1] == "add-failed"
     assert "::error::Couldn't reset QA Gate to pending on abc: re-run this job now" in done.stdout
 
 

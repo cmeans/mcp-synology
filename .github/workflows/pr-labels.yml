@@ -100,8 +100,15 @@ jobs:
                 echo "QA Gate: pending on $HEAD"
                 break
               fi
-              [ "$i" = 3 ] && GATE_FAILED=true
-              [ "$i" != 3 ] && sleep 5
+              if [ "$i" = 3 ]; then
+                GATE_FAILED=true
+                # Said now, not at the end: a label write below that fails stops the job first.
+                # A re-run reads the labels as they are then, so it's safe only before they move.
+                echo "::error::Couldn't reset QA Gate to pending on $HEAD: re-run this job now," \
+                  "before the labels change (a later re-run removes the QA labels again)"
+              else
+                sleep 5
+              fi
             done
           fi
 
@@ -117,11 +124,8 @@ jobs:
               --body "New commits pushed while QA was active. QA review invalidated — resetting to Awaiting CI."
           fi
 
-          # Fail last, so the labels and the comment above still happen. A re-run reads the labels
-          # as they are then, so it's safe only before they move on.
+          # Fail last, so the labels and the comment above still happen.
           if [ "$GATE_FAILED" = true ]; then
-            echo "::error::Couldn't reset QA Gate to pending on $HEAD: re-run this job now," \
-              "before the labels change (a later re-run removes the QA labels again)"
             exit 1
           fi
 
