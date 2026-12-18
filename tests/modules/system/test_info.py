@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.errors import COMMON_ERROR_CODES
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules.system.info import get_system_info
 from tests.conftest import BASE_URL
@@ -30,6 +32,15 @@ def _mock_response(request: httpx.Request, responses: dict[str, dict[str, Any]])
     api = dict(request.url.params).get("api", "")
     payload = responses.get(api, {"success": False, "error": {"code": 100}})
     return httpx.Response(200, json=payload)
+
+
+async def _error(client: DsmClient) -> dict[str, Any]:
+    """The structured error get_system_info raises."""
+    with pytest.raises(ToolError) as exc_info:
+        await get_system_info(client)
+    body = json.loads(str(exc_info.value))
+    assert body["status"] == "error"
+    return body["error"]  # type: ignore[no-any-return]
 
 
 class TestGetSystemInfo:
@@ -126,29 +137,169 @@ class TestGetSystemInfo:
         assert "DSM 7.0" in result
 
     @respx.mock
-    async def test_both_sources_fail_returns_unavailable(self, mock_client: DsmClient) -> None:
-        """If both API calls raise, the tool should emit a retryable unavailable error."""
+    async def test_dsm_infos_refusal_decides_even_when_core_refuses(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Both refuse with 105: DSM.Info's refusal decides, a permission error, not retryable,
+        naming no administrator-only API (#974)."""
         _install_system_apis(mock_client)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             json={"success": False, "error": {"code": 105}}
         )
 
-        with pytest.raises(ToolError) as exc_info:
-            await get_system_info(mock_client)
-        body = json.loads(str(exc_info.value))
-        assert body["status"] == "error"
-        assert body["error"]["code"] == "unavailable"
-        assert body["error"]["retryable"] is True
+        error = await _error(mock_client)
+        assert error["code"] == "permission_denied"
+        assert error["retryable"] is False
+        assert "105" in error["message"]
+        assert error["suggestion"] == COMMON_ERROR_CODES[105][1]
+        assert "Core.System" not in json.dumps(error)
+
+    @respx.mock
+    async def test_dsm_infos_own_refusal_names_no_other_api(self, mock_client: DsmClient) -> None:
+        """DSM.Info's own 105 is DSM's error, with the server's advice for 105: not a pointer
+        to Core.System's administrator-only fields (pre-QA r2)."""
+        mock_client.apis["SYNO.DSM.Info"] = ApiInfoEntry(
+            path="entry.cgi", min_version=1, max_version=2
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 105}}
+        )
+
+        error = await _error(mock_client)
+        assert error["code"] == "permission_denied"
+        assert error["suggestion"] == COMMON_ERROR_CODES[105][1]
+        assert "Core.System" not in json.dumps(error)
+
+    @respx.mock
+    async def test_dsm_info_empty_and_a_refusal_is_no_information(
+        self, mock_client: DsmClient
+    ) -> None:
+        """A non-admin's Core.System refuses (1006) as it always does: with DSM.Info answering
+        empty, the reply is the one an administrator would get, retryable (pre-QA r2)."""
+        _install_system_apis(mock_client)
+
+        def dsm(request: httpx.Request) -> httpx.Response:
+            if request.url.params.get("api") == "SYNO.DSM.Info":
+                return httpx.Response(200, json={"success": True, "data": {}})
+            return httpx.Response(200, json={"success": False, "error": {"code": 1006}})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=dsm)
+
+        error = await _error(mock_client)
+        assert error["code"] == "unavailable"
+        assert error["retryable"] is True
+        assert "administrator" not in json.dumps(error)
+
+    @pytest.mark.parametrize("present", ["SYNO.DSM.Info", "SYNO.Core.System"])
+    @respx.mock
+    async def test_one_api_answering_empty_is_no_information(
+        self, mock_client: DsmClient, present: str
+    ) -> None:
+        mock_client.apis[present] = ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(json={"success": True, "data": {}})
+
+        error = await _error(mock_client)
+        assert (error["code"], error["retryable"]) == ("unavailable", True)
+
+    @pytest.mark.parametrize(
+        ("reply", "code", "retryable", "text"),
+        [
+            ({"status_code": 502, "text": "Bad Gateway"}, "unavailable", True, "502"),
+            (
+                {"json": {"success": False, "error": {"code": 100}}},
+                "dsm_error",
+                False,
+                "DSM error 100",
+            ),
+        ],
+    )
+    @respx.mock
+    async def test_core_systems_other_failure_with_no_dsm_info(
+        self,
+        mock_client: DsmClient,
+        reply: dict[str, Any],
+        code: str,
+        retryable: bool,
+        text: str,
+    ) -> None:
+        """Without DSM.Info, Core.System's failure that isn't a refusal is reported as it is,
+        not as "no system information" (pre-QA r3)."""
+        mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
+            path="entry.cgi", min_version=1, max_version=3
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(**reply)
+
+        error = await _error(mock_client)
+        assert (error["code"], error["retryable"]) == (code, retryable)
+        assert text in error["message"]
+        assert "no system information" not in error["message"]
+
+    @respx.mock
+    async def test_a_proxy_error_reads_as_one(self, mock_client: DsmClient) -> None:
+        """A proxy's 502 is retryable and says nothing about permissions (#974)."""
+        _install_system_apis(mock_client)
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(502, text="Bad Gateway")
+
+        error = await _error(mock_client)
+        assert error["retryable"] is True
+        assert "502" in error["message"]
+        assert error["code"] == "unavailable"
+        assert "permission" not in json.dumps(error).lower()
+
+    @respx.mock
+    async def test_dsm_infos_failure_is_the_one_reported(self, mock_client: DsmClient) -> None:
+        """DSM.Info answers every account, so its failure is reported, not Core.System's
+        refusal, which would send the user to an administrator (#974)."""
+        _install_system_apis(mock_client)
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if dict(request.url.params).get("api") == "SYNO.DSM.Info":
+                return httpx.Response(503, text="Service Unavailable")
+            return httpx.Response(200, json={"success": False, "error": {"code": 1006}})
+
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=answer)
+
+        error = await _error(mock_client)
+        assert error["retryable"] is True
+        assert "503" in error["message"]
+        assert error["code"] == "unavailable"
+        assert "permission" not in json.dumps(error).lower()
+
+    @respx.mock
+    @pytest.mark.parametrize("code", [105, 1006])
+    async def test_core_systems_refusal_with_no_dsm_info(
+        self, mock_client: DsmClient, code: int
+    ) -> None:
+        """With no SYNO.DSM.Info, Core.System's refusal is the reason (#974): 1006 is what it
+        answers a non-admin, and no error code the server knows (pre-QA r1)."""
+        mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
+            path="entry.cgi", min_version=1, max_version=3
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": code}}
+        )
+
+        error = await _error(mock_client)
+        assert error["code"] == "permission_denied"
+        assert error["retryable"] is False
+        assert "administrator" in error["suggestion"]
+
+    async def test_neither_api_on_the_nas(self, mock_client: DsmClient) -> None:
+        """Neither API offered: `api_not_found`, not retryable, nothing sent (#974)."""
+        with respx.mock(assert_all_called=False) as router:
+            route = router.get(f"{BASE_URL}/webapi/entry.cgi")
+            error = await _error(mock_client)
+        assert not route.called
+        assert error["code"] == "api_not_found"
+        assert error["retryable"] is False
+        assert "check" in error["suggestion"]
+        assert "permission" not in json.dumps(error).lower()
 
     @respx.mock
     async def test_both_sources_return_empty_data_returns_unavailable(
         self, mock_client: DsmClient
     ) -> None:
-        """API calls succeed but populate no fields → unavailable, retryable.
-
-        Hits the first ``error_response`` branch (``not dsm and not core``)
-        because empty dicts are falsy.
-        """
+        """Both answer with nothing: unavailable, retryable, with no permission hint (#974)."""
         _install_system_apis(mock_client)
         responses = {
             "SYNO.DSM.Info": {"success": True, "data": {}},
@@ -158,11 +309,10 @@ class TestGetSystemInfo:
             side_effect=lambda req: _mock_response(req, responses)
         )
 
-        with pytest.raises(ToolError) as exc_info:
-            await get_system_info(mock_client)
-        body = json.loads(str(exc_info.value))
-        assert body["error"]["code"] == "unavailable"
-        assert body["error"]["retryable"] is True
+        error = await _error(mock_client)
+        assert error["code"] == "unavailable"
+        assert error["retryable"] is True
+        assert "permission" not in json.dumps(error).lower()
 
     @respx.mock
     async def test_uptime_formatting(self, mock_client: DsmClient) -> None:
@@ -418,3 +568,24 @@ class TestWhenCoreSystemFailsOtherwise:
             side_effect=lambda req: _mock_response(req, responses)
         )
         assert _rows(await get_system_info(mock_client))["Uptime"] == "1d 2h"
+
+
+@pytest.mark.parametrize(("code", "tagged"), [(1006, True), (100, False)])
+@respx.mock
+async def test_the_debug_log_names_only_a_refusal(
+    mock_client: DsmClient, caplog: pytest.LogCaptureFixture, code: int, tagged: bool
+) -> None:
+    """A refusal is logged as one; any other failure isn't (#974: "may require admin" was
+    logged for every failure)."""
+    mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
+        path="entry.cgi", min_version=1, max_version=3
+    )
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+        json={"success": False, "error": {"code": code}}
+    )
+    with caplog.at_level(logging.DEBUG, logger="mcp_synology.modules.system.info"):
+        await _error(mock_client)
+    failed = [r.getMessage() for r in caplog.records if "failed" in r.getMessage()]
+    assert failed
+    assert ("(refused)" in failed[0]) is tagged
+    assert "may require admin" not in failed[0]
