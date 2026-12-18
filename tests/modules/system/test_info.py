@@ -156,6 +156,7 @@ class TestGetSystemInfo:
         error = await _error(mock_client)
         assert error["retryable"] is True
         assert "502" in error["message"]
+        assert error["code"] == "unavailable"
         assert "permission" not in json.dumps(error).lower()
 
     @respx.mock
@@ -174,21 +175,27 @@ class TestGetSystemInfo:
         error = await _error(mock_client)
         assert error["retryable"] is True
         assert "503" in error["message"]
+        assert error["code"] == "unavailable"
         assert "permission" not in json.dumps(error).lower()
 
     @respx.mock
-    async def test_core_systems_refusal_with_no_dsm_info(self, mock_client: DsmClient) -> None:
-        """With no SYNO.DSM.Info, Core.System's refusal is the reason (#974)."""
+    @pytest.mark.parametrize("code", [105, 1006])
+    async def test_core_systems_refusal_with_no_dsm_info(
+        self, mock_client: DsmClient, code: int
+    ) -> None:
+        """With no SYNO.DSM.Info, Core.System's refusal is the reason (#974): 1006 is what it
+        answers a non-admin, and no error code the server knows (pre-QA r1)."""
         mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
             path="entry.cgi", min_version=1, max_version=3
         )
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
-            json={"success": False, "error": {"code": 105}}
+            json={"success": False, "error": {"code": code}}
         )
 
         error = await _error(mock_client)
         assert error["code"] == "permission_denied"
         assert error["retryable"] is False
+        assert "administrator" in error["suggestion"]
 
     async def test_neither_api_on_the_nas(self, mock_client: DsmClient) -> None:
         """Neither API offered: not supported, not retryable, nothing sent (#974)."""
@@ -196,7 +203,7 @@ class TestGetSystemInfo:
             route = router.get(f"{BASE_URL}/webapi/entry.cgi")
             error = await _error(mock_client)
         assert not route.called
-        assert error["code"] == "not_supported"
+        assert error["code"] == "api_not_found"
         assert error["retryable"] is False
         assert "check" in error["suggestion"]
         assert "permission" not in json.dumps(error).lower()

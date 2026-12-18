@@ -90,11 +90,22 @@ def _no_source(
     itself does (DSM.Info's first, the source every account may read), never "check the
     permissions" for a failure that isn't one."""
     error = dsm_error or core_error
+    if _refused(error) and error is not None:
+        # 1006, Core.System's refusal, is no error code the server knows (pre-QA r1).
+        error_response(
+            ErrorCode.PERMISSION_DENIED,
+            f"System info failed: DSM refused this account (code {error.code}).",
+            retryable=False,
+            suggestion=(
+                "The fields SYNO.Core.System gives need a DSM administrator account; use one "
+                "in this connection's config to see them."
+            ),
+        )
     if error is not None:
         synology_error_response("System info", error)
     if "SYNO.DSM.Info" not in client.apis and "SYNO.Core.System" not in client.apis:
         error_response(
-            ErrorCode.NOT_SUPPORTED,
+            ErrorCode.API_NOT_FOUND,
             "System info failed: this NAS offers neither SYNO.DSM.Info nor SYNO.Core.System.",
             retryable=False,
             suggestion=f"Run {CHECK_COMMAND} {NO_FILE_NOTE} to see which APIs it's missing.",

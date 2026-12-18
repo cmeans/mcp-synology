@@ -125,8 +125,9 @@ a non-admin service account got it for `list_files /home`, where `list_shares` s
 Common causes:
 
 - The DSM user is not in the `administrators` group, and the operation requires
-  admin (e.g., `get_resource_usage`). `get_system_info` never refuses a non-admin: it
-  shows the fields every account gets and says which need an administrator.
+  admin (e.g., `get_resource_usage`). `get_system_info` refuses a non-admin only when
+  neither source answers and one refused (#974); otherwise it shows the fields every
+  account gets and says which need an administrator.
 - The shared folder ACL excludes this user.
 - The user has read-only access to a folder being written to.
 - The user is restricted to certain shares and the request targets a different one.
@@ -959,7 +960,8 @@ Common causes:
 - DSM is in a half-initialized state immediately after boot or upgrade.
   System monitor services start asynchronously and may not be ready yet.
 - The user lacks permission to read the requested fields. DSM strips fields
-  silently in some cases rather than returning a permission error.
+  silently in some cases rather than returning a permission error. (Not
+  `get_system_info`: a refusal there is `permission_denied`, #974.)
 - The DSM package providing the metric is stopped.
 
 Fix:
