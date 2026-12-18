@@ -1783,8 +1783,8 @@ def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
     assert workflow["permissions"] == {"statuses": "write", "pull-requests": "read"}
     assert job["timeout-minutes"] == 5
     (step,) = job["steps"]
-    # The tests run the script under bash -eo pipefail, as GitHub runs a Linux step by default;
-    # a failure must fail the run, which shows red.
+    # GitHub runs a step with no shell as bash -e; the script sets -euo pipefail itself, and the
+    # tests run it under bash -eo pipefail. A failure must fail the run, which shows red.
     assert job["runs-on"] == "ubuntu-latest"
     assert "shell" not in step and "continue-on-error" not in step
     assert "continue-on-error" not in job

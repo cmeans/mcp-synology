@@ -13,8 +13,9 @@ name: QA Gate
 #   post is retried.
 # - Success is checked again after it's posted, since runs aren't serialized.
 #
-# No concurrency group: GitHub keeps one waiting run per group and cancels the
-# rest, which could drop the one run allowed to post success. Runs may overlap
+# No concurrency group: by default (queue: single) GitHub keeps one waiting run
+# per group and cancels the rest, which could drop the one run allowed to post
+# success. (queue: max, which keeps them all, is untested here: #970.) Runs may overlap
 # instead; each label run reads the live PR, and the success path checks again
 # after posting. If a late run leaves the gate pending with QA Approved on the
 # PR, remove the label and add it again. (Ported from
@@ -70,7 +71,7 @@ jobs:
             local out query
             query='[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv'
             out=$(gh api "repos/$REPO/pulls/$PR" --jq "$query") || return 1
-            read -r HEAD APPROVED <<< "$out" || return 1
+            read -r HEAD APPROVED <<< "$out"
             case "$APPROVED" in true|false) ;; *) return 1 ;; esac
           }
 
