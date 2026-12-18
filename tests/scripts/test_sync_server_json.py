@@ -375,7 +375,13 @@ _REPO = Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize(
     "arguments",
-    [None, [], [{"type": "positional", "value": "check"}], [{"type": "named", "name": "serve"}]],
+    [
+        None,
+        [],
+        [{"type": "positional", "value": "check"}],
+        [{"type": "named", "name": "serve"}],
+        [{"type": "positional", "value": "check"}, {"type": "positional", "value": "serve"}],
+    ],
 )
 @pytest.mark.parametrize("check", [True, False])
 def test_main_refuses_a_package_that_doesnt_launch_serve(
@@ -396,6 +402,15 @@ def test_main_refuses_a_package_that_doesnt_launch_serve(
     assert "serve" in capsys.readouterr().err
 
 
+def test_every_package_must_launch_serve() -> None:
+    """The second package is checked too, and `serve` may carry the schema's other keys."""
+    serve = {"type": "positional", "value": "serve", "description": "Start the MCP server."}
+    server: Any = {
+        "packages": [{"packageArguments": [serve]}, {"packageArguments": []}],
+    }
+    assert [p.split(" ")[0] for p in sync.launch_problems(server)] == ["packages[1]"]
+
+
 def test_the_repos_server_json_launches_serve() -> None:
     server = sync.load_server_json(_REPO / "server.json")
     assert sync.launch_problems(server) == []
@@ -403,14 +418,21 @@ def test_the_repos_server_json_launches_serve() -> None:
 
 
 def test_the_repos_server_json_declares_every_variable_the_config_reads() -> None:
-    """The variables are the config spec's table (Environment Variable Overrides) plus
-    MCP_SYNOLOGY_CONFIG, each optional, the credentials secret (#975)."""
+    """The variables are the ones the config reads (`ENV_VAR_MAP`, and the config spec's
+    table), each optional, the password and device token secret (#975). Not
+    MCP_SYNOLOGY_CONFIG: a registry client may set every declared variable, blank when
+    unanswered, and a blank MCP_SYNOLOGY_CONFIG stops the server (maintainer, 2026-11-02),
+    where a blank SYNOLOGY_* variable counts as unset. No `choices` either: a picked value
+    would override the config file's (pre-QA r1)."""
+    from mcp_synology.core.config.environment import ENV_VAR_MAP
+
     spec = (_REPO / "docs/specs/config-schema-spec.md").read_text(encoding="utf-8")
     in_spec = set(re.findall(r"^\| `(SYNOLOGY_[A-Z_]+)` \|", spec, flags=re.MULTILINE))
-    assert "SYNOLOGY_HOST" in in_spec
+    assert in_spec == set(ENV_VAR_MAP)
     server = sync.load_server_json(_REPO / "server.json")
     declared = {e["name"]: e for e in server["packages"][0]["environmentVariables"]}
-    assert set(declared) == in_spec | {"MCP_SYNOLOGY_CONFIG"}
+    assert set(declared) == set(ENV_VAR_MAP)
+    assert not any("choices" in e or "default" in e for e in declared.values())
     secret = {name for name, e in declared.items() if e.get("isSecret")}
     assert secret == {"SYNOLOGY_PASSWORD", "SYNOLOGY_DEVICE_ID"}
     assert not any(e.get("isRequired") for e in declared.values())

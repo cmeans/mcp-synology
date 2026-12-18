@@ -98,7 +98,11 @@ def launch_problems(server: ServerJson) -> list[str]:
     for i, package in enumerate(server.get("packages") or []):
         arguments = package.get("packageArguments") if isinstance(package, dict) else None
         first = arguments[0] if isinstance(arguments, list) and arguments else None
-        if first != {"type": "positional", "value": "serve"}:
+        if not (
+            isinstance(first, dict)
+            and first.get("type") == "positional"
+            and first.get("value") == "serve"
+        ):
             problems.append(
                 f"packages[{i}] must start its packageArguments with "
                 '{"type": "positional", "value": "serve"}: without it the CLI prints its '
