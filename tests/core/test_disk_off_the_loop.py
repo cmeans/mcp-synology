@@ -161,18 +161,14 @@ async def test_stuck_transfers_leave_the_servers_threads_free() -> None:
 
 
 def test_only_disk_py_hands_work_to_anyios_threads() -> None:
-    """Anywhere else, it would run on the default ones, which the server's own I/O needs. The
-    keyring's work (#973) has a limiter of its own in core/keyring_threads.py."""
+    """Anywhere else, it would run on the default ones, which the server's own I/O needs."""
     src = Path(mcp_synology.__file__).parent
     users = {
         file.relative_to(src).as_posix()
         for file in src.rglob("*.py")
         if "anyio.to_thread" in file.read_text(encoding="utf-8")
     }
-    assert users == {"core/client/disk.py", "core/keyring_threads.py"}
-    keyring = (src / "core/keyring_threads.py").read_text(encoding="utf-8")
-    assert keyring.count("anyio.to_thread.run_sync(") == 1
-    assert "limiter=_KEYRING_THREADS" in keyring
+    assert users == {"core/client/disk.py"}
 
 
 @respx.mock

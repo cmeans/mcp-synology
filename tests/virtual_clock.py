@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-import anyio.to_thread
+from mcp_synology.core import keyring_threads
 
 if TYPE_CHECKING:
     import pytest
@@ -19,9 +19,8 @@ class VirtualClock:
 
     For tests whose only waits are the loop's own timers (``asyncio.sleep``, anyio's cancel
     scopes). Real I/O or a thread would look like nothing to wait for, and the clock would jump
-    past a time limit while it ran: so work handed to anyio's worker threads (the keyring's,
-    #973, and a transfer's disk work) runs inline, on the loop, which is fine for a fake keyring
-    and a local disk that answer at once."""
+    past a time limit while it ran: so the keyring's work (#973) runs inline, on the loop, which
+    is fine for a fake keyring that answers at once."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._monkeypatch = monkeypatch
@@ -37,12 +36,9 @@ class VirtualClock:
                 self._now += timeout
             return events
 
-        async def inline(func: Any, *args: Any, **_options: Any) -> Any:
-            return func(*args)
-
         monkeypatch.setattr(loop, "time", self.now)
         monkeypatch.setattr(loop._selector, "select", jump)
-        monkeypatch.setattr(anyio.to_thread, "run_sync", inline)
+        monkeypatch.setattr(keyring_threads, "_INLINE", True)
 
     def now(self) -> float:
         return self._now

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qsl
 
+import anyio
 import httpx
 import pytest
 import respx
@@ -2227,6 +2228,10 @@ async def test_a_re_login_refused_with_408_isnt_a_missing_shared_folder() -> Non
     assert "password has expired" in body["message"]
 
 
+class _OnTheLoop(BaseException):
+    """A keyring call made on the event loop, in a test whose keyring would block there."""
+
+
 class TestKeyringOffTheLoop:
     """A login's keyring work runs in a worker thread (#973): on the event loop every tool call
     shares, a slow keyring backend held every other call, and a time limit around the call
@@ -2270,6 +2275,7 @@ class TestKeyringOffTheLoop:
                 patch.object(auth, "_resolve_credentials", resolve),
             ):
                 assert await auth.login() == "sid-1"
+                await auth.keyring_writes.wait()  # inside the patch: the write is in the background
 
         assert store == {"host": "nas:5000"}  # the login recorded the host
         assert {name for name, _ in threads} >= {"get device_id", "get host", "set host"}
@@ -2285,8 +2291,8 @@ class TestKeyringOffTheLoop:
         loop_thread = threading.get_ident()
 
         def get_password(_svc: str, _key: str) -> str | None:
-            # On the loop, waiting here would hang the test instead of failing it.
-            assert threading.get_ident() != loop_thread, "keyring read on the event loop"
+            if threading.get_ident() == loop_thread:  # waiting here would hang the test
+                raise _OnTheLoop  # past the keyring handlers, which catch Exception
             entered.set()
             release.wait()
             return None
@@ -2301,7 +2307,14 @@ class TestKeyringOffTheLoop:
                     patch.dict(os.environ, _clean_env(), clear=True),
                     patch("mcp_synology.core.auth.kr", keyring),
                 ):
-                    login = asyncio.create_task(auth.login())
+                    # Canceled as the MCP SDK cancels a call: through an anyio scope.
+                    scope = anyio.CancelScope()
+
+                    async def call() -> None:
+                        with scope:
+                            await auth.login()
+
+                    login = asyncio.create_task(call())
                     # A hang guard, not a time limit on the code under test.
                     assert await asyncio.to_thread(entered.wait, 30)
                     # Another call still runs while the keyring hangs ...
@@ -2311,9 +2324,80 @@ class TestKeyringOffTheLoop:
                         ticks += 1
                     assert ticks == 5 and not login.done()
                     # ... and a time limit around the login ends it without the keyring.
-                    login.cancel()
-                    with pytest.raises(asyncio.CancelledError):
-                        await login
+                    scope.cancel()
+                    await login
+                    assert scope.cancelled_caught
                     assert not release.is_set()
         finally:
             release.set()
+
+    @respx.mock
+    async def test_a_slow_host_record_holds_no_re_login(self) -> None:
+        """The host is recorded in the background (#973): a re-login waits for no keyring
+        write, so a time limit around it can't report a login DSM accepted as failed, and the
+        re-login's callbacks run at once."""
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {"sid": "sid-2"}}
+        )
+        release = threading.Event()
+        store: dict[str, str] = {}
+
+        loop_thread = threading.get_ident()
+
+        def set_password(_svc: str, key: str, value: str) -> None:
+            if threading.get_ident() == loop_thread:  # waiting here would hang the test
+                raise _OnTheLoop
+            release.wait(30)  # a hang guard, not a time limit on the code under test
+            store[key] = value
+
+        keyring = MagicMock()
+        keyring.get_password.side_effect = lambda _svc, key: store.get(key)
+        keyring.set_password.side_effect = set_password
+        config = _make_config(auth={"username": "admin", "password": "secret"})
+        fired: list[str] = []
+        try:
+            async with _make_client() as client:
+                auth = AuthManager(config, client)
+                auth.add_on_reauth_callback(lambda: fired.append("cb"))
+                real_resolve = auth._resolve_credentials
+
+                def resolve() -> tuple[str, str, str | None]:
+                    found = real_resolve()
+                    config._host_to_record = "nas:5000"
+                    return found
+
+                with (
+                    patch.dict(os.environ, _clean_env(), clear=True),
+                    patch("mcp_synology.core.auth.kr", keyring),
+                    patch.object(auth, "_resolve_credentials", resolve),
+                ):
+                    await auth._re_authenticate()
+                    assert (client.sid, fired, store) == ("sid-2", ["cb"], {})
+                    release.set()
+                    await auth.keyring_writes.wait()
+            assert store == {"host": "nas:5000"}
+            assert auth.recorded_host == "nas:5000"
+        finally:
+            release.set()
+
+    @respx.mock
+    async def test_a_refusal_loads_the_keyring_backend_off_the_loop(self) -> None:
+        """With every credential from the config, the refusal's advice is the first to ask for
+        the keyring backend, whose loading can talk to D-Bus: it's loaded in the thread."""
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": False, "error": {"code": 403}}
+        )
+        loop_thread = threading.get_ident()
+        loads: list[bool] = []
+        keyring = MagicMock()
+        keyring.get_keyring.side_effect = lambda: loads.append(threading.get_ident() != loop_thread)
+        config = _make_config(auth={"username": "admin", "password": "secret", "device_id": "d"})
+        async with _make_client() as client:
+            auth = AuthManager(config, client)
+            with (
+                patch.dict(os.environ, _clean_env(), clear=True),
+                patch("mcp_synology.core.auth.kr", keyring),
+                pytest.raises(AuthenticationError),
+            ):
+                await auth.login()
+        assert loads and loads[0] is True  # the first load, the one that can block

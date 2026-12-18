@@ -1446,6 +1446,7 @@ class TestCheckLogin:
         fake_client = self._make_fake_client()
         fake_auth = MagicMock()
         fake_auth.login = AsyncMock()
+        fake_auth.keyring_writes.wait = AsyncMock()  # the host record (#973)
         fake_auth.logout = AsyncMock()
 
         with (
@@ -1455,6 +1456,7 @@ class TestCheckLogin:
             await _check_login(config)
 
         fake_auth.login.assert_awaited_once()
+        fake_auth.keyring_writes.wait.assert_awaited_once()  # before it reports the record
         fake_auth.logout.assert_awaited_once()
 
     async def test_check_login_reports_missing_apis_before_the_login(
@@ -1470,6 +1472,7 @@ class TestCheckLogin:
         fake_client = self._make_fake_client()
         fake_auth = MagicMock()
         fake_auth.login = AsyncMock(side_effect=lambda: print("LOGIN", file=sys.stderr))
+        fake_auth.keyring_writes.wait = AsyncMock()
         fake_auth.logout = AsyncMock()
 
         with (
