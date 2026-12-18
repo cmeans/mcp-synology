@@ -380,6 +380,7 @@ _REPO = Path(__file__).resolve().parents[2]
         [],
         [{"type": "positional", "value": "check"}],
         [{"type": "named", "name": "serve"}],
+        [{"type": "named", "name": "--mode", "value": "serve"}],
         [{"type": "positional", "value": "check"}, {"type": "positional", "value": "serve"}],
     ],
 )
