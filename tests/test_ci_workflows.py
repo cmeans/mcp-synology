@@ -410,7 +410,8 @@ case "$*" in
   *commits/abc/check-runs?check_name=CodeQL\&app_id=57789\ *)
     [ -f "$ANSWERS/codeql_fail" ] && exit 1
     if [ -f "$ANSWERS/codeql_json" ]; then
-      while [ "$1" != --jq ]; do shift; done
+      while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
+      [ $# -ge 2 ] || {{ echo "stand-in: no --jq" >&2; exit 97; }}
       jq -r "$2" "$ANSWERS/codeql_json"
     else
       cat "$ANSWERS/codeql" 2>/dev/null
@@ -422,7 +423,8 @@ case "$*" in
   "pr view"*"--json comments"*) [ -f "$ANSWERS/comments_fail" ] && exit 1
     cat "$ANSWERS/comments" 2>/dev/null; exit 0 ;;
   "pr list"*) if [ -f "$ANSWERS/prs_json" ]; then
-      while [ "$1" != --jq ]; do shift; done
+      while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
+      [ $# -ge 2 ] || {{ echo "stand-in: no --jq" >&2; exit 97; }}
       jq -r "$2" "$ANSWERS/prs_json"
     else
       cat "$ANSWERS/prs" 2>/dev/null
@@ -1602,7 +1604,8 @@ case "$*" in
     line=$(sed -n "$((i + 1))p" "$F/reads")
     echo "read" >> "$F/calls.log"
     [ -z "$line" ] || [ "$line" = FAIL ] && exit 1
-    while [ "$1" != --jq ]; do shift; done
+    while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
+    [ $# -ge 2 ] || {{ echo "unexpected: no --jq" >> "$F/calls.log"; exit 1; }}
     printf '%s\n' "$line" | jq -r "$2"; exit 0 ;;
 esac
 echo "unexpected: $*" >> "$F/calls.log"; exit 1

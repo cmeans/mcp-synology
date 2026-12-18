@@ -40,6 +40,7 @@ jobs:
   qa-approved:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # a hung API call mustn't hold the gate for hours
     steps:
       - name: Set QA status
         env:
