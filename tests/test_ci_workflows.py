@@ -1893,7 +1893,8 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
 
 
 def _combined(*statuses: tuple[str, str]) -> str:
-    """The head's combined status, newest first, as `gh api repos/o/r/commits/abc/status` gives."""
+    """The head's combined status as `gh api repos/o/r/commits/abc/status` gives it: the latest
+    status of each context, one entry per context."""
     return json.dumps({"statuses": [{"context": c, "state": s} for c, s in statuses]})
 
 
@@ -1913,7 +1914,7 @@ def test_a_push_resets_qa_gate_after_removing_qa_approved(push: _PushGitHub) -> 
     done = push.run(("QA Approved", "QA Active"))
     assert done.returncode == 0, done.stderr
     assert push.calls() == [_REMOVE, "post pending QA Gate", _AWAITING, "pr comment"]
-    assert "QA Gate: pending on abc" in done.stdout
+    assert done.stdout == "QA Approved removed: resetting QA Gate\nQA Gate: pending on abc\n"
 
 
 @_NEEDS_JQ
@@ -1922,12 +1923,21 @@ def test_a_push_resets_qa_gate_after_removing_qa_approved(push: _PushGitHub) -> 
     [
         (_combined(("QA Gate", "success")), True),
         (_combined(("CodeQL", "success"), ("QA Gate", "success")), True),
-        (_combined(("QA Gate", "pending"), ("QA Gate", "success")), False),
+        (_combined(("CodeQL", "pending"), ("QA Gate", "success")), True),
+        (_combined(("CodeQL", "success"), ("QA Gate", "pending")), False),
         (_combined(("QA Gate", "pending")), False),
         (_combined(), False),
         ("FAIL", True),
     ],
-    ids=["success", "success under another check", "newest pending", "pending", "none", "unread"],
+    ids=[
+        "success",
+        "success under another check",
+        "success under another, pending check",
+        "pending under another, green check",
+        "pending",
+        "none",
+        "unread",
+    ],
 )
 def test_a_push_without_qa_approved_resets_only_a_green_gate(
     push: _PushGitHub, status: str, reset: bool
@@ -1935,6 +1945,10 @@ def test_a_push_without_qa_approved_resets_only_a_green_gate(
     """A re-run (the label already gone) heals a gate left green; a failed read resets too."""
     done = push.run(("Ready for QA",), status)
     assert done.returncode == 0, done.stderr
+    reason = {
+        "FAIL": "Couldn't read QA Gate's status on abc: resetting it\n",
+    }.get(status, "QA Gate was success on abc with no QA Approved: resetting it\n")
+    assert done.stdout == (f"{reason}QA Gate: pending on abc\n" if reset else "")
     posts = ["post pending QA Gate"] if reset else []
     expected = ["pr edit --remove-label Ready for QA", "read status", *posts, _AWAITING]
     assert push.calls() == expected

@@ -9,8 +9,8 @@ on:
 
 permissions:
   pull-requests: write
-  # on-unlabel has its own block. These two remain for on-push and on-label, unnarrowed since that
-  # can only be tried on a real run.
+  # on-push and on-unlabel have their own blocks (on-push's copies these two, #969). These two
+  # remain for on-label, unnarrowed since that can only be tried on a real run.
   actions: read
   contents: read
 
@@ -70,11 +70,16 @@ jobs:
           # (Ported from cmeans/mcp-instructions-canary#13.)
           RESET=false
           if echo "$PR_LABELS" | grep -q '"QA Approved"'; then
+            echo "QA Approved removed: resetting QA Gate"
             RESET=true
           else
             GATE=$(gh api "repos/$REPO/commits/$HEAD/status" \
               --jq '[.statuses[] | select(.context == "QA Gate")][0].state // ""') || GATE=unknown
-            if [ "$GATE" = success ] || [ "$GATE" = unknown ]; then
+            if [ "$GATE" = success ]; then
+              echo "QA Gate was success on $HEAD with no QA Approved: resetting it"
+              RESET=true
+            elif [ "$GATE" = unknown ]; then
+              echo "Couldn't read QA Gate's status on $HEAD: resetting it"
               RESET=true
             fi
           fi
@@ -86,7 +91,7 @@ jobs:
               if gh api "repos/$REPO/statuses/$HEAD" --method POST -f state=pending \
                   -f description="$PENDING" \
                   -f context="QA Gate" > /dev/null; then
-                echo "QA Gate: pending on $HEAD (QA Approved removed, or QA Gate wasn't pending)"
+                echo "QA Gate: pending on $HEAD"
                 break
               fi
               [ "$i" = 3 ] && GATE_FAILED=true
