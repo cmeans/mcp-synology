@@ -12,6 +12,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_synology.core.errors import COMMON_ERROR_CODES
 from mcp_synology.core.state import ApiInfoEntry
 from mcp_synology.modules.system.info import get_system_info
 from tests.conftest import BASE_URL
@@ -150,6 +151,7 @@ class TestGetSystemInfo:
         assert error["code"] == "permission_denied"
         assert error["retryable"] is False
         assert "105" in error["message"]
+        assert error["suggestion"] == COMMON_ERROR_CODES[105][1]
         assert "Core.System" not in json.dumps(error)
 
     @respx.mock
@@ -165,6 +167,7 @@ class TestGetSystemInfo:
 
         error = await _error(mock_client)
         assert error["code"] == "permission_denied"
+        assert error["suggestion"] == COMMON_ERROR_CODES[105][1]
         assert "Core.System" not in json.dumps(error)
 
     @respx.mock
