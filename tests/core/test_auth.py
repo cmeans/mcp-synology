@@ -2152,8 +2152,10 @@ class TestTheReloginOutlivesItsCaller:
             _transport_error_response(exc)
         reply = json.loads(str(raised.value)[str(raised.value).index("{") :])["error"]
         assert reply["code"] == "timeout" and reply["retryable"] is True
-        assert reply["message"].startswith("The request wasn't sent: the OS keyring didn't")
-        assert "DSM" not in reply["message"]
+        assert reply["message"].startswith(
+            "The request wasn't done: DSM had ended the session, and the OS keyring didn't"
+        )
+        assert "answer" not in reply["message"].split("keyring")[0]  # DSM isn't blamed
         assert "SYNOLOGY_PASSWORD" in reply["suggestion"]
 
     @pytest.mark.parametrize(

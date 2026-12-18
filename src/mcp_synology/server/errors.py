@@ -171,10 +171,12 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     _refuse_certificate(None, exc)
     if isinstance(exc, KeyringTimeout):
         # DSM refused the request's expired session, so it wasn't done: safe to repeat.
+        # (It was sent, so not "wasn't sent": pre-QA r5.)
         call = dsm_call_of(exc)
         error_response(
             ErrorCode.TIMEOUT,
-            f"{f'{call} wasn' if call else 'The request wasn'}'t sent: {exc}.",
+            f"{f'{call} wasn' if call else 'The request wasn'}'t done: DSM had ended the session, "
+            f"and {exc}.",
             retryable=True,
             suggestion=KEYRING_ADVICE,
         )
