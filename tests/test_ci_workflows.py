@@ -1611,7 +1611,9 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
         )
         stub.chmod(0o755)
         sleep = folder / "sleep"
-        sleep.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        sleep.write_text(
+            f'#!/bin/bash\necho "sleep $*" >> "{folder}/calls.log"\n', encoding="utf-8"
+        )
         sleep.chmod(0o755)
 
     def run(
@@ -1740,11 +1742,11 @@ def test_qa_gate_removal_posts_pending_even_when_reads_fail(gate: _GateGitHub) -
 def test_qa_gate_retries_a_status_post(gate: _GateGitHub) -> None:
     assert gate.run("synchronize", post_failures=2) == (
         0,
-        ["post-failed", "post-failed", "post pending new"],
+        ["post-failed", "sleep 5", "post-failed", "sleep 5", "post pending new"],
     )
     code, calls = gate.run("synchronize", post_failures=3)
     assert code != 0
-    assert calls == ["post-failed"] * 3
+    assert calls == ["post-failed", "sleep 5", "post-failed", "sleep 5", "post-failed"]
 
 
 def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:

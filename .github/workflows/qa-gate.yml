@@ -94,6 +94,7 @@ jobs:
 
           if [ "$ACTION" = labeled ] && [ "$LABEL" = "QA Approved" ]; then
             if [ "$APPROVED" != "true" ]; then
+              echo "QA Approved was added but isn't on the PR now"
               post pending "$PENDING"
               exit 0
             fi
@@ -102,10 +103,12 @@ jobs:
             # this one ran, take the success back. A failed read takes it back
             # too (and fails the run), since nothing else would.
             if ! read -r HEAD APPROVED < <(live); then
+              echo "Recheck: couldn't read the PR; taking success back"
               post pending "$PENDING"
               exit 1
             fi
             if [ "$HEAD" != "$EVENT_SHA" ] || [ "$APPROVED" != "true" ]; then
+              echo "Recheck: head $HEAD, QA Approved $APPROVED; taking success back"
               post pending "$PENDING"
             fi
             exit 0
