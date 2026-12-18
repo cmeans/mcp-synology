@@ -15,7 +15,55 @@
       "version": "0.13.0",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "SYNOLOGY_HOST",
+          "description": "The NAS's host name or IP address, bare (no scheme, port or path). Needed unless ~/.config/mcp-synology/config.yaml exists. That is the only config file read unless this server's entry adds --config <its full path> after serve or sets MCP_SYNOLOGY_CONFIG to it, as the <instance_id>.yaml that 'mcp-synology setup' writes needs. Without a config file the server runs File Station only, read-only."
+        },
+        {
+          "name": "SYNOLOGY_PORT",
+          "description": "DSM's port. Leave blank for the config file's, else 5001 with HTTPS and 5000 without. Credentials 'mcp-synology setup' stored are tied to the host and port it used (by default HTTPS on 5001).",
+          "format": "number"
+        },
+        {
+          "name": "SYNOLOGY_HTTPS",
+          "description": "Connect over HTTPS: true or false. Leave blank for the config file's, else false: plain HTTP, which sends the password unencrypted. With no config file, true needs a certificate this machine trusts (DSM's own is self-signed: use a config file to accept it).",
+          "format": "boolean"
+        },
+        {
+          "name": "SYNOLOGY_USERNAME",
+          "description": "The DSM account to log in as. Leave blank for the config file's, else the OS keyring's (where 'mcp-synology setup' stores it: the recommended place)."
+        },
+        {
+          "name": "SYNOLOGY_PASSWORD",
+          "description": "The DSM account's password. Leave blank for the config file's, else the OS keyring's (where 'mcp-synology setup' stores it: the recommended place).",
+          "isSecret": true
+        },
+        {
+          "name": "SYNOLOGY_DEVICE_ID",
+          "description": "A 2FA device token for this account. Leave blank for the config file's, else the one 'mcp-synology setup' stored in the OS keyring.",
+          "isSecret": true
+        },
+        {
+          "name": "SYNOLOGY_INSTANCE_ID",
+          "description": "Names the keyring entry to use. Leave blank for the config file's, else one derived from the host."
+        },
+        {
+          "name": "SYNOLOGY_LOG_LEVEL",
+          "description": "Log level: debug, info, warning or error. Leave blank for the config file's, else info."
+        },
+        {
+          "name": "SYNOLOGY_UPDATE_NOTICES",
+          "description": "Which update notices reach the model: all, security or off. Leave blank for the config file's, else all."
+        }
+      ]
     }
   ]
 }
