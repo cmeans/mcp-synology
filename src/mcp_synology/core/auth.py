@@ -32,7 +32,7 @@ from mcp_synology.core.errors import (
     SessionExpiredError,
     SynologyError,
 )
-from mcp_synology.core.keyring_threads import KeyringWrites, keyring_off_the_loop
+from mcp_synology.core.keyring_threads import KEYRING_ADVICE, KeyringWrites, keyring_off_the_loop
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,10 +45,7 @@ logger = logging.getLogger(__name__)
 # Wording download_recording's suggestions and its test guard depend on (#894): its tests
 # build their errors from these, so a change to these constants fails them.
 KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
-KEYRING_HOST_ADVICE = (
-    "Check that the OS keyring is unlocked and try again, or set the credentials in "
-    "SYNOLOGY_USERNAME and SYNOLOGY_PASSWORD."
-)
+KEYRING_HOST_ADVICE = KEYRING_ADVICE
 
 # DSM Auth API error code for 2FA required
 _ERROR_2FA_REQUIRED = 403

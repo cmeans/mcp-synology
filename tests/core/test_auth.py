@@ -2095,6 +2095,32 @@ class TestTheReloginOutlivesItsCaller:
         await asyncio.wait_for(run(), 5)  # if it isn't ended: fails, not hangs
         assert calls == [1, 1]
 
+    async def test_a_login_that_waits_on_the_keyring_says_so(self) -> None:
+        """Pre-QA r2 on #973: with the keyring off the loop, the re-login's time limit can run
+        out in the keyring (one waiting for an unlock prompt, say). The error says so, and is
+        retryable, rather than blaming DSM."""
+        from mcp_synology.core.keyring_threads import keyring_off_the_loop
+
+        release = threading.Event()
+
+        async def reauth() -> None:
+            await keyring_off_the_loop(release.wait, 30)  # 30 s: a hang guard
+
+        async def run() -> None:
+            async with DsmClient(base_url=BASE_URL, timeout=0.01) as c:
+                c.sid = "old-sid"
+                c.set_re_auth_callback(reauth)
+                with pytest.raises(AuthenticationError) as failed:
+                    await c._re_authenticate(119, "X", "old-sid")
+                assert "the OS keyring didn't answer within 0.02 s" in str(failed.value)
+                assert failed.value.retryable
+                assert "SYNOLOGY_PASSWORD" in (failed.value.suggestion or "")
+
+        try:
+            await asyncio.wait_for(run(), 5)  # if it isn't ended: fails, not hangs
+        finally:
+            release.set()
+
     @pytest.mark.parametrize(
         "fails",
         [lambda: httpx.ConnectError("refused"), lambda: AuthenticationError("no"), None],
@@ -2228,6 +2254,12 @@ async def test_a_re_login_refused_with_408_isnt_a_missing_shared_folder() -> Non
     assert "password has expired" in body["message"]
 
 
+def _join_keyring_threads() -> None:
+    for thread in threading.enumerate():
+        if thread.name == "mcp-synology-keyring":
+            thread.join(30)  # a hang guard
+
+
 class _OnTheLoop(BaseException):
     """A keyring call made on the event loop, in a test whose keyring would block there."""
 
@@ -2318,16 +2350,16 @@ class TestKeyringOffTheLoop:
                     # A hang guard, not a time limit on the code under test.
                     assert await asyncio.to_thread(entered.wait, 30)
                     # Another call still runs while the keyring hangs ...
-                    ticks = 0
-                    for _ in range(5):
-                        await asyncio.sleep(0)
-                        ticks += 1
-                    assert ticks == 5 and not login.done()
+                    other = asyncio.create_task(asyncio.sleep(0, "ran"))
+                    assert await other == "ran"
+                    assert not login.done()
                     # ... and a time limit around the login ends it without the keyring.
                     scope.cancel()
                     await login
                     assert scope.cancelled_caught
-                    assert not release.is_set()
+                    # The thread ends inside the patches, so it never reaches a real keyring.
+                    release.set()
+                    await asyncio.to_thread(_join_keyring_threads)
         finally:
             release.set()
 

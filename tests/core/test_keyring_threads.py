@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from unittest.mock import patch
 
 import anyio
+import pytest
 
 from mcp_synology.core import keyring_threads
 from mcp_synology.core.keyring_threads import KeyringWrites, keyring_off_the_loop
@@ -96,3 +98,19 @@ async def test_keyring_writes_wait_for_what_was_started() -> None:
     await writes.wait()
     assert done == ["written"]
     await writes.wait()  # nothing running: returns at once
+
+
+async def test_a_thread_that_cannot_start_gives_its_slot_back() -> None:
+    with patch.object(threading.Thread, "start", side_effect=RuntimeError("can't start")):
+        for _ in range(keyring_threads.WORKERS + 1):  # a leaked slot would hang the last
+            with pytest.raises(RuntimeError, match="can't start"):
+                await asyncio.wait_for(keyring_off_the_loop(lambda: None), 30)
+    # Every slot came back: as many calls as there are slots run at once.
+    gate = threading.Event()
+    calls = [
+        asyncio.create_task(keyring_off_the_loop(gate.wait, 30))
+        for _ in range(keyring_threads.WORKERS)
+    ]
+    await asyncio.sleep(0)
+    gate.set()
+    assert await asyncio.wait_for(asyncio.gather(*calls), 30) == [True] * keyring_threads.WORKERS

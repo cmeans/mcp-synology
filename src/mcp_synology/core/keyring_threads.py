@@ -13,6 +13,13 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
+# What to do about a keyring that doesn't answer: core.auth's KEYRING_HOST_ADVICE, and the
+# re-login's time limit when it ran out in the keyring.
+KEYRING_ADVICE = (
+    "Check that the OS keyring is unlocked and try again, or set the credentials in "
+    "SYNOLOGY_USERNAME and SYNOLOGY_PASSWORD."
+)
+
 # At most this many keyring calls run at once, per event loop. A call holds its slot until its
 # thread ends, even when its caller has given up on it, so a keyring that stops answering (a
 # hung D-Bus call) ties up at most this many threads; later calls wait for a slot, and a caller
@@ -21,6 +28,9 @@ WORKERS = 4
 _slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()
 )
+# Tasks that stopped waiting for the keyring because they were canceled (a time limit around a
+# re-login, say), so the one that set the limit can say it was the keyring, not DSM.
+_gave_up: weakref.WeakSet[asyncio.Task[Any]] = weakref.WeakSet()
 # The tests' VirtualClock sets this: a thread would let its simulated clock jump past a time
 # limit while the keyring answers, which a fake keyring does at once.
 _INLINE = False
@@ -39,6 +49,14 @@ async def keyring_off_the_loop(work: Callable[..., _T], *args: Any) -> _T:
     """
     if _INLINE:
         return work(*args)
+    try:
+        return await _in_a_thread(work, args)
+    except asyncio.CancelledError:
+        _note_gave_up()
+        raise
+
+
+async def _in_a_thread(work: Callable[..., _T], args: tuple[Any, ...]) -> _T:
     loop = asyncio.get_running_loop()
     slots = _slots.get(loop)
     if slots is None:
@@ -71,6 +89,23 @@ async def keyring_off_the_loop(work: Callable[..., _T], *args: Any) -> _T:
         slots.release()
         raise
     return await done
+
+
+def _note_gave_up() -> None:
+    task = asyncio.current_task()
+    if task is not None:
+        _gave_up.add(task)
+
+
+def gave_up_on_keyring() -> bool:
+    """Whether this task was canceled while it waited for the keyring, since it last asked: a
+    time limit that fired then was spent on the keyring (a locked one waiting for an unlock
+    prompt, say), not on DSM."""
+    task = asyncio.current_task()
+    if task is None or task not in _gave_up:
+        return False
+    _gave_up.discard(task)
+    return True
 
 
 class KeyringWrites:
