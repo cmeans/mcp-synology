@@ -411,7 +411,8 @@ User Home**. For 901, turn People on in Synology Photos' settings.
 **Why (not verified):** DSM answered but filled in nothing. Right after a boot or upgrade, DSM
 may still be starting its monitoring services. A non-admin isn't the cause of these messages:
 `get_system_info` still shows a non-admin the basic DSM fields, and a non-admin's
-`get_resource_usage` fails with `permission_denied` instead (System spec). When a request
-failed, `get_system_info` reports that failure instead (#974).
+`get_resource_usage` fails with `permission_denied` instead (System spec). When `SYNO.DSM.Info`
+failed, or the NAS has no `SYNO.DSM.Info` and `SYNO.Core.System` failed, `get_system_info`
+reports that failure instead (#974).
 
 **What to do:** retry after a minute. See [unavailable](error-codes.md#unavailable).

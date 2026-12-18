@@ -962,8 +962,7 @@ Common causes:
 - DSM is in a half-initialized state immediately after boot or upgrade.
   System monitor services start asynchronously and may not be ready yet.
 - The user lacks permission to read the requested fields. DSM strips fields
-  silently in some cases rather than returning a permission error. (Not
-  `get_system_info`: a refusal there is `permission_denied`, #974.)
+  silently in some cases rather than returning a permission error.
 - The DSM package providing the metric is stopped.
 
 Fix:

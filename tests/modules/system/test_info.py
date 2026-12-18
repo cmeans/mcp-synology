@@ -135,8 +135,11 @@ class TestGetSystemInfo:
         assert "DSM 7.0" in result
 
     @respx.mock
-    async def test_both_sources_refused_is_a_refusal(self, mock_client: DsmClient) -> None:
-        """Both refused with 105: a permission error, not retryable (#974)."""
+    async def test_dsm_infos_refusal_decides_even_when_core_refuses(
+        self, mock_client: DsmClient
+    ) -> None:
+        """Both refuse with 105: DSM.Info's refusal decides, a permission error, not retryable,
+        naming no administrator-only API (#974)."""
         _install_system_apis(mock_client)
         respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
             json={"success": False, "error": {"code": 105}}
@@ -146,6 +149,7 @@ class TestGetSystemInfo:
         assert error["code"] == "permission_denied"
         assert error["retryable"] is False
         assert "105" in error["message"]
+        assert "Core.System" not in json.dumps(error)
 
     @respx.mock
     async def test_dsm_infos_own_refusal_names_no_other_api(self, mock_client: DsmClient) -> None:
@@ -192,6 +196,39 @@ class TestGetSystemInfo:
 
         error = await _error(mock_client)
         assert (error["code"], error["retryable"]) == ("unavailable", True)
+
+    @pytest.mark.parametrize(
+        ("reply", "code", "retryable", "text"),
+        [
+            ({"status_code": 502, "text": "Bad Gateway"}, "unavailable", True, "502"),
+            (
+                {"json": {"success": False, "error": {"code": 100}}},
+                "dsm_error",
+                False,
+                "DSM error 100",
+            ),
+        ],
+    )
+    @respx.mock
+    async def test_core_systems_other_failure_with_no_dsm_info(
+        self,
+        mock_client: DsmClient,
+        reply: dict[str, Any],
+        code: str,
+        retryable: bool,
+        text: str,
+    ) -> None:
+        """Without DSM.Info, Core.System's failure that isn't a refusal is reported as it is,
+        not as "no system information" (pre-QA r3)."""
+        mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
+            path="entry.cgi", min_version=1, max_version=3
+        )
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(**reply)
+
+        error = await _error(mock_client)
+        assert (error["code"], error["retryable"]) == (code, retryable)
+        assert text in error["message"]
+        assert "no system information" not in error["message"]
 
     @respx.mock
     async def test_a_proxy_error_reads_as_one(self, mock_client: DsmClient) -> None:

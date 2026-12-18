@@ -78,7 +78,7 @@ async def _fetch(
             "%s/%s failed%s: %s",
             api,
             method,
-            " (refused: needs an administrator)" if e.code in _REFUSED else "",
+            " (refused)" if _refused(e) else "",
             e,
         )
         return {}, e
