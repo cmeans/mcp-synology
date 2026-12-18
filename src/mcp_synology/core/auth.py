@@ -32,6 +32,7 @@ from mcp_synology.core.errors import (
     SessionExpiredError,
     SynologyError,
 )
+from mcp_synology.core.keyring_threads import KEYRING_ADVICE, KeyringWrites, keyring_off_the_loop
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,10 +45,7 @@ logger = logging.getLogger(__name__)
 # Wording download_recording's suggestions and its test guard depend on (#894): its tests
 # build their errors from these, so a change to these constants fails them.
 KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
-KEYRING_HOST_ADVICE = (
-    "Check that the OS keyring is unlocked and try again, or set the credentials in "
-    "SYNOLOGY_USERNAME and SYNOLOGY_PASSWORD."
-)
+KEYRING_HOST_ADVICE = KEYRING_ADVICE
 
 # DSM Auth API error code for 2FA required
 _ERROR_2FA_REQUIRED = 403
@@ -889,6 +887,7 @@ class AuthManager:
         # caches (e.g. filestation's `recycle_status`) can invalidate any
         # state that may have changed on the NAS between sessions. See #37.
         self._on_reauth_callbacks: list[Callable[[], None]] = []
+        self.keyring_writes = KeyringWrites()
         # Set when a login recorded the keyring entry's host, for `check` to say so.
         self.recorded_host: str | None = None
 
@@ -926,8 +925,11 @@ class AuthManager:
         return f"MCPSynology_{instance_id}_{suffix}"
 
     def _resolve_credentials(self) -> tuple[str, str, str | None]:
-        """Resolve credentials from the storage hierarchy (``resolve_credentials``)."""
-        return resolve_credentials(self._config)
+        """``resolve_credentials``, and the keyring backend loaded, in a keyring thread (#973):
+        a refusal's advice asks about it on the loop, and nothing else may have loaded it."""
+        found = resolve_credentials(self._config)
+        no_keyring_here()
+        return found
 
     def _record_host(self) -> None:
         """Record the host of a keyring entry that had none, now DSM has accepted its password
@@ -963,7 +965,7 @@ class AuthManager:
         Uses the strategy chain to handle 2FA automatically. Credentials DSM already
         refused aren't sent again (#447): the refusal is raised without contacting DSM.
         """
-        username, password, device_id = self._resolve_credentials()
+        username, password, device_id = await keyring_off_the_loop(self._resolve_credentials)
         fingerprint = credentials_fingerprint(username, password, device_id)
         self._refusals.check(fingerprint)
 
@@ -995,9 +997,10 @@ class AuthManager:
                 suggestion=NOT_DSM_HINT,
             )
 
-        self._record_host()
         self._refusals.clear()
         self._client.sid = sid
+        if self._config._host_to_record is not None:
+            self.keyring_writes.start(self._record_host)
         logger.info("Authenticated as '%s' (session: %s)", username, self._session_name)
         return sid
 

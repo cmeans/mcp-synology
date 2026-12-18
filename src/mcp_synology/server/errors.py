@@ -12,6 +12,7 @@ from mcp_synology.core.certificate_watch import certificate_failure_told
 from mcp_synology.core.client.calls import dsm_call_of, may_repeat, transfer_timeout_of
 from mcp_synology.core.errors import CHECK_COMMAND, CLI, ErrorCode
 from mcp_synology.core.formatting import error_response, rewrapped_error
+from mcp_synology.core.keyring_threads import KEYRING_ADVICE, KeyringTimeout
 from mcp_synology.core.redaction import redact_urls
 from mcp_synology.server.registry import _MODULE_REGISTRY
 
@@ -168,6 +169,17 @@ def _transport_error_response(exc: httpx.TransportError) -> NoReturn:
     """Raise a structured error for a network failure after the client connected (#237)."""
     # A new connection after DSM renewed its certificate (#577).
     _refuse_certificate(None, exc)
+    if isinstance(exc, KeyringTimeout):
+        # DSM refused the request's expired session, so it wasn't done: safe to repeat.
+        # (It was sent, so not "wasn't sent": pre-QA r5.)
+        call = dsm_call_of(exc)
+        error_response(
+            ErrorCode.TIMEOUT,
+            f"{f'{call} wasn' if call else 'The request wasn'}'t done: DSM had ended the session, "
+            f"and {exc}.",
+            retryable=True,
+            suggestion=KEYRING_ADVICE,
+        )
     timed_out = isinstance(exc, httpx.TimeoutException)
     text = redact_urls(str(exc))
     detail = f"{type(exc).__name__}: {text}" if text else type(exc).__name__

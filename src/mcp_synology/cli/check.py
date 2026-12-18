@@ -301,6 +301,7 @@ async def _check_login(config: object) -> None:
                 await auth.login()
                 say("Authentication successful!", fg="green")
                 # The upgrade advice sends people here to record it, so say whether it did.
+                await auth.keyring_writes.wait()
                 if auth.recorded_host:
                     say(f"Keyring entry {instance!r} is now recorded for {auth.recorded_host}.")
                 elif entry_left_unrecorded(config):

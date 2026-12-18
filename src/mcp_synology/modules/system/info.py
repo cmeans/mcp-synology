@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, format_key_value
+from mcp_synology.core.errors import CHECK_COMMAND, NO_FILE_NOTE, ErrorCode, SynologyError
+from mcp_synology.core.formatting import error_response, format_key_value, synology_error_response
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -63,20 +63,77 @@ _PCI_KEYS = {"Occupied", "Recognized", "cardName", "slot"}
 
 async def _fetch(
     client: DsmClient, api: str, method: str, version: int | None = None
-) -> tuple[dict[str, Any], bool]:
-    """One source's reply ({} when it has none), and whether DSM refused this account.
+) -> tuple[dict[str, Any], SynologyError | None]:
+    """One source's reply ({} when it has none), and the failure, if the request got one (DSM's
+    error, or a proxy's).
 
-    Only a refusal (105, 1006) means "needs an administrator": a proxy error or a
-    missing API is something else, and the reply mustn't send the user to an admin.
+    Only a refusal (105, 1006; ``_refused``) means "needs an administrator": a proxy error
+    or a missing API is something else, and the reply mustn't send the user to an admin.
     """
     if api not in client.apis:
-        return {}, False
+        return {}, None
     try:
         data = await client.request(api, method, version=version)
     except SynologyError as e:
-        logger.debug("%s/%s failed (may require admin): %s", api, method, e)
-        return {}, e.code in _REFUSED
-    return (data if isinstance(data, dict) else {}), False
+        logger.debug(
+            "%s/%s failed%s: %s",
+            api,
+            method,
+            " (refused)" if _refused(e) else "",
+            e,
+        )
+        return {}, e
+    return (data if isinstance(data, dict) else {}), None
+
+
+def _refused(error: SynologyError | None) -> bool:
+    return error is not None and error.code in _REFUSED
+
+
+def _no_source(
+    client: DsmClient, dsm_error: SynologyError | None, core_error: SynologyError | None
+) -> NoReturn:
+    """Neither SYNO.DSM.Info nor SYNO.Core.System answered (#974): say why. DSM.Info, the
+    source every account may read, decides when it's there: its own failure, or, when it
+    answered with nothing, "no information", even if Core.System refused (a non-admin's normal
+    answer). Only without DSM.Info does Core.System's failure, or its refusal, decide. Never
+    "check the permissions" for a failure that isn't one."""
+    if dsm_error is not None:  # the source every account may read: its own failure
+        synology_error_response("System info", dsm_error)
+    if "SYNO.DSM.Info" in client.apis:  # it answered, with nothing: not a refusal
+        _empty()
+    if core_error is not None:
+        if _refused(core_error):
+            # 1006, Core.System's refusal to a non-admin, is no error code the server knows
+            # (pre-QA r1 on #974).
+            error_response(
+                ErrorCode.PERMISSION_DENIED,
+                f"System info failed: SYNO.Core.System refused this account (DSM error "
+                f"{core_error.code}), and this NAS offers no SYNO.DSM.Info.",
+                retryable=False,
+                suggestion=(
+                    "SYNO.Core.System needs a DSM administrator account: use one in this "
+                    "connection's config."
+                ),
+            )
+        synology_error_response("System info", core_error)
+    if "SYNO.Core.System" not in client.apis:
+        error_response(
+            ErrorCode.API_NOT_FOUND,
+            "System info failed: this NAS offers neither SYNO.DSM.Info nor SYNO.Core.System.",
+            retryable=False,
+            suggestion=f"Run {CHECK_COMMAND} {NO_FILE_NOTE} to see which APIs it's missing.",
+        )
+    _empty()
+
+
+def _empty() -> NoReturn:
+    error_response(
+        ErrorCode.UNAVAILABLE,
+        "System info failed: DSM answered with no system information.",
+        retryable=True,
+        suggestion="DSM may still be starting up: try again in a minute.",
+    )
 
 
 def _yes_no(value: Any) -> str:
@@ -159,8 +216,9 @@ async def get_system_info(client: DsmClient) -> str:
     firmware date, update status and devices; for anyone else the reply says plainly
     that those need an administrator.
     """
-    dsm, _ = await _fetch(client, "SYNO.DSM.Info", "getinfo")
-    core, core_refused = await _fetch(client, "SYNO.Core.System", "info", version=1)
+    dsm, dsm_error = await _fetch(client, "SYNO.DSM.Info", "getinfo")
+    core, core_error = await _fetch(client, "SYNO.Core.System", "info", version=1)
+    core_refused = _refused(core_error)
     # Only an admin gets Core.System; don't spend two more refused requests otherwise.
     ntp: dict[str, Any] = {}
     status: dict[str, Any] = {}
@@ -169,12 +227,7 @@ async def get_system_info(client: DsmClient) -> str:
         status, _ = await _fetch(client, "SYNO.Core.System.Status", "get", version=1)
 
     if not dsm and not core:
-        error_response(
-            ErrorCode.UNAVAILABLE,
-            "System info failed: No system information available.",
-            retryable=True,
-            suggestion="Check that the user has permission to query system info.",
-        )
+        _no_source(client, dsm_error, core_error)
 
     pairs: list[tuple[str, str]] = []
 

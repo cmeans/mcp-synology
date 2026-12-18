@@ -41,6 +41,7 @@ from mcp_synology.core.errors import (
     error_from_code,
     errors_for_log,
 )
+from mcp_synology.core.keyring_threads import KeyringTimeout, gave_up_on_keyring
 from mcp_synology.core.redaction import redact_uri_list, redact_urls
 from mcp_synology.core.tls import tls_failure
 from mcp_synology.core.transport_errors import SHORT_REQUEST_414
@@ -316,7 +317,8 @@ class Transport:
 
         It ends within twice the client's timeout (a connect and a read), since every request
         that meets the expired session waits for it, and httpx's read timeout is per chunk: a
-        reply that trickles in would otherwise hold them all (pre-QA r2 on #850)."""
+        reply that trickles in would otherwise hold them all (pre-QA r2 on #850). The limit covers
+        the keyring's wait too (#973), which `KeyringTimeout` reports as the keyring's."""
         limit = 2 * self._timeout
         try:
             timed_out = False
@@ -328,6 +330,12 @@ class Transport:
             if timed_out:
                 # Raised outside the handler: there, even `from None` sets `__context__`, which
                 # leads back to the login's frames and its password (pre-QA r2 on #394).
+                if gave_up_on_keyring():
+                    # The limit ran out in the keyring, not on DSM (pre-QA r2 and r3 on #973).
+                    raise KeyringTimeout(
+                        f"the OS keyring didn't answer within {limit:g} s while logging in "
+                        "again; it may be locked, or waiting for an unlock prompt"
+                    )
                 raise httpx.ReadTimeout(f"no answer to the login within {limit:g} s")
         except Exception as e:  # noqa: BLE001 - raised by the requests waiting for it
             # A transport error or anything unexpected: its type only, since its text can quote

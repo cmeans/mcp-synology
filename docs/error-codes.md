@@ -125,8 +125,11 @@ a non-admin service account got it for `list_files /home`, where `list_shares` s
 Common causes:
 
 - The DSM user is not in the `administrators` group, and the operation requires
-  admin (e.g., `get_resource_usage`). `get_system_info` never refuses a non-admin: it
-  shows the fields every account gets and says which need an administrator.
+  admin (e.g., `get_resource_usage`). `get_system_info` shows the fields every account
+  gets and says which need an administrator; it fails with `permission_denied` only on
+  a NAS with no `SYNO.DSM.Info` whose `SYNO.Core.System` refuses the account (DSM
+  error 105, or 1006, its answer to a non-admin), or when `SYNO.DSM.Info` itself
+  answers 105 (#974).
 - The shared folder ACL excludes this user.
 - The user has read-only access to a folder being written to.
 - The user is restricted to certain shares and the request targets a different one.
@@ -658,6 +661,15 @@ Common causes:
   connection but didn't answer within …" (#254). Retry shortly; if it's often
   this slow, raise `connection.timeout`. `mcp-synology check` says the same
   ("… accepted the connection but didn't answer in time").
+- The OS keyring didn't answer in time while the server logged in again after DSM
+  ended the session (#973): "… wasn't done: DSM had ended the session, and the OS
+  keyring didn't answer within N s while logging in again; it may be locked, or
+  waiting for an unlock prompt." The request wasn't done, so it's safe to retry
+  once the keyring is unlocked, or with the credentials set in `SYNOLOGY_USERNAME`
+  and `SYNOLOGY_PASSWORD`. A copy, move, delete or restore that met it while
+  checking on its task is handed off, as for a status request with no answer.
+  Some tools still word this as DSM or the NAS not
+  answering, naming `KeyringTimeout`, or say a write may have applied (#983).
 - No connection was free in time for the API list or the login: "No
   connection to the NAS at … was free within N s (PoolTimeout…), so the
   request wasn't sent." Nothing reached the NAS, so it's safe to retry, and a
