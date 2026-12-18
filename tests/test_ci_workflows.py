@@ -1863,6 +1863,7 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
         labels: tuple[str, ...] | None,
         status: str = "",
         post_failures: int = 0,
+        shell: tuple[str, ...] = ("bash", "-e"),
     ) -> subprocess.CompletedProcess[str]:
         """`labels` None: the PR can't be read."""
         pr = {"headRefOid": "abc", "labels": [{"name": n} for n in labels or ()]}
@@ -1873,7 +1874,7 @@ echo "unexpected: $*" >> "$F/calls.log"; exit 1
         (self.folder / "post_failures").write_text(str(post_failures), encoding="utf-8")
         self.log.unlink(missing_ok=True)
         return subprocess.run(
-            ["bash", "-e", "-c", _COMMENT_LINE.sub("", _on_push()["run"])],
+            [*shell, "-c", _COMMENT_LINE.sub("", _on_push()["run"])],
             env={
                 **os.environ,
                 "PATH": f"{self.folder}{os.pathsep}{os.environ['PATH']}",
@@ -1989,8 +1990,12 @@ def test_a_push_whose_reset_succeeds_on_a_retry_passes(push: _PushGitHub, failur
 
 
 @_NEEDS_JQ
-def test_a_push_changes_nothing_when_it_cant_read_the_pr(push: _PushGitHub) -> None:
-    done = push.run(None)
+@pytest.mark.parametrize("shell", [("bash", "-e"), ("bash",)], ids=["runner's bash -e", "bash"])
+def test_a_push_changes_nothing_when_it_cant_read_the_pr(
+    push: _PushGitHub, shell: tuple[str, ...]
+) -> None:
+    """The script sets -e itself, so this holds under any bash, not only the runner's default."""
+    done = push.run(None, shell=shell)
     assert done.returncode != 0
     assert push.calls() == []
 

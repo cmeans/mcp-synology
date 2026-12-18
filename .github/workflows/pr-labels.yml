@@ -35,9 +35,12 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
+          # -e set here, not left to the runner's default shell: a failed read must stop the job
+          # before it writes. No pipefail: the only pipes are `echo | grep -q`, which can end early.
+          set -eu
           # Read now, not from the event: adding Dev Active just before a push removes Awaiting
           # CI in on-label while this runs, and the event's stale list then left the PR with no
-          # label at all (#565). A failed read stops the job here (bash -e), before any change.
+          # label at all (#565). A failed read stops the job here, before any change.
           INFO=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,labels \
             --jq '[.headRefOid, ([.labels[].name] | tojson)] | @tsv')
           HEAD=${INFO%%$'\t'*}
