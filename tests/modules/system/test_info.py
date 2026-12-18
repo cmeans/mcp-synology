@@ -154,8 +154,8 @@ class TestGetSystemInfo:
 
     @respx.mock
     async def test_dsm_infos_own_refusal_names_no_other_api(self, mock_client: DsmClient) -> None:
-        """DSM.Info's own 105 is DSM's error, with its advice: not a pointer to Core.System's
-        administrator-only fields (pre-QA r2)."""
+        """DSM.Info's own 105 is DSM's error, with the server's advice for 105: not a pointer
+        to Core.System's administrator-only fields (pre-QA r2)."""
         mock_client.apis["SYNO.DSM.Info"] = ApiInfoEntry(
             path="entry.cgi", min_version=1, max_version=2
         )

@@ -64,7 +64,8 @@ _PCI_KEYS = {"Occupied", "Recognized", "cardName", "slot"}
 async def _fetch(
     client: DsmClient, api: str, method: str, version: int | None = None
 ) -> tuple[dict[str, Any], SynologyError | None]:
-    """One source's reply ({} when it has none), and the failure, if DSM's answer was one.
+    """One source's reply ({} when it has none), and the failure, if the request got one (DSM's
+    error, or a proxy's).
 
     Only a refusal (105, 1006; ``_refused``) means "needs an administrator": a proxy error
     or a missing API is something else, and the reply mustn't send the user to an admin.
