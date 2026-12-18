@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -281,7 +282,7 @@ class TestGetSystemInfo:
         assert "administrator" in error["suggestion"]
 
     async def test_neither_api_on_the_nas(self, mock_client: DsmClient) -> None:
-        """Neither API offered: not supported, not retryable, nothing sent (#974)."""
+        """Neither API offered: `api_not_found`, not retryable, nothing sent (#974)."""
         with respx.mock(assert_all_called=False) as router:
             route = router.get(f"{BASE_URL}/webapi/entry.cgi")
             error = await _error(mock_client)
@@ -564,3 +565,24 @@ class TestWhenCoreSystemFailsOtherwise:
             side_effect=lambda req: _mock_response(req, responses)
         )
         assert _rows(await get_system_info(mock_client))["Uptime"] == "1d 2h"
+
+
+@pytest.mark.parametrize(("code", "tagged"), [(1006, True), (100, False)])
+@respx.mock
+async def test_the_debug_log_names_only_a_refusal(
+    mock_client: DsmClient, caplog: pytest.LogCaptureFixture, code: int, tagged: bool
+) -> None:
+    """A refusal is logged as one; any other failure isn't (#974: "may require admin" was
+    logged for every failure)."""
+    mock_client.apis["SYNO.Core.System"] = ApiInfoEntry(
+        path="entry.cgi", min_version=1, max_version=3
+    )
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(
+        json={"success": False, "error": {"code": code}}
+    )
+    with caplog.at_level(logging.DEBUG, logger="mcp_synology.modules.system.info"):
+        await _error(mock_client)
+    failed = [r.getMessage() for r in caplog.records if "failed" in r.getMessage()]
+    assert failed
+    assert ("(refused)" in failed[0]) is tagged
+    assert "may require admin" not in failed[0]
