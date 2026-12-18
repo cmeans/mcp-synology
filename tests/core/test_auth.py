@@ -6,6 +6,7 @@ import asyncio
 import gc
 import json
 import os
+import threading
 import weakref
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -2224,3 +2225,95 @@ async def test_a_re_login_refused_with_408_isnt_a_missing_shared_folder() -> Non
     body = json.loads(str(caught.value))["error"]
     assert body["code"] == "auth_failed"
     assert "password has expired" in body["message"]
+
+
+class TestKeyringOffTheLoop:
+    """A login's keyring work runs in a worker thread (#973): on the event loop every tool call
+    shares, a slow keyring backend held every other call, and a time limit around the call
+    couldn't fire until the keyring answered."""
+
+    @respx.mock
+    async def test_every_keyring_call_of_a_login_runs_off_the_loop(self) -> None:
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {"sid": "sid-1"}}
+        )
+        loop_thread = threading.get_ident()
+        threads: list[tuple[str, int]] = []
+        store: dict[str, str] = {}
+
+        def get_password(_svc: str, key: str) -> str | None:
+            threads.append((f"get {key}", threading.get_ident()))
+            return store.get(key)
+
+        def set_password(_svc: str, key: str, value: str) -> None:
+            threads.append((f"set {key}", threading.get_ident()))
+            store[key] = value
+
+        keyring = MagicMock()
+        keyring.get_password.side_effect = get_password
+        keyring.set_password.side_effect = set_password
+        # The password from the config: the keyring is still read for a device token.
+        config = _make_config(auth={"username": "admin", "password": "secret"})
+        async with _make_client() as client:
+            auth = AuthManager(config, client)
+            real_resolve = auth._resolve_credentials
+
+            def resolve() -> tuple[str, str, str | None]:
+                found = real_resolve()
+                # An entry with no host record: the login records this one (#536).
+                config._host_to_record = "nas:5000"
+                return found
+
+            with (
+                patch.dict(os.environ, _clean_env(), clear=True),
+                patch("mcp_synology.core.auth.kr", keyring),
+                patch.object(auth, "_resolve_credentials", resolve),
+            ):
+                assert await auth.login() == "sid-1"
+
+        assert store == {"host": "nas:5000"}  # the login recorded the host
+        assert {name for name, _ in threads} >= {"get device_id", "get host", "set host"}
+        assert all(thread != loop_thread for _, thread in threads), threads
+
+    @respx.mock
+    async def test_a_keyring_that_stops_answering_holds_no_other_call(self) -> None:
+        respx.post(f"{BASE_URL}/webapi/entry.cgi").respond(
+            json={"success": True, "data": {"sid": "sid-1"}}
+        )
+        entered = threading.Event()
+        release = threading.Event()
+        loop_thread = threading.get_ident()
+
+        def get_password(_svc: str, _key: str) -> str | None:
+            # On the loop, waiting here would hang the test instead of failing it.
+            assert threading.get_ident() != loop_thread, "keyring read on the event loop"
+            entered.set()
+            release.wait()
+            return None
+
+        keyring = MagicMock()
+        keyring.get_password.side_effect = get_password
+        config = _make_config(auth={"username": "admin"})
+        try:
+            async with _make_client() as client:
+                auth = AuthManager(config, client)
+                with (
+                    patch.dict(os.environ, _clean_env(), clear=True),
+                    patch("mcp_synology.core.auth.kr", keyring),
+                ):
+                    login = asyncio.create_task(auth.login())
+                    # A hang guard, not a time limit on the code under test.
+                    assert await asyncio.to_thread(entered.wait, 30)
+                    # Another call still runs while the keyring hangs ...
+                    ticks = 0
+                    for _ in range(5):
+                        await asyncio.sleep(0)
+                        ticks += 1
+                    assert ticks == 5 and not login.done()
+                    # ... and a time limit around the login ends it without the keyring.
+                    login.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await login
+                    assert not release.is_set()
+        finally:
+            release.set()

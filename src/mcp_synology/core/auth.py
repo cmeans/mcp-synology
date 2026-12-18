@@ -32,6 +32,7 @@ from mcp_synology.core.errors import (
     SessionExpiredError,
     SynologyError,
 )
+from mcp_synology.core.keyring_threads import keyring_off_the_loop
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -931,8 +932,8 @@ class AuthManager:
 
     def _record_host(self) -> None:
         """Record the host of a keyring entry that had none, now DSM has accepted its password
-        (#536). A failure doesn't undo the login: the next one tries again. Another login may have
-        recorded a host since this one read the entry, and that one stays."""
+        (#536), after the session is kept (#973). A failure doesn't undo the login: the next one
+        tries again. Another login may have recorded one since this one read it: that one stays."""
         host, self._config._host_to_record = self._config._host_to_record, None
         if host is None:
             return
@@ -963,7 +964,7 @@ class AuthManager:
         Uses the strategy chain to handle 2FA automatically. Credentials DSM already
         refused aren't sent again (#447): the refusal is raised without contacting DSM.
         """
-        username, password, device_id = self._resolve_credentials()
+        username, password, device_id = await keyring_off_the_loop(self._resolve_credentials)
         fingerprint = credentials_fingerprint(username, password, device_id)
         self._refusals.check(fingerprint)
 
@@ -995,9 +996,9 @@ class AuthManager:
                 suggestion=NOT_DSM_HINT,
             )
 
-        self._record_host()
         self._refusals.clear()
         self._client.sid = sid
+        await keyring_off_the_loop(self._record_host)
         logger.info("Authenticated as '%s' (session: %s)", username, self._session_name)
         return sid
 

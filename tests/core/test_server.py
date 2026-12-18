@@ -8,6 +8,7 @@ import base64
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -556,6 +557,30 @@ class TestSharedClientManagerLifecycle:
         assert client2 is fake_client
         # __aenter__ should still only have been called once
         fake_client.__aenter__.assert_awaited_once()
+
+    async def test_a_remembered_refusal_reads_the_credentials_off_the_loop(self) -> None:
+        """Once a login refusal is remembered (#447), each call resolves the credentials again
+        to compare them: in a worker thread, so a slow keyring holds no other call (#973)."""
+        manager = SharedClientManager(make_test_config())
+        loop_thread = threading.get_ident()
+        threads: list[int] = []
+
+        def resolve(_config: object) -> tuple[str, str, None]:
+            threads.append(threading.get_ident())
+            return ("admin", "secret", None)
+
+        from mcp_synology.core.errors import AuthenticationError
+
+        refusals = MagicMock(any=True)
+        refusals.check.side_effect = AuthenticationError("refused before", code=400)
+        manager._login_refusals = refusals
+        with (
+            patch("mcp_synology.server.manager.resolve_credentials", resolve),
+            pytest.raises(AuthenticationError),
+        ):
+            await manager.get_client()
+
+        assert threads and all(thread != loop_thread for thread in threads)
 
     async def test_get_client_https(self) -> None:
         config = make_test_config(connection={"host": "nas", "port": 5001, "https": True})
