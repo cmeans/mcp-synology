@@ -62,9 +62,15 @@ jobs:
             done
             echo "QA Gate: $1 on $EVENT_SHA"
           }
-          live() {  # prints "<head sha> <true|false: QA Approved on the PR>"
-            gh api "repos/$REPO/pulls/$PR" \
-              --jq '[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv'
+          # Sets HEAD and APPROVED (true|false: QA Approved on the PR) from the PR as
+          # it is now. Fails if gh fails or prints anything else: on an HTTP error gh
+          # prints the error's body, which mustn't be read as an answer.
+          live() {
+            local out query
+            query='[.head.sha, ([.labels[].name] | index("QA Approved") != null)] | @tsv'
+            out=$(gh api "repos/$REPO/pulls/$PR" --jq "$query") || return 1
+            read -r HEAD APPROVED <<< "$out" || return 1
+            case "$APPROVED" in true|false) ;; *) return 1 ;; esac
           }
 
           # A new commit can't have been approved yet (#217). The push event's label
@@ -86,7 +92,10 @@ jobs:
             exit 0
           fi
 
-          read -r HEAD APPROVED < <(live)
+          if ! live; then
+            echo "Couldn't read the PR; not changing QA Gate"
+            exit 1
+          fi
           if [ "$HEAD" != "$EVENT_SHA" ]; then
             # A newer commit landed after this label event; its own run sets its status.
             echo "Stale event: $EVENT_SHA is no longer the head ($HEAD); not changing QA Gate"
@@ -103,7 +112,7 @@ jobs:
             # Runs can overlap: if the label came off or a commit landed while
             # this one ran, take the success back. A failed read takes it back
             # too (and fails the run), since nothing else would.
-            if ! read -r HEAD APPROVED < <(live); then
+            if ! live; then
               echo "Recheck: couldn't read the PR; taking success back"
               post pending "$PENDING"
               exit 1

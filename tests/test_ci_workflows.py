@@ -1577,7 +1577,9 @@ def _qa_gate_script() -> str:
 
 class _GateGitHub:
     """A stand-in `gh` for qa-gate.yml's script. Each read of the PR takes the next line of
-    `reads`, the PR as GitHub's API returns it (JSON), or FAIL, and runs the script's own `--jq`
+    `reads`, the PR as GitHub's API returns it (JSON), FAIL, ERROR (an error's body, then a
+    failure, as gh gives it), EMPTY (nothing, and success) or FAILED_ANSWER (an answer, then a
+    failure), and runs the script's own `--jq`
     on it; a status post fails while `post_failures` is above zero. Every call is logged in
     order, so a test sees what was read and posted, and when."""
 
@@ -1604,6 +1606,11 @@ case "$*" in
     line=$(sed -n "$((i + 1))p" "$F/reads")
     echo "read" >> "$F/calls.log"
     [ -z "$line" ] || [ "$line" = FAIL ] && exit 1
+    # gh on an HTTP error: the error's body on stdout, then a failure.
+    [ "$line" = ERROR ] && {{ echo '{{"message":"Server Error"}}'; exit 1; }}
+    [ "$line" = EMPTY ] && exit 0
+    # A failed call whose output looks like an answer: only the exit status may decide.
+    [ "$line" = FAILED_ANSWER ] && {{ printf 'new\ttrue\n'; exit 1; }}
     while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
     [ $# -ge 2 ] || {{ echo "unexpected: no --jq" >> "$F/calls.log"; exit 1; }}
     printf '%s\n' "$line" | jq -r "$2"; exit 0 ;;
@@ -1686,7 +1693,7 @@ _MOVED = _gate_pr("newer", _QA)
         ("unlabeled", "Dev Active", (_ON,), ["read"]),
         ("labeled", "Dev Active", (_OFF,), ["read", "post pending new"]),
         ("unlabeled", "Awaiting CI", (_OFF,), ["read", "post pending new"]),
-        ("labeled", "Dev Active", (_MOVED,), ["read"]),
+        ("labeled", "Dev Active", (_gate_pr("newer", "Dev Active"),), ["read"]),
         # Removing QA Approved: pending before any read.
         ("unlabeled", _QA, (), ["post pending new"]),
     ],
@@ -1715,8 +1722,13 @@ def test_qa_gate_only_adding_qa_approved_posts_success(
 @_NEEDS_JQ
 @pytest.mark.parametrize(
     ("recheck", "code"),
-    [(_OFF, 0), (_MOVED, 0), ("FAIL", 1)],
-    ids=["label removed meanwhile", "commit pushed meanwhile", "recheck can't read"],
+    [(_OFF, 0), (_MOVED, 0), ("FAIL", 1), ("ERROR", 1)],
+    ids=[
+        "label removed meanwhile",
+        "commit pushed meanwhile",
+        "recheck can't read",
+        "recheck gets an error",
+    ],
 )
 def test_qa_gate_takes_success_back_when_the_recheck_disagrees(
     gate: _GateGitHub, recheck: str, code: int
@@ -1729,9 +1741,12 @@ def test_qa_gate_takes_success_back_when_the_recheck_disagrees(
 
 
 @_NEEDS_JQ
+@pytest.mark.parametrize("read", ["FAIL", "ERROR", "EMPTY", "FAILED_ANSWER"])
 @pytest.mark.parametrize("label", [_QA, "Dev Active"])
-def test_qa_gate_posts_nothing_when_it_cant_read_the_pr(gate: _GateGitHub, label: str) -> None:
-    code, calls = gate.run("labeled", label, ("FAIL",))
+def test_qa_gate_posts_nothing_when_it_cant_read_the_pr(
+    gate: _GateGitHub, label: str, read: str
+) -> None:
+    code, calls = gate.run("labeled", label, (read,))
     assert code != 0
     assert calls == ["read"]
 
@@ -1766,6 +1781,7 @@ def test_qa_gate_has_no_concurrency_group_and_skips_forks() -> None:
         "types": ["opened", "synchronize", "reopened", "labeled", "unlabeled"],
     }
     assert workflow["permissions"] == {"statuses": "write", "pull-requests": "read"}
+    assert job["timeout-minutes"] == 5
     # What the script reads from the event: the stand-in above can't see these mappings.
     (step,) = job["steps"]
     assert step["env"] == {
