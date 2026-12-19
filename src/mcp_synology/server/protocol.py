@@ -66,7 +66,7 @@ class _SynologyServer(MCPServer):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         # Each tool's parameters and whether the SDK reads a string argument for each as JSON
         # first (``_parsed_parameters``), set by ``add_tool``.
-        self._parsed: dict[str, dict[str, bool]] = {}
+        self._synology_parsed: dict[str, dict[str, bool]] = {}
         super().__init__(*args, **kwargs)
 
     def add_tool(
@@ -101,13 +101,13 @@ class _SynologyServer(MCPServer):
         # Read from the function itself: the served schema can't tell text the SDK keeps
         # from text it parses (#994). After the SDK has taken the tool; the first one
         # registered under a name is the one it keeps, so the first record stays too.
-        self._parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
+        self._synology_parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
 
     def remove_tool(self, name: str) -> None:
         """Remove the tool and its record of parsed parameters (#994), so a tool added
         later under the same name gets its own."""
         super().remove_tool(name)
-        self._parsed.pop(name, None)
+        self._synology_parsed.pop(name, None)
 
     async def list_tools(self) -> list[MCPTool]:
         """Serve each tool's input schema compacted (#163)."""
@@ -181,7 +181,7 @@ class _SynologyServer(MCPServer):
                 schema = _compact_schema(tool.input_schema or {})
                 properties = schema.get("properties", {})
                 compact = dict(properties) if isinstance(properties, dict) else {}
-                parsed = self._parsed.get(name, {})
+                parsed = self._synology_parsed.get(name, {})
                 return compact, {k for k in compact if parsed.get(k, True)}
         return None
 

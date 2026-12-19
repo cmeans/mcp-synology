@@ -18,7 +18,7 @@ import pytest
 import respx
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import InvalidSignature, ToolError
 from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 from typing_extensions import TypeAliasType
@@ -2921,6 +2921,7 @@ class TestTextTheSdkWouldParse:
             ("list_files", {}),
             ("get_download_info", {}),
             ("search_files", {"folder_path": "/video"}),
+            ("list_files", {"path": "/video"}),
         ],
     )
     async def test_a_parameter_taking_text_gets_it_as_sent(
@@ -2928,10 +2929,10 @@ class TestTextTheSdkWouldParse:
     ) -> None:
         """Pre-QA on #622: the SDK leaves a plain `str` argument as given, so a folder named
         `[2024]` can still be a rename's new name: not refused, and the SDK keeps the text. Since
-        mcp 2.4 it does the same for `str | None` (#994): `search_files pattern="null"`."""
+        mcp 2.4 it does the same for `str | None` (#994): `list_files pattern="null"`."""
         param = {
             "rename": "new_name",
-            "list_files": "path",
+            "list_files": "pattern" if args else "path",
             "get_download_info": "task_id",
             "search_files": "pattern",
         }[tool]
@@ -2985,7 +2986,7 @@ class TestTextTheSdkWouldParse:
         kinds = set()
         for name, tool in server._tool_manager._tools.items():
             # The record the server reads, not a fresh reading.
-            parsed = server._parsed[name]
+            parsed = server._synology_parsed[name]
             assert parsed == _parsed_parameters(tool.fn), name
             for field_name, field in tool.fn_metadata.arg_model.model_fields.items():
                 key = field.alias or field_name
@@ -3036,7 +3037,24 @@ class TestTextTheSdkWouldParse:
 
         server.add_tool(first, name="t")
         server.add_tool(second, name="t")
-        assert server._parsed["t"] == {"value": False}
+        assert server._synology_parsed["t"] == {"value": False}
+
+    def test_a_tool_the_sdk_refuses_leaves_no_record(self) -> None:
+        """#994: the record is written after the SDK takes the tool, so a registration it
+        refuses doesn't leave one for the next tool under that name to inherit."""
+        server = _SynologyServer()
+
+        def refused(value: list[str] | None = None, _x: int = 0) -> str:
+            return str(value)
+
+        def accepted(value: str | None = None) -> str:
+            return str(value)
+
+        with pytest.raises(InvalidSignature):
+            server.add_tool(refused, name="t")
+        assert "t" not in server._synology_parsed
+        server.add_tool(accepted, name="t")
+        assert server._synology_parsed["t"] == {"value": False}
 
     async def test_a_parameter_not_recorded_counts_as_parsed(self) -> None:
         """#994: `_parameters` counts a parameter with no record as parsed, which only
@@ -3048,7 +3066,7 @@ class TestTextTheSdkWouldParse:
 
         server.add_tool(tool, name="u")
         assert await server._parameters("u") == ({"value": {"type": "string"}}, set())
-        del server._parsed["u"]
+        del server._synology_parsed["u"]
         parameters = await server._parameters("u")
         assert parameters is not None
         assert parameters[1] == {"value"}
@@ -3067,7 +3085,7 @@ class TestTextTheSdkWouldParse:
         server.add_tool(first, name="t")
         server.remove_tool("t")
         server.add_tool(second, name="t")
-        assert server._parsed["t"] == {"value": False}
+        assert server._synology_parsed["t"] == {"value": False}
 
     def test_a_function_whose_annotations_cant_be_read_counts_every_parameter_parsed(
         self,
