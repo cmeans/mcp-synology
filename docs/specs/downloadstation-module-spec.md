@@ -194,25 +194,25 @@ The heading adds `; newest completed first` (or `created`) for a sort, and `; yo
 
 ### 2. `get_download_info`
 
-Everything about one task.
+Everything about one or more tasks.
 
 **Permission tier:** READ
 
 **DSM API:** `SYNO.DownloadStation.Task` / `getinfo` v1 (`additional=detail,transfer,file,tracker,peer`)
 
 **Tool description (LLM-facing):**
-> Get detailed information for a specific download task: detail (status, destination, URI), transfer
-> (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only),
-> peers (BT only). Use list_downloads first to find the task_id. For totals across all tasks, use
-> get_download_stats; for settings, use get_download_config.
+> Get detailed information for one or more download tasks: detail (status, destination, URI),
+> transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT
+> only), peers (BT only). Use list_downloads first to find the task IDs. For totals across all
+> tasks, use get_download_stats; for settings, use get_download_config.
 
 **Parameters:**
 
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| `task_id` | `str` | **Yes** | — | A `dbid_…` ID from `list_downloads`. |
+| `task_ids` | `list[str]` | **Yes** | — | `dbid_…` IDs from `list_downloads`, one or more. Was `task_id`, one ID, before 0.14.0 (#998): every other task tool takes `task_ids`, and a model that had used them sent the plural here (v27 live test, step 6h). A call with `task_id` gets the server's "`task_id` is now `task_ids`". |
 
-**Response shape:** a `Task` block (ID, title, type, status, size); `Detail` (destination, URI, priority, created, started, completed); `Transfer` (downloaded/total, uploaded, download and upload speed); then, for BT, `Files` (name, size, progress, priority), `Trackers` (URL, status, peers, seeds) and `Peers` (address, client, progress, speeds) tables.
+**Response shape:** for each task found, in DSM's order: a `Task` block (ID, title, type, status, size); `Detail` (destination, URI, priority, created, started, completed); `Transfer` (downloaded/total, uploaded, download and upload speed); then, for BT, `Files` (name, size, progress, priority), `Trackers` (URL, status, peers, seeds) and `Peers` (address, client, progress, speeds) tables.
 
 ```
 Trackers
@@ -224,7 +224,8 @@ Trackers
 
 **Design notes:**
 - Tracker URLs and the source URI are redacted (see Secrets in URLs). The passkey above is masked.
-- An unknown ID, or another user's task, fails with 404, whose suggestion mentions both. An empty `tasks` array is also treated as not found.
+- One ID: an unknown ID, or another user's task, fails with DSM's 404, whose suggestion mentions both. An empty `tasks` array is also treated as not found.
+- Several IDs (#998): one `getinfo` with them all, as `_read_tasks` does. It fails the whole call with 404 when any ID is missing or another user's, so then each ID is read on its own; the tasks found are shown, and a last line names the rest: `dbid_9: not found (no such task, or not yours).` None found is `not_found`. A repeated ID is read once. After the first entry `getinfo` gives the status as a number, so it goes through `named_status` (#545). Each ID is checked first as the other task tools check theirs (`refuse_bad_task_ids`: no comma, no whitespace, not empty; an empty list is refused).
 - File sizes in the BT tables arrive as strings from DSM; they're converted before formatting.
 
 ---

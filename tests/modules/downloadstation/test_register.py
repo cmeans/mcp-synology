@@ -162,7 +162,7 @@ class TestDownloadstationToolInvocation:
         target = "mcp_synology.modules.downloadstation.tools.tasks.get_download_info"
         mock = self._capture_call(monkeypatch, target)
         register(ctx)
-        result = await server._tool_manager._tools["get_download_info"].fn(task_id="dbid_001")
+        result = await server._tool_manager._tools["get_download_info"].fn(task_ids=["dbid_001"])
         assert result == f"<<{target}-result>>"
         mock.assert_awaited_once()
 

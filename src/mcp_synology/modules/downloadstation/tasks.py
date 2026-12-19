@@ -428,42 +428,76 @@ async def _count_tasks(client: DsmClient) -> int:
     return len(data.get("tasks", []))
 
 
+_INFO_ADDITIONAL = "detail,transfer,file,tracker,peer"
+
+
 async def get_download_info(
     client: DsmClient,
     *,
-    task_id: str,
+    task_ids: list[str],
 ) -> str:
-    """Get detailed information for a single download task.
+    """Get detailed information for one or more download tasks (#998: `task_ids`, as the other
+    task tools take).
 
-    Requests all ``additional`` groups in one round-trip and renders them as
-    distinct sections.
+    Requests all ``additional`` groups in one round-trip and renders each task as distinct
+    sections. ``getinfo`` fails the whole call when one ID is missing or another user's (spec:
+    non-manager semantics), so with several IDs each is then read on its own, and the missing
+    ones are named after the tasks found. A single ID keeps DSM's own error.
     """
-    refuse_bad_task_ids([task_id], operation="Get download info", param="task_id", writes=False)
-    try:
+    refuse_bad_task_ids(task_ids, operation="Get download info", writes=False)
+    ids = list(dict.fromkeys(task_ids))
+    label = ", ".join(ids)
+
+    async def read(some: list[str]) -> list[dict[str, Any]]:
         data = await client.request(
             "SYNO.DownloadStation.Task",
             "getinfo",
             version=1,
-            params={
-                "id": task_id,
-                # DS Task API uses comma-separated additional groups, not the
-                # JSON-array format FileStation v2 uses.
-                "additional": "detail,transfer,file,tracker,peer",
-            },
+            # DS Task API uses comma-separated additional groups, not the
+            # JSON-array format FileStation v2 uses.
+            params={"id": ",".join(some), "additional": _INFO_ADDITIONAL},
         )
-    except SynologyError as e:
-        synology_error_response(f"Get download info ({task_id})", e)
+        entries = data.get("tasks", []) if isinstance(data, dict) else []
+        # After the first entry of a list, getinfo gives the status as a number (#545).
+        return [{**t, "status": named_status(t)} for t in entries if isinstance(t, dict)]
 
-    tasks: list[dict[str, Any]] = data.get("tasks", [])
+    try:
+        try:
+            tasks = await read(ids)
+        except SynologyError as e:
+            if len(ids) == 1 or e.code not in _TASK_NOT_FOUND_CODES:
+                raise
+            tasks = []
+            for task_id in ids:
+                try:
+                    tasks += await read([task_id])
+                except SynologyError as one:
+                    if one.code not in _TASK_NOT_FOUND_CODES:
+                        raise
+    except SynologyError as e:
+        synology_error_response(f"Get download info ({label})", e)
+
+    found = {str(t.get("id")) for t in tasks}
+    missing = [i for i in ids if i not in found]
     if not tasks:
         error_response(
             ErrorCode.NOT_FOUND,
-            f"Task {task_id!r} not found.",
+            f"Task {ids[0]!r} not found."
+            if len(ids) == 1
+            else f"None of the tasks were found: {label}.",
             retryable=False,
-            param="task_id",
-            value=task_id,
+            param="task_ids",
+            value=task_ids,
+            suggestion=_NOT_FOUND_SUGGESTION,
         )
-    task = tasks[0]
+    blocks = [_task_info(task) for task in tasks]
+    if missing:
+        blocks.append(f"{', '.join(missing)}: {_NOT_FOUND_RESULT}.")
+    return "\n\n".join(blocks)
+
+
+def _task_info(task: dict[str, Any]) -> str:
+    """One task's sections: the task, its detail and transfer, and a BT task's tables."""
     add = task.get("additional", {}) or {}
     transfer = add.get("transfer", {}) or {}
     size_total = int(task.get("size", 0))

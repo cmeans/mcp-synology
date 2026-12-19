@@ -64,10 +64,13 @@ def register(rt: "ModuleRuntime[DownloadStationSettings]", registrar: "ToolRegis
 
     @registrar.tool("get_download_info")
     async def tool_get_download_info(
-        task_id: Annotated[str, Field(description="One task ID (`dbid_…`), from list_downloads.")],
+        task_ids: Annotated[
+            list[str],
+            Field(description="IDs of the tasks (`dbid_…`), one or more, from list_downloads."),
+        ],
     ) -> str:
         client = await rt.client()
-        return await get_download_info(client, task_id=task_id)
+        return await get_download_info(client, task_ids=task_ids)
 
     @registrar.tool("create_download")
     async def tool_create_download(

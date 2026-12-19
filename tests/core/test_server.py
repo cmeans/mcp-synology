@@ -1795,7 +1795,7 @@ class TestIdParameters:
     # and `space` only says IDs belong to one space.
     TEXT_IDS = frozenset(
         {
-            ("get_download_info", "task_id"),
+            ("get_download_info", "task_ids"),
             ("delete_download", "task_ids"),
             ("pause_download", "task_ids"),
             ("resume_download", "task_ids"),
@@ -2262,7 +2262,8 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
-PAYLOAD_BUDGET_CHARS = 72_361
+# +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
+PAYLOAD_BUDGET_CHARS = 72_412
 
 
 class TestPayloadBudget:
@@ -2921,7 +2922,7 @@ class TestTextTheSdkWouldParse:
         [
             ("rename", {"path": "/video/a"}),
             ("list_files", {}),
-            ("get_download_info", {}),
+            ("get_dir_size", {}),
             ("search_files", {"folder_path": "/video"}),
             ("list_files", {"path": "/video"}),
         ],
@@ -2935,7 +2936,7 @@ class TestTextTheSdkWouldParse:
         param = {
             "rename": "new_name",
             "list_files": "pattern" if args else "path",
-            "get_download_info": "task_id",
+            "get_dir_size": "path",
             "search_files": "pattern",
         }[tool]
         server = create_server(make_test_config(modules=ALL_MODULES))
