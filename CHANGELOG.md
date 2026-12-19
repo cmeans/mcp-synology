@@ -4,9 +4,9 @@
 
 <!-- towncrier release notes start -->
 
-## 0.14.0 (2026-12-18)
+## 0.14.0 (2026-12-19)
 
-**Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value, a Download Station task title), so the rest of the value showed; 0.14.0 masks each to its closing quote in a reply or log record of up to 16,384 characters (a longer one keeps the earlier reading, and a few other shapes can still show part of a value: #911) (#912). Anyone who shares tool replies or logs should upgrade.
+**Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value, a Download Station task title), so the rest of the value showed; 0.14.0 masks each to its closing quote in a reply or log record of up to 16,384 characters (a longer one is masked as in 0.13.0, so these shapes can still show part of a value there, as can a few others: #911) (#912). Tool replies reach the model's provider, so anyone whose replies or logs can hold credentials (Download Station task URLs and titles, camera stream addresses, DEBUG logs) should upgrade.
 
 ### Added
 
@@ -61,7 +61,7 @@
 - **A stuck update check no longer holds up a tool's reply or the server's start** (#942): both waited on the update state file's lock for as long as another process kept it. A reply now waits at most 1 s and then keeps the notice for a later one; each wait in a command ends after 5 s. Automatic upgrade no longer holds the lock while it asks PyPI, and doesn't try to upgrade after a daily check that PyPI didn't answer. Closes #875
 - **An unreachable NAS no longer holds an upload or a download for minutes** (#941): connecting to it, and waiting for a free connection, is bounded by `connection.timeout` (30 s by default) instead of `upload_timeout` or `download_timeout` (300 s), which now bound only the waits for data (and, through a proxy to an HTTPS NAS, for the proxy to open its tunnel, #928). Photos' transfers and Download Station's `.torrent` uploads too. Closes #874
 - **Timing tests no longer fail on a busy machine** (#924): tests of waits run on a simulated clock, CPU work is timed as CPU time, and the linear-time guards share one helper that measures again before failing. Closes #546, closes #920.
-- **Credentials in quotes the redaction cut off too soon are masked** (#912): a credential value in JSON-escaped quotes (`\"…\"`), curly quotes, backticks, or a cookie's quoted value holding `;` is now masked to its closing quote in tool replies, errors and logs, where part of it showed before; a URL's quoted credential value (`?a=b;sid="…"x`) is read as part of the URL, and a Download Station task title's quoted value is masked to its quote, not its first space. Each added reading is kept only where it shows nothing the earlier one hides (it can hide more than the value: a quoted value left unclosed in a URL hides the rest of its line, as names mode already does); a reply or log record over 16,384 characters keeps the earlier reading. Remaining shapes are #911 — closes #823
+- **Credentials in quotes the redaction cut off too soon are masked** (#912): a credential value in JSON-escaped quotes (`\"…\"`), curly quotes, backticks, or a cookie's quoted value holding `;` is now masked to its closing quote in tool replies, errors and logs, where part of it showed before; a URL's quoted credential value (`?a=b;sid="…"x`) is read as part of the URL, and a Download Station task title's quoted value is masked to its quote, not its first space. Each added reading is kept only where it shows nothing the earlier one hides (it can hide more than the value: a quoted value left unclosed in a URL hides the rest of its line, as names mode already does); a reply or log record over 16,384 characters is masked as in 0.13.0. Remaining shapes are #911 — closes #823
 
 ## 0.13.0 (2026-12-13)
 
