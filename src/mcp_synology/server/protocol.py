@@ -65,9 +65,12 @@ class _SynologyServer(MCPServer):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         # Each tool's parameters and whether the SDK reads a string argument for each as JSON
-        # first (``_parsed_parameters``), set by ``add_tool``.
+        # first (``_parsed_parameters``), set by ``add_tool``, and here for ``tools=``, which
+        # the SDK takes without calling ``add_tool``.
         self._synology_parsed: dict[str, dict[str, bool]] = {}
         super().__init__(*args, **kwargs)
+        for tool in kwargs.get("tools") or ():
+            self._synology_parsed.setdefault(tool.name, _parsed_parameters(tool.fn))
 
     def add_tool(
         self,

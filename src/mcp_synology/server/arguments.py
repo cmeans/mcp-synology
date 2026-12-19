@@ -206,8 +206,8 @@ def _refuse_text_the_sdk_would_parse(
                 retryable=False,
                 param=key,
                 suggestion="This exact text can't be passed here. For a name on the NAS, use "
-                "the item's ID where the tool takes one, or rename it in DSM; for a new name "
-                "or a password, choose another; otherwise check the value is the one you meant.",
+                "the item's ID where the tool takes one, or rename it in DSM; for a new name, "
+                "choose another; otherwise check the value is the one you meant.",
             )
 
 

@@ -19,6 +19,7 @@ import respx
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import InvalidSignature, ToolError
+from mcp.server.mcpserver.tools import Tool
 from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 from typing_extensions import TypeAliasType
@@ -3055,6 +3056,15 @@ class TestTextTheSdkWouldParse:
         assert "t" not in server._synology_parsed
         server.add_tool(accepted, name="t")
         assert server._synology_parsed["t"] == {"value": False}
+
+    def test_a_tool_given_to_the_constructor_is_recorded(self) -> None:
+        """#994: the SDK takes `tools=` without calling `add_tool`; the record covers them."""
+
+        def lf(pattern: str | None = None, ids: list[int] | None = None) -> str:
+            return str(pattern)
+
+        server = _SynologyServer(tools=[Tool.from_function(lf)])
+        assert server._synology_parsed["lf"] == {"pattern": False, "ids": True}
 
     async def test_a_parameter_not_recorded_counts_as_parsed(self) -> None:
         """#994: `_parameters` counts a parameter with no record as parsed, which only
