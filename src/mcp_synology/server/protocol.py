@@ -18,10 +18,10 @@ from mcp_synology.core.formatting import forges, synology_error_response
 from mcp_synology.core.redaction import redact_urls
 from mcp_synology.server.arguments import (
     _compact_schema,
+    _parsed_parameters,
     _refuse_forging_arguments,
     _refuse_text_the_sdk_would_parse,
     _refuse_unknown_arguments,
-    _sdk_parses,
     _validation_error_response,
 )
 from mcp_synology.server.errors import (
@@ -63,6 +63,18 @@ class _SynologyServer(MCPServer):
     # whichever module the tool belongs to (#314).
     update_notices: UpdateNotifier | None = None
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Tools come only through ``add_tool``, which records which of their parameters the
+        # SDK parses (#994); an extension's tools go through it too. The SDK takes ``tools=``
+        # without calling it, and keeps the last of two with one name where ``add_tool`` keeps
+        # the first. It isn't used here, so it's refused rather than tracked.
+        if kwargs.get("tools"):
+            raise TypeError("_SynologyServer registers its tools through add_tool only (#994)")
+        # Each tool's parameters and whether the SDK reads a string argument for each as JSON
+        # first (``_parsed_parameters``), set by ``add_tool``.
+        self._synology_parsed: dict[str, dict[str, bool]] = {}
+        super().__init__(*args, **kwargs)
+
     def add_tool(
         self,
         fn: Callable[..., Any],
@@ -92,6 +104,16 @@ class _SynologyServer(MCPServer):
             meta=meta,
             structured_output=structured_output is True,
         )
+        # Read from the function itself: the served schema can't tell text the SDK keeps
+        # from text it parses (#994). After the SDK has taken the tool; the first one
+        # registered under a name is the one it keeps, so the first record stays too.
+        self._synology_parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
+
+    def remove_tool(self, name: str) -> None:
+        """Remove the tool and its record of parsed parameters (#994), so a tool added
+        later under the same name gets its own."""
+        super().remove_tool(name)
+        self._synology_parsed.pop(name, None)
 
     async def list_tools(self) -> list[MCPTool]:
         """Serve each tool's input schema compacted (#163)."""
@@ -156,17 +178,17 @@ class _SynologyServer(MCPServer):
         return _labeled(_scrubbed_result(result, name))
 
     async def _parameters(self, name: str) -> tuple[dict[str, Any], set[str]] | None:
-        """Tool ``name``'s parameters and their schemas as served (compacted), and the ones
-        whose string arguments the SDK reads as JSON first (``_sdk_parses``), from the
-        documented ``list_tools()``; None for an unknown tool."""
+        """Tool ``name``'s parameters and their schemas as served (compacted), from the
+        documented ``list_tools()``, and the ones whose string arguments the SDK reads as JSON
+        first (recorded by ``add_tool``; one not recorded counts as parsed); None for an
+        unknown tool."""
         for tool in await super().list_tools():
             if tool.name == name:
-                raw = (tool.input_schema or {}).get("properties", {})
                 schema = _compact_schema(tool.input_schema or {})
                 properties = schema.get("properties", {})
                 compact = dict(properties) if isinstance(properties, dict) else {}
-                raws = raw if isinstance(raw, dict) else {}
-                return compact, {k for k in compact if _sdk_parses(raws.get(k))}
+                parsed = self._synology_parsed.get(name, {})
+                return compact, {k for k in compact if parsed.get(k, True)}
         return None
 
     def _recheck_updates(self) -> None:
