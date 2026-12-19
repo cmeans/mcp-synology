@@ -181,13 +181,35 @@ class TestDateWithZone:
             "2026-12-19-06",
             "2026-12-19Z",
             " 2026-12-19 +02:00 ",
+            # pre-QA r2: basic and week dates, seconds in the offset, a second zone
+            "20261219-0600",
+            "20261219-06:00",
+            "2026-W51-6-06:00",
+            "2026W516-0600",
+            "2026-12-19-06:00:00",
+            "2026-12-19-06:00:00.5",
+            "2026-12-19-06:00Z",
+            "2026-12-19-06:00+00:00",
         ],
     )
     def test_a_date_with_a_zone(self, text: str) -> None:
         assert date_with_zone(text)
 
     @pytest.mark.parametrize(
-        "text", ["2026-12-19", "2026-12-19T06:00-06:00", "2026-12-19T06:00", "1766145600", "soon"]
+        "text",
+        [
+            "2026-12-19",
+            "20261219",
+            "2026-W51-6",
+            "2026-12-19T06:00-06:00",
+            "20261219T0900-0600",
+            "2026-12-19 23:59:59+0530",
+            "2026-12-19T06:00",
+            "2026/12/01 22:00:00",
+            "2026/12/01",
+            "1766145600",
+            "soon",
+        ],
     )
     def test_anything_else(self, text: str) -> None:
         assert not date_with_zone(text)

@@ -703,7 +703,7 @@ class TestParseMtime:
         """fromisoformat reads `2026-04-01+02:00` as 02:00, a time of day (#997)."""
         with pytest.raises(ValueError, match="is a date with a zone") as exc:
             parse_mtime(value)
-        assert "2026-12-19T00:00-06:00" in str(exc.value)
+        assert "2026-12-19T00:00±HH:MM" in str(exc.value)
 
     def test_empty_string(self) -> None:
         with pytest.raises(ValueError, match="Invalid mtime"):

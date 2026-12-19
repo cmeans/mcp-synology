@@ -43,8 +43,9 @@ def register(rt: "ModuleRuntime[SurveillanceSettings]", registrar: "ToolRegistra
             str | None,
             Field(
                 description=(
-                    "Beginning of the stretch, ISO 8601. Required with camera_id; with "
-                    f"recording_id, default the recording's start. {NO_ZONE_MEANS_UTC}"
+                    "Beginning of the stretch, ISO 8601; a date alone means that day's start, "
+                    f"UTC ({DATE_IS_UTC}). Required with camera_id; with recording_id, "
+                    f"default the recording's start. {NO_ZONE_MEANS_UTC}"
                 )
             ),
         ] = None,

@@ -43,8 +43,8 @@ NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int
 # so, through these, so the wording can't drift between tools. No example offset: a model with no
 # zone known would copy it, an hour off in daylight time (pre-QA r1).
 USER_TIME = (
-    "A user's time is in their own zone, not UTC: add their current UTC offset (daylight time "
-    "included) to a date-time, or ask them for it."
+    "A user's time is in their own zone, not UTC: end the date-time with their current UTC "
+    "offset (`±HH:MM`, daylight time included), or ask them for it."
 )
 # For a parameter that reads a time with no zone as UTC.
 NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
@@ -52,12 +52,20 @@ NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
 ZONE_REQUIRED = f"A date-time needs a zone. {USER_TIME}"
 # For a parameter that reads a date alone as a UTC day.
 DATE_IS_UTC = "for the user's day, pass a date-time"
+# Examples never show a real offset, which a model with no zone known would copy (pre-QA r2).
+ZONED_EXAMPLE = "2026-12-19T09:00±HH:MM"
 
 # A date with an offset after it (`2026-12-19-06:00`): Python reads it as a naive time of day
 # (06:00, then taken as UTC), so it's refused rather than read hours off (pre-QA r1 on #997).
-_DATE_WITH_ZONE = re.compile(r"\d{4}-\d{2}-\d{2}\s*(?:[+-]\d{2}(?::?\d{2})?|Z)", re.IGNORECASE)
+_DATE_WITH_ZONE = re.compile(
+    # A calendar or week date, extended or basic, then an offset (seconds and fractions too) or
+    # Z, and maybe a second zone (`-06:00Z`): every one of these reads as a naive time of day.
+    r"(?:\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}-?\d)\s*(?:[+-]\d{2}(?::?\d{2}){0,2}(?:[.,]\d+)?|Z)"
+    r"(?:\s*(?:[+-]\d{2}(?::?\d{2})?|Z))?",
+    re.IGNORECASE,
+)
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
-DATE_WITH_ZONE_FIX = "for a day in a zone, give a date-time (`2026-12-19T00:00-06:00`)"
+DATE_WITH_ZONE_FIX = "for a day in a zone, give a date-time (`2026-12-19T00:00±HH:MM`)"
 
 
 def date_with_zone(text: str) -> bool:

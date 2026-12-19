@@ -34,6 +34,7 @@ from mcp_synology.modules.params import (
     DATE_WITH_ZONE_FIX,
     DATE_WITH_ZONE_PROBLEM,
     USER_TIME,
+    ZONED_EXAMPLE,
     date_with_zone,
 )
 
@@ -290,7 +291,7 @@ def parse_mtime(value: str) -> int:
     except ValueError as e:
         msg = (
             f"Invalid mtime value {value!r}. "
-            "Use ISO 8601 (e.g. '2026-04-01T12:00:00-06:00'), "
+            f"Use ISO 8601 (e.g. '{ZONED_EXAMPLE}'), "
             f"a calendar date ('YYYY-MM-DD', UTC), or Unix epoch seconds. {USER_TIME}"
         )
         raise ValueError(msg) from e

@@ -2182,8 +2182,14 @@ class TestDateWithAZone:
     async def test_refused(self, param: str) -> None:
         error, _ = await run_error(list_recordings, **{param: "2026-12-19-06:00"})
         assert "a date takes no zone" in error["message"]
-        assert "2026-12-19T00:00-06:00" in error["message"]
+        assert "2026-12-19T00:00±HH:MM" in error["message"]
 
     async def test_a_time_it_cant_read_says_whose_zone(self) -> None:
         error, _ = await run_error(list_recordings, start="9am")
         assert "their own zone, not UTC" in error["message"]
+
+    @pytest.mark.parametrize("value", ["2026-12-19-06:00", "2026-12-19-0600"])
+    async def test_the_nas_clock_refuses_it_as_a_zone(self, value: str) -> None:
+        """list_surveillance_logs read it as 06:00 on the NAS's clock (pre-QA r2)."""
+        error, _ = await run_error(list_surveillance_logs, start=value)
+        assert "this one has a zone" in error["message"]

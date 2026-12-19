@@ -8,7 +8,10 @@ CameraId = WholeId
 
 CAMERA_ID = "The camera's ID, as list_cameras shows it."
 CAMERA_IDS = "Cameras to include, by ID from list_cameras. Omitted or empty: every camera."
-UTC_START = f"Beginning of the time range, ISO 8601 ({DATE_IS_UTC}). {NO_ZONE_MEANS_UTC}"
+UTC_START = (
+    "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC "
+    f"({DATE_IS_UTC}). {NO_ZONE_MEANS_UTC}"
+)
 UTC_END = (
     f"End of the time range, ISO 8601; a date alone means that day's last second, UTC "
     f"({DATE_IS_UTC}). "
