@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,13 @@ from pydantic import TypeAdapter, ValidationError
 
 import mcp_synology
 from mcp_synology.core.local_paths import roots_for_description
-from mcp_synology.modules.params import NumberIsText, WholeCount, WholeId, local_dest_folder
+from mcp_synology.modules.params import (
+    USER_TIME,
+    NumberIsText,
+    WholeCount,
+    WholeId,
+    local_dest_folder,
+)
 
 MODULES = Path(mcp_synology.__file__).parent / "modules"
 
@@ -86,3 +94,64 @@ def test_a_condition_id_follows_the_same_rule(value: object) -> None:
     assert condition_id("Create album", " 12 ", "person_ids").id == 12
     with pytest.raises(ToolError, match="condition person_ids are IDs, not"):
         condition_id("Create album", value, "person_ids")
+
+
+class TestUserTime:
+    """#997: every parameter that takes an instant says a user's time is in their own zone.
+
+    The served list is read from the all-modules snapshot, which `test_list_tools_snapshot.py`
+    keeps equal to what the server serves. A new parameter whose description reads like a time
+    or date fails here until it's in one of the two sets below.
+    """
+
+    SNAPSHOT = Path(__file__).parents[1] / "snapshots" / "list_tools" / "all-modules-write.json"
+    # Instants: the user's time needs their zone.
+    INSTANTS = frozenset(
+        {
+            ("search_files", "mtime_from"),
+            ("photo_share_link", "expires"),
+            ("photo_request", "expires"),
+            ("list_recordings", "start"),
+            ("list_recordings", "end"),
+            ("list_camera_snapshots", "start"),
+            ("list_camera_snapshots", "end"),
+            ("download_recording", "start"),
+            ("download_recording", "end"),
+        }
+    )
+    # Not instants: a photo's own local clock time, or a pointer to another parameter's rule.
+    NOT_INSTANTS = frozenset(
+        {
+            ("list_photos", "start_date"),
+            ("list_photos", "end_date"),
+            ("photo_album", "condition"),
+            ("edit_photo", "taken_time"),
+            ("search_files", "mtime_to"),
+        }
+    )
+    TIME_LIKE = re.compile(r"ISO 8601|date-time|\bUTC\b|epoch|YYYY-MM-DD|mtime_from")
+
+    def _params(self) -> dict[tuple[str, str], str]:
+        tools = json.loads(self.SNAPSHOT.read_text(encoding="utf-8"))
+        return {
+            (tool["name"], name): spec.get("description", "")
+            for tool in tools
+            for name, spec in tool["inputSchema"].get("properties", {}).items()
+        }
+
+    def test_every_instant_says_so(self) -> None:
+        params = self._params()
+        missing = [key for key in sorted(self.INSTANTS) if USER_TIME not in params.get(key, "")]
+        assert not missing, missing
+
+    def test_every_time_like_parameter_is_sorted(self) -> None:
+        unsorted = [
+            key
+            for key, text in sorted(self._params().items())
+            if self.TIME_LIKE.search(text) and key not in self.INSTANTS | self.NOT_INSTANTS
+        ]
+        assert not unsorted, unsorted
+
+    def test_the_sets_name_served_parameters(self) -> None:
+        params = self._params()
+        assert not [key for key in self.INSTANTS | self.NOT_INSTANTS if key not in params]

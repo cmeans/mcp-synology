@@ -40,6 +40,7 @@ from mcp_synology.core.errors import (
 from mcp_synology.core.formatting import error_response
 from mcp_synology.core.nas_paths import check_parts
 from mcp_synology.core.relogin import relogin_failure
+from mcp_synology.modules.params import USER_TIME
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -994,8 +995,8 @@ def parse_expires(operation: str, value: str) -> int:
     if when is None:
         invalid(
             operation,
-            f"expires {value!r} {problem}: pass YYYY-MM-DD (the end of that day, UTC), a "
-            "date-time with an offset such as 2026-10-25T23:59:59-04:00, or never.",
+            f"expires {value!r} {problem}: pass never, a date-time with a zone, or YYYY-MM-DD "
+            f"(the end of that day UTC). {USER_TIME}",
             param="expires",
             value=value,
         )

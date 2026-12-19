@@ -2262,7 +2262,9 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
-PAYLOAD_BUDGET_CHARS = 72_361
+# +983 by #997: every parameter that takes a time says the user's time is in their own zone, not
+# UTC, and to add their offset or ask (nine parameters, one shared sentence; mtime_to points there).
+PAYLOAD_BUDGET_CHARS = 73_344
 
 
 class TestPayloadBudget:

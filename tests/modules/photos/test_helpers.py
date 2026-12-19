@@ -100,7 +100,7 @@ class TestBasics:
                 parse_expires("Op", bad)
             err = _error(exc)
             assert err["param"] == "expires" and problem in err["message"], err
-            assert "2026-10-25T23:59:59-04:00" in err["message"]
+            assert "their own zone, not UTC" in err["message"]
 
     def test_page_footer(self) -> None:
         assert (

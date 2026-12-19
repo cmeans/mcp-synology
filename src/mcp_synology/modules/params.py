@@ -37,6 +37,18 @@ WholeCount = Annotated[int, BeforeValidator(whole_number)]
 NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int else v)]
 
 
+# Times a tool takes (#997). A user's "9:00" is their own clock, not UTC: a model that passes it
+# without their offset, or with UTC's, is hours off. Every time parameter's description says so,
+# through these, so the wording can't drift between tools.
+USER_TIME = (
+    "A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+)
+# For a parameter that reads a time with no zone as UTC.
+NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
+# For a parameter that refuses a time with no zone.
+ZONE_REQUIRED = f"A date-time needs a zone. {USER_TIME}"
+
+
 def local_dest_folder(roots: list[Path]) -> str:
     """The description of a `dest_folder` on this machine, naming the allowed folders."""
     return (
