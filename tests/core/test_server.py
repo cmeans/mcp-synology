@@ -2869,10 +2869,10 @@ class TestValidationErrorsQuoteNothing:
 
 
 class TestTextTheSdkWouldParse:
-    """#621 (pre-QA r6 on #615): the SDK parses a text argument as JSON for a parameter not
-    typed plain `str` and keeps a non-string result, so `album_name="null"` arrived as None
-    and the call ran unfiltered. Text the SDK would turn into something else is refused,
-    unquoted, before any request."""
+    """#621 (pre-QA r6 on #615): the SDK parses a text argument as JSON for a parameter that
+    doesn't take text as sent (`_takes_text`, #994) and keeps a non-string result, so
+    `album_name="null"` arrived as None and the call ran unfiltered. Text the SDK would turn
+    into something else is refused, unquoted, before any request."""
 
     @pytest.mark.parametrize("value", ["null", "[1]", "{}", " null "])
     @pytest.mark.parametrize(
@@ -3057,14 +3057,17 @@ class TestTextTheSdkWouldParse:
         server.add_tool(accepted, name="t")
         assert server._synology_parsed["t"] == {"value": False}
 
-    def test_a_tool_given_to_the_constructor_is_recorded(self) -> None:
-        """#994: the SDK takes `tools=` without calling `add_tool`; the record covers them."""
+    @pytest.mark.parametrize("kwarg", ["tools", "extensions"])
+    def test_the_constructor_refuses_tools_that_skip_add_tool(self, kwarg: str) -> None:
+        """#994: the SDK takes `tools=` without `add_tool` (keeping the last of two with one
+        name) and `extensions=` through it, so the record could follow another function than
+        the one the SDK keeps. Neither is used; both are refused."""
 
-        def lf(pattern: str | None = None, ids: list[int] | None = None) -> str:
+        def lf(pattern: str | None = None) -> str:
             return str(pattern)
 
-        server = _SynologyServer(tools=[Tool.from_function(lf)])
-        assert server._synology_parsed["lf"] == {"pattern": False, "ids": True}
+        with pytest.raises(TypeError, match="add_tool only"):
+            _SynologyServer(**{kwarg: [Tool.from_function(lf)]})
 
     async def test_a_parameter_not_recorded_counts_as_parsed(self) -> None:
         """#994: `_parameters` counts a parameter with no record as parsed, which only

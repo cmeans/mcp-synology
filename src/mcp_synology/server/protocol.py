@@ -64,13 +64,16 @@ class _SynologyServer(MCPServer):
     update_notices: UpdateNotifier | None = None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Tools come only through ``add_tool``, which records which of their parameters the
+        # SDK parses (#994). The SDK takes ``tools=`` without calling it, and keeps the last of
+        # two with one name where ``add_tool`` keeps the first; ``extensions=`` mixes the two.
+        # Neither is used here, so both are refused rather than tracked.
+        if kwargs.get("tools") or kwargs.get("extensions"):
+            raise TypeError("_SynologyServer registers its tools through add_tool only (#994)")
         # Each tool's parameters and whether the SDK reads a string argument for each as JSON
-        # first (``_parsed_parameters``), set by ``add_tool``, and here for ``tools=``, which
-        # the SDK takes without calling ``add_tool``.
+        # first (``_parsed_parameters``), set by ``add_tool``.
         self._synology_parsed: dict[str, dict[str, bool]] = {}
         super().__init__(*args, **kwargs)
-        for tool in kwargs.get("tools") or ():
-            self._synology_parsed.setdefault(tool.name, _parsed_parameters(tool.fn))
 
     def add_tool(
         self,
