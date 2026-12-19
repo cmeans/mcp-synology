@@ -222,7 +222,7 @@ class TestDateWithZone:
             "2026-W51-6T09:00-06:00",
             "2026-12-19T09:00Z",
             "2026-12-19 06:00",
-            # A letter or `_` is a separator, not a zone (no zone, so UTC).
+            # A letter other than Z, or `_`, is a separator, not a zone (no zone, so UTC).
             "2026-12-19_06:00",
             "2026-12-19t06:00",
             "2026-12-19T06:00-06:00",
@@ -243,7 +243,8 @@ def _datetime_parsers_without_the_check() -> list[str]:
     """Every `fromisoformat` under modules/ outside a function that calls `date_with_zone`: at
     module level or in a lambda too, under any receiver name but `date` (taken as the date
     class, which refuses that text itself; pre-QA r4). It checks only that both are in one
-    function: the check must be on the text being parsed, before parsing it."""
+    function (a function nested in it counts): the check must be on the text being parsed,
+    before parsing it."""
     import ast
     from pathlib import Path
 
@@ -258,8 +259,10 @@ def _datetime_parsers_without_the_check() -> list[str]:
     def checks(fn: ast.AST) -> bool:
         return any(
             isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Name)
-            and n.func.id == "date_with_zone"
+            and (
+                (isinstance(n.func, ast.Name) and n.func.id == "date_with_zone")
+                or (isinstance(n.func, ast.Attribute) and n.func.attr == "date_with_zone")
+            )
             for n in ast.walk(fn)
         )
 
