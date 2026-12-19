@@ -6,7 +6,7 @@
 
 ## 0.14.0 (2026-12-18)
 
-**Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value, a Download Station task title), so the rest of the value showed; 0.14.0 masks each to its closing quote (#912). Anyone who shares tool replies or logs should upgrade.
+**Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value, a Download Station task title), so the rest of the value showed; 0.14.0 masks each to its closing quote in a reply or log record of up to 16,384 characters (a longer one keeps the earlier reading, and a few other shapes can still show part of a value: #911) (#912). Anyone who shares tool replies or logs should upgrade.
 
 ### Added
 
@@ -17,12 +17,12 @@
 
 ### Changed
 
-- **`CLAUDE.md` is 12 KB instead of 84 KB** (#967): it keeps the rules every change needs, and the detail for each part of the code moved to a `CLAUDE.md` in its folder. Changelog entries and releases are described in `docs/releasing.md`. None of it is in the installed package. Refs #910
-- **The `setup` command is a package, `cli/setup/`** (#964): eight files instead of one of 1,215 lines. Nothing it does changes. Refs #910
+- **`CLAUDE.md` is 12 KB instead of 76 KB** (#967): it keeps the rules every change needs, and the detail for each part of the code moved to a `CLAUDE.md` in its folder. Changelog entries and releases are described in `docs/releasing.md`. None of it is in the installed package. Refs #910
+- **The `setup` command is a package, `cli/setup/`** (#964): eight files instead of one of 1,224 lines. Nothing it does changes. Refs #910
 - **The config code is a package, `core/config/`** (#961): eight files instead of one of 1,933 lines. Nothing it does changes; a log line from it names its file, such as `mcp_synology.core.config.loading`. Refs #910
-- **File Station's write operations are a package, `filestation/operations/`** (#959): a file each for create, rename, copy and move, delete and restore, instead of one of 2,726 lines. Nothing they do changes; a log line from them names its file, such as `mcp_synology.modules.filestation.operations.delete`. Refs #910
+- **File Station's write operations are a package, `filestation/operations/`** (#959): a file each for create, rename, copy and move, delete and restore, instead of one of 2,731 lines. Nothing they do changes; a log line from them names its file, such as `mcp_synology.modules.filestation.operations.delete`. Refs #910
 - **`file_task`'s reply is built by two classes, `TaskFollowUp` and `TaskStop`** (#958), instead of one function of about 600 lines. Its replies, requests and waits are the same; the stop's log lines now name `mcp_synology.modules.filestation.tasks.stopping`. Refs #910
-- **File Station's background-task code is a package, `filestation/tasks/`** (#957): eight files instead of one of 2,180 lines. Nothing it does changes; a log line from it names its file, such as `mcp_synology.modules.filestation.tasks.polling`. Refs #910
+- **File Station's background-task code is a package, `filestation/tasks/`** (#957): eight files instead of one of 2,206 lines. Nothing it does changes; a log line from it names its file, such as `mcp_synology.modules.filestation.tasks.polling`. Refs #910
 - **File Station's and Download Station's own transfers are in their modules** (#949): the DSM client sends any upload (`upload_multipart`) and download (`download_binary`), and what is particular to File Station's upload and download and to a download made from a .torrent or .nzb file is in `filestation/transfer.py` and `downloadstation/torrent.py`. Refs #910
 - **The client's list of DSM APIs is a class of its own, `ApiCatalog`** (#948): `client.apis` holds each API's path and versions and picks the version to use. It replaces six copies of the same "not found" check. Refs #910
 - **`core/client.py` is a package** (#946): calls, replies, transport, uploads and downloads each have a file, and `DsmClient` is built from them. A log line from the client now names the file it comes from, such as `mcp_synology.core.client.transport`. Refs #910
