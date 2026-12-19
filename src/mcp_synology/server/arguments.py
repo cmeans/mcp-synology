@@ -3,14 +3,30 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
-from typing import TYPE_CHECKING, Any, NoReturn
+from types import NoneType, UnionType
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    NoReturn,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
+
+from pydantic import AfterValidator
+from pydantic.fields import FieldInfo
 
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, forges
 from mcp_synology.server.registry import _MODULE_REGISTRY
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from pydantic import ValidationError
 
 _NULL_SCHEMA = {"type": "null"}
@@ -101,16 +117,58 @@ def _refuse_forging_arguments(arguments: dict[str, Any]) -> None:
             stack.extend((key, v) for v in value.values())
 
 
-def _sdk_parses(raw: object) -> bool:
-    """Whether the SDK reads a string argument for this parameter (its served, uncompacted
-    schema) as JSON first: for every parameter not typed plain ``str`` (its ``pre_parse_json``
-    checks ``annotation is not str``). A plain ``str``, ``Annotated`` included, is served as a
-    bare ``{"type": "string"}``; an optional one has ``anyOf``, a ``Literal`` ``enum`` or
-    ``const``. ``tests/core/test_server.py`` checks this against the SDK's rule for every
-    tool."""
-    if not isinstance(raw, dict):
+def _input_types(
+    annotation: Any, metadata: Sequence[Any] = (), seen: tuple[Any, ...] = ()
+) -> list[Any]:
+    """The types an annotation accepts, through ``Annotated``, type aliases and unions: mcp
+    2.4's own reading (``func_metadata._input_types``), which ``_takes_text`` follows. Metadata
+    that gets the raw input (a before, wrap or plain validator, such as ``NumberIsText``'s) may
+    accept anything."""
+    if any(
+        hasattr(m, "__get_pydantic_core_schema__") and not isinstance(m, AfterValidator)
+        for m in metadata
+    ):
+        return [Any]
+    value = getattr(annotation, "__value__", None)
+    if type(annotation).__name__ == "TypeAliasType" and annotation not in seen:
+        return _input_types(value, seen=(*seen, annotation))
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        return _input_types(args[0], args[1:], seen)
+    if origin is Union or origin is UnionType:
+        return [t for arg in args for t in _input_types(arg, seen=seen)]
+    return [annotation]
+
+
+def _takes_text(annotation: Any) -> bool:
+    """Whether the SDK hands a string argument for a parameter of this type to the tool as
+    sent (#994). mcp 2.4 reads a string as JSON first (``FuncMetadata.pre_parse_json``, for
+    clients that send a list as a JSON string) unless the parameter is ``str`` (with any
+    validator), or a union of text, numbers, booleans and None, text among them, with no
+    validator that sees the raw input. 2.3 kept the text only for a plain ``str``. The
+    served schema can't tell these apart: ``str | None`` and ``NumberIsText | None`` are both
+    ``anyOf`` string and null. ``tests/core/test_server.py`` checks this against the SDK for
+    every tool."""
+    field = FieldInfo.from_annotation(annotation)
+    if field.annotation is str:  # a validator on a bare `str` too, as the SDK reads it
         return True
-    return raw.get("type") != "string" or any(k in raw for k in ("anyOf", "enum", "const"))
+    types = _input_types(field.annotation, field.metadata)
+    return str in types and all(t in (str, int, float, bool, NoneType) for t in types)
+
+
+def _parsed_parameters(fn: Callable[..., Any]) -> dict[str, bool]:
+    """Each parameter of tool function ``fn`` and whether the SDK reads a string argument
+    for it as JSON first (not ``_takes_text``). A function whose annotations can't be read
+    gives {}: every parameter then counts as parsed, which only refuses more."""
+    try:
+        hints = get_type_hints(fn, include_extras=True)
+    except Exception:  # noqa: BLE001 - a name the annotations can't resolve: be cautious
+        return {}
+    return {
+        name: not _takes_text(hints[name])
+        for name in inspect.signature(fn).parameters
+        if name in hints
+    }
 
 
 def _refuse_text_the_sdk_would_parse(
@@ -118,15 +176,16 @@ def _refuse_text_the_sdk_would_parse(
 ) -> None:
     """Refuse text for a text parameter that the SDK would read as JSON and replace (#621).
 
-    The SDK parses a string argument as JSON for any parameter not typed plain ``str``, for
-    clients that send a list as a JSON string, and keeps the result in place of the text
-    unless it's a string or a number (``true`` and ``false`` count: a bool is an int): so
-    `"null"` became None and the argument was dropped (`pattern="null"` listed everything), and
-    `"[1]"` or `"{}"` became a list or a dict, which then failed as the wrong type. For such a
-    parameter that the schema says is text (``parsed_text``), neither is what the caller meant,
-    so it's refused, without quoting the text. A plain ``str`` parameter gets its text as sent
-    (`rename new_name="[2024]"`), so it's left alone. Keeping the text instead isn't possible
-    through the SDK's documented API: it parses before any tool code runs."""
+    The SDK parses a string argument as JSON for a parameter that doesn't take text as sent
+    (``_takes_text``), for clients that send a list as a JSON string, and keeps the result in
+    place of the text unless it's a string or a number (``true`` and ``false`` count: a bool is
+    an int): so `"null"` became None and the argument was dropped (`album_name="null"` listed
+    everything), and `"[1]"` or `"{}"` became a list or a dict, which then failed as the wrong
+    type. For such a parameter that the schema says is text (``parsed_text``), neither is what
+    the caller meant, so it's refused, without quoting the text. A parameter that takes text as
+    sent (a plain ``str``, or ``str | None`` since mcp 2.4: `rename new_name="[2024]"`,
+    `pattern="null"`) is left alone. Keeping the text instead isn't possible through the SDK's
+    documented API: it parses before any tool code runs."""
     for key, value in arguments.items():
         schema = schemas.get(key)
         if not isinstance(value, str) or not isinstance(schema, dict):

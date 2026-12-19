@@ -10,7 +10,7 @@ import logging
 import re
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -19,18 +19,21 @@ import respx
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import TypeAdapter, ValidationError
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 
 from mcp_synology.core.formatting import forges
 from mcp_synology.modules import PermissionTier
 from mcp_synology.modules.filestation import instructions as fs_instructions
+from mcp_synology.modules.params import NumberIsText
 from mcp_synology.modules.photos import MODULE_INFO as PHOTOS_INFO
 from mcp_synology.modules.photos.helpers import FOLDER_PARAMS
 from mcp_synology.server import create_server
 from mcp_synology.server.arguments import (
     _compact_schema,
+    _parsed_parameters,
     _refuse_text_the_sdk_would_parse,
-    _sdk_parses,
+    _takes_text,
 )
 from mcp_synology.server.instructions import (
     _BASE_INSTRUCTIONS,
@@ -2874,13 +2877,13 @@ class TestTextTheSdkWouldParse:
         ("tool", "base"),
         [
             ("list_photos", {}),
-            ("list_files", {"path": "/video"}),
+            ("list_photos", {"space": "personal"}),
         ],
     )
     async def test_it_is_refused_unquoted(
         self, tool: str, base: dict[str, Any], value: str
     ) -> None:
-        param = {"list_photos": "album_name", "list_files": "pattern"}[tool]
+        param = "folder_path" if base else "album_name"
         server = create_server(make_test_config(modules=ALL_MODULES))
         with respx.mock(assert_all_called=False) as router:
             route = router.route().respond(500)
@@ -2916,14 +2919,21 @@ class TestTextTheSdkWouldParse:
             ("rename", {"path": "/video/a"}),
             ("list_files", {}),
             ("get_download_info", {}),
+            ("search_files", {"folder_path": "/video"}),
         ],
     )
-    async def test_a_plain_str_parameter_gets_its_text_as_sent(
+    async def test_a_parameter_taking_text_gets_it_as_sent(
         self, tool: str, args: dict[str, Any], value: str
     ) -> None:
         """Pre-QA on #622: the SDK leaves a plain `str` argument as given, so a folder named
-        `[2024]` can still be a rename's new name: not refused, and the SDK keeps the text."""
-        param = {"rename": "new_name", "list_files": "path", "get_download_info": "task_id"}[tool]
+        `[2024]` can still be a rename's new name: not refused, and the SDK keeps the text. Since
+        mcp 2.4 it does the same for `str | None` (#994): `search_files pattern="null"`."""
+        param = {
+            "rename": "new_name",
+            "list_files": "path",
+            "get_download_info": "task_id",
+            "search_files": "pattern",
+        }[tool]
         server = create_server(make_test_config(modules=ALL_MODULES))
         with respx.mock(assert_all_called=False) as router:
             route = router.route().respond(500)
@@ -2959,25 +2969,65 @@ class TestTextTheSdkWouldParse:
                     refused = True
                 assert refused is replaced, (name, key, value)
                 checked += 1
-        assert checked > 50, checked
+        # 17 since mcp 2.4 (#994): it keeps a `str | None` argument's text, so what's left is
+        # `NumberIsText | None` and `file_task`'s `action`.
+        assert checked > 10, checked
 
     async def test_the_parameters_checked_are_the_ones_the_sdk_parses(self) -> None:
-        """`_sdk_parses` reads the served schema; the SDK decides by the annotation
-        (`pre_parse_json`: `annotation is not str`). They must agree on every parameter of
-        every tool, or text is refused that would arrive as sent, or let through to be
-        replaced."""
+        """`_parsed_parameters` reads each tool function's annotations (#994: the served
+        schema of `str | None` and `NumberIsText | None` is the same); the SDK decides in
+        `pre_parse_json`. They must agree on every parameter of every tool, or text is refused
+        that would arrive as sent, or let through to be replaced. Asked of the SDK itself: does
+        it replace `[1]`, which it parses for any parameter it reads as JSON."""
         server = create_server(make_test_config(modules=ALL_MODULES))
-        # The SDK's own list, before the compaction (#163) drops `anyOf` null.
-        served = {t.name: t for t in await MCPServer.list_tools(server)}
         checked = 0
+        kinds = set()
         for name, tool in server._tool_manager._tools.items():
-            raw = (served[name].input_schema or {}).get("properties", {})
+            parsed = _parsed_parameters(tool.fn)
             for field_name, field in tool.fn_metadata.arg_model.model_fields.items():
                 key = field.alias or field_name
-                sdk = field.annotation is not str
-                assert _sdk_parses(raw.get(key)) is sdk, (name, key, raw.get(key))
+                sdk = tool.fn_metadata.pre_parse_json({key: "[1]"})[key] != "[1]"
+                assert parsed.get(key) is sdk, (name, key, field.annotation)
+                kinds.add(sdk)
                 checked += 1
         assert checked > 200, checked
+        assert kinds == {True, False}
+
+    @pytest.mark.parametrize(
+        ("annotation", "takes_text"),
+        [
+            (str, True),
+            (str | None, True),
+            (str | int | None, True),
+            (Annotated[str, Field(description="d")] | None, True),
+            (Annotated[str, AfterValidator(str.strip)] | None, True),
+            (NumberIsText, True),
+            (NumberIsText | None, False),
+            (Literal["status", "stop"], False),
+            (list[str], False),
+            (list[str] | None, False),
+            (int | None, False),
+            (bool, False),
+        ],
+    )
+    def test_takes_text_follows_the_sdk(self, annotation: Any, takes_text: bool) -> None:
+        """#994: `_takes_text` reads a type as mcp 2.4 does; the SDK's own function is the
+        reference (a test may reach into the SDK, the server may not)."""
+        from mcp.server.mcpserver.utilities.func_metadata import _takes_text as sdk_takes_text
+
+        assert _takes_text(annotation) is takes_text
+        assert sdk_takes_text(FieldInfo.from_annotation(annotation)) is takes_text
+
+    def test_a_function_whose_annotations_cant_be_read_counts_every_parameter_parsed(
+        self,
+    ) -> None:
+        """#994: `_parsed_parameters` gives {} for annotations that don't resolve, so
+        `_parameters` counts every parameter as parsed, which only refuses more."""
+
+        def tool(pattern: NoSuchType) -> str:  # type: ignore[name-defined]  # noqa: F821
+            return pattern
+
+        assert _parsed_parameters(tool) == {}
 
     async def test_a_list_parameter_still_takes_a_json_string_list(self) -> None:
         """Claude Desktop sends lists as JSON strings; those are the SDK's to parse."""

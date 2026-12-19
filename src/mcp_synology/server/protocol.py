@@ -18,10 +18,10 @@ from mcp_synology.core.formatting import forges, synology_error_response
 from mcp_synology.core.redaction import redact_urls
 from mcp_synology.server.arguments import (
     _compact_schema,
+    _parsed_parameters,
     _refuse_forging_arguments,
     _refuse_text_the_sdk_would_parse,
     _refuse_unknown_arguments,
-    _sdk_parses,
     _validation_error_response,
 )
 from mcp_synology.server.errors import (
@@ -63,6 +63,12 @@ class _SynologyServer(MCPServer):
     # whichever module the tool belongs to (#314).
     update_notices: UpdateNotifier | None = None
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Each tool's parameters and whether the SDK reads a string argument for each as JSON
+        # first (``_parsed_parameters``), set by ``add_tool``.
+        self._parsed: dict[str, dict[str, bool]] = {}
+        super().__init__(*args, **kwargs)
+
     def add_tool(
         self,
         fn: Callable[..., Any],
@@ -82,6 +88,9 @@ class _SynologyServer(MCPServer):
         each reply twice, as ``content`` and again as ``structuredContent``. Only an
         explicit ``structured_output=True`` keeps it.
         """
+        # Read from the function itself: the served schema can't tell text the SDK keeps
+        # from text it parses (#994).
+        self._parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
         super().add_tool(
             fn,
             name=name,
@@ -156,17 +165,17 @@ class _SynologyServer(MCPServer):
         return _labeled(_scrubbed_result(result, name))
 
     async def _parameters(self, name: str) -> tuple[dict[str, Any], set[str]] | None:
-        """Tool ``name``'s parameters and their schemas as served (compacted), and the ones
-        whose string arguments the SDK reads as JSON first (``_sdk_parses``), from the
-        documented ``list_tools()``; None for an unknown tool."""
+        """Tool ``name``'s parameters and their schemas as served (compacted), from the
+        documented ``list_tools()``, and the ones whose string arguments the SDK reads as JSON
+        first (recorded by ``add_tool``; one not recorded counts as parsed); None for an
+        unknown tool."""
         for tool in await super().list_tools():
             if tool.name == name:
-                raw = (tool.input_schema or {}).get("properties", {})
                 schema = _compact_schema(tool.input_schema or {})
                 properties = schema.get("properties", {})
                 compact = dict(properties) if isinstance(properties, dict) else {}
-                raws = raw if isinstance(raw, dict) else {}
-                return compact, {k for k in compact if _sdk_parses(raws.get(k))}
+                parsed = self._parsed.get(name, {})
+                return compact, {k for k in compact if parsed.get(k, True)}
         return None
 
     def _recheck_updates(self) -> None:
