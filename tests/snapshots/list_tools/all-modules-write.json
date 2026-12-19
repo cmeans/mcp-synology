@@ -441,7 +441,7 @@
         },
         "mtime_from": {
           "type": "string",
-          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`, its start, UTC) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`, its start, UTC: for the user's day, pass a date-time) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "mtime_to": {
           "type": "string",
@@ -1102,7 +1102,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it. Except `never`, needs public `view` or `download`."
+          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it. Except `never`, needs public `view` or `download`."
         },
         "members": {
           "items": {
@@ -1345,7 +1345,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Request expiry (create's default): `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Request expiry (create's default): `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         }
       },
       "required": [
@@ -1902,7 +1902,7 @@
   },
   {
     "name": "list_recordings",
-    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.",
+    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00-06:00; no zone means UTC). Long lists are paged.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1915,11 +1915,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range, ISO 8601. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Beginning of the time range, ISO 8601 (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -1984,11 +1984,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range, ISO 8601. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Beginning of the time range, ISO 8601 (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -2069,11 +2069,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the stretch, ISO 8601. Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Beginning of the stretch, ISO 8601. Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC. Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "dest_folder": {
           "type": "string",

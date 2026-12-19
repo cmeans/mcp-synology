@@ -126,8 +126,8 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "List Surveillance Station recordings, newest first: camera, start and end time "
                 "(UTC), length, size, resolution, and whether it's still recording. Filter by "
-                "camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means "
-                "UTC). Long lists are paged."
+                "camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00-06:00; no zone "
+                "means UTC). Long lists are paged."
             ),
             permission_tier=PermissionTier.READ,
         ),

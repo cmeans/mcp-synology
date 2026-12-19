@@ -18,6 +18,7 @@ from mcp_synology.modules.params import (
     NumberIsText,
     WholeCount,
     WholeId,
+    date_with_zone,
     local_dest_folder,
 )
 
@@ -119,9 +120,13 @@ class TestUserTime:
             ("download_recording", "end"),
         }
     )
-    # Not instants: a photo's own local clock time, or a pointer to another parameter's rule.
+    # Not instants: a photo's own local clock time, the NAS's clock (which refuses a zone), or a
+    # pointer to another parameter's rule (`test_mtime_to_points_at_mtime_from`).
     NOT_INSTANTS = frozenset(
         {
+            ("list_surveillance_logs", "start"),
+            ("list_surveillance_logs", "end"),
+            ("set_schedule", "schedule_plan"),
             ("list_photos", "start_date"),
             ("list_photos", "end_date"),
             ("photo_album", "condition"),
@@ -129,7 +134,10 @@ class TestUserTime:
             ("search_files", "mtime_to"),
         }
     )
-    TIME_LIKE = re.compile(r"ISO 8601|date-time|\bUTC\b|epoch|YYYY-MM-DD|mtime_from")
+    TIME_LIKE = re.compile(
+        r"ISO 8601|date-time|\bUTC\b|epoch|YYYY-MM-DD|mtime_from|clock|local time|time range",
+        re.IGNORECASE,
+    )
 
     def _params(self) -> dict[tuple[str, str], str]:
         tools = json.loads(self.SNAPSHOT.read_text(encoding="utf-8"))
@@ -155,3 +163,31 @@ class TestUserTime:
     def test_the_sets_name_served_parameters(self) -> None:
         params = self._params()
         assert not [key for key in self.INSTANTS | self.NOT_INSTANTS if key not in params]
+
+    def test_mtime_to_points_at_mtime_from(self) -> None:
+        assert (
+            "same formats and zones as `mtime_from`" in self._params()[("search_files", "mtime_to")]
+        )
+
+
+class TestDateWithZone:
+    """A date with an offset after it reads as a time of day in `fromisoformat` (#997)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026-12-19-06:00",
+            "2026-12-19+0530",
+            "2026-12-19-06",
+            "2026-12-19Z",
+            " 2026-12-19 +02:00 ",
+        ],
+    )
+    def test_a_date_with_a_zone(self, text: str) -> None:
+        assert date_with_zone(text)
+
+    @pytest.mark.parametrize(
+        "text", ["2026-12-19", "2026-12-19T06:00-06:00", "2026-12-19T06:00", "1766145600", "soon"]
+    )
+    def test_anything_else(self, text: str) -> None:
+        assert not date_with_zone(text)

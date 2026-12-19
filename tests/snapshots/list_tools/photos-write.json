@@ -298,7 +298,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it. Except `never`, needs public `view` or `download`."
+          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it. Except `never`, needs public `view` or `download`."
         },
         "members": {
           "items": {
@@ -541,7 +541,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Request expiry (create's default): `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Request expiry (create's default): `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         }
       },
       "required": [

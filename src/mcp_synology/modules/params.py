@@ -2,6 +2,7 @@
 
 # No `from __future__ import annotations`: pydantic reads these types at run time.
 
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -38,15 +39,30 @@ NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int
 
 
 # Times a tool takes (#997). A user's "9:00" is their own clock, not UTC: a model that passes it
-# without their offset, or with UTC's, is hours off. Every time parameter's description says so,
-# through these, so the wording can't drift between tools.
+# without their offset, or with UTC's, is hours off. Every parameter that takes an instant says
+# so, through these, so the wording can't drift between tools. No example offset: a model with no
+# zone known would copy it, an hour off in daylight time (pre-QA r1).
 USER_TIME = (
-    "A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+    "A user's time is in their own zone, not UTC: add their current UTC offset (daylight time "
+    "included) to a date-time, or ask them for it."
 )
 # For a parameter that reads a time with no zone as UTC.
 NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
 # For a parameter that refuses a time with no zone.
 ZONE_REQUIRED = f"A date-time needs a zone. {USER_TIME}"
+# For a parameter that reads a date alone as a UTC day.
+DATE_IS_UTC = "for the user's day, pass a date-time"
+
+# A date with an offset after it (`2026-12-19-06:00`): Python reads it as a naive time of day
+# (06:00, then taken as UTC), so it's refused rather than read hours off (pre-QA r1 on #997).
+_DATE_WITH_ZONE = re.compile(r"\d{4}-\d{2}-\d{2}\s*(?:[+-]\d{2}(?::?\d{2})?|Z)", re.IGNORECASE)
+DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
+DATE_WITH_ZONE_FIX = "for a day in a zone, give a date-time (`2026-12-19T00:00-06:00`)"
+
+
+def date_with_zone(text: str) -> bool:
+    """Whether `text` is a date with a zone after it, which `fromisoformat` misreads."""
+    return _DATE_WITH_ZONE.fullmatch(text.strip()) is not None
 
 
 def local_dest_folder(roots: list[Path]) -> str:

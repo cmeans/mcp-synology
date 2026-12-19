@@ -30,6 +30,12 @@ from mcp_synology.core.formatting import (
 )
 from mcp_synology.core.nas_paths import _is_dot, normalize_path
 from mcp_synology.core.transport_errors import describe_transport_error
+from mcp_synology.modules.params import (
+    DATE_WITH_ZONE_FIX,
+    DATE_WITH_ZONE_PROBLEM,
+    USER_TIME,
+    date_with_zone,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -276,13 +282,16 @@ def parse_mtime(value: str) -> int:
     s = value.strip()
     if s.lstrip("-").isdigit():
         return int(s)
+    if date_with_zone(s):
+        msg = f"mtime value {value!r} {DATE_WITH_ZONE_PROBLEM}: {DATE_WITH_ZONE_FIX}."
+        raise ValueError(msg)
     try:
         dt = datetime.fromisoformat(s)
     except ValueError as e:
         msg = (
             f"Invalid mtime value {value!r}. "
-            "Use ISO 8601 (e.g. '2026-04-01T12:00:00+00:00'), "
-            "a calendar date ('YYYY-MM-DD'), or Unix epoch seconds."
+            "Use ISO 8601 (e.g. '2026-04-01T12:00:00-06:00'), "
+            f"a calendar date ('YYYY-MM-DD', UTC), or Unix epoch seconds. {USER_TIME}"
         )
         raise ValueError(msg) from e
     if dt.tzinfo is None:

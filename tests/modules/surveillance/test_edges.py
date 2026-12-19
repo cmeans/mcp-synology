@@ -2173,3 +2173,17 @@ class TestResolveCameras:
 
         cams, _ = await run(resolve, ids=[4, 3], setup=as_text)
         assert [c["id"] for c in cams] == ["4", "3"]
+
+
+class TestDateWithAZone:
+    """`2026-12-19-06:00` reads as 06:00 in fromisoformat, not the day at -06:00 (#997)."""
+
+    @pytest.mark.parametrize("param", ["start", "end"])
+    async def test_refused(self, param: str) -> None:
+        error, _ = await run_error(list_recordings, **{param: "2026-12-19-06:00"})
+        assert "a date takes no zone" in error["message"]
+        assert "2026-12-19T00:00-06:00" in error["message"]
+
+    async def test_a_time_it_cant_read_says_whose_zone(self) -> None:
+        error, _ = await run_error(list_recordings, start="9am")
+        assert "their own zone, not UTC" in error["message"]

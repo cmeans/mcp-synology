@@ -301,15 +301,15 @@ Codec numbers (guide): 0 unknown, 1 MJPEG, 2 MPEG4, 3 H.264, 5 MXPEG, 6 H.265, 7
 **Tool description (LLM-facing):**
 > List Surveillance Station recordings, newest first: camera, start and end time (UTC), length,
 > size, resolution, and whether it's still recording. Filter by camera and by a time
-> range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.
+> range (ISO 8601, e.g. 2026-12-01T22:00-06:00; no zone means UTC). Long lists are paged.
 
 **Parameters:**
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `camera_ids` | list[int] | all | Cameras to include, by ID from list_cameras. Omitted or empty: every camera. |
-| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
-| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
+| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
 | `limit` | int | 50 | Most recordings to return (1–500). |
 | `offset` | int | 0 | Recordings to skip, for the next page. |
 
@@ -379,8 +379,8 @@ Snapshots saved in Surveillance Station.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `camera_id` | int | all | One camera, by ID from list_cameras. Omitted: every camera. |
-| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
-| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
+| `start` | str | — | Beginning of the time range (ISO 8601; no zone means UTC). A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
+| `end` | str | — | End of the time range (ISO 8601; no zone means UTC). A date alone (`2026-12-01`) means that day's last second. A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
 | `limit` | int | 50 | Most snapshots to return (1–500). |
 | `offset` | int | 0 | Snapshots to skip, for the next page. |
 
@@ -454,8 +454,8 @@ The `300` is the configured `max_recording_seconds` (module setting, default 300
 |---|---|---|---|
 | `recording_id` | int | — | A recording's ID, as list_recordings shows it. Give this or `camera_id`, not both. |
 | `camera_id` | int | — | A camera's ID, as list_cameras shows it, with `start` and `end`. |
-| `start` | str | the recording's start | Beginning of the stretch (ISO 8601; no zone means UTC; read as `list_recordings` reads it, so its replies' `… UTC` form works too). Required with `camera_id`. A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
-| `end` | str | the recording's end | End of the stretch (ISO 8601; no zone means UTC; read as `list_recordings` reads it, a date alone meaning that day's last second). Required with `camera_id`. A user's time is in their own zone, not UTC: the description says to add their offset or ask them for it (#997). |
+| `start` | str | the recording's start | Beginning of the stretch (ISO 8601; no zone means UTC; read as `list_recordings` reads it, so its replies' `… UTC` form works too). Required with `camera_id`. A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
+| `end` | str | the recording's end | End of the stretch (ISO 8601; no zone means UTC; read as `list_recordings` reads it, a date alone meaning that day's last second). Required with `camera_id`. A user's time is in their own zone, not UTC: the description says to add their current UTC offset to a date-time, or ask them for it; a date with a zone after it (`2026-12-19-06:00`) is refused, since Python reads it as a time of day (#997). |
 | `dest_folder` | str | — | An existing local folder: one of the allowed local folders (listed), or one below it; default the allowed folder, when there's only one. |
 | `overwrite` | bool | `false` | Replace a local file with the same name. |
 

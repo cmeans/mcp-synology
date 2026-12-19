@@ -148,7 +148,7 @@
         },
         "mtime_from": {
           "type": "string",
-          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`, its start, UTC) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: add their offset (`-06:00`), or ask them for it."
+          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`, its start, UTC: for the user's day, pass a date-time) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: add their current UTC offset (daylight time included) to a date-time, or ask them for it."
         },
         "mtime_to": {
           "type": "string",

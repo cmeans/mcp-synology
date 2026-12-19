@@ -88,6 +88,7 @@ class TestBasics:
         assert parse_expires("Op", "2030-03-17 23:59:59+0530") == 1900002599
         for bad, problem in (
             ("2030-03-17T23:59:59", "has no offset"),
+            ("2030-03-17-06:00", "is a date with a zone"),  # not 06:00 (#997)
             ("20300317", "has no offset"),  # a basic-format date is a naive date-time
             ("soon", "isn't a date or date-time"),
             ("2030", "isn't a date or date-time"),

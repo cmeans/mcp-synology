@@ -6,7 +6,7 @@ from pydantic import Field
 
 from mcp_synology.modules.filestation.paths import resolve_paths
 from mcp_synology.modules.filestation.search import search_files
-from mcp_synology.modules.params import NO_ZONE_MEANS_UTC
+from mcp_synology.modules.params import DATE_IS_UTC, NO_ZONE_MEANS_UTC
 
 if TYPE_CHECKING:
     from mcp_synology.modules.filestation.runtime import FileStationRuntime
@@ -51,7 +51,7 @@ def register(rt: "FileStationRuntime", registrar: "ToolRegistrar") -> None:
             Field(
                 description=(
                     "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a "
-                    "date (`2026-04-01`, its start, UTC) or Unix epoch seconds. "
+                    f"date (`2026-04-01`, its start, UTC: {DATE_IS_UTC}) or Unix epoch seconds. "
                     f"{NO_ZONE_MEANS_UTC}"
                 )
             ),
