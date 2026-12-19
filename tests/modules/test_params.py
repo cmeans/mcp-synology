@@ -240,9 +240,10 @@ class TestDateWithZone:
 
 
 def _datetime_parsers_without_the_check() -> list[str]:
-    """Every `fromisoformat` under modules/ that isn't `date.fromisoformat`, outside a function
-    that calls `date_with_zone`: any receiver name (an alias too), at module level or in a
-    lambda as well (pre-QA r4)."""
+    """Every `fromisoformat` under modules/ outside a function that calls `date_with_zone`: at
+    module level or in a lambda too, under any receiver name but `date` (taken as the date
+    class, which refuses that text itself; pre-QA r4). It checks only that both are in one
+    function: the check must be on the text being parsed, before parsing it."""
     import ast
     from pathlib import Path
 
