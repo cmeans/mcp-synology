@@ -59,11 +59,13 @@ ZONED_EXAMPLE = "2026-12-19T09:00±HH:MM"
 # (06:00), or not at all, never as the day in that zone, so it's refused rather than read hours
 # off (pre-QA r1 to r3 on #997).
 _DATE_WITH_ZONE = re.compile(
-    # A calendar or week date (weekday or not), extended or basic, then any sign (ASCII, the
-    # minus sign ISO 8601 names, `±`, fullwidth) or Z, then anything: listing each spelling
-    # after the sign missed some (pre-QA r3). `fromisoformat` takes any one character between
-    # a date and a time, so these signs read as a separator.
-    "(?:\\d{4}-?\\d{2}-?\\d{2}|\\d{4}-?W\\d{2}(?:-?\\d)?)\\s*(?:[+\\-\u2212\u00b1\uff0d]\\d{2}|Z).*",
+    # A calendar or week date (weekday or not), extended or basic, then any character but a
+    # letter, digit, `_` or whitespace (a sign or a dash) before two digits, or Z, then anything.
+    # A letter or `_` there is a separator, not a zone: the time reads as no zone, so as UTC.
+    # `fromisoformat` takes any one character between a date and a time as the separator, so
+    # every sign or dash (ASCII, the minus sign ISO 8601 names, `±`, an en dash, fullwidth
+    # forms) reads as one; listing them missed some twice (pre-QA r3, r4).
+    r"(?:\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}(?:-?\d)?)\s*(?:[^\w\s]\d{2}|Z).*",
     re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"

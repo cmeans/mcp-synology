@@ -135,7 +135,9 @@ class TestUserTime:
         }
     )
     TIME_LIKE = re.compile(
-        r"ISO 8601|date-time|\bUTC\b|epoch|YYYY-MM-DD|mtime_from|clock|local time|time range",
+        r"ISO 8601|date-time|\bUTC\b|epoch|YYYY-MM-DD|mtime_from|clock|local time|time range"
+        # An example date or "timestamp" alone (pre-QA r4)
+        r"|\d{4}-\d{2}-\d{2}|timestamp",
         re.IGNORECASE,
     )
 
@@ -201,6 +203,10 @@ class TestDateWithZone:
             "2026-12-19\uff0d06:00",
             "2026-12-19-06:00-05:00:00",
             "2026-12-19-06:00+05:30:15.5",
+            # pre-QA r4: any sign or dash, not a list of them (en dash, fullwidth plus, hyphen)
+            "2026-12-19\u201306:00",
+            "2026-12-19\uff0b06:00",
+            "2026-12-19\u201006:00",
         ],
     )
     def test_a_date_with_a_zone(self, text: str) -> None:
@@ -216,6 +222,9 @@ class TestDateWithZone:
             "2026-W51-6T09:00-06:00",
             "2026-12-19T09:00Z",
             "2026-12-19 06:00",
+            # A letter or `_` is a separator, not a zone (no zone, so UTC).
+            "2026-12-19_06:00",
+            "2026-12-19t06:00",
             "2026-12-19T06:00-06:00",
             "20261219T0900-0600",
             "2026-12-19 23:59:59+0530",
@@ -231,31 +240,44 @@ class TestDateWithZone:
 
 
 def _datetime_parsers_without_the_check() -> list[str]:
-    """Functions under modules/ that call `datetime.fromisoformat` but not `date_with_zone`."""
+    """Every `fromisoformat` under modules/ that isn't `date.fromisoformat`, outside a function
+    that calls `date_with_zone`: any receiver name (an alias too), at module level or in a
+    lambda as well (pre-QA r4)."""
     import ast
     from pathlib import Path
 
     import mcp_synology.modules as modules
 
+    def is_date(node: ast.expr) -> bool:
+        # `date.fromisoformat` / `datetime.date.fromisoformat` refuse a date with a zone.
+        return (isinstance(node, ast.Name) and node.id == "date") or (
+            isinstance(node, ast.Attribute) and node.attr == "date"
+        )
+
+    def checks(fn: ast.AST) -> bool:
+        return any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == "date_with_zone"
+            for n in ast.walk(fn)
+        )
+
     root = Path(modules.__file__).parent
     missing = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        guarded: set[int] = set()
         for fn in ast.walk(tree):
-            if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            calls = [n.func for n in ast.walk(fn) if isinstance(n, ast.Call)]
-            parses = any(
-                isinstance(f, ast.Attribute)
-                and f.attr == "fromisoformat"
-                and isinstance(f.value, ast.Attribute | ast.Name)
-                and (f.value.attr if isinstance(f.value, ast.Attribute) else f.value.id)
-                == "datetime"
-                for f in calls
-            )
-            checks = any(isinstance(f, ast.Name) and f.id == "date_with_zone" for f in calls)
-            if parses and not checks:
-                missing.append(f"{path.relative_to(root)}::{fn.name}")
+            if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and checks(fn):
+                guarded.update(id(n) for n in ast.walk(fn))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr == "fromisoformat"
+                and not is_date(node.value)
+                and id(node) not in guarded
+            ):
+                missing.append(f"{path.relative_to(root)}:{node.lineno}")
     return missing
 
 
@@ -263,4 +285,6 @@ def test_every_datetime_parser_refuses_a_date_with_a_zone() -> None:
     """#997 pre-QA r3: `datetime.fromisoformat` reads `2026-12-19-06:00` as 06:00, so every
     function of a module that calls it checks `date_with_zone` too. (`date.fromisoformat`
     refuses that text itself.)"""
-    assert _datetime_parsers_without_the_check() == []
+    assert _datetime_parsers_without_the_check() == [], (
+        "call date_with_zone in the same function as fromisoformat"
+    )
