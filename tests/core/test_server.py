@@ -21,6 +21,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
+from typing_extensions import TypeAliasType
 
 from mcp_synology.core.formatting import forges
 from mcp_synology.modules import PermissionTier
@@ -3008,6 +3009,8 @@ class TestTextTheSdkWouldParse:
             (list[str] | None, False),
             (int | None, False),
             (bool, False),
+            (TypeAliasType("Text", str | None), True),
+            (TypeAliasType("Name", NumberIsText | None), False),
         ],
     )
     def test_takes_text_follows_the_sdk(self, annotation: Any, takes_text: bool) -> None:
@@ -3017,6 +3020,21 @@ class TestTextTheSdkWouldParse:
 
         assert _takes_text(annotation) is takes_text
         assert sdk_takes_text(FieldInfo.from_annotation(annotation)) is takes_text
+
+    def test_the_first_tool_registered_under_a_name_is_the_one_recorded(self) -> None:
+        """#994: the SDK keeps the first tool registered under a name (a second `add_tool`
+        returns the existing one), so the record of parsed parameters keeps the first too."""
+        server = _SynologyServer()
+
+        def first(value: str | None = None) -> str:
+            return str(value)
+
+        def second(value: list[str] | None = None) -> str:
+            return str(value)
+
+        server.add_tool(first, name="t")
+        server.add_tool(second, name="t")
+        assert server._parsed["t"] == {"value": False}
 
     def test_a_function_whose_annotations_cant_be_read_counts_every_parameter_parsed(
         self,
