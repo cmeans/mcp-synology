@@ -9,7 +9,17 @@ import pytest
 from mcp_synology.core.formatting import format_timestamp
 from mcp_synology.modules.storage.helpers import EPOCH_NOTE
 from mcp_synology.modules.storage.volumes import get_volume, list_volumes
-from tests.modules.storage.dsm import VDSM, Replay, err, flat, load_info_with, ok, run, run_error
+from tests.modules.storage.dsm import (
+    VDSM,
+    Replay,
+    err,
+    flat,
+    load_info_with,
+    ok,
+    pause_scrub,
+    run,
+    run_error,
+)
 
 
 async def test_real_nas_list() -> None:
@@ -186,3 +196,9 @@ async def test_list_volumes_adds_the_epoch_note() -> None:
 
     text, _ = await run(list_volumes, "dsm-7.3.2-vdsm.json", setup=setup)
     assert "about " in text and EPOCH_NOTE in text
+
+
+async def test_a_paused_scrub_is_in_words() -> None:
+    """#992: list_volumes showed "Data scrubbing: —" while the pool's scrub was paused."""
+    text, _ = await run(list_volumes, setup=pause_scrub)
+    assert flat("Data scrubbing: paused (a scheduled run)") in flat(text)

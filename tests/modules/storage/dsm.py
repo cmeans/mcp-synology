@@ -181,3 +181,38 @@ def load_info_with(replay: Replay, change: Any) -> None:
     reply = copy.deepcopy(reply)
     change(reply["data"])
     replay.answer({"api": "SYNO.Storage.CGI.Storage", "method": "load_info"}, reply)
+
+
+def pause_scrub(replay: Replay, _: Any = None) -> None:
+    """The real NAS with its scheduled scrub paused in Storage Manager (#992), as captured
+    read-only on 2026-12-18: the scrub task's ``status`` is ``paused`` with ``next_run_time``
+    the moment of the call, the pool's ``scrubbingStatus`` is ``schedule_paused``, and the
+    schedule's ``sche_is_running`` is true with ``next_start_time`` this quarter's slot."""
+
+    def answer(method: str, change: Any) -> None:
+        reply = copy.deepcopy(
+            next(
+                r
+                for q, r in replay.routes
+                if q.get("api") == "SYNO.Storage.CGI.Storage" and q.get("method") == method
+            )
+        )
+        change(reply["data"])
+        replay.answer({"api": "SYNO.Storage.CGI.Storage", "method": method}, reply)
+
+    def tasks(data: dict[str, Any]) -> None:
+        data["data_scrubbing"]["tasks"] = [
+            {"next_run_time": 1797653173, "status": "paused", "target": ["reuse_1"]}
+        ]
+
+    def plan(data: dict[str, Any]) -> None:
+        data["schedule"]["sche_is_running"] = True
+
+    def info(data: dict[str, Any]) -> None:
+        for kind in ("storagePools", "volumes"):
+            for obj in data.get(kind) or []:
+                obj["scrubbingStatus"] = "schedule_paused"
+
+    answer("get_sche_task_list", tasks)
+    answer("get_schedule_plan", plan)
+    answer("load_info", info)

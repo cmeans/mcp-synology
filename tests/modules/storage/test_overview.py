@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from mcp_synology.modules.storage.overview import get_storage_overview, headline
-from tests.modules.storage.dsm import REALNAS, VDSM, Replay, err, ok, run, run_error
+from tests.modules.storage.dsm import REALNAS, VDSM, Replay, err, ok, pause_scrub, run, run_error
 
 LOAD_INFO = {"api": "SYNO.Storage.CGI.Storage", "method": "load_info"}
 
@@ -158,3 +158,12 @@ async def test_a_proxy_error_names_the_http_status() -> None:
 
     text, _ = await run(get_storage_overview, setup=setup)
     assert "  - Bad-disk list: couldn't be read (HTTP 502)" in text
+
+
+async def test_a_paused_scrub_reads_paused() -> None:
+    """#992: the task's ``paused`` read as a next run at the moment of the call."""
+    text, replay = await run(get_storage_overview, setup=pause_scrub)
+    assert replay.unmatched == []
+    assert "Paused:   Data scrubbing of pool 1" in text
+    assert "Data scrubbing of pool 1, about" not in text
+    assert "Running:  S.M.A.R.T. extended test" in text  # the rest is unchanged
