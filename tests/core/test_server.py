@@ -17,6 +17,7 @@ import httpx
 import pytest
 import respx
 from mcp.client import Client
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import InvalidSignature, ToolError
 from mcp.server.mcpserver.tools import Tool
@@ -3013,6 +3014,7 @@ class TestTextTheSdkWouldParse:
             (list[str] | None, False),
             (int | None, False),
             (bool, False),
+            (str | bool | float | None, True),
             (TypeAliasType("Text", str | None), True),
             (TypeAliasType("Name", NumberIsText | None), False),
         ],
@@ -3038,6 +3040,7 @@ class TestTextTheSdkWouldParse:
 
         server.add_tool(first, name="t")
         server.add_tool(second, name="t")
+        assert server._tool_manager.get_tool("t").fn is first  # the SDK keeps the first
         assert server._synology_parsed["t"] == {"value": False}
 
     def test_a_tool_the_sdk_refuses_leaves_no_record(self) -> None:
@@ -3057,17 +3060,34 @@ class TestTextTheSdkWouldParse:
         server.add_tool(accepted, name="t")
         assert server._synology_parsed["t"] == {"value": False}
 
-    @pytest.mark.parametrize("kwarg", ["tools", "extensions"])
-    def test_the_constructor_refuses_tools_that_skip_add_tool(self, kwarg: str) -> None:
-        """#994: the SDK takes `tools=` without `add_tool` (keeping the last of two with one
-        name) and `extensions=` through it, so the record could follow another function than
-        the one the SDK keeps. Neither is used; both are refused."""
+    def test_the_constructor_refuses_tools_that_skip_add_tool(self) -> None:
+        """#994: the SDK takes `tools=` without `add_tool`, keeping the last of two with one
+        name, so the record could follow another function than the one the SDK keeps. It
+        isn't used; it's refused."""
 
         def lf(pattern: str | None = None) -> str:
             return str(pattern)
 
         with pytest.raises(TypeError, match="add_tool only"):
-            _SynologyServer(**{kwarg: [Tool.from_function(lf)]})
+            _SynologyServer(tools=[Tool.from_function(lf)])
+
+    def test_an_extensions_tools_are_recorded(self) -> None:
+        """#994: an extension's tools go through `add_tool`, so they're recorded, and the
+        first of two with one name is the one both the SDK and the record keep."""
+        apps = Apps()
+        apps.add_html_resource("ui://t", "<p></p>")
+
+        @apps.tool(resource_uri="ui://t", name="t")
+        def first(value: str | None = None) -> str:
+            return str(value)
+
+        @apps.tool(resource_uri="ui://t", name="t")
+        def second(value: list[str] | None = None) -> str:
+            return str(value)
+
+        server = _SynologyServer(extensions=[apps])
+        assert server._tool_manager.get_tool("t").fn is first
+        assert server._synology_parsed["t"] == {"value": False}
 
     async def test_a_parameter_not_recorded_counts_as_parsed(self) -> None:
         """#994: `_parameters` counts a parameter with no record as parsed, which only

@@ -65,10 +65,10 @@ class _SynologyServer(MCPServer):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         # Tools come only through ``add_tool``, which records which of their parameters the
-        # SDK parses (#994). The SDK takes ``tools=`` without calling it, and keeps the last of
-        # two with one name where ``add_tool`` keeps the first; ``extensions=`` mixes the two.
-        # Neither is used here, so both are refused rather than tracked.
-        if kwargs.get("tools") or kwargs.get("extensions"):
+        # SDK parses (#994); an extension's tools go through it too. The SDK takes ``tools=``
+        # without calling it, and keeps the last of two with one name where ``add_tool`` keeps
+        # the first. It isn't used here, so it's refused rather than tracked.
+        if kwargs.get("tools"):
             raise TypeError("_SynologyServer registers its tools through add_tool only (#994)")
         # Each tool's parameters and whether the SDK reads a string argument for each as JSON
         # first (``_parsed_parameters``), set by ``add_tool``.
