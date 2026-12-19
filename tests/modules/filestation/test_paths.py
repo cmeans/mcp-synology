@@ -555,6 +555,52 @@ class TestResolvePaths:
         assert got == ["/video/a", "/video/b"]
         assert all(isinstance(p, ResolvedPath) for p in got)
 
+    @pytest.mark.parametrize(
+        "raw",
+        ["/homes/cmeans", "homes/cmeans", "/homes/cmeans/#recycle", "homes/cmeans/#recycle/a"],
+    )
+    @pytest.mark.parametrize(
+        ("tool", "advice"),
+        [
+            (
+                "list_recycle_bin",
+                "cmeans's home folder isn't a shared folder: browse /homes/cmeans/#recycle "
+                "with list_files, one folder at a time; cmeans can list or search their own bin "
+                "with list_recycle_bin, share='home'.",
+            ),
+            (
+                "restore_from_recycle_bin",
+                "cmeans's home folder isn't a shared folder: cmeans can restore from their own "
+                "bin with restore_from_recycle_bin, share='home'; or move items out of "
+                "/homes/cmeans/#recycle each by its own path.",
+            ),
+        ],
+    )
+    async def test_a_home_folder_as_a_share_says_where_its_bin_is(
+        self, tool: str, advice: str, raw: str
+    ) -> None:
+        """#900: the advice was list_shares, which can't show a user's home bin."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(_FakeClient(), set(), tool, "share", [raw])  # type: ignore[arg-type]
+        error = _error(exc)
+        assert error["message"] == (
+            f"Invalid shared folder {raw!r}: give the shared folder's name only."
+        )
+        assert error["suggestion"] == advice
+
+    async def test_another_share_keeps_the_list_shares_advice(self) -> None:
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                _FakeClient(),  # type: ignore[arg-type]
+                set(),
+                "list_recycle_bin",
+                "share",
+                ["/video/a"],
+            )
+        assert _error(exc)["suggestion"] == (
+            "Call list_shares to see the shared folders on this NAS."
+        )
+
     async def test_a_padded_destination_part_that_doesnt_exist_is_refused(self) -> None:
         """DSM creates `Uploads ` beside `Uploads` when parents are created (#510 probe)."""
         with pytest.raises(ToolError) as exc:

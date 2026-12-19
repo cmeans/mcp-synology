@@ -387,7 +387,7 @@ List contents of a shared folder's recycle bin.
 
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| `share` | `str` | **Yes** | — | Shared folder name (e.g., `video`) or path (e.g., `/video`). |
+| `share` | `str` | **Yes** | — | Shared folder name (e.g., `video`) or path (e.g., `/video`); your own home folder's bin is `home`. Anything deeper is refused (`invalid_parameter`); for a user's home folder (`/homes/<user>`, its bin or a folder in it, with or without the leading `/`) the suggestion says where that bin is reached: browse `/homes/<user>/#recycle` with `list_files`, or, from that user's own connection, `list_recycle_bin` with `share='home'` (#900; it said to call `list_shares`, which can't show a home bin). |
 | `pattern` | `str` | No | `None` | Name filter, matched as `list_files` matches it (case-insensitive; `*`/`?`; a bare word matches anywhere; commas for alternatives), but **across the bin, subfolders included** (#333), up to 200 folders and 5,000 items (`_WALK_MAX_FOLDERS`, `_WALK_MAX_ENTRIES`); the reply says when the search stops early (#375). |
 | `sort_by` | `str` | No | `"mtime"` | Sort field. `mtime` is the file's own modified time, kept when it went into the bin, **not** the deletion time. `ctime` (alias `changed`) changes when the file is moved into the bin, so it's the closest to a deletion time, but any later metadata change updates it too. |
 | `sort_direction` | `str` | No | `"desc"` | Sort direction. Default: descending. |
@@ -546,7 +546,7 @@ Restore files from a shared folder's recycle bin.
 
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| `share` | `str` | **Yes** | — | Shared folder name (e.g., `video`) or path (`/video`). |
+| `share` | `str` | **Yes** | — | Shared folder name (e.g., `video`) or path (`/video`). Anything deeper is refused (`invalid_parameter`); for a user's home folder (`/homes/<user>`, its bin or a folder in it) the suggestion says that user can restore from their own bin with `share='home'`, or move items out of `/homes/<user>/#recycle` each by its own path (#900). |
 | `paths` | `list[str]` | **Yes** | — | Paths within the recycle bin to restore: relative to `#recycle`, as `list_recycle_bin` shows them (`Shows/Ep1.mkv`), starting with `#recycle/`, or full (`/video/#recycle/Shows/Ep1.mkv`). Any path not in the bin refuses the whole call before anything moves. An item that names the bin itself is refused (below). |
 | `dest_folder` | `str` | No | `None` | Destination folder; it must exist, and every item goes there flat. If omitted, restores to original location (inferred from `#recycle` directory structure), re-creating it if it's gone. |
 | `overwrite` | `bool` | No | `false` | Overwrite if a file already exists at the restore destination; a replaced file may not be in the recycle bin. With `false`, it's skipped and stays in the bin. |

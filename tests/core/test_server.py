@@ -2262,7 +2262,8 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
-PAYLOAD_BUDGET_CHARS = 72_361
+# +38 by #900: list_recycle_bin's share says your own home folder's bin is `home`.
+PAYLOAD_BUDGET_CHARS = 72_399
 
 
 class TestPayloadBudget:

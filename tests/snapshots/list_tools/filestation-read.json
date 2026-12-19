@@ -78,7 +78,7 @@
       "type": "object",
       "properties": {
         "share": {
-          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`).",
+          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`). Your own home folder's bin is `home`.",
           "type": "string"
         },
         "pattern": {
