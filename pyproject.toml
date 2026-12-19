@@ -27,7 +27,7 @@ classifiers = [
     "Topic :: System :: Systems Administration",
 ]
 dependencies = [
-    "mcp>=2.3,<3",
+    "mcp>=2.4,<3",
     "httpx>=0.28",
     # 6.0.4 reverses which map wins in a `<<: [*a, *b]` merge, so a config loads other values
     # (yaml/pyyaml#953; mcp-synology #779). `!=`, not `<`: a fixed 6.0.5 is taken, and CI's newest-dependency
