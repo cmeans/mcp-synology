@@ -440,3 +440,26 @@ async def test_an_esata_probe_that_never_reached_dsm_says_so_for_the_rest() -> N
     text, _ = await run(list_external_storage, setup=setup)
     assert "eSATA drives: couldn't be read (ProxyError)" in text, text
     assert "Expansion units: not read (DSM couldn't be reached for an earlier request)" in text
+
+
+@pytest.mark.parametrize("tool", [list_disks, get_disk])
+async def test_two_running_test_types_name_neither(tool: Any) -> None:
+    """#996: with DSM's quick and extended tasks both running, a disk's notes don't guess which
+    one it runs. With only one running, they name it."""
+
+    def both_running(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        for task in tasks["data"]["smart"]["tasks"]:
+            task["status"] = "running"
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    kwargs = {"disk": "sdb"} if tool is get_disk else {}
+    text, _ = await run(tool, setup=both_running, **kwargs)
+    assert flat("Notes: S.M.A.R.T. test 90%") in flat(text)
+    assert "quick S.M.A.R.T." not in text and "extended S.M.A.R.T." not in text
+    one, _ = await run(tool, **kwargs)
+    assert flat("Notes: extended S.M.A.R.T. test 90%") in flat(one)

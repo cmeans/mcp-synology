@@ -158,3 +158,31 @@ async def test_a_proxy_error_names_the_http_status() -> None:
 
     text, _ = await run(get_storage_overview, setup=setup)
     assert "  - Bad-disk list: couldn't be read (HTTP 502)" in text
+
+
+async def test_two_running_test_types_name_neither() -> None:
+    """#996: DSM marked its quick and its extended task running at once, each targeting every
+    disk (the real NAS, 2026-12-19), and nothing per disk says which one a disk runs. The
+    overview named one type for every disk and listed each disk under both tasks."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        smart = tasks["data"]["smart"]["tasks"]
+        assert {t["test_style"] for t in smart} == {"quick", "extend"}
+        for task in smart:
+            task["status"] = "running"
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert (
+        "Running:  S.M.A.R.T. test (Drive 2 at 90%, Drive 4 at 90%; DSM marks its quick and its "
+        "extended test both running, and doesn't say which one each disk is running)"
+    ) in text
+    assert "S.M.A.R.T. quick test (" not in text and "S.M.A.R.T. extended test (" not in text
+    sdb = "Drive 2 (sdb)   WD142KFGX-68AFPN0   12.7 TiB   41°C   normal   pool 1   "
+    assert f"{sdb}S.M.A.R.T. test 90%," in text
+    assert "quick S.M.A.R.T." not in text and "extended S.M.A.R.T." not in text
