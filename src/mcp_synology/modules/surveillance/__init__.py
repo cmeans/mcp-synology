@@ -189,6 +189,7 @@ MODULE_INFO = ModuleInfo(
         ),
     ],
     settings_schema=SurveillanceSettings,
+    discovery_tools=("list_cameras",),
 )
 
 

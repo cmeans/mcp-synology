@@ -16,6 +16,10 @@ if TYPE_CHECKING:
 _Tool = TypeVar("_Tool", bound="Callable[..., Any]")
 
 
+def _with_note(description: str, note: str | None) -> str:
+    return f"{description}\n\n{note}" if note else description
+
+
 class ToolRegistrar:
     """Registers one module's tools on ``ctx.server``, in ``MODULE_INFO``'s order, once
     ``register()`` calls ``serve()``: the order clients list them in, whichever of the module's
@@ -73,7 +77,10 @@ class ToolRegistrar:
                 self._ctx.server.tool(
                     name=name,
                     title=info.title,
-                    description=self._descriptions.get(name, info.description),
+                    description=_with_note(
+                        self._descriptions.get(name, info.description),
+                        self._ctx.description_notes.get(name),
+                    ),
                     annotations=info.annotations or default_annotations(info.permission_tier),
                 )(self._added[name])
         self._served = True

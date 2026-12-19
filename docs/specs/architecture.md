@@ -137,7 +137,10 @@ class ModuleInfo:
     free_text_parameters: frozenset[str] = frozenset()  # may hold a line break
     renamed_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # ^ each old name's replacements
+    discovery_tools: tuple[str, ...] = ()  # READ tools that carry the connection rules
 ```
+
+**Rules a model needs before its first call go in tool descriptions too (#904).** Claude Desktop's chat never delivers a local server's instructions, and Claude Code cuts them, and each tool description, after 4,096 characters, while both deliver descriptions (measured with cmeans/mcp-instructions-canary, 2026-12-18). So each module's `discovery_tools` (`get_system_info`; `list_shares`; `list_photos` and `list_photo_collections`; `list_downloads`; `get_storage_overview`; `list_cameras`) end with SERVER IDENTITY's connection rule, by the connection's name: use this connection only if it's the only one or the user made it the default, otherwise ask which, and never retry a failed call on another. On a connection that withholds the module's tools, they also name them and how to enable them, from the same data as PERMISSIONS (`server/instructions.py` `_description_notes`, added by the registrar). The instructions keep both sections. Guards: `tests/core/test_server.py` `TestRulesInDescriptions` (every module names READ discovery tools, each carries the rules on every tier, and every description stays under 4,096 characters).
 
 **The server names no module (#910).** What it says about one comes from these fields, and only `server/registry.py` lists the modules, in the order their sections appear in the instructions. `tests/test_import_contracts.py` fails on a module's name in text, an import or a name in the code elsewhere in `server/`, or a tool's or listed API's name in text (not in comments or docstrings; "system" and "storage", also plain words, are found only in some forms, and the tool `rename` not at all), and `tests/modules/test_module_info.py` on a field naming a tool, API or parameter the module doesn't have.
 

@@ -242,6 +242,7 @@ MODULE_INFO = ModuleInfo(
         ),
     ],
     settings_schema=DownloadStationSettings,
+    discovery_tools=("list_downloads",),
 )
 
 

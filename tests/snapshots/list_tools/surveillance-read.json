@@ -13,7 +13,7 @@
   },
   {
     "name": "list_cameras",
-    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.",
+    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection. surveillance is read-only here. Withheld: move_camera. To enable them, the user sets `permission: write` for surveillance in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {}

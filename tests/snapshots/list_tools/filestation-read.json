@@ -1,7 +1,7 @@
 [
   {
     "name": "list_shares",
-    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.",
+    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection. filestation is read-only here. Withheld: create_folder, rename, copy_files, move_files, delete_files, upload_file, restore_from_recycle_bin, file_task. To enable them, the user sets `permission: write` for filestation in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {
