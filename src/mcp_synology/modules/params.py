@@ -31,7 +31,9 @@ WholeCount = Annotated[int, BeforeValidator(whole_number)]
 # A name or a path, never an ID: a number is that name (`2024`), as the smart-album condition
 # already took it (#609). Its schema says text only: Gemini's tool calling rejects a union type
 # (`["integer", "string"]`), and so do other strict clients, so no served schema declares one
-# (#615); a number still arrives as that name.
+# (#615); a number still arrives as that name. Optional (`NumberIsText | None`), its validator
+# means the SDK still reads JSON-looking text first, so `null`, `[1]` and `{}` are refused for it,
+# where a `str | None` gets them as sent (server/CLAUDE.md, #621, #994).
 NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int else v)]
 
 

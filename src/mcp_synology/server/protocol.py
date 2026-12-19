@@ -88,9 +88,6 @@ class _SynologyServer(MCPServer):
         each reply twice, as ``content`` and again as ``structuredContent``. Only an
         explicit ``structured_output=True`` keeps it.
         """
-        # Read from the function itself: the served schema can't tell text the SDK keeps
-        # from text it parses (#994).
-        self._parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
         super().add_tool(
             fn,
             name=name,
@@ -101,6 +98,16 @@ class _SynologyServer(MCPServer):
             meta=meta,
             structured_output=structured_output is True,
         )
+        # Read from the function itself: the served schema can't tell text the SDK keeps
+        # from text it parses (#994). After the SDK has taken the tool; the first one
+        # registered under a name is the one it keeps, so the first record stays too.
+        self._parsed.setdefault(name or fn.__name__, _parsed_parameters(fn))
+
+    def remove_tool(self, name: str) -> None:
+        """Remove the tool and its record of parsed parameters (#994), so a tool added
+        later under the same name gets its own."""
+        super().remove_tool(name)
+        self._parsed.pop(name, None)
 
     async def list_tools(self) -> list[MCPTool]:
         """Serve each tool's input schema compacted (#163)."""

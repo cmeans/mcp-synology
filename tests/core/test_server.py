@@ -2984,7 +2984,9 @@ class TestTextTheSdkWouldParse:
         checked = 0
         kinds = set()
         for name, tool in server._tool_manager._tools.items():
-            parsed = _parsed_parameters(tool.fn)
+            # The record the server reads, not a fresh reading.
+            parsed = server._parsed[name]
+            assert parsed == _parsed_parameters(tool.fn), name
             for field_name, field in tool.fn_metadata.arg_model.model_fields.items():
                 key = field.alias or field_name
                 sdk = tool.fn_metadata.pre_parse_json({key: "[1]"})[key] != "[1]"
@@ -3033,6 +3035,37 @@ class TestTextTheSdkWouldParse:
             return str(value)
 
         server.add_tool(first, name="t")
+        server.add_tool(second, name="t")
+        assert server._parsed["t"] == {"value": False}
+
+    async def test_a_parameter_not_recorded_counts_as_parsed(self) -> None:
+        """#994: `_parameters` counts a parameter with no record as parsed, which only
+        refuses more."""
+        server = _SynologyServer()
+
+        def tool(value: str | None = None) -> str:
+            return str(value)
+
+        server.add_tool(tool, name="u")
+        assert await server._parameters("u") == ({"value": {"type": "string"}}, set())
+        del server._parsed["u"]
+        parameters = await server._parameters("u")
+        assert parameters is not None
+        assert parameters[1] == {"value"}
+
+    def test_a_tool_removed_and_added_again_gets_its_own_record(self) -> None:
+        """#994: `remove_tool` drops the record, so the next tool under that name isn't
+        judged by the last one's types."""
+        server = _SynologyServer()
+
+        def first(value: list[str] | None = None) -> str:
+            return str(value)
+
+        def second(value: str | None = None) -> str:
+            return str(value)
+
+        server.add_tool(first, name="t")
+        server.remove_tool("t")
         server.add_tool(second, name="t")
         assert server._parsed["t"] == {"value": False}
 
