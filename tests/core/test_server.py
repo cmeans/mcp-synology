@@ -2262,11 +2262,12 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
-# +1,927 by #997: every parameter that takes an exact time says the user's time is in their own
-# zone, not UTC, and to end the date-time with their current offset or ask (nine parameters, one
-# shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass a
-# date-time (seven of them); list_recordings' example has a zone placeholder.
-PAYLOAD_BUDGET_CHARS = 74_288
+# +2,021 by #997: every parameter that takes an exact time says the user's time is in their own
+# zone, not UTC, and to end the date-time with their offset on that date or ask (nine parameters,
+# one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
+# a date-time (seven of them); list_recordings' and download_recording's examples have a zone
+# placeholder.
+PAYLOAD_BUDGET_CHARS = 74_382
 
 
 class TestPayloadBudget:

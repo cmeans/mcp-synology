@@ -166,7 +166,8 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes "
                 "resolutions or codecs) in a folder on this machine: a recording by its ID from "
-                "list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At "
+                "list_recordings, or a camera and a time range (ISO 8601, e.g. "
+                "2026-12-01T22:00±HH:MM; no zone means UTC). At "
                 f"most {DEFAULT_MAX_SECONDS} seconds per call: for a longer recording, give "
                 "start and end inside it, one call at a time. Only writes inside the allowed "
                 "local folders, and never replaces an existing file unless overwrite=true."

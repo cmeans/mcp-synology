@@ -353,6 +353,22 @@ class TestEditPhoto:
         ]
 
     @respx.mock
+    @pytest.mark.parametrize("value", ["2024-07-04-06:00", "2024-07-04Z", "20240704+0200"])
+    async def test_taken_time_refuses_a_date_with_a_zone(self, value: str) -> None:
+        """#997 pre-QA r3: `fromisoformat` reads the offset as a time of day, so
+        `2024-07-04-06:00` would be stored as 06:00. Refused before anything is sent."""
+        fake = FakePhotos().on(ITEM, "get", 2, _items(15))
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await edit_photo(client, ids=[15], taken_time=value)
+        error = _error(exc)
+        assert error["param"] == "taken_time"
+        assert "is a date with a zone" in error["message"]
+        assert fake.of(ITEM, "set") == []
+
+    @respx.mock
     async def test_favorite_on_191(self) -> None:
         fake = FakePhotos().on(ITEM, "get", 2, _items(38)).on(ITEM, "set_favorite", 7, {})
         install(fake)

@@ -2186,7 +2186,9 @@ class TestDateWithAZone:
 
     async def test_a_time_it_cant_read_says_whose_zone(self) -> None:
         error, _ = await run_error(list_recordings, start="9am")
-        assert "their own zone, not UTC" in error["message"]
+        # The example in the message, the advice in the suggestion: one sentence each (r3).
+        assert error["message"].endswith("(ISO 8601, e.g. 2026-12-19T09:00±HH:MM).")
+        assert "their own zone, not UTC" in error["suggestion"]
 
     @pytest.mark.parametrize("value", ["2026-12-19-06:00", "2026-12-19-0600"])
     async def test_the_nas_clock_refuses_it_as_a_zone(self, value: str) -> None:

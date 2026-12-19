@@ -190,6 +190,17 @@ class TestDateWithZone:
             "2026-12-19-06:00:00.5",
             "2026-12-19-06:00Z",
             "2026-12-19-06:00+00:00",
+            # pre-QA r3: a week date without a weekday, signs other than ASCII's (escapes: the
+            # minus sign, the plus-minus sign, the fullwidth minus), a second zone with seconds
+            "2026-W51-06:00",
+            "2026W51-0600",
+            "2026-W51+02",
+            "2026-W51-06:00Z",
+            "2026-12-19\u221206:00",
+            "2026-12-19\u00b106:00",
+            "2026-12-19\uff0d06:00",
+            "2026-12-19-06:00-05:00:00",
+            "2026-12-19-06:00+05:30:15.5",
         ],
     )
     def test_a_date_with_a_zone(self, text: str) -> None:
@@ -201,6 +212,10 @@ class TestDateWithZone:
             "2026-12-19",
             "20261219",
             "2026-W51-6",
+            "2026W516",
+            "2026-W51-6T09:00-06:00",
+            "2026-12-19T09:00Z",
+            "2026-12-19 06:00",
             "2026-12-19T06:00-06:00",
             "20261219T0900-0600",
             "2026-12-19 23:59:59+0530",
@@ -213,3 +228,39 @@ class TestDateWithZone:
     )
     def test_anything_else(self, text: str) -> None:
         assert not date_with_zone(text)
+
+
+def _datetime_parsers_without_the_check() -> list[str]:
+    """Functions under modules/ that call `datetime.fromisoformat` but not `date_with_zone`."""
+    import ast
+    from pathlib import Path
+
+    import mcp_synology.modules as modules
+
+    root = Path(modules.__file__).parent
+    missing = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            calls = [n.func for n in ast.walk(fn) if isinstance(n, ast.Call)]
+            parses = any(
+                isinstance(f, ast.Attribute)
+                and f.attr == "fromisoformat"
+                and isinstance(f.value, ast.Attribute | ast.Name)
+                and (f.value.attr if isinstance(f.value, ast.Attribute) else f.value.id)
+                == "datetime"
+                for f in calls
+            )
+            checks = any(isinstance(f, ast.Name) and f.id == "date_with_zone" for f in calls)
+            if parses and not checks:
+                missing.append(f"{path.relative_to(root)}::{fn.name}")
+    return missing
+
+
+def test_every_datetime_parser_refuses_a_date_with_a_zone() -> None:
+    """#997 pre-QA r3: `datetime.fromisoformat` reads `2026-12-19-06:00` as 06:00, so every
+    function of a module that calls it checks `date_with_zone` too. (`date.fromisoformat`
+    refuses that text itself.)"""
+    assert _datetime_parsers_without_the_check() == []

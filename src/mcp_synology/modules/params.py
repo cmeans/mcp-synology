@@ -43,8 +43,8 @@ NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int
 # so, through these, so the wording can't drift between tools. No example offset: a model with no
 # zone known would copy it, an hour off in daylight time (pre-QA r1).
 USER_TIME = (
-    "A user's time is in their own zone, not UTC: end the date-time with their current UTC "
-    "offset (`±HH:MM`, daylight time included), or ask them for it."
+    "A user's time is in their own zone, not UTC: end the date-time with their UTC offset on "
+    "that date (`±HH:MM`; daylight time changes it), or ask them for it."
 )
 # For a parameter that reads a time with no zone as UTC.
 NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
@@ -55,14 +55,16 @@ DATE_IS_UTC = "for the user's day, pass a date-time"
 # Examples never show a real offset, which a model with no zone known would copy (pre-QA r2).
 ZONED_EXAMPLE = "2026-12-19T09:00±HH:MM"
 
-# A date with an offset after it (`2026-12-19-06:00`): Python reads it as a naive time of day
-# (06:00, then taken as UTC), so it's refused rather than read hours off (pre-QA r1 on #997).
+# A date with an offset after it (`2026-12-19-06:00`): Python reads each as a time of day
+# (06:00), or not at all, never as the day in that zone, so it's refused rather than read hours
+# off (pre-QA r1 to r3 on #997).
 _DATE_WITH_ZONE = re.compile(
-    # A calendar or week date, extended or basic, then an offset (seconds and fractions too) or
-    # Z, and maybe a second zone (`-06:00Z`): every one of these reads as a naive time of day.
-    r"(?:\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}-?\d)\s*(?:[+-]\d{2}(?::?\d{2}){0,2}(?:[.,]\d+)?|Z)"
-    r"(?:\s*(?:[+-]\d{2}(?::?\d{2})?|Z))?",
-    re.IGNORECASE,
+    # A calendar or week date (weekday or not), extended or basic, then any sign (ASCII, the
+    # minus sign ISO 8601 names, `±`, fullwidth) or Z, then anything: listing each spelling
+    # after the sign missed some (pre-QA r3). `fromisoformat` takes any one character between
+    # a date and a time, so these signs read as a separator.
+    "(?:\\d{4}-?\\d{2}-?\\d{2}|\\d{4}-?W\\d{2}(?:-?\\d)?)\\s*(?:[+\\-\u2212\u00b1\uff0d]\\d{2}|Z).*",
+    re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
 DATE_WITH_ZONE_FIX = "for a day in a zone, give a date-time (`2026-12-19T00:00±HH:MM`)"

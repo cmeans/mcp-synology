@@ -671,13 +671,16 @@ async def resolve_cameras_and_list(
 # --- times ------------------------------------------------------------------------
 
 
-def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoReturn:
+def _invalid_time(
+    operation: str, param: str, value: str, expected: str, suggestion: str | None = None
+) -> NoReturn:
     error_response(
         ErrorCode.INVALID_PARAMETER,
         f"{operation} failed: {param} isn't a time this tool reads ({expected}).",
         retryable=False,
         param=param,
         value=value,
+        suggestion=suggestion,
     )
 
 
@@ -709,9 +712,7 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
-        _invalid_time(
-            operation, param, value, f"ISO 8601, e.g. {ZONED_EXAMPLE}. {NO_ZONE_MEANS_UTC}"
-        )
+        _invalid_time(operation, param, value, f"ISO 8601, e.g. {ZONED_EXAMPLE}", NO_ZONE_MEANS_UTC)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     if end and _date_only(text):
