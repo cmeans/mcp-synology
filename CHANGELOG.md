@@ -4,6 +4,47 @@
 
 <!-- towncrier release notes start -->
 
+## 0.14.0 (2026-12-20)
+
+**Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value), so the rest of the value showed. 0.14.0 masks these to their closing quote in most places (#912). Its limits are in #912's entry below, and the shapes that can still show part of a value are listed in #911. Tool replies reach the model's provider, so anyone whose replies or logs can hold credentials, such as Download Station task URLs or DEBUG logs, should upgrade.
+
+**Highlights:** Credentials in quoted values are now masked to their closing quote in most places. An unreachable NAS no longer holds a transfer for minutes (a proxy's tunnel aside, #928), and a slow local disk or keyring no longer holds up other tool calls. Clients that drop the server's instructions, such as Claude Desktop's chat, now get the rules for picking a NAS connection from the tools themselves. Tools that take an exact time say it's in the user's own zone, and the storage tools read right for paused scrubs and running disk tests. mcp-synology now needs mcp 2.4 or later.
+
+### Added
+
+- **`check` reports missing DSM APIs** (#918): `mcp-synology check` warns about each DSM API an enabled module calls that the NAS doesn't offer, or offers only in an older version, and says what won't work without it.
+
+### Changed
+
+- **The rules for picking a connection reach clients that drop the server instructions** (#1004): each module's first tools to call say to ask which connection when a request names none, nothing the user set or said picks one, and several are attached, and, on a read-only connection, which tools it withholds and how to enable them. Part of #904
+- **`get_download_info` takes `task_ids`, like the other task tools** (#1000): one or more IDs in one call; `task_id` is refused with the new name — closes #998
+- **One wording for out-of-range paging** (#922): Photos, Download Station, Storage and Surveillance Station refuse a bad `offset` or `limit` with the same message; the accepted ranges don't change.
+- **Internal restructuring** (#910; #915, #919, #921, #923, #925, #926, #931, #932, #933, #938, #939, #940, #946, #948, #949, #957, #958, #959, #961, #964, #967): the server, DSM client, config, `setup` and File Station code are split into packages. Every module's tools are now served in one fixed order, the module's own list (#932). Log lines name the new module paths (for example `mcp_synology.core.client.transport`), so a log filter on the old names needs updating; nothing else a client sees changes — closes #845
+- **Tests, CI and dependencies** (#908, #914, #924, #927, #945, #956, #971, #972): snapshots, ratchets and import contracts guard the restructuring; timing tests no longer fail on a busy machine; the QA Gate check no longer marks a new commit approved by mistake — closes #546, closes #920, closes #944, closes #646, closes #969
+
+### Fixed
+
+- **Credentials in quotes the redaction cut off too soon are masked** (#912): a credential value in JSON-escaped quotes (`\"…\"`), curly quotes, backticks, or a cookie's quoted value holding `;` is now masked to its closing quote in tool replies, errors and logs, where part of it showed before; where an error, a logged request or a Download Station URI is read as a URL, a quoted credential value in it (`?a=b;sid="…"x`) is read as part of the URL, and a Download Station task title's quoted value is masked to its quote, not its first space. Each added reading is kept only where it shows nothing the earlier one hides (it can hide more than the value: a quoted value left unclosed in a URL hides the rest of its line, as names mode already does); a reply or log record over 16,384 characters is masked as in 0.13.0, except for the parts masked on their own first (a Download Station task's title and URL, a logged request's values, an error's text), each held to that limit by itself. Remaining shapes are #911 — closes #823
+- **An unreachable NAS no longer holds an upload or a download for minutes** (#941): connecting is bounded by `connection.timeout` (30 s by default), not the transfer timeout; a proxy's tunnel to an HTTPS NAS can still take up to the transfer timeout (#928) — closes #874
+- **A slow local disk no longer holds up other tool calls during a transfer** (#952). Refs #910
+- **A slow keyring no longer holds up every other tool call** (#984): keyring reads run off the loop the calls share — closes #973
+- **A stuck update check no longer holds up a reply or the server's start** (#942) — closes #875
+- **A changed or untrusted NAS certificate is named as the problem in every tool** (#943), not reported as a lost connection to retry — closes #886
+- **A search, folder-size or Photos call canceled as it starts no longer leaves its task running on the NAS** (#960) — closes #512, closes #394, closes #794
+- **A slow login no longer holds `file_task` past a client's time limit** (#955), and a call that gives up no longer cancels the login for the others — closes #850
+- **A `file_task` or `photo_task` stop that may have worked isn't marked retryable** (#953): the error says to check the task first — closes #848
+- **A reverse proxy's URL length limit is named when it refuses a login or the first requests** (#954, #953), in tools, `check` and `setup`, and when it refuses a `file_task` or `photo_task` status or stop, instead of "DSM error None" or advice to check the host — closes #929, closes #852
+- **`setup` stores credentials only after the config is written** (#966), so stopping early no longer leaves credentials with no config. Refs #877
+- **`setup` no longer ends in a traceback when DSM answers its first request with an error** (#968) — closes #930
+- **`get_system_info` says why it failed** (#988): a refusal, a missing API and an empty answer each get their own error and advice — closes #974
+- **`server.json` starts the server** (#989): clients that launch from the MCP registry now run `serve`, and list the `SYNOLOGY_*` variables it reads — closes #975
+- **Text filters take values like `null` as text** (#995), with mcp 2.4, which is now the minimum version — closes #994
+- **Tools that take an exact time say it's in the user's zone** (#999): their descriptions say to end it with the user's UTC offset or ask the user for it; a date followed by an offset (`2026-12-19-06:00`) is now refused — closes #997
+- **A running S.M.A.R.T. test isn't given a type DSM doesn't report** (#1001) — closes #996
+- **A paused data scrub reads paused** (#1002) in the storage tools, not running with a past next run — closes #992
+- **The recycle bin tools say where a user's home bin is** (#1003) when given `/homes/<user>` — closes #900
+- **`photo_share_link` says `update` needs a shared album** (#1007) — closes #1006
+
 ## 0.13.0 (2026-12-13)
 
 **Security release:** a file name on the NAS could run a command on the machine running mcp-synology. `download_file` and `download_photos` save a file under its name on the NAS, and a name holding `$(...)`, a backtick or a quote could run when a model put the saved path into a shell command; 0.13.0 writes each such character as `_` (#854). It also stops `setup` from turning certificate verification off by default: a config an earlier `setup` wrote with its defaults has `verify_ssl: false`, which trusts any certificate, so a machine pretending to be the NAS would get the password and any 2FA device token; `connection.tls_fingerprint` now trusts the NAS's own certificate instead (#887; see [docs/https.md](https://github.com/cmeans/mcp-synology/blob/main/docs/https.md)). And it masks a quoted credential in a URL in tool replies and in Download Station URIs (#825, #858). Anyone on an earlier version should upgrade, and look in their config for `verify_ssl: false`.
