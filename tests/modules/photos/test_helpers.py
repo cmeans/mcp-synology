@@ -106,7 +106,7 @@ class TestBasics:
         with pytest.raises(ToolError) as exc:
             parse_expires("Op", "2030-03-17-06:00")
         assert (
-            "give its last second as a date-time (`2030-03-17T23:59:59±HH:MM`)"
+            "give its last second as a date-time: `2030-03-17T23:59:59±HH:MM`"
             in _error(exc)["message"]
         )
         assert parse_expires("Op", "2030-03-17T23:59:59-06:00") == 1900022399 + 6 * 3600

@@ -20,6 +20,7 @@ from mcp_synology.modules.params import (
     WholeId,
     date_with_zone,
     local_dest_folder,
+    zone_fix,
 )
 
 MODULES = Path(mcp_synology.__file__).parent / "modules"
@@ -244,6 +245,36 @@ class TestDateWithZone:
         assert not date_with_zone(text)
 
 
+class TestZoneFix:
+    """The advice for a date with a zone: on the date given, for the parameter's bound."""
+
+    @pytest.mark.parametrize(
+        ("text", "bound", "advice"),
+        [
+            ("2026-04-01-05:00", {}, "its start as a date-time: `2026-04-01T00:00±HH:MM`"),
+            ("2026-04-01-05:00", {"end": True}, "its last second as a date-time: `2026-04-01T23"),
+            (
+                "2026-04-01-05:00",
+                {"before": True},
+                "before that day, `2026-04-01T00:00±HH:MM`; through it, `2026-04-02T00:00±HH:MM`",
+            ),
+            # pre-QA r9: a week date's weekday is one digit, not the offset's first one
+            ("2026-W10-06:00", {}, "`2026-03-02T00:00±HH:MM`"),
+            ("2026W105-0600", {}, "`2026-03-06T00:00±HH:MM`"),
+            # A date that doesn't read as one gets a placeholder, never a date the user didn't
+            # give: an impossible day, a mixed form, fullwidth digits (escaped)
+            ("2026-02-30-06:00", {"end": True}, "`YYYY-MM-DDT23:59:59±HH:MM`"),
+            ("2026-0401-06:00", {}, "`YYYY-MM-DDT00:00±HH:MM`"),
+            ("\uff12\uff10\uff12\uff16-04-01-06:00", {}, "`YYYY-MM-DDT00:00±HH:MM`"),
+            ("2026-0401-06:00", {"before": True}, "through it, the next day's start"),
+            # The last date has no next day: it overflowed (pre-QA r9)
+            ("9999-12-31-05:00", {"before": True}, "through it, the next day's start"),
+        ],
+    )
+    def test_advice(self, text: str, bound: dict[str, bool], advice: str) -> None:
+        assert advice in zone_fix(text, **bound)
+
+
 def _datetime_parsers_without_the_check() -> list[str]:
     """Every `fromisoformat` under modules/ outside a function that calls `date_with_zone`: at
     module level or in a lambda too, under any receiver name but `date` (taken as the date
@@ -309,37 +340,45 @@ _STARTS = frozenset({"start", "mtime_from"})
 
 
 def _time_parser_bounds() -> list[tuple[str, str, str]]:
-    """Each call of a time parser under modules/: (where, the parameter, the bound passed)."""
+    """Each call of a time parser under modules/, by name or as an attribute: (where, the
+    parameter, the bound passed). A value passed by keyword, or a bound that isn't a literal
+    True, is reported as such rather than guessed (pre-QA r9)."""
     import mcp_synology.modules as modules
 
     root = Path(modules.__file__).parent
     calls = []
     for path in sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id in _TIME_PARSERS
-            ):
+            if not isinstance(node, ast.Call):
                 continue
-            arg = node.args[_TIME_PARSERS[node.func.id]]
-            name = arg.id if isinstance(arg, ast.Name) else ast.unparse(arg)
-            flags = {
-                k.arg
-                for k in node.keywords
-                if isinstance(k.value, ast.Constant) and k.value.value is True
-            }
-            bound = "before" if "before" in flags else "end" if "end" in flags else "start"
-            calls.append((f"{path.relative_to(root)}:{node.lineno}", name, bound))
+            func = node.func
+            called = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            if called not in _TIME_PARSERS:
+                continue
+            where = f"{path.relative_to(root)}:{node.lineno}"
+            index = _TIME_PARSERS[called]
+            value = next((k.value for k in node.keywords if k.arg == "value"), None)
+            arg = node.args[index] if len(node.args) > index else value
+            name = arg.id if isinstance(arg, ast.Name) else f"<not a name: {ast.dump(arg)}>"
+            flags = {k.arg: k.value for k in node.keywords if k.arg in ("end", "before")}
+            if any(not isinstance(v, ast.Constant) for v in flags.values()):
+                calls.append((where, name, "<a bound that isn't a literal>"))
+                continue
+            on = {k for k, v in flags.items() if isinstance(v, ast.Constant) and v.value is True}
+            bound = "before" if "before" in on else "end" if "end" in on else "start"
+            calls.append((where, name, bound))
     return calls
 
 
 def test_every_time_parameter_passes_its_bound() -> None:
-    """A date with a zone is told the time that fits its parameter (`zone_fix`): an end's
+    """Each call of a time parser passes the bound its parameter is: `parse_mtime` and
+    `parse_utc` give a date with a zone advice for that bound (`zone_fix`), and an end's
     advice given to a start, or the reverse, leaves the user's day out of the range with no
-    error (QA round 1 on #999). A new time parameter goes in one of the sets above."""
+    error (QA round 1 on #999). `parse_nas_clock` refuses any zone, and its bound only sets
+    the end-of-day rule; `parse_expires` is always an inclusive end, so it isn't listed. A
+    new time parameter goes in one of the sets above, and the count below goes up."""
     calls = _time_parser_bounds()
-    assert len(calls) >= 9, calls
+    assert len(calls) == 10, calls
     expected = {**dict.fromkeys(_STARTS, "start"), **dict.fromkeys(_INCLUSIVE_ENDS, "end")}
     expected |= dict.fromkeys(_EXCLUSIVE_ENDS, "before")
     wrong = [c for c in calls if expected.get(c[1]) != c[2]]

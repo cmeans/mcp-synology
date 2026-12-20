@@ -19,7 +19,7 @@ from mcp_synology.core.formatting import (
     unescaped_length,
 )
 from mcp_synology.core.nas_paths import refuse_bad_name
-from mcp_synology.modules.params import DATE_WITH_ZONE_PROBLEM, date_with_zone
+from mcp_synology.modules.params import DATE_WITH_ZONE_PROBLEM, date_with_zone, given_date
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
@@ -249,8 +249,8 @@ def _taken_time(op: str, value: str) -> int:
         # `2024-07-04-06:00` would be stored as 06:00, the offset read as a time (pre-QA r3).
         invalid(
             op,
-            f"taken_time {value!r} {DATE_WITH_ZONE_PROBLEM}: give a date-time "
-            "(`2024-07-04T10:00`).",
+            f"taken_time {value!r} {DATE_WITH_ZONE_PROBLEM}: give a date-time, such as "
+            f"`{given_date(value)}T10:00`.",
             param="taken_time",
             value=value,
         )

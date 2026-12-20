@@ -2181,9 +2181,9 @@ class TestDateWithAZone:
     @pytest.mark.parametrize(
         ("param", "advice"),
         [
-            ("start", "give its start as a date-time (`2026-12-19T00:00±HH:MM`)"),
+            ("start", "give its start as a date-time: `2026-12-19T00:00±HH:MM`"),
             # An end that took the day's start left the whole day out (QA round 1 on #999).
-            ("end", "give its last second as a date-time (`2026-12-19T23:59:59±HH:MM`)"),
+            ("end", "give its last second as a date-time: `2026-12-19T23:59:59±HH:MM`"),
         ],
     )
     async def test_refused(self, param: str, advice: str) -> None:

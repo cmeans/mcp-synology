@@ -703,7 +703,12 @@ class TestParseMtime:
         """fromisoformat reads `2026-04-01+02:00` as 02:00, a time of day (#997)."""
         with pytest.raises(ValueError, match="is a date with a zone") as exc:
             parse_mtime(value)
-        assert "give its start as a date-time (`2026-04-01T00:00±HH:MM`)" in str(exc.value)
+        assert "give its start as a date-time: `2026-04-01T00:00±HH:MM`" in str(exc.value)
+
+    def test_the_last_date_is_refused_not_overflowed(self) -> None:
+        """pre-QA r9: adding a day to 9999-12-31 raised OverflowError, not the refusal."""
+        with pytest.raises(ValueError, match="through it, the next day's start"):
+            parse_mtime("9999-12-31-05:00", before=True)
 
     def test_an_exclusive_end_is_told_the_next_days_start(self) -> None:
         """`mtime_to` excludes its own time, so the day's start would leave the day out (QA
