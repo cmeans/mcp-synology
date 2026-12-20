@@ -9,6 +9,7 @@ from mcp_synology.modules.storage.helpers import (
     is_ui_field,
     percent,
     raid_name,
+    scrub_state,
     size,
     status_text,
     to_int,
@@ -75,3 +76,18 @@ def test_ui_fields() -> None:
     assert is_ui_field("can_do")
     assert is_ui_field("foo_btn_bar")
     assert not is_ui_field("status")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("ready", "ready"),
+        ("schedule_done", "done (a scheduled run)"),
+        ("schedule_paused", "paused (a scheduled run)"),
+        ("manual_running", "manual running"),
+        ("", "—"),
+        (None, "—"),
+    ],
+)
+def test_scrub_state(value: object, expected: str) -> None:
+    assert scrub_state(value) == expected

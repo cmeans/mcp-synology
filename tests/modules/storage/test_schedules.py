@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from mcp_synology.modules.storage.schedules import get_storage_schedules, smart_block
-from tests.modules.storage.dsm import VDSM, flat, run
+from tests.modules.storage.dsm import VDSM, flat, pause_scrub, run
 
 
 class TestRunningSmartTest:
@@ -74,3 +74,14 @@ async def test_vdsm(fixture: str) -> None:
     assert replay.unmatched == []
     assert flat("Tasks: none") in flat(text)
     assert flat("On: no") in flat(text)
+
+
+async def test_a_paused_scrub_isnt_running() -> None:
+    """#992: DSM's schedule says running while the scrub task says paused; paused wins."""
+    text, _ = await run(get_storage_schedules, setup=pause_scrub)
+    block = text.split("Data scrubbing", 1)[1].split("S.M.A.R.T. tests", 1)[0]
+    assert flat("Running now: no, paused") in flat(block)
+    assert flat("Paused run's start: about 2026-12-18 06:00:00 UTC") in flat(block)
+    assert "Next run" not in block
+    plain, _ = await run(get_storage_schedules)
+    assert "paused" not in plain.split("S.M.A.R.T. tests", 1)[0]

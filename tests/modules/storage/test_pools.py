@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from mcp_synology.modules.storage.pools import list_storage_pools, progress_text, when
-from tests.modules.storage.dsm import VDSM, Replay, err, flat, load_info_with, ok, run
+from tests.modules.storage.dsm import VDSM, Replay, err, flat, load_info_with, ok, pause_scrub, run
 
 
 async def test_real_nas_pool() -> None:
@@ -113,3 +113,10 @@ async def test_degraded_raid() -> None:
 async def test_allocation_not_fullness() -> None:
     text, _ = await run(list_storage_pools)
     assert flat("Size: 38.2 TiB, of which 38.2 TiB (100.0%) is allocated to volumes") in flat(text)
+
+
+async def test_a_paused_scrub_is_in_words() -> None:
+    """#992: `scrubbingStatus: schedule_paused` was shown as DSM's key."""
+    text, _ = await run(list_storage_pools, setup=pause_scrub)
+    assert flat("Data scrubbing: paused (a scheduled run)") in flat(text)
+    assert "schedule_paused" not in text

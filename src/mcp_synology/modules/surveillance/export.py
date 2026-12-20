@@ -39,6 +39,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.transport_errors import SHORT_REQUEST_414, failure
+from mcp_synology.modules.params import NO_ZONE_MEANS_UTC
 from mcp_synology.modules.surveillance import cutoff
 from mcp_synology.modules.surveillance.cameras import local_folder, local_name, refuse_existing
 from mcp_synology.modules.surveillance.cutoff import (
@@ -536,7 +537,7 @@ async def download_recording(
                 f"with camera_id, {' and '.join(missing)} {'is' if len(missing) == 1 else 'are'}"
                 " required.",
                 param=missing[0],
-                suggestion="Give the stretch's start and end (ISO 8601; no zone means UTC).",
+                suggestion=f"Give the stretch's start and end, ISO 8601. {NO_ZONE_MEANS_UTC}",
             )
         assert t_start is not None and t_end is not None
         _check_stretch(t_start, t_end, max_seconds, (t_start, t_start + max_seconds))
