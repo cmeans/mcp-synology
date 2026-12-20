@@ -43,18 +43,23 @@ def _grid(plan: object, option: object) -> str:
     )
 
 
-def scrubbing_block(plan: Any) -> str:
+def scrubbing_block(plan: Any, tasks: Any = None) -> str:
     sched = (plan or {}).get("schedule") if isinstance(plan, dict) else None
     if not isinstance(sched, dict):
         return ""
     option = sched.get("run_time_option")
+    # A scrub paused in Storage Manager: DSM's schedule still says it's running
+    # (`sche_is_running`), and its `next_start_time` is the paused run's (#992). The scrub
+    # task's own status says paused, so that wins.
+    paused = any(t.get("status") == "paused" for t in task_list(tasks, "data_scrubbing"))
     pairs = [
         ("On", yes_no(sched.get("schedule_enabled"))),
         ("Every", f"{sched.get('interval')} months" if sched.get("interval") else "—"),
         ("Pools, in order", ", ".join(map(str, sched.get("sche_pool_order") or [])) or "—"),
-        ("Next run", when(sched.get("next_start_time"))),
+        # Paused, DSM's next start is the paused run's, already past (the real NAS, #992).
+        ("Paused run's start" if paused else "Next run", when(sched.get("next_start_time"))),
         ("First run", when(sched.get("start_time"))),
-        ("Running now", yes_no(sched.get("sche_is_running"))),
+        ("Running now", "no, paused" if paused else yes_no(sched.get("sche_is_running"))),
         ("Runs", _RUN_OPTIONS.get(str(option), str(option))),
     ]
     pairs.extend(
@@ -137,7 +142,7 @@ async def get_storage_schedules(client: DsmClient) -> str:
         client, "Deduplication", "SYNO.Storage.CGI.BtrfsDedupe", "get_schedule_plan"
     )
 
-    blocks = [b for b in (scrubbing_block(scrub), smart_block(scheduler, tasks)) if b]
+    blocks = [b for b in (scrubbing_block(scrub, tasks), smart_block(scheduler, tasks)) if b]
     if isinstance(reclaim, dict):
         blocks.append(
             window_block(

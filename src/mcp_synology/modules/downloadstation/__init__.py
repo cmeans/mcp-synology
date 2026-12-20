@@ -72,6 +72,9 @@ MODULE_INFO = ModuleInfo(
     ),
     # The URI list, which no reply echoes.
     free_text_parameters=frozenset({"uri"}),
+    # Renamed in 0.14.0 (#998): get_download_info takes task_ids, one or more, as the other task
+    # tools do.
+    renamed_parameters={"task_id": ("task_ids",)},
     required_apis=[
         # Task.edit is v2 only; everything else is v1.
         ApiRequirement(api_name="SYNO.DownloadStation.Task", min_version=2),
@@ -101,10 +104,10 @@ MODULE_INFO = ModuleInfo(
         ToolInfo(
             name="get_download_info",
             description=(
-                "Get detailed information for a specific download task: detail (status, "
+                "Get detailed information for one or more download tasks: detail (status, "
                 "destination, URI), transfer (size downloaded/uploaded, speed, peers), "
                 "files (per-file selection for BT), trackers (BT only), peers (BT only). "
-                "Use list_downloads first to find the task_id. For totals across all tasks, "
+                "Use list_downloads first to find the task IDs. For totals across all tasks, "
                 "use get_download_stats; for settings, use get_download_config."
             ),
             permission_tier=PermissionTier.READ,

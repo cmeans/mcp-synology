@@ -15,6 +15,7 @@ from mcp_synology.modules.storage.helpers import (
     percent,
     pool_label,
     raid_name,
+    scrub_state,
     size,
     status_text,
     value_text,
@@ -102,7 +103,7 @@ def pool_block(pool: dict[str, Any], vol_names: dict[str, str], setting: Any) ->
             )
             or "none",
         ),
-        ("Data scrubbing", str(pool.get("scrubbingStatus") or "—")),
+        ("Data scrubbing", scrub_state(pool.get("scrubbingStatus"))),
         ("  scheduled", yes_no(pool.get("is_scheduled"))),
         ("  last done", when(pool.get("last_done_time"))),
         ("  next run", when(pool.get("next_schedule_time"))),

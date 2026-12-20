@@ -1797,7 +1797,7 @@ class TestIdParameters:
     # and `space` only says IDs belong to one space.
     TEXT_IDS = frozenset(
         {
-            ("get_download_info", "task_id"),
+            ("get_download_info", "task_ids"),
             ("delete_download", "task_ids"),
             ("pause_download", "task_ids"),
             ("resume_download", "task_ids"),
@@ -2264,9 +2264,16 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
+# +2,021 by #997: every parameter that takes an exact time says the user's time is in their own
+# zone, not UTC, and to end the date-time with their offset at that time or ask (nine parameters,
+# one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
+# a date-time (seven of them); list_recordings' and download_recording's examples have a zone
+# placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
+# +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
+# +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
 # +1,939 by #904: each module's discovery tools (seven) carry the connection rule, since some
 # clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
-PAYLOAD_BUDGET_CHARS = 74_300
+PAYLOAD_BUDGET_CHARS = 76_453
 
 
 class TestPayloadBudget:
@@ -2925,7 +2932,7 @@ class TestTextTheSdkWouldParse:
         [
             ("rename", {"path": "/video/a"}),
             ("list_files", {}),
-            ("get_download_info", {}),
+            ("get_dir_size", {}),
             ("search_files", {"folder_path": "/video"}),
             ("list_files", {"path": "/video"}),
         ],
@@ -2939,7 +2946,7 @@ class TestTextTheSdkWouldParse:
         param = {
             "rename": "new_name",
             "list_files": "pattern" if args else "path",
-            "get_download_info": "task_id",
+            "get_dir_size": "path",
             "search_files": "pattern",
         }[tool]
         server = create_server(make_test_config(modules=ALL_MODULES))

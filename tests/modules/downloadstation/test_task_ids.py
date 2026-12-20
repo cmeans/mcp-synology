@@ -31,9 +31,9 @@ if TYPE_CHECKING:
 
     from mcp_synology.core.client import DsmClient
 
-# Each tool, called with `ids` as its task IDs (get_download_info takes one).
+# Each tool, called with `ids` as its task IDs.
 CALLS: dict[str, Callable[[DsmClient, list[str]], Awaitable[str]]] = {
-    "get_download_info": lambda c, ids: get_download_info(c, task_id=ids[0]),
+    "get_download_info": lambda c, ids: get_download_info(c, task_ids=ids),
     "delete_download": lambda c, ids: delete_download(c, task_ids=ids),
     "pause_download": lambda c, ids: pause_download(c, task_ids=ids),
     "resume_download": lambda c, ids: resume_download(c, task_ids=ids),
@@ -85,8 +85,6 @@ def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
 async def test_a_bad_task_id_is_refused_before_any_request(
     tool: str, ids: list[str], bad: str, problem: str, mock_client: DsmClient
 ) -> None:
-    if tool == "get_download_info":
-        ids = [bad]
     with pytest.raises(ToolError) as exc:
         await CALLS[tool](mock_client, ids)
     error = _error(exc)
@@ -99,7 +97,7 @@ async def test_a_bad_task_id_is_refused_before_any_request(
     assert error["suggestion"].startswith("Give each task ID as its own list item")
 
 
-@pytest.mark.parametrize("tool", [t for t in CALLS if t != "get_download_info"])
+@pytest.mark.parametrize("tool", list(CALLS))
 @respx.mock
 async def test_an_empty_list_is_refused(tool: str, mock_client: DsmClient) -> None:
     with pytest.raises(ToolError) as exc:

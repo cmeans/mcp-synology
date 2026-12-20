@@ -212,7 +212,7 @@ async def test_serve_and_download_station_never_show_a_credential(
         async with Client(server) as client:
             for tool, arguments in [
                 ("list_downloads", {}),
-                ("get_download_info", {"task_id": "dbid_1"}),
+                ("get_download_info", {"task_ids": ["dbid_1"]}),
                 ("create_download", {"uri": TORRENT}),
             ]:
                 result = await client.call_tool(tool, arguments)

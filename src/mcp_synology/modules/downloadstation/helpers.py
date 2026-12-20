@@ -119,7 +119,7 @@ _NOT_DONE = {
 # Every Download Station tool that takes task IDs, and the parameter that holds them: each
 # checks them with `refuse_bad_task_ids` before any request (#872).
 TASK_ID_PARAMS: dict[str, str] = {
-    "get_download_info": "task_id",
+    "get_download_info": "task_ids",
     "delete_download": "task_ids",
     "pause_download": "task_ids",
     "resume_download": "task_ids",
