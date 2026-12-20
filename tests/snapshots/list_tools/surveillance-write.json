@@ -70,11 +70,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -139,11 +139,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -224,11 +224,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the stretch, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "Beginning of the stretch, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`; daylight time changes it), or ask them for it."
+          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "dest_folder": {
           "type": "string",

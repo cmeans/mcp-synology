@@ -46,7 +46,7 @@ NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int
 # zone known would copy it, an hour off in daylight time (pre-QA r1).
 USER_TIME = (
     "A user's time is in their own zone, not UTC: end the date-time with their UTC offset at "
-    "that time (`±HH:MM`; daylight time changes it), or ask them for it."
+    "that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
 )
 # For a parameter that reads a time with no zone as UTC.
 NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"

@@ -2266,8 +2266,8 @@ class TestInstructionComments:
 # zone, not UTC, and to end the date-time with their offset at that time or ask (nine parameters,
 # one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
 # a date-time (seven of them); list_recordings' and download_recording's examples have a zone
-# placeholder.
-PAYLOAD_BUDGET_CHARS = 74_382
+# placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
+PAYLOAD_BUDGET_CHARS = 74_454
 
 
 class TestPayloadBudget:

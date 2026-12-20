@@ -297,3 +297,50 @@ def test_every_datetime_parser_refuses_a_date_with_a_zone() -> None:
     assert _datetime_parsers_without_the_check() == [], (
         "call date_with_zone in the same function as fromisoformat"
     )
+
+
+# Each time parser and the argument that holds the parameter's value (pre-QA r8: nothing tied a
+# parameter's bound to the advice its refusal gives).
+_TIME_PARSERS = {"parse_mtime": 0, "parse_utc": 1, "parse_nas_clock": 1}
+# Ends that include their own time take `end=True`; ones that exclude it, `before=True`.
+_INCLUSIVE_ENDS = frozenset({"end"})
+_EXCLUSIVE_ENDS = frozenset({"mtime_to"})
+_STARTS = frozenset({"start", "mtime_from"})
+
+
+def _time_parser_bounds() -> list[tuple[str, str, str]]:
+    """Each call of a time parser under modules/: (where, the parameter, the bound passed)."""
+    import mcp_synology.modules as modules
+
+    root = Path(modules.__file__).parent
+    calls = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in _TIME_PARSERS
+            ):
+                continue
+            arg = node.args[_TIME_PARSERS[node.func.id]]
+            name = arg.id if isinstance(arg, ast.Name) else ast.unparse(arg)
+            flags = {
+                k.arg
+                for k in node.keywords
+                if isinstance(k.value, ast.Constant) and k.value.value is True
+            }
+            bound = "before" if "before" in flags else "end" if "end" in flags else "start"
+            calls.append((f"{path.relative_to(root)}:{node.lineno}", name, bound))
+    return calls
+
+
+def test_every_time_parameter_passes_its_bound() -> None:
+    """A date with a zone is told the time that fits its parameter (`zone_fix`): an end's
+    advice given to a start, or the reverse, leaves the user's day out of the range with no
+    error (QA round 1 on #999). A new time parameter goes in one of the sets above."""
+    calls = _time_parser_bounds()
+    assert len(calls) >= 9, calls
+    expected = {**dict.fromkeys(_STARTS, "start"), **dict.fromkeys(_INCLUSIVE_ENDS, "end")}
+    expected |= dict.fromkeys(_EXCLUSIVE_ENDS, "before")
+    wrong = [c for c in calls if expected.get(c[1]) != c[2]]
+    assert wrong == [], "pass end=True for an inclusive end, before=True for an exclusive one"
