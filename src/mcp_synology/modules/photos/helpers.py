@@ -40,6 +40,12 @@ from mcp_synology.core.errors import (
 from mcp_synology.core.formatting import error_response
 from mcp_synology.core.nas_paths import check_parts
 from mcp_synology.core.relogin import relogin_failure
+from mcp_synology.modules.params import (
+    DATE_WITH_ZONE_FIX,
+    DATE_WITH_ZONE_PROBLEM,
+    USER_TIME,
+    date_with_zone,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -978,8 +984,11 @@ def parse_expires(operation: str, value: str) -> int:
         return 0
     problem = "isn't a date or date-time"
     when: datetime.datetime | None = None
+    advice = "pass never, a date-time with a zone, or YYYY-MM-DD (the end of that day UTC)"
     try:
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        if date_with_zone(text):
+            problem, advice = DATE_WITH_ZONE_PROBLEM, DATE_WITH_ZONE_FIX
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             day = datetime.date.fromisoformat(text)
             when = datetime.datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=datetime.UTC)
         else:
@@ -994,8 +1003,7 @@ def parse_expires(operation: str, value: str) -> int:
     if when is None:
         invalid(
             operation,
-            f"expires {value!r} {problem}: pass YYYY-MM-DD (the end of that day, UTC), a "
-            "date-time with an offset such as 2026-10-25T23:59:59-04:00, or never.",
+            f"expires {value!r} {problem}: {advice}. {USER_TIME}",
             param="expires",
             value=value,
         )
