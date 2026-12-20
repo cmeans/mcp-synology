@@ -2,6 +2,8 @@
 
 # No `from __future__ import annotations`: pydantic reads these types at run time.
 
+import contextlib
+import datetime as _dt
 import re
 from pathlib import Path
 from typing import Annotated
@@ -43,8 +45,8 @@ NumberIsText = Annotated[str, BeforeValidator(lambda v: str(v) if type(v) is int
 # so, through these, so the wording can't drift between tools. No example offset: a model with no
 # zone known would copy it, an hour off in daylight time (pre-QA r1).
 USER_TIME = (
-    "A user's time is in their own zone, not UTC: end the date-time with their UTC offset on "
-    "that date (`±HH:MM`; daylight time changes it), or ask them for it."
+    "A user's time is in their own zone, not UTC: end the date-time with their UTC offset at "
+    "that time (`±HH:MM`; daylight time changes it), or ask them for it."
 )
 # For a parameter that reads a time with no zone as UTC.
 NO_ZONE_MEANS_UTC = f"No zone means UTC. {USER_TIME}"
@@ -70,19 +72,26 @@ _DATE_WITH_ZONE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
-_DAY_IN_A_ZONE = "for a day in a zone, give {} as a date-time (`{}±HH:MM`)"
+_DATE_PART = re.compile(r"\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}(?:-?\d)?", re.IGNORECASE)
 
 
-def zone_fix(*, end: bool = False, before: bool = False) -> str:
+def zone_fix(text: str, *, end: bool = False, before: bool = False) -> str:
     """What a date with a zone should be instead, by the bound the parameter is (QA round 1 on
-    #999: the day's start, offered for an end too, left the whole day out with no error). An
-    inclusive ``end`` takes the day's last second; an exclusive one (``before``: `mtime_to`)
-    the next day's start."""
+    #999: the day's start, offered for an end too, left the whole day out with no error), on
+    the date given when it reads as one (pre-QA r8). An inclusive ``end`` takes the day's last
+    second. An exclusive one (``before``: `mtime_to`) can't tell "before that day" from
+    "through it", so it names both (pre-QA r8)."""
+    day = _dt.date(2026, 12, 19)
+    if found := _DATE_PART.match(text.strip()):
+        with contextlib.suppress(ValueError):
+            day = _dt.date.fromisoformat(found.group().upper())
+    first, last = (f"`{day.isoformat()}T{t}±HH:MM`" for t in ("00:00", "23:59:59"))
     if before:
-        return _DAY_IN_A_ZONE.format("the next day's start", "2026-12-20T00:00")
+        nxt = f"`{(day + _dt.timedelta(days=1)).isoformat()}T00:00±HH:MM`"
+        return f"for a day in a zone, give a date-time: before that day, {first}; through it, {nxt}"
     if end:
-        return _DAY_IN_A_ZONE.format("its last second", "2026-12-19T23:59:59")
-    return _DAY_IN_A_ZONE.format("its start", "2026-12-19T00:00")
+        return f"for a day in a zone, give its last second as a date-time ({last})"
+    return f"for a day in a zone, give its start as a date-time ({first})"
 
 
 def date_with_zone(text: str) -> bool:

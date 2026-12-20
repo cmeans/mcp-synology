@@ -285,7 +285,7 @@ def parse_mtime(value: str, *, before: bool = False) -> int:
     if s.lstrip("-").isdigit():
         return int(s)
     if date_with_zone(s):
-        msg = f"mtime value {value!r} {DATE_WITH_ZONE_PROBLEM}: {zone_fix(before=before)}."
+        msg = f"mtime value {value!r} {DATE_WITH_ZONE_PROBLEM}: {zone_fix(s, before=before)}."
         raise ValueError(msg)
     try:
         dt = datetime.fromisoformat(s)

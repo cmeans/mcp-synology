@@ -2263,7 +2263,7 @@ class TestInstructionComments:
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
 # +2,021 by #997: every parameter that takes an exact time says the user's time is in their own
-# zone, not UTC, and to end the date-time with their offset on that date or ask (nine parameters,
+# zone, not UTC, and to end the date-time with their offset at that time or ask (nine parameters,
 # one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
 # a date-time (seven of them); list_recordings' and download_recording's examples have a zone
 # placeholder.
