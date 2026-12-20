@@ -19,6 +19,7 @@ from mcp_synology.core.formatting import (
     unescaped_length,
 )
 from mcp_synology.core.nas_paths import refuse_bad_name
+from mcp_synology.modules.params import DATE_WITH_ZONE_PROBLEM, date_with_zone
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
     V7,
@@ -244,6 +245,15 @@ _ROTATE = {"left": "counter_clockwise", "right": "clockwise"}
 
 
 def _taken_time(op: str, value: str) -> int:
+    if date_with_zone(value):
+        # `2024-07-04-06:00` would be stored as 06:00, the offset read as a time (pre-QA r3).
+        invalid(
+            op,
+            f"taken_time {value!r} {DATE_WITH_ZONE_PROBLEM}: give a date-time "
+            "(`YYYY-MM-DDTHH:MM`).",
+            param="taken_time",
+            value=value,
+        )
     text = value.strip().replace("Z", "+00:00")
     try:
         when = datetime.datetime.fromisoformat(text)

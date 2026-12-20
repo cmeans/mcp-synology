@@ -2173,3 +2173,26 @@ class TestResolveCameras:
 
         cams, _ = await run(resolve, ids=[4, 3], setup=as_text)
         assert [c["id"] for c in cams] == ["4", "3"]
+
+
+class TestDateWithAZone:
+    """`2026-12-19-06:00` reads as 06:00 in fromisoformat, not the day at -06:00 (#997)."""
+
+    @pytest.mark.parametrize("param", ["start", "end"])
+    async def test_refused(self, param: str) -> None:
+        error, _ = await run_error(list_recordings, **{param: "2026-12-19-06:00"})
+        assert "(a date with a zone; give a date-time" in error["message"]
+        # No example time: the day's start, offered to an end, left the day out (QA round 1).
+        assert "give a date-time with the user's UTC offset instead" in error["message"]
+
+    async def test_a_time_it_cant_read_says_whose_zone(self) -> None:
+        error, _ = await run_error(list_recordings, start="9am")
+        # The example in the message, the advice in the suggestion: one sentence each (r3).
+        assert error["message"].endswith("(ISO 8601, e.g. 2026-12-19T09:00±HH:MM).")
+        assert "their own zone, not UTC" in error["suggestion"]
+
+    @pytest.mark.parametrize("value", ["2026-12-19-06:00", "2026-12-19-0600"])
+    async def test_the_nas_clock_refuses_it_as_a_zone(self, value: str) -> None:
+        """list_surveillance_logs read it as 06:00 on the NAS's clock (pre-QA r2)."""
+        error, _ = await run_error(list_surveillance_logs, start=value)
+        assert "this one has a zone" in error["message"]

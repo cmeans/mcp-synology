@@ -2262,8 +2262,14 @@ class TestInstructionComments:
 # +436 by #861: delete_files, move_files and rename say a path a running copy, move or restore
 # is still writing is refused until it ends.
 # +155 by #658: they say what a running move or restore is still taking away is refused too.
+# +2,021 by #997: every parameter that takes an exact time says the user's time is in their own
+# zone, not UTC, and to end the date-time with their offset at that time or ask (nine parameters,
+# one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
+# a date-time (seven of them); list_recordings' and download_recording's examples have a zone
+# placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
+# +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
 # +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
-PAYLOAD_BUDGET_CHARS = 72_412
+PAYLOAD_BUDGET_CHARS = 74_514
 
 
 class TestPayloadBudget:

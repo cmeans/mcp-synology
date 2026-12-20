@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
-from mcp_synology.modules.params import WholeId, local_dest_folder
+from mcp_synology.modules.params import (
+    DATE_IS_UTC,
+    NO_ZONE_MEANS_UTC,
+    WholeId,
+    local_dest_folder,
+)
 from mcp_synology.modules.surveillance.export import download_recording
 from mcp_synology.modules.surveillance.tools.params import CameraId
 
@@ -38,8 +43,9 @@ def register(rt: "ModuleRuntime[SurveillanceSettings]", registrar: "ToolRegistra
             str | None,
             Field(
                 description=(
-                    "Beginning of the stretch (ISO 8601; no zone means UTC). Required "
-                    "with camera_id; with recording_id, default the recording's start."
+                    "Beginning of the stretch, ISO 8601; a date alone means that day's start, "
+                    f"UTC ({DATE_IS_UTC}). Required with camera_id; with recording_id, "
+                    f"default the recording's start. {NO_ZONE_MEANS_UTC}"
                 )
             ),
         ] = None,
@@ -47,9 +53,9 @@ def register(rt: "ModuleRuntime[SurveillanceSettings]", registrar: "ToolRegistra
             str | None,
             Field(
                 description=(
-                    "End of the stretch (ISO 8601; no zone means UTC; a date alone means "
-                    "that day's last second). Required with camera_id; with "
-                    "recording_id, default the recording's end."
+                    "End of the stretch, ISO 8601; a date alone means that day's last second, "
+                    f"UTC ({DATE_IS_UTC}). Required with camera_id; with recording_id, "
+                    f"default the recording's end. {NO_ZONE_MEANS_UTC}"
                 )
             ),
         ] = None,

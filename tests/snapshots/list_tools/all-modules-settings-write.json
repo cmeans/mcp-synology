@@ -444,11 +444,11 @@
         },
         "mtime_from": {
           "type": "string",
-          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC."
+          "description": "Modified at or after this time: ISO 8601 (`2026-12-19T09:00±HH:MM`), a date (`2026-04-01`, its start, UTC: for the user's day, pass a date-time) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "mtime_to": {
           "type": "string",
-          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`."
+          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats and zones as `mtime_from`."
         },
         "exclude_pattern": {
           "type": "string",
@@ -1105,7 +1105,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never`. Except `never`, needs public `view` or `download`."
+          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Except `never`, needs public `view` or `download`."
         },
         "members": {
           "items": {
@@ -1348,7 +1348,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never` (create's default)."
+          "description": "Request expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Default on create: `never`."
         }
       },
       "required": [
@@ -1905,7 +1905,7 @@
   },
   {
     "name": "list_recordings",
-    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.",
+    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00±HH:MM; no zone means UTC). Long lists are paged.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1918,11 +1918,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -1987,11 +1987,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -2058,7 +2058,7 @@
   },
   {
     "name": "download_recording",
-    "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At most 60 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
+    "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601, e.g. 2026-12-01T22:00±HH:MM; no zone means UTC). At most 60 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2072,11 +2072,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the stretch (ISO 8601; no zone means UTC). Required with camera_id; with recording_id, default the recording's start."
+          "description": "Beginning of the stretch, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the stretch (ISO 8601; no zone means UTC; a date alone means that day's last second). Required with camera_id; with recording_id, default the recording's end."
+          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "dest_folder": {
           "type": "string",
