@@ -70,24 +70,10 @@ _DATE_WITH_ZONE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
-# What a date with a zone should be instead, by the bound the parameter is (QA round 1 on #999:
-# the day's start, offered for an end too, left the whole day out with no error). Placeholders,
-# never a date: echoing the date given brought its own edge cases (an invalid weekday read as
-# Monday, 9999-12-31's next day, an invented time; pre-QA r9, r10), and a model fills in the
-# date it was given anyway. An exclusive end (`mtime_to`) can't tell "before that day" from
-# "through it", so it names both.
-_START_FIX = "for a day in a zone, give its start as a date-time: `YYYY-MM-DDT00:00±HH:MM`"
-_END_FIX = "for a day in a zone, give its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"
-_BEFORE_FIX = (
-    "for a day in a zone, give a date-time: before that day, its start "
-    "(`YYYY-MM-DDT00:00±HH:MM`); through it, the next day's start"
-)
-
-
-def zone_fix(*, end: bool = False, before: bool = False) -> str:
-    """The advice for a date with a zone, for an inclusive ``end``, an exclusive one
-    (``before``), or a start."""
-    return _BEFORE_FIX if before else _END_FIX if end else _START_FIX
+# What to give instead. No example time: any one time is wrong for some parameter (the day's
+# start, offered to an end, left the whole day out with no error: QA round 1 on #999), and each
+# refinement of per-parameter advice brought edge cases of its own (pre-QA r8 to r10).
+DATE_WITH_ZONE_FIX = "give a date-time with the user's UTC offset instead"
 
 
 def date_with_zone(text: str) -> bool:

@@ -302,7 +302,7 @@ async def search_files(
     if mtime_from:
         start_params["mtime_from"] = str(parse_mtime(mtime_from))
     if mtime_to:
-        start_params["mtime_to"] = str(parse_mtime(mtime_to, before=True))
+        start_params["mtime_to"] = str(parse_mtime(mtime_to))
     # With filetype=all and nothing to match on, DSM refuses the search as "Search folder
     # access denied" (DSM 7.2.2 and 7.3.2; filetype=file or dir alone works). "*" asks
     # for everything, which is what such a call means (#306).

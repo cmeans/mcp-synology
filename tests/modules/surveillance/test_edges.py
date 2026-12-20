@@ -16,7 +16,7 @@ from mcp_synology.modules.surveillance.cameras import (
     image_name,
     list_cameras,
 )
-from mcp_synology.modules.surveillance.helpers import address, parse_utc, resolve_cameras, utc
+from mcp_synology.modules.surveillance.helpers import address, resolve_cameras, utc
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from mcp_synology.modules.surveillance.logs import list_surveillance_logs
 from mcp_synology.modules.surveillance.recordings import list_camera_snapshots, list_recordings
@@ -2178,26 +2178,12 @@ class TestResolveCameras:
 class TestDateWithAZone:
     """`2026-12-19-06:00` reads as 06:00 in fromisoformat, not the day at -06:00 (#997)."""
 
-    @pytest.mark.parametrize(
-        ("param", "advice"),
-        [
-            ("start", "give its start as a date-time: `YYYY-MM-DDT00:00±HH:MM`"),
-            # An end that took the day's start left the whole day out (QA round 1 on #999).
-            ("end", "give its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"),
-        ],
-    )
-    async def test_refused(self, param: str, advice: str) -> None:
+    @pytest.mark.parametrize("param", ["start", "end"])
+    async def test_refused(self, param: str) -> None:
         error, _ = await run_error(list_recordings, **{param: "2026-12-19-06:00"})
         assert "a date takes no zone" in error["message"]
-        assert advice in error["message"]
-
-    def test_the_end_advice_covers_the_day(self) -> None:
-        """Followed, the end's advice gives the same last second a date alone does, moved to
-        the zone; the start's gives the day's first."""
-        day = 1797724799 - 86399  # 2026-12-19 00:00 UTC
-        end = parse_utc("Op", "2026-12-19T23:59:59-06:00", param="end", end=True)
-        assert end == parse_utc("Op", "2026-12-19", param="end", end=True) + 6 * 3600
-        assert parse_utc("Op", "2026-12-19T00:00-06:00", param="start") == day + 6 * 3600
+        # No example time: the day's start, offered to an end, left the day out (QA round 1).
+        assert "give a date-time with the user's UTC offset instead" in error["message"]
 
     async def test_a_time_it_cant_read_says_whose_zone(self) -> None:
         error, _ = await run_error(list_recordings, start="9am")

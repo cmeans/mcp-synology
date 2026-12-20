@@ -14,13 +14,13 @@ from pydantic import TypeAdapter, ValidationError
 import mcp_synology
 from mcp_synology.core.local_paths import roots_for_description
 from mcp_synology.modules.params import (
+    DATE_WITH_ZONE_FIX,
     USER_TIME,
     NumberIsText,
     WholeCount,
     WholeId,
     date_with_zone,
     local_dest_folder,
-    zone_fix,
 )
 
 MODULES = Path(mcp_synology.__file__).parent / "modules"
@@ -245,25 +245,11 @@ class TestDateWithZone:
         assert not date_with_zone(text)
 
 
-class TestZoneFix:
-    """The advice for a date with a zone, by the parameter's bound, in placeholders: an
-    echoed date brought edge cases of its own (pre-QA r9, r10)."""
-
-    @pytest.mark.parametrize(
-        ("bound", "advice"),
-        [
-            ({}, "its start as a date-time: `YYYY-MM-DDT00:00±HH:MM`"),
-            ({"end": True}, "its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"),
-            (
-                {"before": True},
-                "before that day, its start (`YYYY-MM-DDT00:00±HH:MM`); "
-                "through it, the next day's start",
-            ),
-        ],
-    )
-    def test_advice(self, bound: dict[str, bool], advice: str) -> None:
-        assert advice in zone_fix(**bound)
-        assert not re.search(r"\d{4}-\d{2}-\d{2}", zone_fix(**bound))
+def test_the_fix_names_no_time() -> None:
+    """Any one example time is wrong for some parameter: the day's start, offered to an end,
+    left the whole day out with no error (QA round 1 on #999)."""
+    assert not re.search(r"\d|T\d|HH|YYYY", DATE_WITH_ZONE_FIX)
+    assert "offset" in DATE_WITH_ZONE_FIX
 
 
 def _datetime_parsers_without_the_check() -> list[str]:
@@ -318,67 +304,4 @@ def test_every_datetime_parser_refuses_a_date_with_a_zone() -> None:
     refuses that text itself.)"""
     assert _datetime_parsers_without_the_check() == [], (
         "call date_with_zone in the same function as fromisoformat"
-    )
-
-
-# Each time parser and the argument that holds the parameter's value (pre-QA r8: nothing tied a
-# parameter's bound to the advice its refusal gives).
-_TIME_PARSERS = {"parse_mtime": 0, "parse_utc": 1, "parse_nas_clock": 1}
-# Ends that include their own time take `end=True`; ones that exclude it, `before=True`.
-_INCLUSIVE_ENDS = frozenset({"end"})
-_EXCLUSIVE_ENDS = frozenset({"mtime_to"})
-_STARTS = frozenset({"start", "mtime_from"})
-
-
-def _time_parser_bounds() -> list[tuple[str, str, str]]:
-    """Each call of a time parser under modules/, by name or as an attribute: (where, the
-    parameter, the bound passed). A value passed by keyword, or a bound that isn't a literal
-    True, is reported as such rather than guessed (pre-QA r9)."""
-    import mcp_synology.modules as modules
-
-    root = Path(modules.__file__).parent
-    calls = []
-    for path in sorted(root.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            called = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-            if called not in _TIME_PARSERS:
-                continue
-            where = f"{path.relative_to(root)}:{node.lineno}"
-            index = _TIME_PARSERS[called]
-            value = next((k.value for k in node.keywords if k.arg == "value"), None)
-            arg = node.args[index] if len(node.args) > index else value
-            if arg is None:
-                name = "<no value>"
-            else:
-                name = arg.id if isinstance(arg, ast.Name) else f"<not a name: {ast.dump(arg)}>"
-            flags = {k.arg: k.value for k in node.keywords if k.arg in ("end", "before")}
-            # `**{...}` (no keyword name) may hide a bound: not a literal either (pre-QA r10).
-            hidden = any(k.arg is None for k in node.keywords)
-            if hidden or any(not isinstance(v, ast.Constant) for v in flags.values()):
-                calls.append((where, name, "<a bound that isn't a literal>"))
-                continue
-            on = {k for k, v in flags.items() if isinstance(v, ast.Constant) and v.value is True}
-            bound = "before" if "before" in on else "end" if "end" in on else "start"
-            calls.append((where, name, bound))
-    return calls
-
-
-def test_every_time_parameter_passes_its_bound() -> None:
-    """Each call of a time parser passes the bound its parameter is: `parse_mtime` and
-    `parse_utc` give a date with a zone advice for that bound (`zone_fix`), and an end's
-    advice given to a start, or the reverse, leaves the user's day out of the range with no
-    error (QA round 1 on #999). `parse_nas_clock` refuses any zone, and its bound only sets
-    the end-of-day rule; `parse_expires` is always an inclusive end, so it isn't listed. A
-    new time parameter goes in one of the sets above, and the count below goes up."""
-    calls = _time_parser_bounds()
-    assert len(calls) == 10, calls
-    expected = {**dict.fromkeys(_STARTS, "start"), **dict.fromkeys(_INCLUSIVE_ENDS, "end")}
-    expected |= dict.fromkeys(_EXCLUSIVE_ENDS, "before")
-    wrong = [c for c in calls if expected.get(c[1]) != c[2]]
-    assert wrong == [], (
-        "pass end=True for an inclusive end, before=True for an exclusive one; a new parameter's "
-        "name goes in _STARTS, _INCLUSIVE_ENDS or _EXCLUSIVE_ENDS (and the count goes up)"
     )

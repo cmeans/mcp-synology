@@ -41,10 +41,10 @@ from mcp_synology.core.formatting import error_response
 from mcp_synology.core.nas_paths import check_parts
 from mcp_synology.core.relogin import relogin_failure
 from mcp_synology.modules.params import (
+    DATE_WITH_ZONE_FIX,
     DATE_WITH_ZONE_PROBLEM,
     USER_TIME,
     date_with_zone,
-    zone_fix,
 )
 
 if TYPE_CHECKING:
@@ -987,7 +987,7 @@ def parse_expires(operation: str, value: str) -> int:
     fix = ""
     try:
         if date_with_zone(text):
-            problem, fix = DATE_WITH_ZONE_PROBLEM, f"{zone_fix(end=True)}; or "
+            problem, fix = DATE_WITH_ZONE_PROBLEM, f"{DATE_WITH_ZONE_FIX}; or "
         elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             day = datetime.date.fromisoformat(text)
             when = datetime.datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=datetime.UTC)

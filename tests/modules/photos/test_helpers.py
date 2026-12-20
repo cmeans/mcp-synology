@@ -102,14 +102,10 @@ class TestBasics:
             err = _error(exc)
             assert err["param"] == "expires" and problem in err["message"], err
             assert "their own zone, not UTC" in err["message"]
-        # A date with a zone is told the day's last second, as a date alone means (pre-QA r8).
+        # No example time: any one would be wrong for some caller (QA round 1 on #999).
         with pytest.raises(ToolError) as exc:
             parse_expires("Op", "2030-03-17-06:00")
-        assert (
-            "give its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"
-            in _error(exc)["message"]
-        )
-        assert parse_expires("Op", "2030-03-17T23:59:59-06:00") == 1900022399 + 6 * 3600
+        assert "give a date-time with the user's UTC offset instead; or" in _error(exc)["message"]
 
     def test_page_footer(self) -> None:
         assert (
