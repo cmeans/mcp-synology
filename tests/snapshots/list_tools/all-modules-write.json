@@ -1,7 +1,7 @@
 [
   {
     "name": "list_downloads",
-    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -297,7 +297,7 @@
   },
   {
     "name": "list_shares",
-    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -808,7 +808,7 @@
   },
   {
     "name": "list_photos",
-    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -907,7 +907,7 @@
   },
   {
     "name": "list_photo_collections",
-    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1681,7 +1681,7 @@
   },
   {
     "name": "get_storage_overview",
-    "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}
@@ -1861,7 +1861,7 @@
   },
   {
     "name": "list_cameras",
-    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}
@@ -2145,7 +2145,7 @@
   },
   {
     "name": "get_system_info",
-    "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.\n\nThis is the 'test' NAS connection. When a request names no connection, use this one only if it's the only NAS connection or the user made it the default; otherwise ask which. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default or says which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}

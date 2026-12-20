@@ -95,13 +95,16 @@ def _withheld_line(mod_name: str, module: ModuleType, permission: str, allowed: 
 
 # The rules a model needs before its first call on a connection, which the server instructions'
 # SERVER IDENTITY and PERMISSIONS give. Claude Desktop's chat never delivers a local server's
-# instructions and Claude Code cuts them at 4,096 characters, while both deliver tool
-# descriptions in full (#904, measured with mcp-instructions-canary), so each module's discovery
-# tools carry them too.
+# instructions, and Claude Code cuts them, and each tool description, after 4,096 characters;
+# both deliver tool descriptions within that (#904, measured with mcp-instructions-canary), so
+# each module's discovery tools carry them too. Only those tools do: a request whose first call
+# is another tool gets the rules only from the instructions.
 _CONNECTION_RULE = (
-    "This is the '{name}' NAS connection. When a request names no connection, use this one only "
-    "if it's the only NAS connection or the user made it the default; otherwise ask which. If a "
-    "call fails, ask the user: don't retry it on another connection."
+    "This is the '{name}' NAS connection: when the user names one, use these tools only if it's "
+    "this one. When a request names none, follow whatever the user has set or said that makes one "
+    "connection the default or says which to use for it; otherwise use this one only if it's the only NAS "
+    "connection, and ask which if there are several. If a call fails, ask the user: don't retry "
+    "it on another connection."
 )
 _WITHHELD_RULE = "If the user asks for a withheld tool, say it exists and how to enable it."
 

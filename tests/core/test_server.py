@@ -334,8 +334,11 @@ class TestInstructionsPerModule:
         except the discovery tools' list of what's withheld and how to enable it (#904)."""
         server = create_server(make_test_config(modules={module: {"enabled": True}}))
         tools, _ = await _served(server)
+        discovery = set(_MODULE_REGISTRY[module].MODULE_INFO.discovery_tools)
         for tool in tools:
-            description = re.sub(r" Withheld: [^.]*\.", "", tool.description or "")
+            description = tool.description or ""
+            if tool.name in discovery:
+                description = re.sub(r" Withheld: [^.]*\.", "", description)
             text = description + json.dumps(tool.input_schema)
             for name in _write_tools(module):
                 assert not re.search(rf"\b{name}\b", text), (tool.name, name)
@@ -2273,7 +2276,9 @@ class TestInstructionComments:
 # +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
 # +1,939 by #904: each module's discovery tools (seven) carry the connection rule, since some
 # clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
-PAYLOAD_BUDGET_CHARS = 76_453
+# +1,092 by #904's pre-QA r1: the connection rule follows SERVER IDENTITY's wording (a named
+# connection, and what the user set or said makes one the default or says which to use).
+PAYLOAD_BUDGET_CHARS = 77_545
 
 
 class TestPayloadBudget:
@@ -3292,8 +3297,10 @@ class TestRulesInDescriptions:
             writes = [t.name for t in info.tools if t.permission_tier.name != "READ"]
             for tool in info.discovery_tools:
                 text = served[tool]
-                assert "This is the 'test' NAS connection." in text, tool
-                assert "otherwise ask which" in text and "don't retry it on another" in text
+                assert "This is the 'test' NAS connection:" in text, tool
+                assert "use these tools only if it's this one" in text, tool
+                assert "ask which if there are several" in text, tool
+                assert "don't retry it on another" in text, tool
                 if permission == "read" and writes:
                     assert f"Withheld: {', '.join(writes)}." in text, tool
                     assert f"`permission: write` for {name}" in text, tool
