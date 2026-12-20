@@ -105,7 +105,10 @@ class TestBasics:
         # No example time: any one would be wrong for some caller (QA round 1 on #999).
         with pytest.raises(ToolError) as exc:
             parse_expires("Op", "2030-03-17-06:00")
-        assert "give a date-time with the user's UTC offset instead; or" in _error(exc)["message"]
+        assert (
+            "give a date-time with the user's UTC offset instead. A user's"
+            in _error(exc)["message"]
+        )
 
     def test_page_footer(self) -> None:
         assert (

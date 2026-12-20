@@ -2181,7 +2181,7 @@ class TestDateWithAZone:
     @pytest.mark.parametrize("param", ["start", "end"])
     async def test_refused(self, param: str) -> None:
         error, _ = await run_error(list_recordings, **{param: "2026-12-19-06:00"})
-        assert "a date takes no zone" in error["message"]
+        assert "(a date with a zone; give a date-time" in error["message"]
         # No example time: the day's start, offered to an end, left the day out (QA round 1).
         assert "give a date-time with the user's UTC offset instead" in error["message"]
 

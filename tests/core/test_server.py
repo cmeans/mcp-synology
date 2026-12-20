@@ -2267,7 +2267,8 @@ class TestInstructionComments:
 # one shared sentence; mtime_to points there); a date alone is a UTC day, for the user's day pass
 # a date-time (seven of them); list_recordings' and download_recording's examples have a zone
 # placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
-PAYLOAD_BUDGET_CHARS = 74_454
+# +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
+PAYLOAD_BUDGET_CHARS = 74_463
 
 
 class TestPayloadBudget:

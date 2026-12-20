@@ -708,7 +708,7 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
     # no zone the time is UTC anyway, so a date alone keeps the end-of-day rule.
     text = _UTC_WORD.sub("", value.strip())
     if date_with_zone(text):
-        _invalid_time(operation, param, value, f"a date takes no zone; {DATE_WITH_ZONE_FIX}")
+        _invalid_time(operation, param, value, f"a date with a zone; {DATE_WITH_ZONE_FIX}")
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:

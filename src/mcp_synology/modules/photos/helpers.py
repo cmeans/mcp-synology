@@ -984,10 +984,10 @@ def parse_expires(operation: str, value: str) -> int:
         return 0
     problem = "isn't a date or date-time"
     when: datetime.datetime | None = None
-    fix = ""
+    advice = "pass never, a date-time with a zone, or YYYY-MM-DD (the end of that day UTC)"
     try:
         if date_with_zone(text):
-            problem, fix = DATE_WITH_ZONE_PROBLEM, f"{DATE_WITH_ZONE_FIX}; or "
+            problem, advice = DATE_WITH_ZONE_PROBLEM, DATE_WITH_ZONE_FIX
         elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             day = datetime.date.fromisoformat(text)
             when = datetime.datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=datetime.UTC)
@@ -1003,8 +1003,7 @@ def parse_expires(operation: str, value: str) -> int:
     if when is None:
         invalid(
             operation,
-            f"expires {value!r} {problem}: {fix}pass never, a date-time with a zone, or YYYY-MM-DD "
-            f"(the end of that day UTC). {USER_TIME}",
+            f"expires {value!r} {problem}: {advice}. {USER_TIME}",
             param="expires",
             value=value,
         )

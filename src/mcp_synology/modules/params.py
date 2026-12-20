@@ -69,7 +69,7 @@ _DATE_WITH_ZONE = re.compile(
     r"(?:\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}(?:-?\d)?)\s*(?:[^\w\s]\d{2}|Z).*",
     re.IGNORECASE | re.DOTALL,
 )
-DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
+DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which isn't read as that day"
 # What to give instead. No example time: any one time is wrong for some parameter (the day's
 # start, offered to an end, left the whole day out with no error: QA round 1 on #999), and each
 # refinement of per-parameter advice brought edge cases of its own (pre-QA r8 to r10).

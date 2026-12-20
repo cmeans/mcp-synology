@@ -1345,7 +1345,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Request expiry (create's default): `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
+          "description": "Request expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Default on create: `never`."
         }
       },
       "required": [
