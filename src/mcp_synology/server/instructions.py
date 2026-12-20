@@ -101,10 +101,10 @@ def _withheld_line(mod_name: str, module: ModuleType, permission: str, allowed: 
 # is another tool gets the rules only from the instructions.
 _CONNECTION_RULE = (
     "This is the '{name}' NAS connection: when the user names one, use these tools only if it's "
-    "this one. When a request names none, follow whatever the user has set or said that makes one "
-    "connection the default or says which to use for it; otherwise use this one only if it's the only NAS "
-    "connection, and ask which if there are several. If a call fails, ask the user: don't retry "
-    "it on another connection."
+    "this one. When a request names none, follow whatever the user has set or said that makes "
+    "one connection the default, or that names which to use for it; otherwise use this one only "
+    "if it's the only NAS connection, and ask which if there are several. If a call fails, ask "
+    "the user: don't retry it on another connection."
 )
 _WITHHELD_RULE = "If the user asks for a withheld tool, say it exists and how to enable it."
 

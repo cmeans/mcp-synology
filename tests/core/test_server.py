@@ -2277,9 +2277,9 @@ class TestInstructionComments:
 # +38 by #900: list_recycle_bin's share says your own home folder's bin is `home`.
 # +1,939 by #904: each module's discovery tools (seven) carry the connection rule, since some
 # clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
-# +1,092 by #904's pre-QA r1: the connection rule follows SERVER IDENTITY's wording (a named
+# +1,141 by #904's pre-QA r1 and r2: the connection rule follows SERVER IDENTITY's wording (a named
 # connection, and what the user set or said makes one the default or says which to use).
-PAYLOAD_BUDGET_CHARS = 77_583
+PAYLOAD_BUDGET_CHARS = 77_632
 
 
 class TestPayloadBudget:
