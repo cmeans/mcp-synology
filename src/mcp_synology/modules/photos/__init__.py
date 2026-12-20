@@ -355,6 +355,7 @@ MODULE_INFO = ModuleInfo(
         ),
     ],
     settings_schema=PhotosSettings,
+    discovery_tools=("list_photos", "list_photo_collections"),
 )
 
 

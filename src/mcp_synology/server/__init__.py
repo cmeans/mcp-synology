@@ -14,6 +14,7 @@ from mcp_synology.server.icons import _load_icons, _platform_label
 from mcp_synology.server.instructions import (
     _BASE_INSTRUCTIONS,
     _LOCAL_MACHINE_INSTRUCTIONS,
+    _description_notes,
     _fill_template,
     _local_paths_notice,
     _module_sections,
@@ -148,6 +149,7 @@ def create_server(config: AppConfig) -> MCPServer:
 
     logger.debug("Creating MCP server")
 
+    notes = _description_notes(config, plan)
     for mod_name, module, mod_config, allowed_tools in plan:
         module_info = module.MODULE_INFO
         logger.debug(
@@ -167,6 +169,7 @@ def create_server(config: AppConfig) -> MCPServer:
             display_name=config.display_name,
             allowed_local_paths=config.allowed_local_paths,
             nas_host=config.connection.host if config.connection else None,
+            description_notes=notes,
         )
         module.register(ctx)
 

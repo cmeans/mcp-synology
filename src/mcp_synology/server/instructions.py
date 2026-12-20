@@ -15,6 +15,7 @@ from mcp_synology.server.registry import _MODULE_REGISTRY, _writes_registered
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from types import ModuleType
 
     from pydantic import BaseModel
 
@@ -81,6 +82,46 @@ def _module_sections(plan: _ModulePlan) -> list[str]:
     return [s for s in sections if s]
 
 
+def _withheld_line(mod_name: str, module: ModuleType, permission: str, allowed: set[str]) -> str:
+    """The module's tools this connection doesn't serve, and how to turn them on, or ''."""
+    withheld = [t.name for t in module.MODULE_INFO.tools if t.name not in allowed]
+    if not withheld:
+        return ""
+    return (
+        f"{mod_name} is {permission}-only here. Withheld: {', '.join(withheld)}. To enable "
+        f"them, the user sets `permission: write` for {mod_name} in the mcp-synology config."
+    )
+
+
+# The rules a model needs before its first call on a connection, which the server instructions'
+# SERVER IDENTITY and PERMISSIONS give. Claude Desktop's chat never delivers a local server's
+# instructions, and Claude Code cuts them, and each tool description, after 4,096 characters;
+# both deliver tool descriptions within that (#904, measured with mcp-instructions-canary), so
+# each module's discovery tools carry them too. Only those tools do: a request whose first call
+# is another tool gets the rules only from the instructions.
+_CONNECTION_RULE = (
+    "This is the '{name}' NAS connection: when the user names one, use these tools only if it's "
+    "this one. When a request names none, follow whatever the user has set or said that makes "
+    "one connection the default, or that names which to use for it; otherwise use this one only "
+    "if it's the only NAS connection, and ask which if there are several. If a call fails, ask "
+    "the user: don't retry it on another connection."
+)
+_WITHHELD_RULE = "If the user asks for a withheld tool, say it exists and how to enable it."
+
+
+def _description_notes(config: AppConfig, plan: _ModulePlan) -> dict[str, str]:
+    """What each enabled module's discovery tools add to their descriptions (#904)."""
+    notes: dict[str, str] = {}
+    for mod_name, module, mod_config, allowed in plan:
+        rule = _CONNECTION_RULE.format(name=config.display_name)
+        if withheld := _withheld_line(mod_name, module, mod_config.permission, allowed):
+            rule += f" {withheld} {_WITHHELD_RULE}"
+        for tool in module.MODULE_INFO.discovery_tools:
+            if tool in allowed:
+                notes[tool] = rule
+    return notes
+
+
 def _withheld_tools_notice(config: AppConfig, plan: _ModulePlan) -> str:
     """Say which tools this connection doesn't register, and how to enable them.
 
@@ -90,13 +131,8 @@ def _withheld_tools_notice(config: AppConfig, plan: _ModulePlan) -> str:
     """
     lines: list[str] = []
     for mod_name, module, mod_config, allowed in plan:
-        withheld = [t.name for t in module.MODULE_INFO.tools if t.name not in allowed]
-        if withheld:
-            lines.append(
-                f"- {mod_name} is {mod_config.permission}-only here. Withheld: "
-                f"{', '.join(withheld)}. To enable them, the user sets "
-                f"`permission: write` for {mod_name} in the mcp-synology config."
-            )
+        if withheld := _withheld_line(mod_name, module, mod_config.permission, allowed):
+            lines.append(f"- {withheld}")
     enabled = {name for name, _, _, _ in plan}
     for mod_name in sorted(set(_MODULE_REGISTRY) - enabled):
         info = _MODULE_REGISTRY[mod_name].MODULE_INFO

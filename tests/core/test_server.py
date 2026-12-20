@@ -330,11 +330,16 @@ class TestInstructionsPerModule:
 
     @pytest.mark.parametrize("module", ["filestation", "photos", "downloadstation"])
     async def test_read_tools_name_no_write_tools(self, module: str) -> None:
-        """A READ tool's description and schema don't name the module's WRITE tools (#318)."""
+        """A READ tool's description and schema don't name the module's WRITE tools (#318),
+        except the discovery tools' list of what's withheld and how to enable it (#904)."""
         server = create_server(make_test_config(modules={module: {"enabled": True}}))
         tools, _ = await _served(server)
+        discovery = set(_MODULE_REGISTRY[module].MODULE_INFO.discovery_tools)
         for tool in tools:
-            text = (tool.description or "") + json.dumps(tool.input_schema)
+            description = tool.description or ""
+            if tool.name in discovery:
+                description = re.sub(r" Withheld: [^.]*\.", "", description)
+            text = description + json.dumps(tool.input_schema)
             for name in _write_tools(module):
                 assert not re.search(rf"\b{name}\b", text), (tool.name, name)
 
@@ -2270,7 +2275,11 @@ class TestInstructionComments:
 # +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
 # +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
 # +38 by #900: list_recycle_bin's share says your own home folder's bin is `home`.
-PAYLOAD_BUDGET_CHARS = 74_552
+# +1,939 by #904: each module's discovery tools (seven) carry the connection rule, since some
+# clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
+# +1,141 by #904's pre-QA r1 and r2: the connection rule follows SERVER IDENTITY's wording (a named
+# connection, and what the user set or said makes one the default or says which to use).
+PAYLOAD_BUDGET_CHARS = 77_632
 
 
 class TestPayloadBudget:
@@ -3255,3 +3264,60 @@ class TestArgumentsThatCouldForgeAReplyLine:
 
         with pytest.raises(ToolError, match="invalid_parameter"):
             _refuse_forging_arguments(arguments)
+
+
+class TestRulesInDescriptions:
+    """#904: Claude Desktop's chat never delivers a local server's instructions, and Claude Code
+    cuts them at 4,096 characters, while both deliver tool descriptions. So each module's
+    discovery tools carry SERVER IDENTITY's connection rule, and on a connection that withholds
+    a module's tools, which ones and how to enable them (PERMISSIONS)."""
+
+    MODULES = ("system", "filestation", "photos", "downloadstation", "storage", "surveillance")
+
+    def test_every_module_names_its_discovery_tools(self) -> None:
+        from mcp_synology.server.registry import _MODULE_REGISTRY
+
+        assert set(_MODULE_REGISTRY) == set(self.MODULES)
+        for name, module in _MODULE_REGISTRY.items():
+            info = module.MODULE_INFO
+            tools = {t.name: t for t in info.tools}
+            assert info.discovery_tools, name
+            for tool in info.discovery_tools:
+                # Served on every tier, so a read-only connection carries the rules too.
+                assert tools[tool].permission_tier.name == "READ", (name, tool)
+
+    @pytest.mark.parametrize("permission", ["read", "write"])
+    async def test_discovery_tools_carry_the_rules(self, permission: str) -> None:
+        from mcp_synology.server.registry import _MODULE_REGISTRY
+
+        modules = {m: {"enabled": True, "permission": permission} for m in self.MODULES}
+        tools, _ = await _served(create_server(make_test_config(modules=modules)))
+        served = {t.name: t.description or "" for t in tools}
+        for name, module in _MODULE_REGISTRY.items():
+            info = module.MODULE_INFO
+            writes = [t.name for t in info.tools if t.permission_tier.name != "READ"]
+            for tool in info.discovery_tools:
+                text = served[tool]
+                assert "This is the 'test' NAS connection:" in text, tool
+                assert "use these tools only if it's this one" in text, tool
+                assert "ask which if there are several" in text, tool
+                assert "don't retry it on another" in text, tool
+                if permission == "read" and writes:
+                    assert f"Withheld: {', '.join(writes)}." in text, tool
+                    assert f"`permission: write` for {name}" in text, tool
+                else:
+                    assert "Withheld" not in text, tool
+        others = [
+            n
+            for n in served
+            if not any(n in m.MODULE_INFO.discovery_tools for m in _MODULE_REGISTRY.values())
+        ]
+        assert others and all("NAS connection" not in served[n] for n in others)
+
+    async def test_every_description_fits_claude_codes_cut(self) -> None:
+        """Claude Code 2.1.352 cuts a tool description after 4,096 characters (canary#11)."""
+        modules = {m: {"enabled": True, "permission": "read"} for m in self.MODULES}
+        for config in (modules, {m: {**v, "permission": "write"} for m, v in modules.items()}):
+            tools, _ = await _served(create_server(make_test_config(modules=config)))
+            for tool in tools:
+                assert len(tool.description or "") < 4096, tool.name
