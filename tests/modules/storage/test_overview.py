@@ -208,3 +208,21 @@ async def test_running_tasks_on_different_disks_each_name_their_type() -> None:
     assert "S.M.A.R.T. extended test (Drive 4 at 90%)" in text
     assert "doesn't say which one" not in text
     assert "quick S.M.A.R.T. test 90%" in text and "extended S.M.A.R.T. test 90%" in text
+
+
+async def test_one_disk_of_unknown_type_still_has_its_line() -> None:
+    """#996: a single disk both running tasks target is listed once, never dropped."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        for task in tasks["data"]["smart"]["tasks"]:
+            task["status"] = "running"
+            task["target"] = ["sdb"]
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "S.M.A.R.T. test (Drive 2 at 90%; DSM marks its quick and its extended test" in text
