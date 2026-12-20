@@ -439,46 +439,42 @@ async def get_download_info(
     """Get detailed information for one or more download tasks (#998: `task_ids`, as the other
     task tools take).
 
-    Requests all ``additional`` groups in one round-trip and renders each task as distinct
-    sections. ``getinfo`` fails the whole call when one ID is missing or another user's (spec:
-    non-manager semantics), so with several IDs each is then read on its own, and the missing
-    ones are named after the tasks found. A single ID keeps DSM's own error.
+    Requests all ``additional`` groups and renders each task as distinct sections. Each ID is
+    read with its own ``getinfo``: in a list, DSM gives every entry after the first its status
+    and error detail as numbers (#545), and one missing or other user's ID fails the whole call
+    (spec: non-manager semantics). With several IDs the missing ones are named after the tasks
+    found; a single ID keeps DSM's own error.
     """
     refuse_bad_task_ids(task_ids, operation="Get download info", writes=False)
     ids = list(dict.fromkeys(task_ids))
     label = ", ".join(ids)
-
-    async def read(some: list[str]) -> list[dict[str, Any]]:
-        data = await client.request(
-            "SYNO.DownloadStation.Task",
-            "getinfo",
-            version=1,
-            # DS Task API uses comma-separated additional groups, not the
-            # JSON-array format FileStation v2 uses.
-            params={"id": ",".join(some), "additional": _INFO_ADDITIONAL},
-        )
-        entries = data.get("tasks", []) if isinstance(data, dict) else []
-        # After the first entry of a list, getinfo gives the status as a number (#545).
-        return [{**t, "status": named_status(t)} for t in entries if isinstance(t, dict)]
-
+    tasks: list[dict[str, Any]] = []
+    missing: list[str] = []
     try:
-        try:
-            tasks = await read(ids)
-        except SynologyError as e:
-            if len(ids) == 1 or e.code not in _TASK_NOT_FOUND_CODES:
-                raise
-            tasks = []
-            for task_id in ids:
-                try:
-                    tasks += await read([task_id])
-                except SynologyError as one:
-                    if one.code not in _TASK_NOT_FOUND_CODES:
-                        raise
+        for task_id in ids:
+            try:
+                data = await client.request(
+                    "SYNO.DownloadStation.Task",
+                    "getinfo",
+                    version=1,
+                    # DS Task API uses comma-separated additional groups, not the
+                    # JSON-array format FileStation v2 uses.
+                    params={"id": task_id, "additional": _INFO_ADDITIONAL},
+                )
+            except SynologyError as e:
+                if len(ids) == 1 or e.code not in _TASK_NOT_FOUND_CODES:
+                    raise
+                missing.append(task_id)
+                continue
+            entries = data.get("tasks", []) if isinstance(data, dict) else []
+            found = [t for t in entries if isinstance(t, dict)]
+            if found:
+                tasks += found
+            else:
+                missing.append(task_id)
     except SynologyError as e:
         synology_error_response(f"Get download info ({label})", e)
 
-    found = {str(t.get("id")) for t in tasks}
-    missing = [i for i in ids if i not in found]
     if not tasks:
         error_response(
             ErrorCode.NOT_FOUND,

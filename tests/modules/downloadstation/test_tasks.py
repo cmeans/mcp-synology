@@ -478,16 +478,17 @@ class TestGetDownloadInfoSeveral:
     """#998: task_ids, one or more, as the other task tools take."""
 
     @respx.mock
-    async def test_one_request_for_all(self, mock_client: DsmClient) -> None:
-        second = {**_task("dbid_2", "paused", title="two"), "status": 3}  # a number after the first
-        route = get_route(TASK, "getinfo", version=1).respond(
-            json=ok({"tasks": [_task("dbid_1", "downloading", title="one"), second]})
-        )
-        result = await get_download_info(mock_client, task_ids=["dbid_1", "dbid_2", "dbid_1"])
-        assert route.call_count == 1
-        assert dict(route.calls.last.request.url.params)["id"] == "dbid_1,dbid_2"
-        assert "one" in result and "two" in result
-        assert "paused" in result.split("two", 1)[1]  # named, not 3
+    async def test_each_id_read_alone_in_the_order_asked(self, mock_client: DsmClient) -> None:
+        """In a list, DSM gives entries after the first a numeric status and error detail
+        (#545), so each ID is read alone; a duplicate is read once."""
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_2", "paused", title="two")]})),
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+        ]
+        result = await get_download_info(mock_client, task_ids=["dbid_2", "dbid_1", "dbid_2"])
+        assert [c.request.url.params["id"] for c in route.calls] == ["dbid_2", "dbid_1"]
+        assert result.index("two") < result.index("one")
         assert "not found" not in result
 
     @respx.mock
@@ -496,12 +497,24 @@ class TestGetDownloadInfoSeveral:
         route.side_effect = [
             httpx.Response(200, json=err(404)),
             httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
-            httpx.Response(200, json=err(404)),
         ]
-        result = await get_download_info(mock_client, task_ids=["dbid_1", "dbid_9"])
-        assert route.call_count == 3
+        result = await get_download_info(mock_client, task_ids=["dbid_9", "dbid_1"])
+        assert route.call_count == 2
         assert "one" in result
         assert result.endswith("dbid_9: not found (no such task, or not yours).")
+
+    @respx.mock
+    async def test_another_error_on_one_id_fails_the_call(self, mock_client: DsmClient) -> None:
+        """Only DSM's task-not-found codes make an ID 'not found'; any other error fails."""
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+            httpx.Response(200, json=err(105)),
+        ]
+        with pytest.raises(ToolError) as exc:
+            await get_download_info(mock_client, task_ids=["dbid_1", "dbid_2"])
+        assert _envelope(exc.value)["code"] != "not_found"
+        assert "dbid_1, dbid_2" in _envelope(exc.value)["message"]
 
     @respx.mock
     async def test_none_found(self, mock_client: DsmClient) -> None:
