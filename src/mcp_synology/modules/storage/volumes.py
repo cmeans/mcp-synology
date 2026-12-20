@@ -75,7 +75,8 @@ def pool_name(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> str:
 
 def _scrub(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> str:
     """The volume's scrub state, or its pool's when the volume's is empty: a scrub runs on the
-    pool, and DSM marked a paused one on the pool only (#992, the real NAS)."""
+    pool, and DSM 7.1.1 keeps its state on the pool, the volume's field empty, done or paused
+    (#992, the real NAS)."""
     pool = pools.get(str(volume.get("pool_path"))) or {}
     if volume.get("scrubbingStatus") or not pool.get("scrubbingStatus"):
         return scrub_state(volume.get("scrubbingStatus"))

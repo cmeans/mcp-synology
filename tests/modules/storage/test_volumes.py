@@ -200,6 +200,27 @@ async def test_list_volumes_adds_the_epoch_note() -> None:
 
 async def test_a_paused_scrub_is_in_words() -> None:
     """#992: list_volumes showed "Data scrubbing: —" while the pool's scrub was paused: DSM
-    marks it on the pool only, the volume's field empty (the real NAS)."""
+    keeps the scrub state on the pool, the volume's field empty (the real NAS)."""
     text, _ = await run(list_volumes, setup=pause_scrub)
     assert flat("Data scrubbing: paused (a scheduled run), from its pool") in flat(text)
+
+
+@pytest.mark.parametrize(
+    ("volume_value", "pool_path", "pool_value", "expected"),
+    [
+        ("", "reuse_1", "schedule_done", "done (a scheduled run), from its pool"),
+        ("schedule_done", "reuse_1", "schedule_paused", "done (a scheduled run)"),
+        ("", "", "schedule_paused", "—"),
+        ("", "reuse_1", None, "—"),
+    ],
+    ids=["real-nas-done", "own-value-wins", "no-pool", "pool-has-none"],
+)
+def test_scrub_from_its_pool(
+    volume_value: str, pool_path: str, pool_value: str | None, expected: str
+) -> None:
+    """#992: a volume with an empty field shows its pool's state; its own value wins."""
+    from mcp_synology.modules.storage.volumes import _scrub
+
+    pool = {} if pool_value is None else {"scrubbingStatus": pool_value}
+    volume = {"scrubbingStatus": volume_value, "pool_path": pool_path}
+    assert _scrub(volume, {"reuse_1": pool}) == expected
