@@ -199,6 +199,7 @@ async def test_list_volumes_adds_the_epoch_note() -> None:
 
 
 async def test_a_paused_scrub_is_in_words() -> None:
-    """#992: list_volumes showed "Data scrubbing: —" while the pool's scrub was paused."""
+    """#992: list_volumes showed "Data scrubbing: —" while the pool's scrub was paused: DSM
+    marks it on the pool only, the volume's field empty (the real NAS)."""
     text, _ = await run(list_volumes, setup=pause_scrub)
-    assert flat("Data scrubbing: paused (a scheduled run)") in flat(text)
+    assert flat("Data scrubbing: paused (a scheduled run), from its pool") in flat(text)

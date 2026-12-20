@@ -209,9 +209,11 @@ def pause_scrub(replay: Replay, _: Any = None) -> None:
         data["schedule"]["sche_is_running"] = True
 
     def info(data: dict[str, Any]) -> None:
-        for kind in ("storagePools", "volumes"):
-            for obj in data.get(kind) or []:
-                obj["scrubbingStatus"] = "schedule_paused"
+        # As captured: the pool's field says paused; the volume's is empty.
+        for obj in data.get("storagePools") or []:
+            obj["scrubbingStatus"] = "schedule_paused"
+        for obj in data.get("volumes") or []:
+            obj["scrubbingStatus"] = ""
 
     answer("get_sche_task_list", tasks)
     answer("get_schedule_plan", plan)

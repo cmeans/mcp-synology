@@ -235,3 +235,23 @@ async def test_one_disk_of_unknown_type_still_has_its_line() -> None:
 
     text, _ = await run(get_storage_overview, setup=setup)
     assert "S.M.A.R.T. test (Drive 2 at 90%; DSM marks its quick and its extended test" in text
+
+
+async def test_a_running_scrub_is_under_running() -> None:
+    """#992's class: a running scrub task is listed as running, never as a next run."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import copy
+
+        reply = copy.deepcopy(
+            next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list")
+        )
+        reply["data"]["data_scrubbing"]["tasks"] = [
+            {"next_run_time": 1797653173, "status": "running", "target": ["reuse_1"]}
+        ]
+        replay.answer({"method": "get_sche_task_list"}, reply)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "Data scrubbing of pool 1" in text.split("Next:", 1)[0].split("Running:", 1)[1]
+    assert "Data scrubbing of pool 1, about" not in text
+    assert "Paused:" not in text

@@ -73,6 +73,15 @@ def pool_name(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> str:
     return "none (not in a storage pool)"
 
 
+def _scrub(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> str:
+    """The volume's scrub state, or its pool's when the volume's is empty: a scrub runs on the
+    pool, and DSM marked a paused one on the pool only (#992, the real NAS)."""
+    pool = pools.get(str(volume.get("pool_path"))) or {}
+    if volume.get("scrubbingStatus") or not pool.get("scrubbingStatus"):
+        return scrub_state(volume.get("scrubbingStatus"))
+    return f"{scrub_state(pool['scrubbingStatus'])}, from its pool"
+
+
 def volume_pairs(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
     sizes = volume.get("size") or {}
     free = None
@@ -97,7 +106,7 @@ def volume_pairs(volume: dict[str, Any], pools: dict[str, dict[str, Any]]) -> li
     ):
         if key in volume:
             pairs.append((label, yes_no(volume[key])))
-    pairs.append(("Data scrubbing", scrub_state(volume.get("scrubbingStatus"))))
+    pairs.append(("Data scrubbing", _scrub(volume, pools)))
     extra_sizes = {k: v for k, v in sizes.items() if k not in ("total", "used")}
     if extra_sizes:
         pairs.append(
