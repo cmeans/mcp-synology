@@ -109,12 +109,13 @@ def disk_notes(disk: dict[str, Any], tasks: dict[str, Any] | None) -> list[str]:
     """What's worth saying on a disk's line beside its status."""
     notes: list[str] = []
     if disk.get("smart_testing") or disk.get("testing_progress"):
-        style = running_test_style(tasks, str(disk.get("id")))
         kind = (
             "S.M.A.R.T."
             if disk.get("testing_type") in ("smart", None)
             else str(disk.get("testing_type"))
         )
+        # A task's type describes S.M.A.R.T. tests only, never another kind of disk test.
+        style = running_test_style(tasks, str(disk.get("id"))) if kind == "S.M.A.R.T." else ""
         progress = disk.get("testing_progress") or disk.get("smart_progress") or ""
         notes.append(" ".join(x for x in (style, kind, "test", str(progress)) if x))
     life = disk.get("remain_life")
@@ -334,12 +335,12 @@ def task_lines(
             count = f"{len(targets)} disk{'s' if len(targets) != 1 else ''}"
             upcoming.append(f"S.M.A.R.T. {style} test of {count}, {when_text}")
 
-    # One line for every disk whose test type isn't known, if there are any.
-    running.extend(
-        f"S.M.A.R.T. test ({', '.join(unsure)}; DSM marks its quick and its extended test "
-        "both running, and doesn't say which one each disk is running)"
-        for _ in unsure[:1]
-    )
+    # One line for all the disks whose test type isn't known.
+    if unsure:
+        running.append(
+            f"S.M.A.R.T. test ({', '.join(unsure)}; DSM marks its quick and its extended test "
+            "both running, and doesn't say which one each disk is running)"
+        )
 
     for task in task_list(tasks, "data_scrubbing"):
         names = [

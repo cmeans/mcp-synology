@@ -186,3 +186,25 @@ async def test_two_running_test_types_name_neither() -> None:
     sdb = "Drive 2 (sdb)   WD142KFGX-68AFPN0   12.7 TiB   41°C   normal   pool 1   "
     assert f"{sdb}S.M.A.R.T. test 90%," in text
     assert "quick S.M.A.R.T." not in text and "extended S.M.A.R.T." not in text
+
+
+async def test_running_tasks_on_different_disks_each_name_their_type() -> None:
+    """#996: a type is left out only for a disk two types target; a disk one running task alone
+    targets still gets that task's type."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        for task in tasks["data"]["smart"]["tasks"]:
+            task["status"] = "running"
+            task["target"] = ["sdb"] if task["test_style"] == "quick" else ["sdd"]
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "S.M.A.R.T. quick test (Drive 2 at 90%)" in text
+    assert "S.M.A.R.T. extended test (Drive 4 at 90%)" in text
+    assert "doesn't say which one" not in text
+    assert "quick S.M.A.R.T. test 90%" in text and "extended S.M.A.R.T. test 90%" in text

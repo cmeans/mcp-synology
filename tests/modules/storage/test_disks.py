@@ -463,3 +463,28 @@ async def test_two_running_test_types_name_neither(tool: Any) -> None:
     assert "quick S.M.A.R.T." not in text and "extended S.M.A.R.T." not in text
     one, _ = await run(tool, **kwargs)
     assert flat("Notes: extended S.M.A.R.T. test 90%") in flat(one)
+
+
+def test_a_running_test_says_the_latest_rows_are_the_last_finished_one() -> None:
+    """#996: `latest_test_type` is the last finished test's; beside `testing now` it read as
+    the running test's type."""
+    from mcp_synology.modules.storage.disks import test_lines
+
+    log = {"testInfo": [{"testing": True, "remain": "90%", "latest_test_type": 2}]}
+    rows = dict(test_lines(log))
+    assert rows["  testing now"] == (
+        "yes, 90% (the latest_test rows are the last finished test's, not this one's)"
+    )
+    idle = dict(test_lines({"testInfo": [{"testing": False, "latest_test_type": 2}]}))
+    assert "  testing now" not in idle
+
+
+def test_another_kind_of_disk_test_gets_no_smart_type() -> None:
+    """#996's class: a running S.M.A.R.T. task's type isn't put on a disk test of another kind."""
+    from mcp_synology.modules.storage.overview import disk_notes
+
+    tasks = {"smart": {"tasks": [{"status": "running", "test_style": "extend", "target": ["sdb"]}]}}
+    disk = {"id": "sdb", "testing_type": "ihm", "testing_progress": "40%"}
+    assert disk_notes(disk, tasks)[0] == "ihm test 40%"
+    smart = {"id": "sdb", "testing_type": "smart", "testing_progress": "40%"}
+    assert disk_notes(smart, tasks)[0] == "extended S.M.A.R.T. test 40%"
