@@ -384,6 +384,28 @@ def whole_bin_words(parts: list[str]) -> BinWords:
     )
 
 
+def _home_bin_advice(tool: str, path: str) -> str | None:
+    """For a user's home folder given as a share (`/homes/<user>`, its bin, or a folder in it):
+    where that user's bin is reached instead (#900). list_shares can't show it, so the default
+    advice led nowhere; the other bin refusals already say this (`whole_bin_words`)."""
+    parts = path.split("/")[1:]
+    # `/homes/#recycle` is the homes share's own bin, not a user's home.
+    if len(parts) < 2 or parts[0].casefold() != "homes" or bin_index(parts) == 1:
+        return None
+    home_bin = shown(f"/homes/{parts[1]}/#recycle")
+    if tool == "restore_from_recycle_bin":
+        return (
+            f"A user's home folder isn't a shared folder: move items out of {home_bin} each by "
+            "its own path; or that user, on their own connection, can restore from their bin "
+            "with restore_from_recycle_bin, share='home'."
+        )
+    return (
+        f"A user's home folder isn't a shared folder: browse {home_bin} with list_files, one "
+        "folder at a time; that user, on their own connection, can list or search their bin "
+        "with list_recycle_bin, share='home'."
+    )
+
+
 # -- WRITE_TARGET --------------------------------------------------------------------------
 
 
@@ -621,7 +643,8 @@ async def resolve_paths(
                 f"Invalid shared folder {raw!r}: give the shared folder's name only.",
                 named,
                 raw,
-                "Call list_shares to see the shared folders on this NAS.",
+                _home_bin_advice(tool, path)
+                or "Call list_shares to see the shared folders on this NAS.",
             )
         elif role is PathRole.DEST and in_bin(path):
             # What lands in a bin sits there, not where it was meant to go, and can go when the

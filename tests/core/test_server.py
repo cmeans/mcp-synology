@@ -2274,11 +2274,12 @@ class TestInstructionComments:
 # placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
 # +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
 # +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
+# +38 by #900: list_recycle_bin's share says your own home folder's bin is `home`.
 # +1,939 by #904: each module's discovery tools (seven) carry the connection rule, since some
 # clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
 # +1,092 by #904's pre-QA r1: the connection rule follows SERVER IDENTITY's wording (a named
 # connection, and what the user set or said makes one the default or says which to use).
-PAYLOAD_BUDGET_CHARS = 77_545
+PAYLOAD_BUDGET_CHARS = 77_583
 
 
 class TestPayloadBudget:
