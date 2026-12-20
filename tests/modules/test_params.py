@@ -207,6 +207,11 @@ class TestDateWithZone:
             "2026-12-19\u201306:00",
             "2026-12-19\uff0b06:00",
             "2026-12-19\u201006:00",
+            # Case ignored: a lowercase z, which Python reads as a separator, and a lowercase
+            # week date are refused too, deliberately (QA round 1 on #999).
+            "2026-12-19z",
+            "2026-12-19z06:00",
+            "2026-w51-06:00",
         ],
     )
     def test_a_date_with_a_zone(self, text: str) -> None:

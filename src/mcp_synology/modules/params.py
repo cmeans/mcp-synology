@@ -70,7 +70,19 @@ _DATE_WITH_ZONE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
-DATE_WITH_ZONE_FIX = "for a day in a zone, give a date-time (`2026-12-19T00:00±HH:MM`)"
+_DAY_IN_A_ZONE = "for a day in a zone, give {} as a date-time (`{}±HH:MM`)"
+
+
+def zone_fix(*, end: bool = False, before: bool = False) -> str:
+    """What a date with a zone should be instead, by the bound the parameter is (QA round 1 on
+    #999: the day's start, offered for an end too, left the whole day out with no error). An
+    inclusive ``end`` takes the day's last second; an exclusive one (``before``: `mtime_to`)
+    the next day's start."""
+    if before:
+        return _DAY_IN_A_ZONE.format("the next day's start", "2026-12-20T00:00")
+    if end:
+        return _DAY_IN_A_ZONE.format("its last second", "2026-12-19T23:59:59")
+    return _DAY_IN_A_ZONE.format("its start", "2026-12-19T00:00")
 
 
 def date_with_zone(text: str) -> bool:

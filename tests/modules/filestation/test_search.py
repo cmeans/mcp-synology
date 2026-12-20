@@ -278,6 +278,19 @@ class TestSearchFiles:
 
     @respx.mock
     @pytest.mark.parametrize(
+        ("param", "advice"),
+        [("mtime_from", "its start"), ("mtime_to", "the next day's start")],
+    )
+    async def test_a_date_with_a_zone_gets_advice_for_its_bound(
+        self, mock_client: DsmClient, param: str, advice: str
+    ) -> None:
+        """mtime_to is exclusive: the day's start would leave the day out (QA round 1, #999)."""
+        self._capture_start({})
+        with pytest.raises(ValueError, match=f"give {advice} as a date-time"):
+            await search_files(mock_client, folder_path="/video", **{param: "2026-04-01-05:00"})  # type: ignore[arg-type]
+
+    @respx.mock
+    @pytest.mark.parametrize(
         ("kwargs", "pattern"),
         [
             # #306: with filetype=all and nothing to match on, DSM answers "Search folder

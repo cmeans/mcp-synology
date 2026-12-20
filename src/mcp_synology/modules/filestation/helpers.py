@@ -31,11 +31,11 @@ from mcp_synology.core.formatting import (
 from mcp_synology.core.nas_paths import _is_dot, normalize_path
 from mcp_synology.core.transport_errors import describe_transport_error
 from mcp_synology.modules.params import (
-    DATE_WITH_ZONE_FIX,
     DATE_WITH_ZONE_PROBLEM,
     USER_TIME,
     ZONED_EXAMPLE,
     date_with_zone,
+    zone_fix,
 )
 
 if TYPE_CHECKING:
@@ -271,20 +271,21 @@ def parse_human_size(value: str | int) -> int:
     return int(number * _SIZE_UNITS[unit])
 
 
-def parse_mtime(value: str) -> int:
+def parse_mtime(value: str, *, before: bool = False) -> int:
     """Parse an mtime filter into Unix epoch seconds.
 
     Accepts ``YYYY-MM-DD``, ISO 8601 datetime (with or without
     timezone offset), or a numeric epoch-seconds string. Naive
     datetimes are treated as UTC for stable cross-host behavior.
 
+    ``before``: an exclusive end (`mtime_to`), for a date with a zone's advice.
     Raises ValueError for unrecognized input.
     """
     s = value.strip()
     if s.lstrip("-").isdigit():
         return int(s)
     if date_with_zone(s):
-        msg = f"mtime value {value!r} {DATE_WITH_ZONE_PROBLEM}: {DATE_WITH_ZONE_FIX}."
+        msg = f"mtime value {value!r} {DATE_WITH_ZONE_PROBLEM}: {zone_fix(before=before)}."
         raise ValueError(msg)
     try:
         dt = datetime.fromisoformat(s)
