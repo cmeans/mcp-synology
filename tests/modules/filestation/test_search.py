@@ -277,6 +277,16 @@ class TestSearchFiles:
         respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=side_effect)
 
     @respx.mock
+    @pytest.mark.parametrize("param", ["mtime_from", "mtime_to"])
+    async def test_a_date_with_a_zone_is_refused_with_no_example_time(
+        self, mock_client: DsmClient, param: str
+    ) -> None:
+        """mtime_to is exclusive: the day's start would leave the day out (QA round 1, #999)."""
+        self._capture_start({})
+        with pytest.raises(ValueError, match="give a date-time with the user's UTC offset instead"):
+            await search_files(mock_client, folder_path="/video", **{param: "2026-04-01-05:00"})  # type: ignore[arg-type]
+
+    @respx.mock
     @pytest.mark.parametrize(
         ("kwargs", "pattern"),
         [

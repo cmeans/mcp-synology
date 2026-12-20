@@ -86,23 +86,36 @@ def disk_roles(info: dict[str, Any]) -> dict[str, str]:
     return roles
 
 
+def _running_styles(tasks: dict[str, Any] | None, disk_id: str) -> set[str]:
+    return {
+        _TEST_STYLES.get(str(task.get("test_style")), str(task.get("test_style")))
+        for task in task_list(tasks, "smart")
+        if task.get("status") == "running" and disk_id in (task.get("target") or [])
+    }
+
+
 def running_test_style(tasks: dict[str, Any] | None, disk_id: str) -> str:
-    for task in task_list(tasks, "smart"):
-        if task.get("status") == "running" and disk_id in (task.get("target") or []):
-            return _TEST_STYLES.get(str(task.get("test_style")), str(task.get("test_style")))
-    return ""
+    """The type of the S.M.A.R.T. test a disk is running, when the data says (#996).
+
+    DSM can mark its quick and its extended task running at once, each targeting every disk,
+    and nothing per disk says which one it's running (the disk's `latest_test_type` is its last
+    finished test's, seen on a real NAS). Then the type is left out, never guessed.
+    """
+    styles = _running_styles(tasks, disk_id)
+    return styles.pop() if len(styles) == 1 else ""
 
 
 def disk_notes(disk: dict[str, Any], tasks: dict[str, Any] | None) -> list[str]:
     """What's worth saying on a disk's line beside its status."""
     notes: list[str] = []
     if disk.get("smart_testing") or disk.get("testing_progress"):
-        style = running_test_style(tasks, str(disk.get("id")))
         kind = (
             "S.M.A.R.T."
             if disk.get("testing_type") in ("smart", None)
             else str(disk.get("testing_type"))
         )
+        # A task's type describes S.M.A.R.T. tests only, never another kind of disk test.
+        style = running_test_style(tasks, str(disk.get("id"))) if kind == "S.M.A.R.T." else ""
         progress = disk.get("testing_progress") or disk.get("smart_progress") or ""
         notes.append(" ".join(x for x in (style, kind, "test", str(progress)) if x))
     life = disk.get("remain_life")
@@ -281,6 +294,33 @@ def _scrub_line(task: dict[str, Any], pools: dict[str, dict[str, Any]]) -> tuple
     return line, ""
 
 
+def _running_smart_line(
+    style: str,
+    targets: list[str],
+    disks: dict[str, dict[str, Any]],
+    tasks: dict[str, Any] | None,
+    unsure: list[str],
+) -> list[str]:
+    """A running S.M.A.R.T. task's line, its testing disks listed. A disk another running task
+    of a different type also targets goes to `unsure` instead (#996), and a task whose every
+    testing disk went there has no line (an empty list)."""
+    testing: list[str] = []
+    moved = False
+    for t in targets:
+        if t not in disks or not disks[t].get("smart_testing"):
+            continue
+        shown = f"{disks[t].get('longName') or t} at {disks[t].get('testing_progress')}"
+        if len(_running_styles(tasks, t)) > 1:
+            moved = True
+            if shown not in unsure:
+                unsure.append(shown)
+        else:
+            testing.append(shown)
+    if not testing and moved:
+        return []
+    return [f"S.M.A.R.T. {style} test" + (f" ({', '.join(testing)})" if testing else "")]
+
+
 def task_lines(
     info: dict[str, Any],
     tasks: dict[str, Any] | None,
@@ -295,18 +335,12 @@ def task_lines(
     upcoming: list[str] = []
     local = scheduled_local_times(scheduler)
 
+    unsure: list[str] = []  # disks two running tasks of different types target (#996)
     for task in task_list(tasks, "smart"):
         style = _TEST_STYLES.get(str(task.get("test_style")), str(task.get("test_style")))
         targets = [str(t) for t in task.get("target") or []]
         if task.get("status") == "running":
-            testing = [
-                f"{disks[t].get('longName') or t} at {disks[t].get('testing_progress')}"
-                for t in targets
-                if t in disks and disks[t].get("smart_testing")
-            ]
-            running.append(
-                f"S.M.A.R.T. {style} test" + (f" ({', '.join(testing)})" if testing else "")
-            )
+            running.extend(_running_smart_line(style, targets, disks, tasks, unsure))
         else:
             when = local.get(str(task.get("test_style")))
             when_text = (
@@ -318,6 +352,13 @@ def task_lines(
             )
             count = f"{len(targets)} disk{'s' if len(targets) != 1 else ''}"
             upcoming.append(f"S.M.A.R.T. {style} test of {count}, {when_text}")
+
+    # One line for all the disks whose test type isn't known.
+    if unsure:
+        running.append(
+            f"S.M.A.R.T. test ({', '.join(unsure)}; DSM marks its quick and its extended test "
+            "both running, and doesn't say which one each disk is running)"
+        )
 
     for task in task_list(tasks, "data_scrubbing"):
         line, kind = _scrub_line(task, pools)

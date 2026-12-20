@@ -38,6 +38,12 @@ from mcp_synology.core.formatting import (
 from mcp_synology.core.redaction import redact_secrets
 from mcp_synology.core.surveillance_errors import NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE
 from mcp_synology.core.transport_errors import failure
+from mcp_synology.modules.params import (
+    DATE_WITH_ZONE_FIX,
+    NO_ZONE_MEANS_UTC,
+    ZONED_EXAMPLE,
+    date_with_zone,
+)
 from mcp_synology.modules.surveillance.guide import UNDOCUMENTED
 
 if TYPE_CHECKING:
@@ -665,13 +671,16 @@ async def resolve_cameras_and_list(
 # --- times ------------------------------------------------------------------------
 
 
-def _invalid_time(operation: str, param: str, value: str, expected: str) -> NoReturn:
+def _invalid_time(
+    operation: str, param: str, value: str, expected: str, suggestion: str | None = None
+) -> NoReturn:
     error_response(
         ErrorCode.INVALID_PARAMETER,
         f"{operation} failed: {param} isn't a time this tool reads ({expected}).",
         retryable=False,
         param=param,
         value=value,
+        suggestion=suggestion,
     )
 
 
@@ -698,10 +707,12 @@ def parse_utc(operation: str, value: str | None, *, param: str, end: bool = Fals
     # dropped, not replaced: `2026-12-02+00:00` reads as a naive midnight (pre-QA r23), and with
     # no zone the time is UTC anyway, so a date alone keeps the end-of-day rule.
     text = _UTC_WORD.sub("", value.strip())
+    if date_with_zone(text):
+        _invalid_time(operation, param, value, f"a date with a zone; {DATE_WITH_ZONE_FIX}")
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
-        _invalid_time(operation, param, value, "ISO 8601, e.g. 2026-12-01T22:00")
+        _invalid_time(operation, param, value, f"ISO 8601, e.g. {ZONED_EXAMPLE}", NO_ZONE_MEANS_UTC)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     if end and _date_only(text):
@@ -730,7 +741,8 @@ def parse_nas_clock(
         return None
     # A reply's `... UTC` time reads as one with a zone, so it's refused as one (pre-QA r22).
     text = value.strip()
-    if _UTC_WORD.search(text):
+    # A date with an offset after it reads as a time of day in fromisoformat: a zone too (#997).
+    if _UTC_WORD.search(text) or date_with_zone(text):
         _zone_refused(operation, param, value)
     for fmt in (LOG_TIME, "%Y/%m/%d %H:%M"):
         try:

@@ -70,8 +70,8 @@
   },
   "lines": {
     "src/mcp_synology/core/auth.py": 1102,
-    "src/mcp_synology/modules/downloadstation/tasks.py": 1305,
-    "src/mcp_synology/modules/photos/helpers.py": 1015,
-    "src/mcp_synology/modules/surveillance/helpers.py": 1016
+    "src/mcp_synology/modules/downloadstation/tasks.py": 1335,
+    "src/mcp_synology/modules/photos/helpers.py": 1023,
+    "src/mcp_synology/modules/surveillance/helpers.py": 1028
   }
 }
