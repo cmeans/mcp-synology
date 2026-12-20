@@ -209,7 +209,8 @@ def register(rt: "ModuleRuntime[PhotosSettings]", registrar: "ToolRegistrar") ->
             Field(description=("Largest file accepted, in MiB; `0` (create's default): no limit.")),
         ] = None,
         expires: Annotated[
-            str | None, Field(description=(f"Link expiry: {EXPIRES} (create's default)."))
+            str | None,
+            Field(description=(f"Request expiry: {EXPIRES} Default on create: `never`.")),
         ] = None,
     ) -> str:
         client = await rt.client()

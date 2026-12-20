@@ -157,7 +157,7 @@ class TestListDownloads:
         task["status"] = "error"
         task["status_extra"] = {"error_detail": "broken_link"}
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert "error (broken_link)" in result
 
     @respx.mock
@@ -453,7 +453,7 @@ class TestGetDownloadInfo:
     @respx.mock
     async def test_captured_getinfo_renders_sections(self, mock_client: DsmClient) -> None:
         route = get_route(TASK, "getinfo", version=1).respond(json=captured("task_getinfo_v1"))
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert "capture-magnet" in result
         assert "unknown(" not in result
         assert "writable" in result  # destination
@@ -464,14 +464,97 @@ class TestGetDownloadInfo:
     async def test_captured_invalid_task_id_error(self, mock_client: DsmClient) -> None:
         get_route(TASK, "getinfo", version=1).respond(json=captured("task_getinfo_bogus"))
         with pytest.raises(ToolError, match="Invalid task id"):
-            await get_download_info(mock_client, task_id="dbid_99999")
+            await get_download_info(mock_client, task_ids=["dbid_99999"])
 
     @respx.mock
     async def test_empty_tasks_array_treated_as_not_found(self, mock_client: DsmClient) -> None:
         get_route(TASK, "getinfo", version=1).respond(json=ok({"tasks": []}))
         with pytest.raises(ToolError) as exc:
-            await get_download_info(mock_client, task_id="dbid_1")
+            await get_download_info(mock_client, task_ids=["dbid_1"])
         assert _envelope(exc.value)["code"] == "not_found"
+
+
+class TestGetDownloadInfoSeveral:
+    """#998: task_ids, one or more, as the other task tools take."""
+
+    @respx.mock
+    async def test_each_id_read_alone_in_the_order_asked(self, mock_client: DsmClient) -> None:
+        """In a list, DSM gives entries after the first a numeric status and error detail
+        (#545), so each ID is read alone; a duplicate is read once."""
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_2", "paused", title="two")]})),
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+        ]
+        result = await get_download_info(mock_client, task_ids=["dbid_2", "dbid_1", "dbid_2"])
+        assert [c.request.url.params["id"] for c in route.calls] == ["dbid_2", "dbid_1"]
+        assert result.index("two") < result.index("one")
+        assert "not found" not in result
+
+    @respx.mock
+    async def test_a_missing_one_is_named_after_the_rest(self, mock_client: DsmClient) -> None:
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=err(404)),
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+        ]
+        result = await get_download_info(mock_client, task_ids=["dbid_9", "dbid_1"])
+        assert route.call_count == 2
+        assert "one" in result
+        assert result.endswith("dbid_9: not found (no such task, or not yours).")
+
+    @respx.mock
+    async def test_an_id_answered_with_no_task_is_named(self, mock_client: DsmClient) -> None:
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+            httpx.Response(200, json=ok({"tasks": []})),
+        ]
+        result = await get_download_info(mock_client, task_ids=["dbid_1", "dbid_8"])
+        assert result.endswith("dbid_8: not found (no such task, or not yours).")
+
+    @respx.mock
+    async def test_another_error_on_one_id_fails_the_call(self, mock_client: DsmClient) -> None:
+        """Only DSM's task-not-found codes make an ID 'not found'; any other error fails."""
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+            httpx.Response(200, json=err(105)),
+        ]
+        with pytest.raises(ToolError) as exc:
+            await get_download_info(mock_client, task_ids=["dbid_1", "dbid_2"])
+        assert _envelope(exc.value)["code"] != "not_found"
+        assert "dbid_1, dbid_2" in _envelope(exc.value)["message"]
+
+    @respx.mock
+    async def test_none_found(self, mock_client: DsmClient) -> None:
+        get_route(TASK, "getinfo", version=1).respond(json=err(404))
+        with pytest.raises(ToolError) as exc:
+            await get_download_info(mock_client, task_ids=["dbid_8", "dbid_9"])
+        error = _envelope(exc.value)
+        assert error["code"] == "not_found"
+        assert error["message"] == "None of the tasks were found: dbid_8, dbid_9."
+        assert "only its own tasks" in error["suggestion"]
+
+    @respx.mock
+    async def test_another_error_fails_the_call(self, mock_client: DsmClient) -> None:
+        get_route(TASK, "getinfo", version=1).respond(json=err(105))
+        with pytest.raises(ToolError) as exc:
+            await get_download_info(mock_client, task_ids=["dbid_1", "dbid_2"])
+        assert "dbid_1, dbid_2" in _envelope(exc.value)["message"]
+
+    async def test_task_id_is_refused_with_its_new_name(self) -> None:
+        """A call with the old name gets the server's renamed-parameter refusal."""
+        from mcp.client import Client  # noqa: PLC0415 - only here
+
+        from mcp_synology.server import create_server  # noqa: PLC0415
+        from tests.conftest import make_test_config  # noqa: PLC0415
+
+        server = create_server(make_test_config(modules={"downloadstation": {}}))
+        async with Client(server) as client:
+            result = await client.call_tool("get_download_info", {"task_id": "dbid_1"})
+        text = "".join(getattr(c, "text", "") for c in result.content)
+        assert "`task_id` is now `task_ids`" in text
 
 
 def _unsized(status: str, downloaded: int) -> dict[str, Any]:
@@ -502,7 +585,7 @@ class TestUnknownSize:
     async def test_info_shows_size_unknown(self, mock_client: DsmClient) -> None:
         body = ok({"tasks": [_unsized("downloading", self.MIB_70)]})
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert re.search(r"Size:\s+unknown", result)
         assert "70.1 MiB downloaded (size unknown)" in result
         assert "/ 0 B" not in result  # "Uploaded: 0 B" is a real 0
@@ -511,7 +594,7 @@ class TestUnknownSize:
     async def test_finished_empty_download_keeps_0_b(self, mock_client: DsmClient) -> None:
         body = ok({"tasks": [_unsized("finished", 0)]})
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert re.search(r"Size:\s+0 B", result)
         assert "0 B / 0 B" in result
         assert "size unknown" not in result
@@ -546,7 +629,7 @@ class TestGetDownloadInfoBtSections:
             }
         ]
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert "Files" in result and "ubuntu.iso" in result and "(50%)" in result
         assert "Trackers" in result and "tracker.example" in result
         assert "Peers" in result and "192.0.2.7" in result and "25%" in result
@@ -570,7 +653,7 @@ class TestGetDownloadInfoRedaction:
             }
         ]
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert self.PASSKEY not in result
         assert "https://tracker.example/announce/***" in result
         assert "51" in result
@@ -589,7 +672,7 @@ class TestGetDownloadInfoRedaction:
         add = body["data"]["tasks"][0]["additional"]
         add["tracker"] = [{"url": url, "status": "Success", "seeds": 1, "peers": 0}]
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert "SECRET" not in result
         assert url.split("/")[0] + "//***" in result
 
@@ -602,7 +685,7 @@ class TestGetDownloadInfoRedaction:
             f"&tr=https%3A%2F%2Ftracker.example%2Fannounce%2F{self.PASSKEY}"
         )
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert self.PASSKEY not in result
         assert "dn=show" in result
 
@@ -624,7 +707,7 @@ class TestGetDownloadInfoRedaction:
         body = captured("task_getinfo_v1")
         body["data"]["tasks"][0]["additional"]["detail"]["uri"] = uri
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert "SECRET" not in result
 
     @respx.mock
@@ -632,7 +715,7 @@ class TestGetDownloadInfoRedaction:
         body = captured("task_getinfo_v1")
         body["data"]["tasks"][0]["title"] = f"file.iso&_sid={self.PASSKEY}"
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert self.PASSKEY not in result
         assert "file.iso&_sid=***" in result
 
@@ -661,7 +744,7 @@ class TestGetDownloadInfoRedaction:
         body = captured("task_getinfo_v1")
         body["data"]["tasks"][0].update({"type": task_type, "title": f"{self.PASSKEY}.torrent"})
         get_route(TASK, "getinfo", version=1).respond(json=body)
-        result = await get_download_info(mock_client, task_id="dbid_1")
+        result = await get_download_info(mock_client, task_ids=["dbid_1"])
         assert self.PASSKEY not in result
         assert "***.torrent" in result
 
@@ -2961,7 +3044,7 @@ class TestTaskNotFoundOrNotYours:
     async def test_getinfo_404_mentions_other_users(self, mock_client: DsmClient) -> None:
         get_route(TASK, "getinfo", version=1).respond(json=captured("task_getinfo_bogus"))
         with pytest.raises(ToolError) as exc:
-            await get_download_info(mock_client, task_id="dbid_9")
+            await get_download_info(mock_client, task_ids=["dbid_9"])
         assert "another user" in _envelope(exc.value)["suggestion"]
 
 

@@ -394,8 +394,12 @@ class TestVdsmDownloadStationTasks:
         in_flight = await list_downloads(client, status_filter="downloading")
         assert task_id in in_flight  # filters work on string statuses
 
-        info = await get_download_info(client, task_id=task_id)
+        info = await get_download_info(client, task_ids=[task_id])
         assert "Detail" in info and "writable" in info
+        # Several IDs, one missing: getinfo 404s the whole call, so each is read alone (#998).
+        both = await get_download_info(client, task_ids=[task_id, "dbid_999999999"])
+        assert "writable" in both
+        assert both.endswith("dbid_999999999: not found (no such task, or not yours).")
 
         paused = await pause_download(client, task_ids=[task_id])
         assert "ok" in paused
@@ -405,7 +409,7 @@ class TestVdsmDownloadStationTasks:
 
         edited = await edit_download(client, task_ids=[task_id], destination="testshare")
         assert "ok" in edited  # Task.edit v2 (#123 bug 5)
-        assert "testshare" in await get_download_info(client, task_id=task_id)
+        assert "testshare" in await get_download_info(client, task_ids=[task_id])
 
         deleted = await delete_download(client, task_ids=[task_id])
         assert "ok" in deleted
@@ -560,9 +564,9 @@ class TestVdsmDownloadStationTasks:
         task_id = _ids_in(await create_download(client, uri=_FAKE_MAGNET, destination="/writable"))[
             0
         ]
-        assert "writable" in await get_download_info(client, task_id=task_id)
+        assert "writable" in await get_download_info(client, task_ids=[task_id])
         assert "ok" in await edit_download(client, task_ids=[task_id], destination="/testshare/")
-        assert "testshare" in await get_download_info(client, task_id=task_id)
+        assert "testshare" in await get_download_info(client, task_ids=[task_id])
         # A folder that doesn't exist (a /volume1 real path, as get_file_info shows):
         # edit fails with a bare DSM 100, so the error must point at the destination.
         with pytest.raises(ToolError) as exc:
@@ -595,7 +599,7 @@ class TestVdsmDownloadStationTasks:
             task_id = _ids_in(
                 await create_download(client, uri=_FAKE_MAGNET, destination=f"writable/{folder}")
             )[0]
-            assert folder in await get_download_info(client, task_id=task_id)
+            assert folder in await get_download_info(client, task_ids=[task_id])
         finally:
             await _remove_from_writable(client, folder.split("/")[0])
 
@@ -696,7 +700,7 @@ class TestVdsmDownloadStationTasks:
 
         raw = await _task(client, task_id)
         assert passkey in raw["title"], f"DSM no longer titles HTTP tasks from the URL: {raw}"
-        info = await get_download_info(client, task_id=task_id)
+        info = await get_download_info(client, task_ids=[task_id])
         listed = await list_downloads(client)
         assert passkey not in info
         assert passkey not in listed
@@ -836,7 +840,7 @@ class TestVdsmDownloadStationTasks:
             listed = await list_downloads(client)
             row = next(line for line in listed.splitlines() if task_id in line)
             assert re.search(r"\bunknown\s+\S+ \S+ downloaded \(size unknown\)", row), row
-            info = await get_download_info(client, task_id=task_id)
+            info = await get_download_info(client, task_ids=[task_id])
             assert re.search(r"Size:\s+unknown", info), info
             assert re.search(r"\S+ \S+ downloaded \(size unknown\)", info), info
 
@@ -844,7 +848,7 @@ class TestVdsmDownloadStationTasks:
                 client, task_id, lambda t: t["status"] == "finished", timeout=180
             )
             assert int(task["size"]) == _UNSIZED_BYTES, task
-            info = await get_download_info(client, task_id=task_id)
+            info = await get_download_info(client, task_ids=[task_id])
             assert re.search(r"Size:\s+2\.5 MiB", info), info
             assert "2.5 MiB / 2.5 MiB (100%)" in info, info
             assert "size unknown" not in info, info

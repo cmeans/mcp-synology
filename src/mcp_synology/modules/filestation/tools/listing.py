@@ -96,7 +96,8 @@ def register(rt: "FileStationRuntime", registrar: "ToolRegistrar") -> None:
             str,
             Field(
                 description=(
-                    "The shared folder whose bin to list, as a name (`video`) or path (`/video`)."
+                    "The shared folder whose bin to list, as a name (`video`) or path "
+                    "(`/video`). Your own home folder's bin is `home`."
                 )
             ),
         ],

@@ -253,7 +253,11 @@ def test_lines(log: Any) -> list[tuple[str, str]]:
         pairs.append(("  extended result", str(info.get("extend") or "—")))
         if info.get("testing"):
             pairs.append(
-                ("  testing now", f"yes, {info.get('remain') or 'remaining time unknown'}")
+                (
+                    "  testing now",
+                    f"yes, {info.get('remain') or 'remaining time unknown'} (the latest_test "
+                    "rows are the last finished test's, not this one's)",
+                )
             )
         pairs.extend(
             (f"  {k}", value_text(str(v).strip() if isinstance(v, str) else v))

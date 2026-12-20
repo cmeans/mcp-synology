@@ -1,7 +1,7 @@
 [
   {
     "name": "list_downloads",
-    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.",
+    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. downloadstation is read-only here. Withheld: create_download, delete_download, pause_download, resume_download, edit_download, set_download_config, set_schedule. To enable them, the user sets `permission: write` for downloadstation in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -34,17 +34,20 @@
   },
   {
     "name": "get_download_info",
-    "description": "Get detailed information for a specific download task: detail (status, destination, URI), transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only), peers (BT only). Use list_downloads first to find the task_id. For totals across all tasks, use get_download_stats; for settings, use get_download_config.",
+    "description": "Get detailed information for one or more download tasks: detail (status, destination, URI), transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only), peers (BT only). Use list_downloads first to find the task IDs. For totals across all tasks, use get_download_stats; for settings, use get_download_config.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "task_id": {
-          "description": "One task ID (`dbid_…`), from list_downloads.",
-          "type": "string"
+        "task_ids": {
+          "description": "IDs of the tasks (`dbid_…`), one or more, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "task_id"
+        "task_ids"
       ]
     },
     "annotations": {

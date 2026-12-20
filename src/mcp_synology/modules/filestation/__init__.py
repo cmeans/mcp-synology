@@ -350,6 +350,7 @@ MODULE_INFO = ModuleInfo(
         ),
     ],
     settings_schema=FileStationSettings,
+    discovery_tools=("list_shares",),
 )
 
 

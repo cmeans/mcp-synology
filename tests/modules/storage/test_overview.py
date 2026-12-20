@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from mcp_synology.modules.storage.overview import get_storage_overview, headline
-from tests.modules.storage.dsm import REALNAS, VDSM, Replay, err, ok, run, run_error
+from tests.modules.storage.dsm import REALNAS, VDSM, Replay, err, ok, pause_scrub, run, run_error
 
 LOAD_INFO = {"api": "SYNO.Storage.CGI.Storage", "method": "load_info"}
 
@@ -158,3 +158,100 @@ async def test_a_proxy_error_names_the_http_status() -> None:
 
     text, _ = await run(get_storage_overview, setup=setup)
     assert "  - Bad-disk list: couldn't be read (HTTP 502)" in text
+
+
+async def test_a_paused_scrub_reads_paused() -> None:
+    """#992: the task's ``paused`` read as a next run at the moment of the call."""
+    text, replay = await run(get_storage_overview, setup=pause_scrub)
+    assert replay.unmatched == []
+    assert "Paused:   Data scrubbing of pool 1" in text
+    assert "Data scrubbing of pool 1, about" not in text
+    assert "Running:  S.M.A.R.T. extended test" in text  # the rest is unchanged
+
+
+async def test_two_running_test_types_name_neither() -> None:
+    """#996: DSM marked its quick and its extended task running at once, each targeting every
+    disk (the real NAS, 2026-12-19), and nothing per disk says which one a disk runs. The
+    overview named one type for every disk and listed each disk under both tasks."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        smart = tasks["data"]["smart"]["tasks"]
+        assert {t["test_style"] for t in smart} == {"quick", "extend"}
+        for task in smart:
+            task["status"] = "running"
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert (
+        "Running:  S.M.A.R.T. test (Drive 2 at 90%, Drive 4 at 90%; DSM marks its quick and its "
+        "extended test both running, and doesn't say which one each disk is running)"
+    ) in text
+    assert "S.M.A.R.T. quick test (" not in text and "S.M.A.R.T. extended test (" not in text
+    sdb = "Drive 2 (sdb)   WD142KFGX-68AFPN0   12.7 TiB   41°C   normal   pool 1   "
+    assert f"{sdb}S.M.A.R.T. test 90%," in text
+    assert "quick S.M.A.R.T." not in text and "extended S.M.A.R.T." not in text
+
+
+async def test_running_tasks_on_different_disks_each_name_their_type() -> None:
+    """#996: a type is left out only for a disk two types target; a disk one running task alone
+    targets still gets that task's type."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        for task in tasks["data"]["smart"]["tasks"]:
+            task["status"] = "running"
+            task["target"] = ["sdb"] if task["test_style"] == "quick" else ["sdd"]
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "S.M.A.R.T. quick test (Drive 2 at 90%)" in text
+    assert "S.M.A.R.T. extended test (Drive 4 at 90%)" in text
+    assert "doesn't say which one" not in text
+    assert "quick S.M.A.R.T. test 90%" in text and "extended S.M.A.R.T. test 90%" in text
+
+
+async def test_one_disk_of_unknown_type_still_has_its_line() -> None:
+    """#996: a single disk both running tasks target is listed once, never dropped."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import json
+
+        tasks = json.loads(
+            json.dumps(next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list"))
+        )
+        for task in tasks["data"]["smart"]["tasks"]:
+            task["status"] = "running"
+            task["target"] = ["sdb"]
+        replay.answer({"method": "get_sche_task_list"}, tasks)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "S.M.A.R.T. test (Drive 2 at 90%; DSM marks its quick and its extended test" in text
+
+
+async def test_a_running_scrub_is_under_running() -> None:
+    """#992's class: a running scrub task is listed as running, never as a next run."""
+
+    def setup(replay: Replay, _: Any) -> None:
+        import copy
+
+        reply = copy.deepcopy(
+            next(r for q, r in replay.routes if q.get("method") == "get_sche_task_list")
+        )
+        reply["data"]["data_scrubbing"]["tasks"] = [
+            {"next_run_time": 1797653173, "status": "running", "target": ["reuse_1"]}
+        ]
+        replay.answer({"method": "get_sche_task_list"}, reply)
+
+    text, _ = await run(get_storage_overview, setup=setup)
+    assert "Data scrubbing of pool 1" in text.split("Next:", 1)[0].split("Running:", 1)[1]
+    assert "Data scrubbing of pool 1, about" not in text
+    assert "Paused:" not in text

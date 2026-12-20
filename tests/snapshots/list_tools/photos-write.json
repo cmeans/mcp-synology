@@ -1,7 +1,7 @@
 [
   {
     "name": "list_photos",
-    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.",
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -100,7 +100,7 @@
   },
   {
     "name": "list_photo_collections",
-    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.",
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -272,7 +272,7 @@
   },
   {
     "name": "photo_share_link",
-    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. Every action but a stop on an album that isn't shared changes sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared column).",
+    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. update works only on an album that's shared: share one that isn't. To see whether an album is shared, use list_photo_collections type=album (its Shared column).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -298,7 +298,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never`. Except `never`, needs public `view` or `download`."
+          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Except `never`, needs public `view` or `download`."
         },
         "members": {
           "items": {
@@ -541,7 +541,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never` (create's default)."
+          "description": "Request expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Default on create: `never`."
         }
       },
       "required": [

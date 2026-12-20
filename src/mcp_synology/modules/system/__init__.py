@@ -54,6 +54,7 @@ MODULE_INFO = ModuleInfo(
             permission_tier=PermissionTier.READ,
         ),
     ],
+    discovery_tools=("get_system_info",),
 )
 
 

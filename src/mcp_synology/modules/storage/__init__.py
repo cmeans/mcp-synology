@@ -180,6 +180,7 @@ MODULE_INFO = ModuleInfo(
             permission_tier=PermissionTier.READ,
         ),
     ],
+    discovery_tools=("get_storage_overview",),
 )
 
 

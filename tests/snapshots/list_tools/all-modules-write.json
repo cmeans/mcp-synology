@@ -1,7 +1,7 @@
 [
   {
     "name": "list_downloads",
-    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.",
+    "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -34,17 +34,20 @@
   },
   {
     "name": "get_download_info",
-    "description": "Get detailed information for a specific download task: detail (status, destination, URI), transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only), peers (BT only). Use list_downloads first to find the task_id. For totals across all tasks, use get_download_stats; for settings, use get_download_config.",
+    "description": "Get detailed information for one or more download tasks: detail (status, destination, URI), transfer (size downloaded/uploaded, speed, peers), files (per-file selection for BT), trackers (BT only), peers (BT only). Use list_downloads first to find the task IDs. For totals across all tasks, use get_download_stats; for settings, use get_download_config.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "task_id": {
-          "description": "One task ID (`dbid_…`), from list_downloads.",
-          "type": "string"
+        "task_ids": {
+          "description": "IDs of the tasks (`dbid_…`), one or more, from list_downloads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "task_id"
+        "task_ids"
       ]
     },
     "annotations": {
@@ -294,7 +297,7 @@
   },
   {
     "name": "list_shares",
-    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.",
+    "description": "List all shared folders on the NAS: the top-level folders every file path starts with (`/video`). Call this first to discover paths. Shows each share's volume, that volume's free space (shared by every share on it) and whether its recycle bin is on; for how much space a share uses, call get_dir_size.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -371,7 +374,7 @@
       "type": "object",
       "properties": {
         "share": {
-          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`).",
+          "description": "The shared folder whose bin to list, as a name (`video`) or path (`/video`). Your own home folder's bin is `home`.",
           "type": "string"
         },
         "pattern": {
@@ -441,11 +444,11 @@
         },
         "mtime_from": {
           "type": "string",
-          "description": "Modified at or after this time: ISO 8601 (`2026-04-01T12:00:00+00:00`), a date (`2026-04-01`) or Unix epoch seconds; a time with no zone is UTC."
+          "description": "Modified at or after this time: ISO 8601 (`2026-12-19T09:00±HH:MM`), a date (`2026-04-01`, its start, UTC: for the user's day, pass a date-time) or Unix epoch seconds. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "mtime_to": {
           "type": "string",
-          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats as `mtime_from`."
+          "description": "Modified before this time (a file modified at exactly this time doesn't match), in the same formats and zones as `mtime_from`."
         },
         "exclude_pattern": {
           "type": "string",
@@ -805,7 +808,7 @@
   },
   {
     "name": "list_photos",
-    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.",
+    "description": "List or search photos and videos in Synology Photos, newest first by default, with the total. folder, person and tag combine with the date, type, rating and favorite filters; album, place, concept and keyword each work alone. Each row has the item's id, filename, taken time, type, size and folder; pass the ids to get_photo for full details or to download_photos to save the files. For files outside Photos, use File Station's list_files when that module is enabled.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -904,7 +907,7 @@
   },
   {
     "name": "list_photo_collections",
-    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.",
+    "description": "List one type of Synology Photos collection with ids and item counts: albums, albums shared with you, people, tags, places, concepts or folders. Use it to find the ids and names that list_photos filters by. Paged; name narrows the list by substring.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1076,7 +1079,7 @@
   },
   {
     "name": "photo_share_link",
-    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. Every action but a stop on an album that isn't shared changes sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared column).",
+    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. update works only on an album that's shared: share one that isn't. To see whether an album is shared, use list_photo_collections type=album (its Shared column).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1102,7 +1105,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never`. Except `never`, needs public `view` or `download`."
+          "description": "Link expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Except `never`, needs public `view` or `download`."
         },
         "members": {
           "items": {
@@ -1345,7 +1348,7 @@
         },
         "expires": {
           "type": "string",
-          "description": "Link expiry: `YYYY-MM-DD` (end of that day, UTC), a date-time with offset (`2026-12-31T18:00-05:00`) or `never` (create's default)."
+          "description": "Request expiry: `never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the user's day: for that, pass a date-time). A date-time needs a zone. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it. Default on create: `never`."
         }
       },
       "required": [
@@ -1678,7 +1681,7 @@
   },
   {
     "name": "get_storage_overview",
-    "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.",
+    "description": "Get the overall health of the NAS's storage: DSM's own status summary, every storage pool, volume, disk and SSD cache with its status in one line each, anything that needs attention (a degraded pool, a failing or incompatible disk, a nearly full volume) and storage tasks that are running or scheduled next (data scrubbing, S.M.A.R.T. tests, RAID rebuilds). Needs a DSM administrator account. Start here for any question about disks, RAID or free space; for one object's details use get_disk, get_volume or list_storage_pools.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}
@@ -1858,7 +1861,7 @@
   },
   {
     "name": "list_cameras",
-    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.",
+    "description": "List the cameras in Surveillance Station: id, name, status (normal, disconnected, disabled, …), brand and model, IP address and port, video codec, and recording settings (pre- and post-record time, retention). Use the id with get_camera, list_recordings and get_camera_image.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}
@@ -1902,7 +1905,7 @@
   },
   {
     "name": "list_recordings",
-    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00; no zone means UTC). Long lists are paged.",
+    "description": "List Surveillance Station recordings, newest first: camera, start and end time (UTC), length, size, resolution, and whether it's still recording. Filter by camera and by a time range (ISO 8601, e.g. 2026-12-01T22:00±HH:MM; no zone means UTC). Long lists are paged.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1915,11 +1918,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -1984,11 +1987,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the time range (ISO 8601; no zone means UTC)."
+          "description": "Beginning of the time range, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the time range (ISO 8601; no zone means UTC). A date alone means that day's last second."
+          "description": "End of the time range, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "limit": {
           "default": 50,
@@ -2055,7 +2058,7 @@
   },
   {
     "name": "download_recording",
-    "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601; no zone means UTC). At most 300 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
+    "description": "Save a stretch of a camera's recorded video as an MP4 (a .zip if it mixes resolutions or codecs) in a folder on this machine: a recording by its ID from list_recordings, or a camera and a time range (ISO 8601, e.g. 2026-12-01T22:00±HH:MM; no zone means UTC). At most 300 seconds per call: for a longer recording, give start and end inside it, one call at a time. Only writes inside the allowed local folders, and never replaces an existing file unless overwrite=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2069,11 +2072,11 @@
         },
         "start": {
           "type": "string",
-          "description": "Beginning of the stretch (ISO 8601; no zone means UTC). Required with camera_id; with recording_id, default the recording's start."
+          "description": "Beginning of the stretch, ISO 8601; a date alone means that day's start, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's start. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "end": {
           "type": "string",
-          "description": "End of the stretch (ISO 8601; no zone means UTC; a date alone means that day's last second). Required with camera_id; with recording_id, default the recording's end."
+          "description": "End of the stretch, ISO 8601; a date alone means that day's last second, UTC (for the user's day, pass a date-time). Required with camera_id; with recording_id, default the recording's end. No zone means UTC. A user's time is in their own zone, not UTC: end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it."
         },
         "dest_folder": {
           "type": "string",
@@ -2142,7 +2145,7 @@
   },
   {
     "name": "get_system_info",
-    "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.",
+    "description": "Get everything DSM reports about the NAS. Every account gets the model, serial number, DSM version, RAM, uptime, the NAS's local time and its code page, and the temperature where the NAS has a sensor. A DSM administrator account also gets the CPU, time zone with the current UTC offset, NTP server, firmware date, DSM's update-ready and crash flags, eSATA and attached devices, the network-card flag on DSM 7.2.2 and later, and redundant power on models that report it; any other account gets a line saying so. Use this to identify the NAS, check its basic health or tell the time on it. For live CPU, memory, disk and network load, use get_resource_usage.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {}

@@ -185,6 +185,10 @@ class ModuleInfo:
     free_text_parameters: frozenset[str] = frozenset()
     # Parameters renamed since a release, with what replaced each. Merged over every module too.
     renamed_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # The tools a model calls first for this module's questions (#904). Their descriptions also
+    # carry the rules the server instructions give, since some clients never deliver those: which
+    # NAS connection to use, and how to turn on the tools this connection withholds.
+    discovery_tools: tuple[str, ...] = ()
 
 
 @dataclass
@@ -202,6 +206,8 @@ class RegisterContext:
     # The NAS's host from the config (`connection.host`): create_download refuses
     # sources naming it (#648).
     nas_host: str | None = None
+    # Text the server adds to a tool's description, by tool name (#904; `discovery_tools`).
+    description_notes: dict[str, str] = field(default_factory=dict)
 
     def settings_as(self, schema: type[_Settings]) -> _Settings:
         """This module's validated settings, or its defaults when none were given."""

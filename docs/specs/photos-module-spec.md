@@ -568,8 +568,8 @@ Album 9: Trip 2024 · normal · 2 item(s) · 2024-07-04 – 2024-07-06 · not sh
 > Share a Synology Photos album by link, change the link's public access, password, expiry and
 > members, or stop sharing. A password or an expiry needs public view or download: Photos drops them
 > on a link without public access, so they're refused there. Stopping keeps the link, and sharing
-> again brings it back with its settings reset. Personal space albums only. Every action but a stop
-> on an album that isn't shared changes sharing: to see whether an album is shared, use
+> again brings it back with its settings reset. Personal space albums only. update works only on an
+> album that's shared: share one that isn't. To see whether an album is shared, use
 > list_photo_collections type=album (its Shared column).
 
 **Parameters:**
@@ -581,7 +581,7 @@ Album 9: Trip 2024 · normal · 2 item(s) · 2024-07-04 – 2024-07-06 · not sh
 | `album_name` | `str` | One of these two | — | Or the album's unique name (case ignored); not with `album_id`. |
 | `public` | `str` | No | — | `none`, `view` or `download` (DSM privacy `private` / `public-view` / `public-download`). `none` also clears the password and expiry (#348). |
 | `password` | `str` | No | — | Set; `""` removes. Setting a password needs public `view` or `download` after the call, or it's refused: Photos drops a password on a link with no public access (#348). |
-| `expires` | `str` | No | — | `YYYY-MM-DD` (end of that day UTC), an ISO 8601 date-time with an offset or `Z` (that instant; without an offset it's refused, since it names no instant), or `never` (`0`). The expiration is a real UTC instant (see Formatting). A value at or before 1970-01-01 is refused: 0 is DSM's `never`, and DSM's handling of an earlier instant isn't known. An expiry other than `never` needs public `view` or `download` after the call, or it's refused: Photos drops an expiry on a link with no public access (#348). |
+| `expires` | `str` | No | — | `YYYY-MM-DD` (end of that day UTC), an ISO 8601 date-time with an offset or `Z` (that instant; without an offset it's refused, since it names no instant), or `never` (`0`). A date ends at UTC midnight, not the user's; the description says so. A user's time is in their own zone, not UTC: the description says to end the date-time with their UTC offset at that time (`±HH:MM`, + or -; daylight time changes it), or ask them for it; a date with a zone after it (`2026-12-19-06:00`, basic and week dates too, after any character but a letter, digit, `_` or whitespace) is refused, since Python reads most such text as a time of day and the rest not at all, never as that day (#997); the refusal asks for a date-time with the user's offset, with no example time (QA round 1 on #999). The expiration is a real UTC instant (see Formatting). A value at or before 1970-01-01 is refused: 0 is DSM's `never`, and DSM's handling of an earlier instant isn't known. An expiry other than `never` needs public `view` or `download` after the call, or it's refused: Photos drops an expiry on a link with no public access (#348). |
 | `members` | `list[dict]` | No | — | `{name, type: user|group, role: view|download|upload|none}` (`type` default `user`, `role` default `view`); `none` removes. Names resolved with `list_user_group`. |
 
 **Annotations:** `destructiveHint=true`: `stop` and `update` replace the link's settings (an old password or public access is gone).
@@ -605,7 +605,7 @@ Album 9 Trip 2024 is shared.
 - `Album.get` with `additional: ["sharing_info"]` reads the current state (`privacy_type`, `enable_password`, `expiration`, `is_expired`, `sharing_link`).
 - **A password or an expiry needs public access (#348).** On a link with public `none`, members-only links included, Photos answers `update` with success and drops `password` and `expiration` (`enable_password` stays false, `expiration` 0); turning public access off (`public: none`) clears both, and turning it back on doesn't restore them. Setting public access and the expiry in the same call works. Verified on vdsm DSM 7.1 (Photos 1.3.4), 7.2.2, 7.3.2 and 7.4.1 (Photos 1.9.1). So the tool refuses a password or an expiry (not `""` or `never`) when the link's public access after the call would be `none` (a fresh `share` starts at `none`), with `invalid_parameter` and the suggestion to pass `public=view` or `download` with it. Turning public access off says what it cleared: `Note: turning public access off also cleared the link's expiry and password (Photos does this); set them again together with public.`, read from the link before and after the call.
 - Shared Space folder links (`SYNO.FotoTeam.Sharing.FolderPermission`) are out of scope for now (open item 3).
-- **The description says where to read sharing.** The tool has no read action: `share` with no settings turns the link on. In the 0.12.2rc1 live test, a model asked "is it shared with anyone now?" called `share` to find out, and turned an album's link back on. So the description says every action but a stop on an album that isn't shared (#800) changes sharing, and points at `list_photo_collections type=album`'s Shared column, which shows whether the album is shared, its public access, and, when the link has no public access, whether invited members can open it (`members only`; `photo_album`'s album line says `shared (members only)`). Which members, the password and the expiry aren't shown anywhere in the read tier yet (#797).
+- **The description says where to read sharing.** The tool has no read action: `share` with no settings turns the link on. In the 0.12.2rc1 live test, a model asked "is it shared with anyone now?" called `share` to find out, and turned an album's link back on. So the description points at `list_photo_collections type=album`'s Shared column, which shows whether the album is shared, its public access, and, when the link has no public access, whether invited members can open it (`members only`; `photo_album`'s album line says `shared (members only)`), and the `action` parameter says `share` turns the link on. It also says `update` works only on an album that's shared: the tool refuses it on one that isn't, with the suggestion to share it first, and in the 0.14.0rc4 live test models sent `update` to an album that wasn't shared (#1006). Which members, the password and the expiry aren't shown anywhere in the read tier yet (#797).
 
 ---
 
@@ -802,7 +802,7 @@ Photos rewrites tagged files, so their dates and sizes change.
 | `space` | `str` | No | `"personal"` | `personal` or `shared`. |
 | `rating` | `int` | No | — | 0–5; outside that, DSM answers 120 (`reason: condition`, verified). |
 | `description` | `str` | No | — | `""` clears. One of only spaces is shown as `—`, like none (#370); the parameter description says so since the 0.10.0rc6 live test. |
-| `taken_time` | `str` | No | — | ISO 8601 date-time → `time`, as the wall-clock time it names: an offset is dropped, not converted (`10:00+02:00` is stored as 10:00), since Photos keeps no zone. |
+| `taken_time` | `str` | No | — | ISO 8601 date-time → `time`, as the wall-clock time it names: an offset is dropped, not converted (`10:00+02:00` is stored as 10:00), since Photos keeps no zone. A date with a zone after it (`2024-07-04-06:00`, `2024-07-04Z`) is refused: Python reads the offset as the time of day, so it would be stored as 06:00 (#997). |
 | `shift_hours` | `float` | No | — | → `shift_time` (seconds). Relative: a repeat shifts again. |
 | `rotate` | `str` | No | — | `left` (`counter_clockwise`, verified) or `right` (`clockwise`, verified on both). Relative: a repeat rotates again. |
 | `favorite` | `bool` | No | — | 1.9.1+ (verified set and unset). On 1.3.4, `not_supported`. |
@@ -879,7 +879,7 @@ Photos rewrites edited files, so their dates and sizes change.
 | `folder_path` | `str` | No | — | Destination path (`folder_home_path`), not an ID; it must exist. Required for `create`. |
 | `space` | `str` | No | `"personal"` | Library of `folder_path` (`library`: `personal_space` / `shared_space`); used only with `folder_path`. |
 | `max_file_mib` | `int` | No | — | `filesize_limit` in bytes; `0` none (`create`'s default). |
-| `expires` | `str` | No | — | As for `photo_share_link`: `YYYY-MM-DD` (end of that day UTC), a date-time with an offset or `Z`, or `never` (`create`'s default). |
+| `expires` | `str` | No | — | As for `photo_share_link`: `YYYY-MM-DD` (end of that day UTC), a date-time with an offset or `Z`, or `never` (`create`'s default); the same description. |
 
 **Annotations:** `destructiveHint=true`: `delete` removes a request whose link others may hold, and `update` replaces its settings.
 
