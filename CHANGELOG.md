@@ -25,7 +25,7 @@
 ### Fixed
 
 - **Credentials in quotes the redaction cut off too soon are masked** (#912): a credential value in JSON-escaped quotes (`\"…\"`), curly quotes, backticks, or a cookie's quoted value holding `;` is now masked to its closing quote in tool replies, errors and logs, where part of it showed before; where an error, a logged request or a Download Station URI is read as a URL, a quoted credential value in it (`?a=b;sid="…"x`) is read as part of the URL, and a Download Station task title's quoted value is masked to its quote, not its first space. Each added reading is kept only where it shows nothing the earlier one hides (it can hide more than the value: a quoted value left unclosed in a URL hides the rest of its line, as names mode already does); a reply or log record over 16,384 characters is masked as in 0.13.0, except for the parts masked on their own first (a Download Station task's title and URL, a logged request's values, an error's text), each held to that limit by itself. Remaining shapes are #911 — closes #823
-- **An unreachable NAS no longer holds an upload or a download for minutes** (#941): connecting is bounded by `connection.timeout` (30 s by default), not the transfer timeout (not yet the wait for a proxy's tunnel to an HTTPS NAS: #928) — closes #874
+- **An unreachable NAS no longer holds an upload or a download for minutes** (#941): connecting is bounded by `connection.timeout` (30 s by default), not the transfer timeout; a proxy's tunnel to an HTTPS NAS still waits the transfer timeout (#928) — closes #874
 - **A slow local disk no longer holds up other tool calls during a transfer** (#952). Refs #910
 - **A slow keyring no longer holds up every other tool call** (#984): keyring reads run off the loop the calls share — closes #973
 - **A stuck update check no longer holds up a reply or the server's start** (#942) — closes #875
@@ -39,7 +39,7 @@
 - **`get_system_info` says why it failed** (#988): a refusal, a missing API and an empty answer each get their own error and advice — closes #974
 - **`server.json` starts the server** (#989): clients that launch from the MCP registry now run `serve`, and list the `SYNOLOGY_*` variables it reads — closes #975
 - **Text filters take values like `null` as text** (#995), with mcp 2.4, which is now the minimum version — closes #994
-- **Tools that take an exact time say it's in the user's zone** (#999): a time with no zone is read as UTC, which the descriptions now say, asking for the user's offset; a date followed by an offset (`2026-12-19-06:00`) is now refused — closes #997
+- **Tools that take an exact time say it's in the user's zone** (#999): their descriptions say to end it with the user's UTC offset or ask the user for it; a date followed by an offset (`2026-12-19-06:00`) is now refused — closes #997
 - **A running S.M.A.R.T. test isn't given a type DSM doesn't report** (#1001) — closes #996
 - **A paused data scrub reads paused** (#1002) in the storage tools, not running with a past next run — closes #992
 - **The recycle bin tools say where a user's home bin is** (#1003) when given `/homes/<user>` — closes #900
