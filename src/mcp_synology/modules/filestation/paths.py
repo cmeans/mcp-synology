@@ -389,20 +389,20 @@ def _home_bin_advice(tool: str, path: str) -> str | None:
     where that user's bin is reached instead (#900). list_shares can't show it, so the default
     advice led nowhere; the other bin refusals already say this (`whole_bin_words`)."""
     parts = path.split("/")[1:]
-    if len(parts) < 2 or parts[0].casefold() != "homes":
+    # `/homes/#recycle` is the homes share's own bin, not a user's home.
+    if len(parts) < 2 or parts[0].casefold() != "homes" or bin_index(parts) == 1:
         return None
-    user = parts[1]
-    home_bin = shown(f"/homes/{user}/#recycle")
+    home_bin = shown(f"/homes/{parts[1]}/#recycle")
     if tool == "restore_from_recycle_bin":
         return (
-            f"{user}'s home folder isn't a shared folder: {user} can restore from their own "
-            f"bin with restore_from_recycle_bin, share='home'; or move items out of {home_bin} "
-            "each by its own path."
+            "A user's home folder isn't a shared folder: that user, on their own connection, "
+            "can restore from their bin with restore_from_recycle_bin, share='home'; or move "
+            f"items out of {home_bin} each by its own path."
         )
     return (
-        f"{user}'s home folder isn't a shared folder: browse {home_bin} with list_files, one "
-        f"folder at a time; {user} can list or search their own bin with list_recycle_bin, "
-        "share='home'."
+        f"A user's home folder isn't a shared folder: browse {home_bin} with list_files, one "
+        "folder at a time; that user, on their own connection, can list or search their bin "
+        "with list_recycle_bin, share='home'."
     )
 
 

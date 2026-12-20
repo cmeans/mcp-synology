@@ -564,15 +564,15 @@ class TestResolvePaths:
         [
             (
                 "list_recycle_bin",
-                "cmeans's home folder isn't a shared folder: browse /homes/cmeans/#recycle "
-                "with list_files, one folder at a time; cmeans can list or search their own bin "
-                "with list_recycle_bin, share='home'.",
+                "A user's home folder isn't a shared folder: browse /homes/cmeans/#recycle "
+                "with list_files, one folder at a time; that user, on their own connection, can "
+                "list or search their bin with list_recycle_bin, share='home'.",
             ),
             (
                 "restore_from_recycle_bin",
-                "cmeans's home folder isn't a shared folder: cmeans can restore from their own "
-                "bin with restore_from_recycle_bin, share='home'; or move items out of "
-                "/homes/cmeans/#recycle each by its own path.",
+                "A user's home folder isn't a shared folder: that user, on their own connection, "
+                "can restore from their bin with restore_from_recycle_bin, share='home'; or move "
+                "items out of /homes/cmeans/#recycle each by its own path.",
             ),
         ],
     )
@@ -588,14 +588,17 @@ class TestResolvePaths:
         )
         assert error["suggestion"] == advice
 
-    async def test_another_share_keeps_the_list_shares_advice(self) -> None:
+    @pytest.mark.parametrize("raw", ["/video/a", "/homes/#recycle", "/homes/#recycle/x"])
+    @pytest.mark.parametrize("tool", ["list_recycle_bin", "restore_from_recycle_bin"])
+    async def test_another_share_keeps_the_list_shares_advice(self, tool: str, raw: str) -> None:
+        """#900: the homes share's own bin isn't a user's home."""
         with pytest.raises(ToolError) as exc:
             await resolve_paths(
                 _FakeClient(),  # type: ignore[arg-type]
                 set(),
-                "list_recycle_bin",
+                tool,
                 "share",
-                ["/video/a"],
+                [raw],
             )
         assert _error(exc)["suggestion"] == (
             "Call list_shares to see the shared folders on this NAS."
