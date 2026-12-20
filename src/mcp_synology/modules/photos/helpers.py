@@ -987,7 +987,7 @@ def parse_expires(operation: str, value: str) -> int:
     fix = ""
     try:
         if date_with_zone(text):
-            problem, fix = DATE_WITH_ZONE_PROBLEM, f"{zone_fix(text, end=True)}; or "
+            problem, fix = DATE_WITH_ZONE_PROBLEM, f"{zone_fix(end=True)}; or "
         elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             day = datetime.date.fromisoformat(text)
             when = datetime.datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=datetime.UTC)

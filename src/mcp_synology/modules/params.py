@@ -2,7 +2,6 @@
 
 # No `from __future__ import annotations`: pydantic reads these types at run time.
 
-import datetime as _dt
 import re
 from pathlib import Path
 from typing import Annotated
@@ -71,46 +70,24 @@ _DATE_WITH_ZONE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 DATE_WITH_ZONE_PROBLEM = "is a date with a zone, which would read as a time of day"
-# The date at the start of a date with a zone. A weekday is one digit not followed by another, so
-# `2026-W10-06:00` is week 10, not weekday 0 (pre-QA r9).
-_DATE_PART = re.compile(r"\d{4}-?\d{2}-?\d{2}|\d{4}-?W\d{2}(?:-?[1-7](?!\d))?", re.IGNORECASE)
+# What a date with a zone should be instead, by the bound the parameter is (QA round 1 on #999:
+# the day's start, offered for an end too, left the whole day out with no error). Placeholders,
+# never a date: echoing the date given brought its own edge cases (an invalid weekday read as
+# Monday, 9999-12-31's next day, an invented time; pre-QA r9, r10), and a model fills in the
+# date it was given anyway. An exclusive end (`mtime_to`) can't tell "before that day" from
+# "through it", so it names both.
+_START_FIX = "for a day in a zone, give its start as a date-time: `YYYY-MM-DDT00:00±HH:MM`"
+_END_FIX = "for a day in a zone, give its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"
+_BEFORE_FIX = (
+    "for a day in a zone, give a date-time: before that day, its start "
+    "(`YYYY-MM-DDT00:00±HH:MM`); through it, the next day's start"
+)
 
 
-def _given_day(text: str) -> _dt.date | None:
-    """The date `text` starts with, or None when it doesn't read as one (`2026-02-30`, a
-    mixed extended and basic form, other digits than ASCII's)."""
-    found = _DATE_PART.match(text.strip())
-    try:
-        return _dt.date.fromisoformat(found.group().upper()) if found else None
-    except ValueError:
-        return None
-
-
-def given_date(text: str) -> str:
-    """The date `text` starts with, for advice; `YYYY-MM-DD` when it doesn't read as one, never
-    a real date the user didn't give, which a model would follow (pre-QA r9)."""
-    day = _given_day(text)
-    return day.isoformat() if day else "YYYY-MM-DD"
-
-
-def zone_fix(text: str, *, end: bool = False, before: bool = False) -> str:
-    """What a date with a zone should be instead, by the bound the parameter is (QA round 1 on
-    #999: the day's start, offered for an end too, left the whole day out with no error), on
-    the date given (pre-QA r8). An inclusive ``end`` takes the day's last second. An exclusive
-    one (``before``: `mtime_to`) can't tell "before that day" from "through it", so it names
-    both (pre-QA r8); with no date to add a day to (unreadable, or 9999-12-31), it says
-    "the next day's start" (pre-QA r9: the last date overflowed)."""
-    day = _given_day(text)
-    shown = day.isoformat() if day else "YYYY-MM-DD"
-    first = f"`{shown}T00:00±HH:MM`"
-    if before:
-        nxt = "the next day's start"
-        if day and day < _dt.date.max:
-            nxt = f"`{(day + _dt.timedelta(days=1)).isoformat()}T00:00±HH:MM`"
-        return f"for a day in a zone, give a date-time: before that day, {first}; through it, {nxt}"
-    if end:
-        return f"for a day in a zone, give its last second as a date-time: `{shown}T23:59:59±HH:MM`"
-    return f"for a day in a zone, give its start as a date-time: {first}"
+def zone_fix(*, end: bool = False, before: bool = False) -> str:
+    """The advice for a date with a zone, for an inclusive ``end``, an exclusive one
+    (``before``), or a start."""
+    return _BEFORE_FIX if before else _END_FIX if end else _START_FIX
 
 
 def date_with_zone(text: str) -> bool:

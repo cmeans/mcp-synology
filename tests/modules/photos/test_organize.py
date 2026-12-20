@@ -366,8 +366,7 @@ class TestEditPhoto:
         error = _error(exc)
         assert error["param"] == "taken_time"
         assert "is a date with a zone" in error["message"]
-        # The example is on the date given, not a fixed one (pre-QA r9).
-        assert "such as `2024-07-04T10:00`" in error["message"]
+        assert "(`YYYY-MM-DDTHH:MM`)" in error["message"]
         assert fake.of(ITEM, "set") == []
 
     @respx.mock

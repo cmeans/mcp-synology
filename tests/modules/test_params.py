@@ -246,33 +246,24 @@ class TestDateWithZone:
 
 
 class TestZoneFix:
-    """The advice for a date with a zone: on the date given, for the parameter's bound."""
+    """The advice for a date with a zone, by the parameter's bound, in placeholders: an
+    echoed date brought edge cases of its own (pre-QA r9, r10)."""
 
     @pytest.mark.parametrize(
-        ("text", "bound", "advice"),
+        ("bound", "advice"),
         [
-            ("2026-04-01-05:00", {}, "its start as a date-time: `2026-04-01T00:00±HH:MM`"),
-            ("2026-04-01-05:00", {"end": True}, "its last second as a date-time: `2026-04-01T23"),
+            ({}, "its start as a date-time: `YYYY-MM-DDT00:00±HH:MM`"),
+            ({"end": True}, "its last second as a date-time: `YYYY-MM-DDT23:59:59±HH:MM`"),
             (
-                "2026-04-01-05:00",
                 {"before": True},
-                "before that day, `2026-04-01T00:00±HH:MM`; through it, `2026-04-02T00:00±HH:MM`",
+                "before that day, its start (`YYYY-MM-DDT00:00±HH:MM`); "
+                "through it, the next day's start",
             ),
-            # pre-QA r9: a week date's weekday is one digit, not the offset's first one
-            ("2026-W10-06:00", {}, "`2026-03-02T00:00±HH:MM`"),
-            ("2026W105-0600", {}, "`2026-03-06T00:00±HH:MM`"),
-            # A date that doesn't read as one gets a placeholder, never a date the user didn't
-            # give: an impossible day, a mixed form, fullwidth digits (escaped)
-            ("2026-02-30-06:00", {"end": True}, "`YYYY-MM-DDT23:59:59±HH:MM`"),
-            ("2026-0401-06:00", {}, "`YYYY-MM-DDT00:00±HH:MM`"),
-            ("\uff12\uff10\uff12\uff16-04-01-06:00", {}, "`YYYY-MM-DDT00:00±HH:MM`"),
-            ("2026-0401-06:00", {"before": True}, "through it, the next day's start"),
-            # The last date has no next day: it overflowed (pre-QA r9)
-            ("9999-12-31-05:00", {"before": True}, "through it, the next day's start"),
         ],
     )
-    def test_advice(self, text: str, bound: dict[str, bool], advice: str) -> None:
-        assert advice in zone_fix(text, **bound)
+    def test_advice(self, bound: dict[str, bool], advice: str) -> None:
+        assert advice in zone_fix(**bound)
+        assert not re.search(r"\d{4}-\d{2}-\d{2}", zone_fix(**bound))
 
 
 def _datetime_parsers_without_the_check() -> list[str]:
@@ -359,9 +350,14 @@ def _time_parser_bounds() -> list[tuple[str, str, str]]:
             index = _TIME_PARSERS[called]
             value = next((k.value for k in node.keywords if k.arg == "value"), None)
             arg = node.args[index] if len(node.args) > index else value
-            name = arg.id if isinstance(arg, ast.Name) else f"<not a name: {ast.dump(arg)}>"
+            if arg is None:
+                name = "<no value>"
+            else:
+                name = arg.id if isinstance(arg, ast.Name) else f"<not a name: {ast.dump(arg)}>"
             flags = {k.arg: k.value for k in node.keywords if k.arg in ("end", "before")}
-            if any(not isinstance(v, ast.Constant) for v in flags.values()):
+            # `**{...}` (no keyword name) may hide a bound: not a literal either (pre-QA r10).
+            hidden = any(k.arg is None for k in node.keywords)
+            if hidden or any(not isinstance(v, ast.Constant) for v in flags.values()):
                 calls.append((where, name, "<a bound that isn't a literal>"))
                 continue
             on = {k for k, v in flags.items() if isinstance(v, ast.Constant) and v.value is True}
@@ -382,4 +378,7 @@ def test_every_time_parameter_passes_its_bound() -> None:
     expected = {**dict.fromkeys(_STARTS, "start"), **dict.fromkeys(_INCLUSIVE_ENDS, "end")}
     expected |= dict.fromkeys(_EXCLUSIVE_ENDS, "before")
     wrong = [c for c in calls if expected.get(c[1]) != c[2]]
-    assert wrong == [], "pass end=True for an inclusive end, before=True for an exclusive one"
+    assert wrong == [], (
+        "pass end=True for an inclusive end, before=True for an exclusive one; a new parameter's "
+        "name goes in _STARTS, _INCLUSIVE_ENDS or _EXCLUSIVE_ENDS (and the count goes up)"
+    )
