@@ -225,7 +225,7 @@ Trackers
 **Design notes:**
 - Tracker URLs and the source URI are redacted (see Secrets in URLs). The passkey above is masked.
 - One ID: an unknown ID, or another user's task, fails with DSM's 404, whose suggestion mentions both. An empty `tasks` array is also treated as not found.
-- Several IDs (#998): each ID is read with its own `getinfo`. In a list, every entry after the first gets its status and `error_detail` as numbers (#545: a failed task would read `error (102)`, not `error (broken_link)`), and the call fails whole with 404 when any ID is missing or another user's. The tasks found are shown, and a last line names the rest: `dbid_9: not found (no such task, or not yours).` None found is `not_found`. A repeated ID is read once. Each ID is checked first as the other task tools check theirs (`refuse_bad_task_ids`: no comma, no whitespace, not empty; an empty list is refused).
+- Several IDs (#998): each ID is read with its own `getinfo`. In a list, every entry after the first gets its status and `error_detail` as numbers (#545: a failed task would read `error (102)`, not `error (broken_link)`), and a list `getinfo` fails whole with 404 when any ID is missing or another user's. The tasks found are shown, and a last line names the rest: `dbid_9: not found (no such task, or not yours).` None found is `not_found`. A repeated ID is read once. Each ID is checked first as the other task tools check theirs (`refuse_bad_task_ids`: no comma, no whitespace, not empty; an empty list is refused).
 - File sizes in the BT tables arrive as strings from DSM; they're converted before formatting.
 
 ---

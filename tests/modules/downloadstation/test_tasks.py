@@ -504,6 +504,16 @@ class TestGetDownloadInfoSeveral:
         assert result.endswith("dbid_9: not found (no such task, or not yours).")
 
     @respx.mock
+    async def test_an_id_answered_with_no_task_is_named(self, mock_client: DsmClient) -> None:
+        route = get_route(TASK, "getinfo", version=1)
+        route.side_effect = [
+            httpx.Response(200, json=ok({"tasks": [_task("dbid_1", "finished", title="one")]})),
+            httpx.Response(200, json=ok({"tasks": []})),
+        ]
+        result = await get_download_info(mock_client, task_ids=["dbid_1", "dbid_8"])
+        assert result.endswith("dbid_8: not found (no such task, or not yours).")
+
+    @respx.mock
     async def test_another_error_on_one_id_fails_the_call(self, mock_client: DsmClient) -> None:
         """Only DSM's task-not-found codes make an ID 'not found'; any other error fails."""
         route = get_route(TASK, "getinfo", version=1)
