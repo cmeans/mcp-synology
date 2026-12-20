@@ -2269,7 +2269,8 @@ class TestInstructionComments:
 # placeholder. +72 by #997's pre-QA r8: the sentence says the placeholder's sign is + or -.
 # +9 by pre-QA r11: photo_request's expires says `never` is create's default again.
 # +51 by #998: get_download_info takes task_ids, one or more (its description and parameter).
-PAYLOAD_BUDGET_CHARS = 74_514
+# +38 by #900: list_recycle_bin's share says your own home folder's bin is `home`.
+PAYLOAD_BUDGET_CHARS = 74_552
 
 
 class TestPayloadBudget:

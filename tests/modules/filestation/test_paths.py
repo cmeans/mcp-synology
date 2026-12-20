@@ -555,6 +555,65 @@ class TestResolvePaths:
         assert got == ["/video/a", "/video/b"]
         assert all(isinstance(p, ResolvedPath) for p in got)
 
+    @pytest.mark.parametrize(
+        "raw",
+        ["/homes/cmeans", "homes/cmeans", "/homes/cmeans/#recycle", "homes/cmeans/#recycle/a"],
+    )
+    @pytest.mark.parametrize(
+        ("tool", "advice"),
+        [
+            (
+                "list_recycle_bin",
+                "A user's home folder isn't a shared folder: browse /homes/cmeans/#recycle "
+                "with list_files, one folder at a time; that user, on their own connection, can "
+                "list or search their bin with list_recycle_bin, share='home'.",
+            ),
+            (
+                "restore_from_recycle_bin",
+                "A user's home folder isn't a shared folder: move items out of "
+                "/homes/cmeans/#recycle each by its own path; or that user, on their own "
+                "connection, can restore from their bin with restore_from_recycle_bin, "
+                "share='home'.",
+            ),
+        ],
+    )
+    async def test_a_home_folder_as_a_share_says_where_its_bin_is(
+        self, tool: str, advice: str, raw: str
+    ) -> None:
+        """#900: the advice was list_shares, which can't show a user's home bin."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(_FakeClient(), set(), tool, "share", [raw])  # type: ignore[arg-type]
+        error = _error(exc)
+        assert error["message"] == (
+            f"Invalid shared folder {raw!r}: give the shared folder's name only."
+        )
+        assert error["suggestion"] == advice
+
+    @pytest.mark.parametrize("tool", ["list_recycle_bin", "restore_from_recycle_bin"])
+    async def test_a_home_folder_name_is_shown_only_in_its_path(self, tool: str) -> None:
+        """#900: the user's name is in the advice only as the shown() path, escaped."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(_FakeClient(), set(), tool, "share", ["/homes/x\u200by"])  # type: ignore[arg-type]
+        suggestion = _error(exc)["suggestion"]
+        assert r"'/homes/x\u200by/#recycle'" in suggestion
+        assert "\u200b" not in suggestion
+
+    @pytest.mark.parametrize("raw", ["/video/a", "/homes/#recycle", "/homes/#recycle/x"])
+    @pytest.mark.parametrize("tool", ["list_recycle_bin", "restore_from_recycle_bin"])
+    async def test_another_share_keeps_the_list_shares_advice(self, tool: str, raw: str) -> None:
+        """#900: the homes share's own bin isn't a user's home."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(
+                _FakeClient(),  # type: ignore[arg-type]
+                set(),
+                tool,
+                "share",
+                [raw],
+            )
+        assert _error(exc)["suggestion"] == (
+            "Call list_shares to see the shared folders on this NAS."
+        )
+
     async def test_a_padded_destination_part_that_doesnt_exist_is_refused(self) -> None:
         """DSM creates `Uploads ` beside `Uploads` when parents are created (#510 probe)."""
         with pytest.raises(ToolError) as exc:
