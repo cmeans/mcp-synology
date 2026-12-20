@@ -395,9 +395,9 @@ def _home_bin_advice(tool: str, path: str) -> str | None:
     home_bin = shown(f"/homes/{parts[1]}/#recycle")
     if tool == "restore_from_recycle_bin":
         return (
-            "A user's home folder isn't a shared folder: that user, on their own connection, "
-            "can restore from their bin with restore_from_recycle_bin, share='home'; or move "
-            f"items out of {home_bin} each by its own path."
+            f"A user's home folder isn't a shared folder: move items out of {home_bin} each by "
+            "its own path; or that user, on their own connection, can restore from their bin "
+            "with restore_from_recycle_bin, share='home'."
         )
     return (
         f"A user's home folder isn't a shared folder: browse {home_bin} with list_files, one "

@@ -570,9 +570,10 @@ class TestResolvePaths:
             ),
             (
                 "restore_from_recycle_bin",
-                "A user's home folder isn't a shared folder: that user, on their own connection, "
-                "can restore from their bin with restore_from_recycle_bin, share='home'; or move "
-                "items out of /homes/cmeans/#recycle each by its own path.",
+                "A user's home folder isn't a shared folder: move items out of "
+                "/homes/cmeans/#recycle each by its own path; or that user, on their own "
+                "connection, can restore from their bin with restore_from_recycle_bin, "
+                "share='home'.",
             ),
         ],
     )
@@ -587,6 +588,15 @@ class TestResolvePaths:
             f"Invalid shared folder {raw!r}: give the shared folder's name only."
         )
         assert error["suggestion"] == advice
+
+    @pytest.mark.parametrize("tool", ["list_recycle_bin", "restore_from_recycle_bin"])
+    async def test_a_home_folder_name_is_shown_only_in_its_path(self, tool: str) -> None:
+        """#900: the user's name is in the advice only as the shown() path, escaped."""
+        with pytest.raises(ToolError) as exc:
+            await resolve_paths(_FakeClient(), set(), tool, "share", ["/homes/x\u200by"])  # type: ignore[arg-type]
+        suggestion = _error(exc)["suggestion"]
+        assert r"'/homes/x\u200by/#recycle'" in suggestion
+        assert "\u200b" not in suggestion
 
     @pytest.mark.parametrize("raw", ["/video/a", "/homes/#recycle", "/homes/#recycle/x"])
     @pytest.mark.parametrize("tool", ["list_recycle_bin", "restore_from_recycle_bin"])
