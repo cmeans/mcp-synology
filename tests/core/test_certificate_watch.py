@@ -62,7 +62,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "delete_photos": {"ids": [1]},
     "delete_photo_folders": {"folder_ids": [1]},
     "list_downloads": {},
-    "get_download_info": {"task_id": "dbid_1"},
+    "get_download_info": {"task_ids": ["dbid_1"]},
     "get_download_stats": {},
     "get_download_config": {},
     "get_schedule": {},
