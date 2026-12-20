@@ -277,6 +277,23 @@ def scheduled_local_times(scheduler: dict[str, Any] | None) -> dict[str, str]:
     return times
 
 
+def _scrub_line(task: dict[str, Any], pools: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """A scrub task's line, and whether it's running, paused, upcoming or neither."""
+    names = [
+        pool_label(pools[t]).split(" (")[0].lower() if t in pools else t
+        for t in task.get("target") or []
+    ]
+    line = f"Data scrubbing of {', '.join(names) or 'all pools'}"
+    if task.get("status") == "running":
+        return line, "running"
+    if task.get("status") == "paused":
+        # Paused in Storage Manager: its next_run_time is the moment of the call (#992).
+        return line, "paused"
+    if task.get("next_run_time"):
+        return f"{line}, about {format_timestamp(task['next_run_time'])}", "upcoming"
+    return line, ""
+
+
 def _running_smart_line(
     style: str,
     targets: list[str],
@@ -314,6 +331,7 @@ def task_lines(
     disks = {str(d.get("id")): d for d in items(info, "disks")}
     pools = {str(p.get("id")): p for p in items(info, "storagePools")}
     running: list[str] = []
+    paused: list[str] = []
     upcoming: list[str] = []
     local = scheduled_local_times(scheduler)
 
@@ -343,15 +361,8 @@ def task_lines(
         )
 
     for task in task_list(tasks, "data_scrubbing"):
-        names = [
-            pool_label(pools[t]).split(" (")[0].lower() if t in pools else t
-            for t in task.get("target") or []
-        ]
-        line = f"Data scrubbing of {', '.join(names) or 'all pools'}"
-        if task.get("status") == "running":
-            running.append(line)
-        elif task.get("next_run_time"):
-            upcoming.append(f"{line}, about {format_timestamp(task['next_run_time'])}")
+        line, kind = _scrub_line(task, pools)
+        {"running": running, "paused": paused, "upcoming": upcoming}.get(kind, []).append(line)
 
     for pool in pools.values():
         progress = pool.get("progress") or {}
@@ -367,6 +378,7 @@ def task_lines(
         if running
         else ["Running:  nothing"]
     )
+    lines.extend(f"{'Paused:' if i == 0 else '':<10}{p}" for i, p in enumerate(paused))
     if upcoming:
         lines.append(f"Next:     {upcoming[0]}")
         lines.extend(f"          {u}" for u in upcoming[1:])
