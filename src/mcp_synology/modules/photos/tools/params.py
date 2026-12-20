@@ -1,6 +1,6 @@
 """Parameter types and texts that several of Photos' tools share."""
 
-from mcp_synology.modules.params import NumberIsText, WholeId
+from mcp_synology.modules.params import ZONE_REQUIRED, NumberIsText, WholeId
 
 # A Photos ID: the shared numeric ID type (`modules/params.py`).
 PhotoId = WholeId
@@ -24,8 +24,10 @@ PERSON_NAME = "Or the person's name, case ignored; not with person_id."
 FOLDER_ID = "Folder ID (list_photo_collections type=folder)."
 FOLDER_PATH = "Or the folder's path, such as `/Trips/2024`; not with folder_id."
 FolderPath = NumberIsText
+# A link's or request's expiry (#997): a date-time with no zone is refused (`parse_expires`), and
+# a date ends at UTC midnight, not the user's.
 EXPIRES = (
-    "`YYYY-MM-DD` (end of that day, UTC), a date-time with offset "
-    "(`2026-12-31T18:00-05:00`) or `never`"
+    "`never`, a date-time with a zone, or `YYYY-MM-DD` (the end of that day UTC, not of the "
+    f"user's day: for that, pass a date-time). {ZONE_REQUIRED}"
 )
 OFFSET = "Entries to skip, for the next page."

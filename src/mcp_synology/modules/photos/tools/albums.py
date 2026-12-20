@@ -104,7 +104,7 @@ def register(rt: "ModuleRuntime[PhotosSettings]", registrar: "ToolRegistrar") ->
             str | None,
             Field(
                 description=(
-                    f"Link expiry: {EXPIRES}. Except `never`, needs public `view` or `download`."
+                    f"Link expiry: {EXPIRES} Except `never`, needs public `view` or `download`."
                 )
             ),
         ] = None,
