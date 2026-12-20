@@ -272,7 +272,7 @@
   },
   {
     "name": "photo_share_link",
-    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. Every action but a stop on an album that isn't shared changes sharing: to see whether an album is shared, use list_photo_collections type=album (its Shared column).",
+    "description": "Share a Synology Photos album by link, change the link's public access, password, expiry and members, or stop sharing. A password or an expiry needs public view or download: Photos drops them on a link without public access, so they're refused there. Stopping keeps the link, and sharing again brings it back with its settings reset. Personal space albums only. update works only on an album that's shared: share one that isn't. To see whether an album is shared, use list_photo_collections type=album (its Shared column).",
     "inputSchema": {
       "type": "object",
       "properties": {
