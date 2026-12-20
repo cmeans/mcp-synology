@@ -54,7 +54,7 @@
     "src/mcp_synology/modules/photos/transfer.py::upload_photos": 35,
     "src/mcp_synology/modules/storage/overview.py::attention_items": 12,
     "src/mcp_synology/modules/storage/overview.py::disk_roles": 11,
-    "src/mcp_synology/modules/storage/overview.py::task_lines": 11,
+    "src/mcp_synology/modules/storage/overview.py::task_lines": 12,
     "src/mcp_synology/modules/storage/settings.py::get_storage_settings": 12,
     "src/mcp_synology/modules/storage/snapshots.py::list_snapshots": 13,
     "src/mcp_synology/modules/surveillance/export.py::_start_export": 13,
