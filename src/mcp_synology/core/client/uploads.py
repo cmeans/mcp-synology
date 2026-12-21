@@ -28,6 +28,7 @@ from mcp_synology.core.client.transport import (
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
+    LocalFileChangedError,
     error_detail,
     error_from_code,
     errors_for_log,
@@ -38,15 +39,31 @@ logger = logging.getLogger(__name__)
 
 class _ReadOffTheLoop(httpx.AsyncByteStream):
     """A multipart body whose file is read in a worker thread: httpx reads it on the event loop,
-    so a slow disk or network folder held every other tool call (#910, N5)."""
+    so a slow disk or network folder held every other tool call (#910, N5).
 
-    def __init__(self, body: Iterable[bytes]) -> None:
+    ``length`` is the Content-Length already declared. A file that grew or shrank since gives a
+    body of another length: that ends here, before h11 refuses it with an error that names
+    neither the file nor the reason (#947). Each chunk waits for the next one, so the multipart
+    body's end is never sent after a file that shrank: a server could take it as complete."""
+
+    def __init__(self, body: Iterable[bytes], length: int) -> None:
         self._body = body
+        self._length = length
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        left = self._length
+        held = b""
         chunks = iter(self._body)
         while (chunk := await off_the_loop(next, chunks, None)) is not None:
-            yield chunk
+            left -= len(chunk)
+            if left < 0:
+                raise LocalFileChangedError
+            if held:
+                yield held
+            held = chunk
+        if left:
+            raise LocalFileChangedError
+        yield held
 
 
 class Uploads(Transport):
@@ -137,7 +154,7 @@ class Uploads(Transport):
                     built.method,
                     built.url,
                     headers=built.headers,
-                    stream=_ReadOffTheLoop(built.stream),
+                    stream=_ReadOffTheLoop(built.stream, int(built.headers["Content-Length"])),
                     extensions=built.extensions,
                 )
             )

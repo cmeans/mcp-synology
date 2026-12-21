@@ -292,6 +292,20 @@ class DsmShortBodyError(DsmReplyError):
         self.expected = expected
 
 
+class LocalFileChangedError(SynologyError):
+    """The local file grew or shrank while it was being uploaded, so its body no longer fits
+    the size already declared to DSM, and the upload was stopped before its end (#947)."""
+
+    error_code = ErrorCode.FILESYSTEM_ERROR
+    retryable = True
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the local file changed while it was being uploaded, so the upload was stopped.",
+            suggestion="Try again once nothing is writing to the file.",
+        )
+
+
 class DsmTimeoutError(SynologyError):
     """The HTTP request to DSM timed out.
 

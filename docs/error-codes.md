@@ -517,7 +517,7 @@ Fix:
 
 ## filesystem_error
 
-**A local OSError occurred reading or writing a file (uploads and downloads only).**
+**A local file couldn't be read or written, or changed during its upload (uploads and downloads only).**
 
 This is *not* a DSM error — it's the local operating system telling
 mcp-synology that the file operation failed.
@@ -529,10 +529,13 @@ Common causes:
 - The destination folder does not exist.
 - The local disk is read-only or the inode is locked.
 - The path contains characters the local filesystem rejects.
+- The local file grew or shrank while it was being uploaded ("the local file changed while it
+  was being uploaded"). The upload was stopped before its end; this one is retryable.
 
 Fix:
 
-1. Check local permissions: `ls -la <path>`. The relevant user is whoever
+1. For a file that changed during its upload: wait until nothing is writing to it (a copy or a
+   save has finished, say), or upload a copy of it. For anything else, check local permissions: `ls -la <path>`. The relevant user is whoever
    launched the mcp-synology process — for Claude Desktop, that is the user
    running Claude Desktop, which is **not** necessarily root or a privileged user.
 2. For downloads: ensure the destination folder exists and is writable. Use
