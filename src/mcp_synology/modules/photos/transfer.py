@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from mcp_synology.core.display import plain_quoted, shown, shown_local
-from mcp_synology.core.errors import DsmHttpError, DsmReplyError, ErrorCode, SynologyError
+from mcp_synology.core.errors import (
+    DsmHttpError,
+    DsmReplyError,
+    ErrorCode,
+    LocalFileChangedError,
+    SynologyError,
+)
 from mcp_synology.core.formatting import (
     SAVED_FILE_NOTES,
     error_response,
@@ -662,7 +668,8 @@ async def upload_photos(
             break
         except SynologyError as e:
             code = f" ({e.code})" if e.code else ""
-            note = f"{e}{code}"
+            advice = f" {e.suggestion}" if isinstance(e, LocalFileChangedError) else ""
+            note = f"{e}{code}{advice}"
             if e.code == 117 and personal_root and unanswered:
                 # Only the file whose 117 came before that call: a later file's 117, sent
                 # after it, says the folder still isn't there.
