@@ -80,7 +80,7 @@ work. mcp-synology runs on your machine and only needs to reach the NAS on your 
 A certificate from your own CA works too: set `tls_ca_file` to a PEM file of that CA
 (its root, or the intermediate that issued the NAS's certificate), and keep `host` to a
 name the certificate holds. DSM's own Synology CA won't do, since
-the NAS's certificate names only `synology` and DSM replaces the CA along with it.
+DSM's own certificate names only `synology` and DSM replaces the CA along with it.
 
 ## Checking it
 

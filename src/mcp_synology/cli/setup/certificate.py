@@ -74,7 +74,7 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
             conn["tls_fingerprint"] = shown(probe.fingerprint)
             return
         ca_file = click.prompt(
-            "Your own CA's certificate file to verify it with (not DSM's own; blank for none)",
+            "CA certificate file to verify it with (leave blank for none)",
             default="",
             show_default=False,
         ).strip()

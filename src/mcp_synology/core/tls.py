@@ -318,12 +318,11 @@ def failure_advice(
         return f"{failed} {advice}"
     if code in _DSM_OWN:
         return (
-            # The CA file is for a certificate from the user's own CA; DSM's own CA would
-            # end in the CA file's warning (pre-QA r1 and r2 on #895).
+            # The CA file's conditions (the user's own CA, never DSM's; a host name the
+            # certificate holds) are in docs/https.md, not here (pre-QA r1 to r3 on #895).
             f"{failed} That's {dsm_own_note(code)}: to trust it, {pin}. Or install a "
-            "trusted certificate in DSM; for one from your own CA, set "
-            "connection.tls_ca_file to that CA (not DSM's own, which DSM replaces every "
-            "year, and whose certificate names only `synology`)."
+            f"trusted certificate in DSM; for one from your own CA, see {_HTTPS_DOC} for "
+            "connection.tls_ca_file."
         )
     if code in _WRONG_NAME:
         cause = (
@@ -347,6 +346,7 @@ def failure_advice(
 
 
 _DSM_CERTIFICATES = "DSM (Control Panel > Security > Certificate)"
+_HTTPS_DOC = "https://github.com/cmeans/mcp-synology/blob/main/docs/https.md#the-certificate"
 
 
 def _ca_file_advice(

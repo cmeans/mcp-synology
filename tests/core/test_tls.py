@@ -692,11 +692,11 @@ class TestCheck:
             (20, "expected for DSM's own certificate", "has expired"),
             (20, "such as a private CA or a proxy's", "has expired"),
             (20, "sends without its CA's intermediate", "has expired"),
-            # Only the user's own CA for the CA file, never DSM's (pre-QA r1 and r2 on #895).
-            (18, "for one from your own CA, set connection.tls_ca_file to that CA", "signed it"),
-            (19, "for one from your own CA, set connection.tls_ca_file to that CA", "signed it"),
-            (20, "for one from your own CA, set connection.tls_ca_file to that CA", "signed it"),
-            (20, "not DSM's own, which DSM replaces every year", "won't do"),
+            # The CA file's conditions are in docs/https.md (pre-QA r1 to r3 on #895), never
+            # "the CA that signed it", which reads as DSM's own CA here.
+            (18, "for one from your own CA, see https://github.com/", "signed it"),
+            (19, "docs/https.md#the-certificate for connection.tls_ca_file", "signed it"),
+            (20, "docs/https.md#the-certificate for connection.tls_ca_file", "signed it"),
             (10, "The certificate has expired", "DSM's own"),
             (62, "doesn't name the host this config connects to", "DSM's own"),
             (21, "set connection.tls_ca_file to the CA that signed it", "DSM's own"),
