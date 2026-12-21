@@ -226,13 +226,15 @@ _DSM_OWN = frozenset({18, 19, _ISSUER_NOT_SENT})
 def dsm_own_note(code: int | None) -> str:
     """Why DSM's own certificate fails this way, for a verify code in ``_DSM_OWN``; a hint,
     never a verdict: anyone's certificate can fail the same way."""
-    note = "expected for DSM's own certificate, which a CA the NAS makes for itself signs"
-    if code == _ISSUER_NOT_SENT:
-        note += (
-            " (a certificate from another CA fails this way too when the NAS doesn't send that"
-            " CA's intermediate)"
-        )
-    return note
+    if code != _ISSUER_NOT_SENT:
+        return "expected for DSM's own certificate, which no machine trusts"
+    # Pre-QA r1 on #895: a private CA's or a proxy's fails with 20 too, not only one sent
+    # without its intermediate.
+    return (
+        "expected for DSM's own certificate, signed by a CA the NAS makes for itself (a "
+        "certificate from any CA this machine doesn't trust, such as a private CA or a proxy's, "
+        "fails this way too, as does one the NAS sends without its CA's intermediate)"
+    )
 
 
 _EXPIRED = 10
@@ -316,9 +318,11 @@ def failure_advice(
         return f"{failed} {advice}"
     if code in _DSM_OWN:
         return (
-            f"{failed} That's {dsm_own_note(code)}: to trust it, {pin}. Or set "
-            "connection.tls_ca_file to the CA that signed it, or install a trusted "
-            "certificate in DSM."
+            # Not "set tls_ca_file to the CA that signed it": DSM's own CA verifies none of
+            # the NAS's names, as its certificate names only `synology` (pre-QA r1 on #895).
+            f"{failed} That's {dsm_own_note(code)}: to trust it, {pin}. Or install a "
+            "trusted certificate in DSM: DSM's own CA won't do for connection.tls_ca_file, "
+            "as its certificate names only `synology`."
         )
     if code in _WRONG_NAME:
         cause = (

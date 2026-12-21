@@ -685,11 +685,16 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "said", "not_said"),
         [
-            (18, "expected for DSM's own certificate", "intermediate"),
-            (19, "expected for DSM's own certificate", "intermediate"),
+            # A self-signed certificate has no CA to name (pre-QA r1 on #895).
+            (18, "expected for DSM's own certificate, which no machine trusts", "intermediate"),
+            (19, "expected for DSM's own certificate, which no machine trusts", "intermediate"),
             # DSM's default certificate, signed by the CA the NAS doesn't send (#895).
             (20, "expected for DSM's own certificate", "has expired"),
-            (20, "when the NAS doesn't send that CA's intermediate", "has expired"),
+            (20, "such as a private CA or a proxy's", "has expired"),
+            (20, "sends without its CA's intermediate", "has expired"),
+            # DSM's own CA verifies none of the NAS's names (pre-QA r1 on #895).
+            (20, "DSM's own CA won't do for connection.tls_ca_file", "to the CA that signed it"),
+            (18, "Or install a trusted certificate in DSM", "to the CA that signed it"),
             (10, "The certificate has expired", "DSM's own"),
             (62, "doesn't name the host this config connects to", "DSM's own"),
             (21, "set connection.tls_ca_file to the CA that signed it", "DSM's own"),

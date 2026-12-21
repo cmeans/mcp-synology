@@ -26,7 +26,7 @@ connection:
   host: nas.local
   port: 5001
   https: true
-  # DSM's own certificate is self-signed: setup shows it and writes its fingerprint here
+  # No machine trusts DSM's own certificate: setup shows it and writes its fingerprint here
   # (docs/https.md). verify_ssl: false would trust any certificate.
   # tls_fingerprint: "AB:12:...:9F"
 

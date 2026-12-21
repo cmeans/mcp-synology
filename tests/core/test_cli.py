@@ -541,9 +541,10 @@ class TestSetupInteractive:
         out = " ".join(result.output.split())
         assert (
             "It doesn't verify (unable to get local issuer certificate): expected for DSM's own "
-            "certificate, which a CA the NAS makes for itself signs"
+            "certificate, signed by a CA the NAS makes for itself"
         ) in out
-        assert "when the NAS doesn't send that CA's intermediate" in out
+        assert "such as a private CA or a proxy's" in out
+        assert "sends without its CA's intermediate" in out
         assert "DSM replaces its own certificate every year" in out
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
@@ -881,8 +882,8 @@ def _check_config(tmp_path: Path, port: int, *, https: bool = False) -> Path:
 
 @pytest.fixture
 def self_signed_tls_port(tmp_path: Path) -> Iterator[int]:
-    """A real local TLS server with a self-signed certificate, which no CA here trusts, like a
-    stock Synology NAS's."""
+    """A real local TLS server with a self-signed certificate: unlike a stock NAS's (signed by a
+    CA the NAS doesn't send, #895), but no CA here trusts either."""
     pytest.importorskip("cryptography")
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
