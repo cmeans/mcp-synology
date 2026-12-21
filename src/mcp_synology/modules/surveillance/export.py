@@ -93,6 +93,10 @@ POLL_INTERVAL = 2.0
 # memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
+# Replies that offered one more try, by camera and stretch, with when: within
+# NAS_FAILED_MEMORY, another failure of a stretch overlapping one isn't retryable, whatever
+# failed (#902: a DSM error or no answer can repeat every time too, and the flag can't count).
+_retry_offered: dict[tuple[int, int, int], float] = {}
 # Each read while the file streams, and connecting unless connection.timeout is shorter, as
 # get_camera_image's image: nothing bounds the whole transfer.
 FETCH_TIMEOUT = 30.0
@@ -178,12 +182,52 @@ def _after_export(
         if suggestion is None
         else _no_retry_signal(suggestion) or "Check what's in front of the NAS."
     )
+    if _offers_retry(suggestion) and _retried(job):
+        suggestion = (
+            "An export of this camera overlapping this stretch failed recently too, after "
+            "a reply that offered one more try: one more now will likely fail the same way. "
+            "Check the NAS (Surveillance Station, how busy it is) before asking again."
+        )
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
         retryable=_offers_retry(suggestion),
         suggestion=suggestion,
     )
+
+
+def _lost(what: str, e: httpx.TransportError) -> str:
+    """No answer, or the NAS closed the connection partway (a ``RemoteProtocolError``: the
+    v26 live test's fetch, #902), said as what happened."""
+    if isinstance(e, httpx.RemoteProtocolError):
+        return f"{what} was cut off: the NAS closed the connection ({type(e).__name__})"
+    return f"{what} got no answer ({type(e).__name__})"
+
+
+def _forget_saved(job: _Job) -> None:
+    """Saved: a remembered failure inside this stretch wasn't damage after all, and its retry
+    worked. Not at 100%: the fetch can still fail (pre-QA r3)."""
+    for memory in (_nas_failed, _retry_offered):
+        for key in _overlapping(job, memory):
+            if job.start <= key[1] and key[2] <= job.end:
+                del memory[key]
+                logger.debug(
+                    "Saved %s: %s to %s no longer counts as failed", job, utc(key[1]), utc(key[2])
+                )
+
+
+def _retried(job: _Job) -> bool:
+    """Whether a reply offered one more try for this camera, on a stretch overlapping the
+    job's, within ``NAS_FAILED_MEMORY`` (#902): the flag can't count tries, so the second
+    failure in a row isn't retryable. Records this one when it wasn't."""
+    now = time.monotonic()
+    for key in [k for k, at in _retry_offered.items() if now - at >= NAS_FAILED_MEMORY]:
+        del _retry_offered[key]
+    if _overlapping(job, _retry_offered):
+        logger.debug("A repeat for %s: an overlapping export failed recently", job)
+        return True
+    _retry_offered[(job.cam_id, job.start, job.end)] = now
+    return False
 
 
 # "one more try is reasonable", but not "... once that's fixed": the flag and the advice
@@ -282,7 +326,7 @@ def _nas_failure_advice(job: _Job, first: str = "") -> str:
     now = time.monotonic()
     for key in [k for k, at in _nas_failed.items() if now - at >= NAS_FAILED_MEMORY]:
         del _nas_failed[key]
-    before = _overlapping(job)
+    before = _overlapping(job, _nas_failed)
     # Named in the reply so "before or after it" points at the damage (pre-QA r5): the
     # narrowest, the latest of those, so a longer stretch that failed later doesn't steer a
     # retry back inside a shorter one (pre-QA r6).
@@ -303,12 +347,12 @@ def _nas_failure_advice(job: _Job, first: str = "") -> str:
     )
 
 
-def _overlapping(job: _Job) -> list[tuple[int, int, int]]:
+def _overlapping(
+    job: _Job, memory: dict[tuple[int, int, int], float]
+) -> list[tuple[int, int, int]]:
     """The remembered failures of this camera whose stretch overlaps the job's."""
     return [
-        key
-        for key in _nas_failed
-        if key[0] == job.cam_id and key[1] < job.end and job.start < key[2]
+        key for key in memory if key[0] == job.cam_id and key[1] < job.end and job.start < key[2]
     ]
 
 
@@ -627,14 +671,7 @@ async def download_recording(
         note += "\nIt replaced the file that was there."
     # DEBUG, as get_camera_image's: INFO is for lifecycle events (CLAUDE.md, Logging).
     logger.debug("Saved %s to %s", job, dest)
-    # Saved: a remembered failure inside this stretch wasn't damage after all. Not at 100%:
-    # the fetch can still fail (pre-QA r3).
-    for key in _overlapping(job):
-        if job.start <= key[1] and key[2] <= job.end:
-            del _nas_failed[key]
-            logger.debug(
-                "Saved %s: %s to %s no longer counts as failed", job, utc(key[1]), utc(key[2])
-            )
+    _forget_saved(job)
     return "\n".join(
         [
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
@@ -847,7 +884,7 @@ async def _progress(client: DsmClient, job: _Job) -> dict[str, Any]:
     except httpx.TransportError as e:
         _after_export(
             job,
-            f"a progress read got no answer ({type(e).__name__})",
+            _lost("a progress read", e),
             lost_code(e),
         )
 
@@ -923,7 +960,7 @@ async def _fetch(client: DsmClient, job: _Job, dest: Path, overwrite: bool) -> i
                 )
             _after_export(
                 job,
-                f"fetching the file got no answer ({type(e).__name__})",
+                _lost("fetching the file", e),
                 lost_code(e),
                 finished=True,
             )

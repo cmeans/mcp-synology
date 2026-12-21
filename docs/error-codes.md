@@ -707,7 +707,10 @@ Common causes:
   more try is reasonable, and if that fails too the recording may be damaged. An empty
   file is reported the same way. Another such failure, of the same camera and a stretch overlapping one that
   failed recently (in the last 10 minutes of the server's running time), isn't retryable:
-  the recording is likely damaged, and another export of it won't help. Not
+  the recording is likely damaged, and another export of it won't help. Nor is any other
+  failure right after a reply that offered one more try, of the same camera and an
+  overlapping stretch in those 10 minutes (#902): one more now will likely fail the same
+  way. Not
   retryable: the 45 s limit (ask for a shorter stretch), an HTTP 4xx (a proxy's refusal),
   a 105, a re-login whose error needs a fix first, a `.zip` name already taken or a file
   that appeared while saving, a fetch reply the client marks not retryable, and a local
@@ -844,7 +847,7 @@ HTTP error status, or the answer wasn't a DSM reply at all.**
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure (or an empty file)
 of the same camera and an overlapping stretch in the last 10 minutes of the server's
-running time (see
+running time, nor after any failure there that offered one more try (see
 [`timeout`](#timeout) for its other failures).
 
 The connection case (the message starts "Can't reach the NAS at …") means no
