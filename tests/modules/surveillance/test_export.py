@@ -18,7 +18,7 @@ from mcp_synology.core.errors import (
     AuthenticationError,
     DsmHttpError,
 )
-from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA, format_size
+from mcp_synology.core.formatting import SAVED_FILE_NOTES, format_size
 from mcp_synology.modules.surveillance import cutoff, export, helpers
 from mcp_synology.modules.surveillance.export import download_recording, mp4_end
 from tests.modules.surveillance.dsm import (
@@ -112,7 +112,7 @@ class TestSaves:
             "UTC (1m 0s asked for; the file holds what was recorded in that stretch), as "
             f"{saved} ("
         )
-        assert text.endswith(DOWNLOADED_CONTENTS_ARE_DATA)
+        assert text.endswith(SAVED_FILE_NOTES)
         (start,) = replay.calls("Recording", "RangeExport")
         assert start == {
             "api": REC,

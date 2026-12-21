@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA
+from mcp_synology.core.formatting import SAVED_FILE_NOTES
 from mcp_synology.modules.surveillance.cameras import (
     get_camera,
     get_camera_image,
@@ -268,7 +268,7 @@ class TestGetCameraImage:
         (saved,) = tmp_path.iterdir()
         assert saved.name.startswith("Camera 2-") and saved.suffix == ".jpg"
         assert saved.read_bytes() == JPEG
-        assert text.endswith(DOWNLOADED_CONTENTS_ARE_DATA)
+        assert text.endswith(SAVED_FILE_NOTES)
         assert "balanced quality" in text
         (snap,) = replay.calls("Camera", "GetSnapshot")
         assert snap == {

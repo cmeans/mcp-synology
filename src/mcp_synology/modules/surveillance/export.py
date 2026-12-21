@@ -33,7 +33,7 @@ from mcp_synology.core.errors import (
     SynologyError,
 )
 from mcp_synology.core.formatting import (
-    DOWNLOADED_CONTENTS_ARE_DATA,
+    SAVED_FILE_NOTES,
     error_response,
     format_size,
     synology_error_response,
@@ -680,7 +680,7 @@ async def download_recording(
             f"Saved camera {camera_label(cam)} from {utc(t_start)} to {utc(t_end)} "
             f"({duration(t_end - t_start)} asked for; the file holds what was recorded in "
             f"that stretch), as\n{shown_local_beside(dest, ' (')} ({format_size(written)})." + note,
-            DOWNLOADED_CONTENTS_ARE_DATA,
+            SAVED_FILE_NOTES,
         ]
     )
 

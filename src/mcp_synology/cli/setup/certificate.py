@@ -19,7 +19,7 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
     (`connection.tls_fingerprint`), with a CA file or no verification as the other answers.
     Only the TLS handshake is sent: nothing of the credentials, asked for later."""
     from mcp_synology.core.display import shown_local
-    from mcp_synology.core.tls import ca_file_problem, nas_fingerprint_command, shown
+    from mcp_synology.core.tls import ca_file_problem, dsm_own_note, nas_fingerprint_command, shown
 
     say("  Checking the NAS's certificate...")
     try:
@@ -49,7 +49,7 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
             "it's renewed,\n  with both fingerprints, for you to check and update "
             "connection.tls_fingerprint."
         )
-    elif not probe.self_signed:
+    elif probe.dsm_own is None:
         say(
             f"  It doesn't verify ({probe.reason}).\n"
             f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
@@ -61,8 +61,7 @@ def _choose_certificate_trust(host: str, port: int, conn: dict[str, Any]) -> Non
         )
     else:
         say(
-            f"  It doesn't verify ({probe.reason}): expected for DSM's own certificate, which "
-            "is self-signed.\n"
+            f"  It doesn't verify ({probe.reason}): {dsm_own_note(probe.dsm_own)}.\n"
             f"  Its SHA-256 fingerprint is\n    {shown(probe.fingerprint)}\n"
             "  To be sure it's your NAS's, compare it with what the NAS gives over SSH:\n"
             f"    {nas_fingerprint_command(port)}\n"

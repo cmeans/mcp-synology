@@ -34,7 +34,7 @@
         },
         {
           "name": "SYNOLOGY_HTTPS",
-          "description": "Connect over HTTPS: true or false. Leave blank for the config file's, else false: plain HTTP, which sends the password unencrypted. With no config file, true needs a certificate this machine trusts (DSM's own is self-signed: use a config file to accept it).",
+          "description": "Connect over HTTPS: true or false. Leave blank for the config file's, else false: plain HTTP, which sends the password unencrypted. With no config file, true needs a certificate this machine trusts (no machine trusts DSM's own: use a config file to accept it).",
           "format": "boolean"
         },
         {

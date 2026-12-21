@@ -236,7 +236,10 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Copy files or folders into a destination folder; a folder is copied with "
                 "everything in it, and the sources stay in place. To move instead, use "
-                "move_files. `dest_folder` must already exist; it isn't created. With "
+                "move_files. For files the user names by a pattern or description, find them "
+                "with search_files first (exclude_pattern leaves out types to skip), tell the "
+                "user how many and which, and confirm before copying. "
+                "`dest_folder` must already exist; it isn't created. With "
                 "`overwrite=false` (default), items whose name is already at the destination are "
                 "skipped and listed, and the rest are copied. With `overwrite=true`, two sources "
                 "that would replace each other are refused, and a replaced file may not be in the "
@@ -255,6 +258,9 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Move files or folders into a destination folder; a folder moves with everything "
                 "in it, and the sources are removed. To keep the sources, use copy_files. "
+                "For files the user names by a pattern or description, find them with "
+                "search_files first (exclude_pattern leaves out types to skip), tell the user how "
+                "many and which, and confirm before moving. "
                 "`dest_folder` must already exist; it isn't created. With `overwrite=false` "
                 "(default), items whose name is already at the destination are skipped, listed and "
                 "left at the source. With `overwrite=true`, two sources that would replace each "

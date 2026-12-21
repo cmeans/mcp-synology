@@ -16,7 +16,7 @@ import httpx
 from mcp_synology.core.display import plain_quoted, shown, shown_local
 from mcp_synology.core.errors import DsmHttpError, DsmReplyError, ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
-    DOWNLOADED_CONTENTS_ARE_DATA,
+    SAVED_FILE_NOTES,
     error_response,
     format_size,
     synology_error_response,
@@ -269,7 +269,7 @@ async def download_photos(
         f"({what}, {space_label(sp)}{there})"
     )
     # Only a call that wrote or kept a file has one for a client to open (#640).
-    tail = [DOWNLOADED_CONTENTS_ARE_DATA] if done or kept else []
+    tail = [SAVED_FILE_NOTES] if done or kept else []
     return "\n".join([head, *lines, *tail])
 
 
