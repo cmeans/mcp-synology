@@ -129,6 +129,22 @@ class TestFolder:
         assert not fake.of(FOLDER, "set_cover")
 
     @respx.mock
+    async def test_set_cover_unknown_item_in_shared_space(self) -> None:
+        """Pre-QA r1 on #1022: list_photos looks in the personal space unless told."""
+        fake = FakePhotos().on(
+            "SYNO.FotoTeam.Browse.Folder", "get", 2, captured("folder-get-by-name")
+        )
+        fake.on("SYNO.FotoTeam.Browse.Item", "get", 2, {"list": []})
+        install(fake)
+        client = make_client()
+        async with client:
+            with pytest.raises(ToolError) as exc:
+                await photo_folder(
+                    client, action="set_cover", folder_id=10, item_id=99, space="shared"
+                )
+        assert _error(exc)["suggestion"] == "Use an id from list_photos space=shared."
+
+    @respx.mock
     async def test_set_cover_list_id(self) -> None:
         fake = FakePhotos().on(FOLDER, "get", 2, captured("folder-get-by-name"))
         fake.on(ITEM, "get", 2, _items(29)).on(FOLDER, "set_cover", 2, {})
@@ -808,6 +824,17 @@ class TestRequests:
             gone = await photo_request(client, action="delete", request="ZxOc9Ep8q")
         assert block.startswith("Photo request (no subject) → /mcp-spec-capture"), block
         assert gone.startswith("Deleted photo request (no subject) (ZxOc9Ep8q);"), gone
+
+    @respx.mock
+    async def test_an_update_with_nothing_to_change_says_what_to_pass(self) -> None:
+        install(FakePhotos().on(REQ, "list", 1, captured("request-list")))
+        async with make_client() as client:
+            with pytest.raises(ToolError) as exc:
+                await photo_request(client, action="update", request="ZxOc9Ep8q")
+        assert _error(exc)["message"] == (
+            "Photo request failed: nothing to change: pass subject, description, folder_path, "
+            "max_file_mib or expires."
+        )
 
     @respx.mock
     async def test_create(self) -> None:
