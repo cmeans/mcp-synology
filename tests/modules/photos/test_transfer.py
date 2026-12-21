@@ -13,7 +13,11 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.formatting import DOWNLOADED_CONTENTS_ARE_DATA
+from mcp_synology.core.formatting import (
+    DOWNLOADED_CONTENTS_ARE_DATA,
+    SAVED_FILE_NOTES,
+    SAVED_PATH_IN_A_SHELL,
+)
 from mcp_synology.core.local_names import SAVED_WITH_REPLACEMENT, file_name_key
 from mcp_synology.modules.photos.transfer import (
     _dest_name,
@@ -233,7 +237,7 @@ class TestOriginals:
         )
         assert "overwrite=true" not in out
         # A kept file is one a client can open too (#640).
-        assert out.splitlines()[-1] == DOWNLOADED_CONTENTS_ARE_DATA
+        assert out.endswith(SAVED_FILE_NOTES)
 
     @respx.mock
     @pytest.mark.parametrize(
@@ -603,12 +607,12 @@ class TestOriginals:
         assert out.startswith("Downloaded 1 of 3")
         assert "15  beach-sunset_1.jpg: not downloaded: couldn't reach DSM (ReadTimeout)" in out
         assert "not tried: 16" in out
-        assert out.splitlines()[-2] == (
+        assert out.splitlines()[-3] == (
             "To retry, repeat this call with the same ids in the same order (overwrite=false "
             "keeps the files already written): names depend on every item in the call, and "
             "shift if an item that wasn't found is found then."
         )
-        assert out.splitlines()[-1] == DOWNLOADED_CONTENTS_ARE_DATA  # one was written (#640)
+        assert out.endswith(SAVED_FILE_NOTES)  # one was written (#640)
         assert len(fake.of("SYNO.Foto.Download")) == 2
 
 
@@ -629,7 +633,7 @@ class TestPreviews:
         assert (tmp_path / "forest-trail_m.jpg").read_bytes() == b"jpeg"
         assert "isn't generated yet (converting); try again shortly" in out
         # A file was written, so the reply's last line says what's in it is data (#640).
-        assert out.splitlines()[-1] == DOWNLOADED_CONTENTS_ARE_DATA
+        assert out.endswith(SAVED_FILE_NOTES)
 
     @respx.mock
     async def test_previews_sharing_a_stem_keep_both(self, tmp_path: Path) -> None:
@@ -657,7 +661,8 @@ class TestPreviews:
                 client, ids=[12], size="m", dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             )
         assert "no m preview for this item (broken)" in out
-        assert DOWNLOADED_CONTENTS_ARE_DATA not in out  # nothing written (#640)
+        assert DOWNLOADED_CONTENTS_ARE_DATA not in out
+        assert SAVED_PATH_IN_A_SHELL not in out  # nothing written (#640)
 
     @respx.mock
     @pytest.mark.parametrize(

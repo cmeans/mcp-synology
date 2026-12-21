@@ -14,7 +14,7 @@ from mcp_synology.core.display import shown_local, shown_local_beside
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import DsmReplyError, ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
-    DOWNLOADED_CONTENTS_ARE_DATA,
+    SAVED_FILE_NOTES,
     error_response,
     forges,
     format_key_value,
@@ -568,6 +568,6 @@ async def get_camera_image(
             f"Saved camera {camera_id}'s image to {shown_local_beside(dest, ' (')} "
             f"({format_size(written)}, "
             f"{quality} quality){note}. Surveillance Station doesn't keep it.",
-            DOWNLOADED_CONTENTS_ARE_DATA,
+            SAVED_FILE_NOTES,
         ]
     )
