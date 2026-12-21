@@ -191,6 +191,68 @@ async def test_two_stops_at_once_leave_no_note_after_dsm_confirms_one(
     assert "stop was sent" not in status, status
 
 
+@respx.mock
+async def test_a_slow_stop_that_ended_the_task_outdates_another(
+    mock_client: DsmClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#950, both stops slow: the second then sees the task gone and says it stopped, so the
+    first, whose status check fails, isn't noted."""
+    from mcp_synology.modules.filestation.tasks import follow_up
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+
+    monkeypatch.setattr(follow_up, "_LOST_TASK_WAIT", 0)
+    sent: list[int] = []
+    second_done, first_sent = asyncio.Event(), asyncio.Event()
+
+    async def dsm(request: httpx.Request) -> httpx.Response:
+        if _method(request) != "stop":
+            if second_done.is_set():
+                raise httpx.ReadTimeout("slow")
+            return _ok(RUNNING) if len(sent) < 2 else _err(599)
+        sent.append(1)
+        if len(sent) == 1:
+            first_sent.set()
+            await second_done.wait()
+        raise httpx.ReadTimeout("slow")
+
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=dsm)
+    records = TaskRecords()
+    handle = Handle("delete", "FileStation_D1")
+    records.add(TaskRecord(handle=handle, paths=["/s/a"]))
+
+    async def stop() -> str:
+        return await file_task(mock_client, records=records, handle=str(handle), action="stop")
+
+    first = asyncio.create_task(stop())
+    await first_sent.wait()
+    assert (await stop()).startswith("Stopped")
+    second_done.set()
+    assert "Don't send another stop before" not in await first
+    assert _list_stop_note(records, handle) == ""
+
+
+@pytest.mark.parametrize("action", ["status", "stop"])
+@respx.mock
+async def test_a_task_that_ends_after_a_confirmed_stop_may_be_partly_done(
+    mock_client: DsmClient, action: Literal["status", "stop"]
+) -> None:
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+
+    status = [_ok(RUNNING)]
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(
+        side_effect=lambda r: _ok({}) if _method(r) == "stop" else status[-1]
+    )
+    records = TaskRecords()
+    handle = Handle("delete", "FileStation_D1")
+    records.add(TaskRecord(handle=handle, paths=["/s/a"]))
+    await file_task(mock_client, records=records, handle=str(handle), action="stop")
+    status.append(_ok({**RUNNING, "finished": True}))
+    text = await file_task(mock_client, records=records, handle=str(handle), action=action)
+    assert text.startswith(
+        "DSM confirmed a stop, so it may have stopped partway: check what's left.\n"
+    ), text
+
+
 API = "SYNO.FileStation.Delete"
 RUNNING = {"finished": False, "processed_num": 8, "total": 342, "progress": 0.02}
 
