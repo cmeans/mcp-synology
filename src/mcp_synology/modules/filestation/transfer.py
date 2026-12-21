@@ -26,7 +26,7 @@ from mcp_synology.core.errors import (
     SynologyFileExistsError,
 )
 from mcp_synology.core.formatting import (
-    DOWNLOADED_CONTENTS_ARE_DATA,
+    SAVED_FILE_NOTES,
     error_response,
     format_size,
     format_status,
@@ -684,4 +684,4 @@ async def download_file(
             "raise it in File Station's settings."
         )
 
-    return f"{result}\n{DOWNLOADED_CONTENTS_ARE_DATA}"
+    return f"{result}\n{SAVED_FILE_NOTES}"
