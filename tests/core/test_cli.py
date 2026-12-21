@@ -498,7 +498,7 @@ class TestSetupInteractive:
     def test_a_self_signed_certificate_is_shown_and_pinned_by_default(self, tmp_path: Path) -> None:
         """Enter at "Trust this certificate?" pins it: the fingerprint as openssl writes it,
         and the SSH command that shows the NAS's own (#577)."""
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", dsm_own=18)
         result, connection = self._https_setup(tmp_path, "\n", probe)
         shown = ":".join(["AB"] * 32)
         assert connection == {"host": "nas.local", "https": True, "tls_fingerprint": shown}
@@ -511,7 +511,7 @@ class TestSetupInteractive:
     def test_a_ca_file_instead(self, tmp_path: Path) -> None:
         import certifi
 
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", dsm_own=18)
         _, connection = self._https_setup(tmp_path, f"n\n{certifi.where()}\n", probe)
         assert connection["tls_ca_file"] == os.path.abspath(certifi.where())
         assert "tls_fingerprint" not in connection
@@ -526,20 +526,34 @@ class TestSetupInteractive:
         ca = tmp_path / "ca.pem"
         if content is not None:
             ca.write_text(content)
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", dsm_own=18)
         result, connection = self._https_setup(tmp_path, f"n\n{ca}\ny\n", probe)
         assert said in result.output
         assert "not a certificate" not in result.output.replace(said, "")
         assert result.output.count("Trust this certificate?") == 2
         assert "tls_ca_file" not in connection
 
-    def test_neither_self_signed_nor_another_name(self, tmp_path: Path) -> None:
+    def test_dsms_default_certificate(self, tmp_path: Path) -> None:
+        """Signed by the CA the NAS makes for itself and doesn't send (#895): worded as DSM's
+        own, with the yearly renewal, and the caveat that a CA's certificate fails so too."""
+        probe = Probe(False, self.FINGERPRINT, "unable to get local issuer certificate", dsm_own=20)
+        result, connection = self._https_setup(tmp_path, "\n", probe)
+        out = " ".join(result.output.split())
+        assert (
+            "It doesn't verify (unable to get local issuer certificate): expected for DSM's own "
+            "certificate, which a CA the NAS makes for itself signs"
+        ) in out
+        assert "when the NAS doesn't send that CA's intermediate" in out
+        assert "DSM replaces its own certificate every year" in out
+        assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
+
+    def test_neither_dsms_own_nor_another_name(self, tmp_path: Path) -> None:
         """An expired certificate, say: not called DSM's own."""
         probe = Probe(False, self.FINGERPRINT, "certificate has expired")
         result, connection = self._https_setup(tmp_path, "y\n", probe)
         out = " ".join(result.output.split())
         assert "It doesn't verify (certificate has expired)." in out
-        assert "self-signed" not in out
+        assert "DSM's own" not in out
         assert "DSM replaces its own certificate every year" not in out
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
@@ -550,17 +564,17 @@ class TestSetupInteractive:
         assert "a CA this machine trusts signed it, but not for nas.local" in out
         assert "run setup again with that name" in out
         assert "openssl s_client -connect localhost:5001 " in out
-        assert "self-signed" not in out
+        assert "DSM's own" not in out
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
 
     def test_verification_off_only_when_confirmed(self, tmp_path: Path) -> None:
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", dsm_own=18)
         result, connection = self._https_setup(tmp_path, "n\n\ny\n", probe)
         assert connection["verify_ssl"] is False
         assert "would get your password. [y/N]" in result.output
 
     def test_declining_both_asks_again(self, tmp_path: Path) -> None:
-        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", self_signed=True)
+        probe = Probe(False, self.FINGERPRINT, "self-signed certificate", dsm_own=18)
         result, connection = self._https_setup(tmp_path, "n\n\nn\ny\n", probe)
         assert result.output.count("Trust this certificate?") == 2
         assert connection["tls_fingerprint"] == ":".join(["AB"] * 32)
@@ -597,7 +611,7 @@ class TestSetupInteractive:
             ),
             patch(
                 "mcp_synology.cli.setup.certificate._probe_certificate",
-                return_value=Probe(False, "ab" * 32, "self-signed certificate", self_signed=True),
+                return_value=Probe(False, "ab" * 32, "self-signed certificate", dsm_own=18),
             ),
             patch.dict(os.environ, clean_env, clear=True),
         ):
@@ -615,12 +629,12 @@ class TestSetupInteractive:
         assert data["connection"].get("https", False) is https
         assert "Use HTTPS? [Y/n]" in result.output
         if https:
-            assert "self-signed" in result.output  # the verify question is explained
+            assert "DSM's own certificate" in result.output  # the verify question is explained
             assert "cross the network unencrypted" not in result.output
         else:
             assert "cross the network unencrypted" in result.output
             assert "docs/https.md" in result.output
-            assert "self-signed" not in result.output
+            assert "DSM's own certificate" not in result.output
 
     def test_interactive_setup_keyring_failure(self, tmp_path: Path) -> None:
         """With no keyring, the config is still written: the variables need it (#481)."""
@@ -867,7 +881,8 @@ def _check_config(tmp_path: Path, port: int, *, https: bool = False) -> Path:
 
 @pytest.fixture
 def self_signed_tls_port(tmp_path: Path) -> Iterator[int]:
-    """A real local TLS server with a self-signed certificate, like a stock Synology NAS."""
+    """A real local TLS server with a self-signed certificate, which no CA here trusts, like a
+    stock Synology NAS's."""
     pytest.importorskip("cryptography")
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization

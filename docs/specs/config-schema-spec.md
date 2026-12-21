@@ -81,8 +81,8 @@ connection:
   # false trusts any certificate: a machine pretending to be the NAS would get the password.
   verify_ssl: true
 
-  # Trust exactly one certificate, by its SHA-256 fingerprint: for DSM's own self-signed
-  # certificate (setup shows it and writes this). DSM renews it yearly; the connection then
+  # Trust exactly one certificate, by its SHA-256 fingerprint: for DSM's own
+  # certificate, which a CA the NAS makes for itself signs (setup shows it and writes this). DSM renews it yearly; the connection then
   # stops, naming both fingerprints, until this is updated.
   # tls_fingerprint: "AB:12:...:9F"
 
@@ -263,7 +263,7 @@ logging:
 | `port` | `int` | No | `5001` if `https`, else `5000` | DSM web interface port, 1–65535. |
 | `https` | `bool` | No | `false` | Use HTTPS. |
 | `verify_ssl` | `bool` | No | `true` | Verify the certificate against the CAs httpx trusts (certifi's bundle, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), host name included (only relevant if `https: true`). `false` trusts any certificate. |
-| `tls_fingerprint` | `str` | No | — | Trust exactly the certificate whose SHA-256 (of its DER bytes) this is, and skip the CA and host-name checks (#577): DSM's own certificate is self-signed and names only `synology`. 64 hex digits, colons and case free (`setup` writes `AB:12:…`); stored as lowercase hex. Needs `https: true`; not with `verify_ssl: false` or `tls_ca_file`. A certificate with another fingerprint is refused right after the TLS handshake, before any request, naming both. An invalid value isn't shown in the error. |
+| `tls_fingerprint` | `str` | No | — | Trust exactly the certificate whose SHA-256 (of its DER bytes) this is, and skip the CA and host-name checks (#577): DSM's own certificate is signed by a CA the NAS makes for itself, which it doesn't send, and names only `synology`. 64 hex digits, colons and case free (`setup` writes `AB:12:…`); stored as lowercase hex. Needs `https: true`; not with `verify_ssl: false` or `tls_ca_file`. A certificate with another fingerprint is refused right after the TLS handshake, before any request, naming both. An invalid value isn't shown in the error. |
 | `tls_ca_file` | `str` | No | — | A PEM file of CA certificates to verify against instead of the CAs httpx trusts, host name included (#577). Relative: from the config file's folder (#553). Must be a regular file holding a certificate. Needs `https: true`; not with `verify_ssl: false` or `tls_fingerprint`. Only the file's certificates are trusted, not httpx's CAs as well, and each is trusted as it is (`VERIFY_X509_PARTIAL_CHAIN`, Python 3.13+'s default, set on 3.11 and 3.12 too): a root, the intermediate that issued the NAS's certificate, or the NAS's own certificate. OpenSSL builds the chain up from the NAS's certificate, through the ones the NAS sends, and stops at the first certificate in the file it reaches as an issuer, wherever it is in the file (one that isn't a CA then fails, 79): no CA above that one is checked (a root's path length, its expiry), even one in the file too. The NAS's own certificate in the file is trusted as it is only when no CA in the file is reached. A certificate they don't verify is refused as `NotSignedByCaFile`. Its advice never calls it DSM's own, always warns first that something may be pretending to be the NAS and gives the fingerprint (or the command that shows it) to compare, and then suggests the likely cause by OpenSSL's verify code only as "If it is the NAS's certificate" (the hint that the file may not hold the signing CA or DSM may not send its intermediate only for codes about the signer: 2, 7, 18–21), ending with trusting it by its fingerprint, which works whatever signed it and whatever names it holds: a code can't tell an attacker's certificate from a misconfiguration (an attacker without the CA's key can make OpenSSL stop at a name, purpose or path length check first, and a NAS that doesn't send its intermediate gives the same 20 as a stranger's certificate). DSM's own Synology CA won't do: its certificate names only `synology`, and DSM replaces the CA with it every year. |
 | `timeout` | `int` | No | `30` | Connection timeout in seconds. |
 
@@ -483,7 +483,7 @@ connection:
   host: nas.local
   port: 5001
   https: true
-  tls_fingerprint: "AB:12:...:9F"  # DSM's own self-signed certificate (setup writes it)
+  tls_fingerprint: "AB:12:...:9F"  # DSM's own certificate (setup writes it)
 
 modules:
   filestation:
@@ -508,7 +508,7 @@ schema_version: 1
 # connection block can be omitted entirely — SYNOLOGY_HOST env var
 # provides the host, port defaults from SYNOLOGY_HTTPS, etc. Set
 # SYNOLOGY_HTTPS=true unless the network is trusted: without it the password
-# crosses the network in cleartext. DSM's default certificate is self-signed:
+# crosses the network in cleartext. No machine trusts DSM's default certificate:
 # install one the container trusts (docs/https.md), or trust DSM's own here
 # (its fingerprint, from the command docs/https.md gives):
 # connection:

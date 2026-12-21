@@ -6,8 +6,9 @@ Three ways, set in ``connection``:
   / ``SSL_CERT_DIR`` when set), and the host name checked against the certificate.
 - ``tls_ca_file``: the same check, against the CAs in that file instead (a private CA).
 - ``tls_fingerprint``: exactly one certificate, the one whose SHA-256 (of its DER bytes) this
-  is, and no other check: DSM's own certificate is self-signed and names only ``synology``,
-  so neither a CA nor the host name could verify it. ``setup`` writes it after showing the
+  is, and no other check: DSM's own certificate is signed by a CA the NAS makes for itself
+  (the Synology CA), which it doesn't send, and names only ``synology``, so neither a CA nor
+  the host name could verify it (#895). ``setup`` writes it after showing the
   certificate (trust on first use, as SSH's ``known_hosts`` does).
 
 DSM replaces its own certificate, its key and the Synology CA about two weeks before the
@@ -216,8 +217,24 @@ def tls_failure(exc: BaseException) -> ssl.SSLCertVerificationError | None:
     return found if isinstance(found, ssl.SSLCertVerificationError) else None
 
 
-# OpenSSL's verify codes (X509_V_ERR_*) that mean "self-signed": DSM's own certificate.
-_SELF_SIGNED = frozenset({18, 19})
+# OpenSSL's verify codes (X509_V_ERR_*) DSM's own certificate gives: no local issuer (20), as
+# the NAS doesn't send the CA it makes for itself (vdsm, #895), or self-signed (18, 19).
+_ISSUER_NOT_SENT = 20
+_DSM_OWN = frozenset({18, 19, _ISSUER_NOT_SENT})
+
+
+def dsm_own_note(code: int | None) -> str:
+    """Why DSM's own certificate fails this way, for a verify code in ``_DSM_OWN``; a hint,
+    never a verdict: anyone's certificate can fail the same way."""
+    note = "expected for DSM's own certificate, which a CA the NAS makes for itself signs"
+    if code == _ISSUER_NOT_SENT:
+        note += (
+            " (a certificate from another CA fails this way too when the NAS doesn't send that"
+            " CA's intermediate)"
+        )
+    return note
+
+
 _EXPIRED = 10
 # Hostname mismatch (62) and IP address mismatch (64).
 _WRONG_NAME = frozenset({62, 64})
@@ -256,7 +273,7 @@ def failure_advice(
     (``check`` and ``setup -c`` do); ``in_check`` is True in ``check`` itself, which then
     doesn't send the user to ``check`` for it.
 
-    Worded by OpenSSL's verify code: only a self-signed certificate is called DSM's own.
+    Worded by OpenSSL's verify code: only one DSM's own certificate gives is called DSM's own.
     """
     nas = f"The NAS at {host}" if host else "The NAS"
     command = nas_fingerprint_command(port)
@@ -297,9 +314,9 @@ def failure_advice(
             trusted_elsewhere=trusted_elsewhere,
         )
         return f"{failed} {advice}"
-    if code in _SELF_SIGNED:
+    if code in _DSM_OWN:
         return (
-            f"{failed} DSM's own certificate is self-signed: to trust it, {pin}. Or set "
+            f"{failed} That's {dsm_own_note(code)}: to trust it, {pin}. Or set "
             "connection.tls_ca_file to the CA that signed it, or install a trusted "
             "certificate in DSM."
         )
@@ -428,7 +445,8 @@ class Probe:
     fingerprint: str
     reason: str = ""
     other_name: bool = False
-    self_signed: bool = False
+    # OpenSSL's verify code when it failed on who signed it, as DSM's own certificate does.
+    dsm_own: int | None = None
 
 
 class _Presented(ssl.SSLError):
@@ -494,7 +512,7 @@ def probe_certificate(host: str, port: int, timeout: float) -> Probe:
         return Probe(True, read(httpx.create_ssl_context()))
     except ssl.SSLCertVerificationError as e:
         reason = e.verify_message or e.reason or str(e)
-        self_signed = e.verify_code in _SELF_SIGNED
+        dsm_own = e.verify_code if e.verify_code in _DSM_OWN else None
     chain_only = httpx.create_ssl_context()
     chain_only.check_hostname = False
     try:
@@ -502,4 +520,4 @@ def probe_certificate(host: str, port: int, timeout: float) -> Probe:
     except ssl.SSLCertVerificationError:
         pass
     unverified = httpx.create_ssl_context(verify=False)
-    return Probe(False, read(unverified), reason, self_signed=self_signed)
+    return Probe(False, read(unverified), reason, dsm_own=dsm_own)

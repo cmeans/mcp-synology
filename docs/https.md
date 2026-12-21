@@ -17,8 +17,10 @@ Run `mcp-synology check --config <file>` afterwards, then restart your MCP clien
 
 ## The certificate
 
-DSM ships with a **self-signed certificate**, which no machine trusts, and which names
-only `synology`, not your NAS's address. There are three ways to deal with it.
+DSM ships with **its own certificate**, signed by a CA the NAS makes for itself (the
+Synology CA), which no machine trusts and the NAS doesn't send, and which names only
+`synology`, not your NAS's address. A client reports it as "unable to get local issuer
+certificate". There are three ways to deal with it.
 
 **Trust exactly that certificate (`tls_fingerprint`, what `setup` does by default).**
 `mcp-synology setup` connects, finds that the certificate doesn't verify, and shows its
