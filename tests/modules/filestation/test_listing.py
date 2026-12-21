@@ -14,6 +14,7 @@ import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.filestation.listing import (
+    HOMES_BIN_NOTE,
     list_files,
     list_recycle_bin,
     list_shares,
@@ -1044,6 +1045,26 @@ class TestListRecycleBin:
         )
         result = await list_recycle_bin(mock_client, share="video")
         assert "old_file.mkv" in result
+        assert "/homes/<user>/#recycle" not in result
+
+    @respx.mock
+    async def test_the_homes_bin_says_each_users_bin_is_separate(
+        self, mock_client: DsmClient
+    ) -> None:
+        """#1008: a user's own deletes go to their home's bin, not `homes`'s, so a search
+        there finding nothing says where they are, as does a listing and a bin with no
+        folder."""
+        empty = {"success": True, "data": {"files": [], "total": 0}}
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(json=empty)
+        for pattern in ("c.txt", None):
+            result = await list_recycle_bin(mock_client, share="Homes", pattern=pattern)
+            assert result.endswith(f"\n\n{HOMES_BIN_NOTE}"), result
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=_no_bin)
+        missing = await list_recycle_bin(mock_client, share="/homes")
+        assert "no recycle bin folder" in missing and missing.endswith(HOMES_BIN_NOTE)
+        # The caller's own home's bin is that user's: no note.
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").respond(json=empty)
+        assert HOMES_BIN_NOTE not in await list_recycle_bin(mock_client, share="home")
 
     @respx.mock
     async def test_offset_follows_the_more_hint(self, mock_client: DsmClient) -> None:
