@@ -136,38 +136,30 @@ def test_set_final_without_record() -> None:
     assert rec.final_status == status
 
 
-@pytest.mark.parametrize("noted_by", ["note_stop", "add"])
-def test_a_note_of_a_stop_sent_before_an_answered_one_isnt_kept(noted_by: str) -> None:
-    """#950. ``add``: a batch's own stop of a task that ``file_task`` stopped meanwhile."""
+def test_a_note_of_a_stop_sent_before_a_confirmed_one_isnt_kept() -> None:
+    """#950, also when another call has met the task and merged its record meanwhile."""
     now = [0.0]
     records = TaskRecords(clock=lambda: now[0])
     records.add(_rec(1))
     handle = _rec(1).handle
-
-    def note(sent: float) -> TaskRecord:
-        stop = StopNote(sent=1.0, sent_clock=sent)
-        if noted_by == "add":
-            later = _rec(1)
-            later.stop = stop
-            records.add(later)
-        else:
-            records.note_stop(handle, stop)
-        record = records.get(handle)
-        assert record is not None
-        return record
-
     now[0] = 10.0
-    records.clear_stop(handle, "DSM confirmed a stop")
-    assert note(sent=5.0).stop is None
-    assert note(sent=11.0).stop is not None  # sent after the answer: DSM hasn't answered this one
+    records.clear_stop(handle, "DSM confirmed a stop", confirmed=True)
+    records.add(_rec(1))
+    assert not records.note_stop(handle, StopNote(sent=1.0, sent_clock=5.0))
+    assert _list_stop_note(records, handle) == ""
+    # Sent after that one was confirmed, or once DSM had refused one: still unanswered.
+    records.clear_stop(handle, "DSM refused a stop")
+    now[0] = 20.0
+    records.clear_stop(handle, "DSM refused a stop")
+    assert records.note_stop(handle, StopNote(sent=1.0, sent_clock=11.0))
+    assert _list_stop_note(records, handle) != ""
 
 
-@pytest.mark.parametrize("second", ["confirmed", "refused"])
 @respx.mock
-async def test_two_stops_at_once_leave_no_note_after_dsm_answers_one(
-    mock_client: DsmClient, second: str
+async def test_two_stops_at_once_leave_no_note_after_dsm_confirms_one(
+    mock_client: DsmClient,
 ) -> None:
-    """#950: the first stop's answer is lost after DSM answered the second, so its note came
+    """#950: the first stop's answer is lost after DSM confirmed the second, so its note came
     last and held off another stop."""
     from mcp_synology.modules.filestation.tasks.file_task import file_task
 
@@ -177,7 +169,7 @@ async def test_two_stops_at_once_leave_no_note_after_dsm_answers_one(
         if _method(request) != "stop":
             return _ok(RUNNING)
         if first_sent.is_set():
-            return _ok({}) if second == "confirmed" else _err(401)
+            return _ok({})
         first_sent.set()
         await second_done.wait()
         raise httpx.ReadTimeout("slow")
@@ -192,10 +184,9 @@ async def test_two_stops_at_once_leave_no_note_after_dsm_answers_one(
 
     first = asyncio.create_task(stop())
     await first_sent.wait()
-    reply = await stop()
-    assert reply.startswith("Stopped" if second == "confirmed" else "DSM didn't accept"), reply
+    assert (await stop()).startswith("Stopped")
     second_done.set()
-    assert "don't send another stop before" not in (await first).lower()
+    assert "Don't send another stop before" not in await first
     status = await file_task(mock_client, records=records, handle=str(handle), action="status")
     assert "stop was sent" not in status, status
 

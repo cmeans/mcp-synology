@@ -145,7 +145,7 @@ class TaskStop(TaskFollowUp):
         self.before = status
         if (reply := await self.send()) is not None:
             return reply
-        self.records.clear_stop(self.handle, "DSM confirmed a stop")
+        self.records.clear_stop(self.handle, "DSM confirmed a stop", confirmed=True)
         return (
             f"Stopped {self.handle.kind} of {self.what}; it may be partly done. "
             f"{_LIST_HINT}{self.earlier_skip()}"
@@ -297,7 +297,9 @@ class TaskStop(TaskFollowUp):
                 f"{sent} was slow to answer it; a status check then got DSM's answer that it has "
                 "no such task, which can pass, and there was no time to check again"
             )
-        self.records.clear_stop(self.handle, "the task was gone right after a slow stop")
+        self.records.clear_stop(
+            self.handle, "the task was gone right after a slow stop", confirmed=True
+        )
         return (
             f"Stopped {self.handle.kind} of {self.what}; it may be partly done. DSM was slow to "
             f"answer the stop, but the task is gone. {_LIST_HINT}{self.earlier_skip()}"
@@ -366,7 +368,7 @@ class TaskStop(TaskFollowUp):
 
         False, noting nothing, for a handle with no record and no status read showing its task:
         a made-up handle mustn't add records (pre-QA r6 on #660; pre-QA r2 on #643). False too
-        when DSM has answered another stop since this one was sent (#950)."""
+        when DSM has confirmed another stop since this one was sent (#950)."""
         if self.record is None and status is None:
             logger.debug("No record of %s, so its unconfirmed stop isn't noted", self.handle)
             return False
