@@ -56,7 +56,7 @@ def not_a_fragment(name: str) -> bool:
     return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in NOT_FRAGMENTS)
 
 
-# The release tools read CHANGELOG.md line by line (publish.yml's awk, the release gate), so a
+# The release tools read CHANGELOG.md line by line (release_notes.py, the release gate), so a
 # heading at a line's start ends a section there even inside a code block, where GitHub shows it
 # as code (pre-QA r5 on #731).
 _LINE_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
@@ -390,7 +390,7 @@ def _content_problem(text: str, pr: str | None) -> str | None:
             f"it's {size:,} bytes, over the {_MAX_BYTES // 1024} KiB a fragment may be: an entry "
             f"is a line or a short paragraph, a release's own text a few ({_HOW})."
         )
-    # Markdown, towncrier and publish.yml's awk break lines only at \n, \r and \r\n; str's
+    # Markdown, towncrier and release_notes.py break lines only at \n, \r and \r\n; str's
     # splitlines() breaks at eight more, so the check read another document (QA r4 on #732).
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     invisible = _invisible_problem(text)

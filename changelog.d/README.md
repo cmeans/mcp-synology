@@ -4,15 +4,21 @@ Every PR adds its CHANGELOG entry here as a file of its own, never in `CHANGELOG
 The release PR assembles them into the version's notes and deletes them (`docs/releasing.md`,
 "Bumping the version for a release"), so two PRs never edit the same lines.
 
-- **Name:** `<PR number>.<added|changed|fixed>.md`, one file per category. For a PR's second
+- **Name:** `<PR number>.<added|changed|fixed|maintenance>.md`, one file per category.
+  `maintenance` is for CI, tests, tooling and dependency updates (Dependabot's go there by
+  themselves); it's listed last, and the GitHub Release leaves it out (#1005). For a PR's second
   entry in the same category, use `<PR number>.<type>.1.md`, then `.2`, and so on. A release's
-  free text (a `**Security release:** …` line, an Upgrading block) goes in
+  free text (a `**Security release:** …` line, the `**Highlights:**`, an Upgrading block) goes in
   `+<name>.release.md`, printed before the categories; only a release PR adds or changes one.
   Hidden files (`.DS_Store`, an editor's `.swp`, `.gitkeep`), `*~` backups, `Thumbs.db` and
   `desktop.ini` are ignored, case ignored, as towncrier's `ignore` list says, and so are this
   README and `template.md`; any other file is checked as a fragment.
 - **Content:** the entry exactly as it would appear under its `### ` heading in `CHANGELOG.md`:
-  `- **Title** (#PR): what changed and why — closes #N`, usually on one line, with no heading.
+  `- **Title** (#PR): what changed — closes #N`, usually on one line, with no heading. Write it
+  for someone who uses or runs the server, in one or two sentences: what's different for them,
+  and what they need to do, if anything. How it works, root causes and test results go in the
+  PR. A Maintenance entry is one line. Links are absolute (`https://…`): the GitHub Release
+  copies the notes to a page where a relative one breaks, so the check refuses it.
   Its first `(#N)` is the file's PR number. Save it as UTF-8 without a byte-order mark. At most
   16 KiB, and no two fragments of one category with the same text (towncrier prints them once).
   - **How it renders is checked with cmark-gfm**, the parser GitHub's Markdown is built on: the

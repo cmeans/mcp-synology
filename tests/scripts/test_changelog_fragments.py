@@ -531,7 +531,7 @@ def test_git_output_is_read_as_utf8_whatever_the_locale(monkeypatch: pytest.Monk
 @pytest.mark.parametrize(
     "text",
     [
-        # publish.yml's awk stops at any line starting "## ": a fence doesn't hide it.
+        # release_notes.py stops at any line starting "## ": a fence doesn't hide it.
         "- **x** (#731): y\n\n  ```\n## 0.0.2 (fake)\n  ```\n",
         # A line with inline backticks used to flip the fence state for the lines after it.
         "- **x** (#731): y ```a``` b\n## 0.0.1 (fake)\n",
