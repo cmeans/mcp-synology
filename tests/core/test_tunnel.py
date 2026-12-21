@@ -114,7 +114,6 @@ async def test_a_proxy_that_never_answers(
     else:
         assert type(error) is httpx.ConnectTimeout
         assert str(error) == "the proxy didn't open a tunnel within 1 s"
-        # A lookup's too: the transfer after it isn't tried (`_end_if_unreachable`, #874).
         assert transfer_timeout_of(error) == (None if call == "request" else 10.0)
         assert dsm_call_of(error) is not None
 
@@ -181,5 +180,7 @@ async def test_each_step_of_the_connect_shares_one_limit(monkeypatch: pytest.Mon
     with pytest.raises(httpx.ConnectTimeout, match="within 30 s"):
         async with tunnel_limit(request):
             for _ in range(3):
-                await request.extensions["trace"]("http11.any.started", {"request": _connect()})
+                trace = request.extensions["trace"]
+                await trace("http11.any.started", {"request": _connect()})
+                await trace("http11.any.complete", {"return_value": None})
                 await asyncio.sleep(20)
