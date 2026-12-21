@@ -165,6 +165,10 @@ SECRET_NAMES = {"pass", "pin", "pw", "auth", "sid", "did", "otpcode", "deviceid"
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
 _QUERY_ITEM = re.compile(r"([?&;#])([^=&#;?]+)=([^&#;\s]*)")  # `#` too (QA r1 on #808)
+# A credential's quoted value cut at a space (`pwd=“a SEC”`, #911 item 5): the items above stop
+# at the space, so from its `=` to the line's end is masked first (fails closed).
+_QUOTES = "\"'`“”‘’„‚«»‹›＂＇"
+_OPEN_QUOTE = re.compile(rf"([?&;#])([^=&#;?\s]+)=([{_QUOTES}][^&#;\s]*)")
 # An item in a path, before any `?`: its value ends at a `/` or whitespace (pre-QA r14).
 _PATH_ITEM = re.compile(r"([&;#])([^=&#;?/\s]+)=([^&#;/\s]*)")
 # Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
@@ -287,6 +291,19 @@ def is_secret(key: str) -> bool:
     return folded in SECRET_NAMES or folded.endswith("key") or any(s in folded for s in SECRET_KEYS)
 
 
+def _cut_quotes(text: str, *, whole: bool = False) -> str:
+    """Each cut value masked to its line's end, or with ``whole`` (one field's value, which
+    the reply shows on one line) to the text's end."""
+    out, pos = [], 0
+    for m in _OPEN_QUOTE.finditer(text):
+        closed = len(m[3]) > 1 and m[3][-1] in _QUOTES
+        if m.start() >= pos and is_secret(m[2]) and not closed:
+            end = -1 if whole else text.find("\n", m.end())
+            out += [text[pos : m.start(3)], "***"]
+            pos = len(text) if end < 0 else end
+    return "".join([*out, text[pos:]])
+
+
 def _masked_query(text: str) -> str:
     """``/video.cgi?user=admin&pwd=***``: each item whose name is a credential's
     (``is_secret``), then the core redaction's own forms (userinfo, its key list).
@@ -299,7 +316,7 @@ def _masked_query(text: str) -> str:
     def mask(m: re.Match[str]) -> str:
         return f"{m[1]}{m[2]}=***" if is_secret(m[2]) else m[0]
 
-    head, sep, query = text.partition("?")
+    head, sep, query = _cut_quotes(text, whole=True).partition("?")
     head = redact_secrets(_PATH_ITEM.sub(mask, head), names=True)
     if not sep:
         return head
@@ -310,7 +327,7 @@ def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
     ``name=value`` item named by a credential term: the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
-    text = _URL.sub(lambda m: _masked_query(m[0]), text)
+    text = _URL.sub(lambda m: _masked_query(m[0]), _cut_quotes(text))
     return "\n".join(map(_mask_line, text.split("\n")))
 
 
