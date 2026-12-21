@@ -18,8 +18,8 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.dsm_values import as_dict, dicts
-from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, rewrapped_error, sentence
+from mcp_synology.core.errors import CHECK_THE_NAS, ErrorCode, SynologyError
+from mcp_synology.core.formatting import NoSuggestion, error_response, rewrapped_error, sentence
 from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.surveillance import cutoff
 from mcp_synology.modules.surveillance.cameras import move_code, preset_count
@@ -89,15 +89,41 @@ def _clock() -> float:
     return anyio.current_time()
 
 
-def _refuse(
-    message: str, *, param: str | None = None, value: object = None, code: ErrorCode | None = None
-) -> NoReturn:
+# One more try, and when to stop (the retry loop of #902).
+_ONE_MORE_TRY = (
+    "Try once more: a new call checks the camera again first. If that fails too, stop, and check "
+    "that Surveillance Station is running and answering."
+)
+_WHAT_IT_CAN = "get_camera shows what this camera can do."
+
+
+def _refuse(message: str, *, param: str | None = None, value: object = None) -> NoReturn:
     error_response(
-        code or ErrorCode.INVALID_PARAMETER,
+        ErrorCode.INVALID_PARAMETER,
         f"{OP} failed: {message} Nothing was moved.",
         retryable=False,
         param=param,
         value=value,
+        suggestion=NoSuggestion("the message says what to pass"),
+    )
+
+
+def _cannot(
+    message: str,
+    code: ErrorCode,
+    suggestion: str,
+    *,
+    param: str | None = None,
+    value: object = None,
+) -> NoReturn:
+    """The camera can't do it, or what it can do isn't known."""
+    error_response(
+        code,
+        f"{OP} failed: {message} Nothing was moved.",
+        retryable=False,
+        param=param,
+        value=value,
+        suggestion=suggestion,
     )
 
 
@@ -142,9 +168,10 @@ async def _checks(
     label = camera_label(cam)
     cap = as_dict(await call(client, OP, "Camera", "GetCapabilityByCamId", {"cameraId": camera_id}))
     if not cap:
-        _refuse(
+        _cannot(
             f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
-            code=ErrorCode.UNAVAILABLE,
+            ErrorCode.UNAVAILABLE,
+            "Check in Surveillance Station that the camera is connected and can be moved there.",
         )
     needed = {
         "step": ("ptzPan", "ptzTilt"),
@@ -156,9 +183,10 @@ async def _checks(
     presets = preset_count(cap)
     odd_presets = action == "preset" and (presets is None or presets < 0)
     if any(move_code(cap.get(k)) is None for k in needed) or odd_presets:
-        _refuse(
+        _cannot(
             f"camera {label}'s PTZ capability couldn't be read, so it isn't moved.",
-            code=ErrorCode.UNAVAILABLE,
+            ErrorCode.UNAVAILABLE,
+            "Check in Surveillance Station that the camera is connected and can be moved there.",
         )
     pan = (move_code(cap.get("ptzPan")) or 0) > 0
     tilt = (move_code(cap.get("ptzTilt")) or 0) > 0
@@ -166,22 +194,23 @@ async def _checks(
     target = _Target(camera_id, label, home)
     if action == "step":
         if not pan and not tilt:
-            _refuse(f"camera {label} can't pan or tilt.", code=ErrorCode.NOT_SUPPORTED)
+            _cannot(f"camera {label} can't pan or tilt.", ErrorCode.NOT_SUPPORTED, _WHAT_IT_CAN)
         if not (pan if DIRECTIONS[str(direction)] == "ptzPan" else tilt):
             what = "pan (left or right)" if not pan else "tilt (up or down)"
-            _refuse(
+            _cannot(
                 f"camera {label} can't {what}.",
+                ErrorCode.NOT_SUPPORTED,
+                _WHAT_IT_CAN,
                 param="direction",
                 value=direction,
-                code=ErrorCode.NOT_SUPPORTED,
             )
         return target, None
     if action == "home":
         if not home:
-            _refuse(f"camera {label} has no Home position.", code=ErrorCode.NOT_SUPPORTED)
+            _cannot(f"camera {label} has no Home position.", ErrorCode.NOT_SUPPORTED, _WHAT_IT_CAN)
         return target, None
     if (preset_count(cap) or 0) <= 0:
-        _refuse(f"camera {label} has no presets.", code=ErrorCode.NOT_SUPPORTED)
+        _cannot(f"camera {label} has no presets.", ErrorCode.NOT_SUPPORTED, _WHAT_IT_CAN)
     rows = dicts(
         as_dict(await call(client, OP, "PTZ", "ListPreset", {"cameraId": camera_id})).get("presets")
     )
@@ -196,14 +225,16 @@ async def _checks(
             param="preset_id",
             value=preset_id,
             valid=[str(p.get("id")) for p in rows],
+            suggestion="Use a preset id get_camera shows.",
         )
     if not all(
         isinstance(preset.get(k), int) and not isinstance(preset.get(k), bool)
         for k in ("position", "type")
     ):
-        _refuse(
+        _cannot(
             f"preset {preset_id} of camera {label} has no position and type to send.",
-            code=ErrorCode.UNAVAILABLE,
+            ErrorCode.UNAVAILABLE,
+            "Use another preset, or check this one in Surveillance Station.",
         )
     return target, preset
 
@@ -336,7 +367,7 @@ async def _failed(
             _moved_advice(target)
             if moved
             # A DSM code's own advice (160: DSM's application privilege; QA r1 on #843).
-            else _own_advice(e)
+            else _own_advice(e) or (_ONE_MORE_TRY if flag else CHECK_THE_NAS)
         ),
     )
 
@@ -373,6 +404,7 @@ async def move_camera(
                 f"{OP} failed: checking camera {camera_id} got no answer ({type(e).__name__}). "
                 "Nothing was moved.",
                 retryable=True,
+                suggestion=_ONE_MORE_TRY,
             )
     if scope.cancelled_caught or target is None:
         logger.warning(
@@ -387,6 +419,7 @@ async def move_camera(
             f"{OP} failed: checking camera {camera_id} took over {DEADLINE:.0f} s. "
             "Nothing was moved.",
             retryable=True,
+            suggestion=_ONE_MORE_TRY,
         )
 
     if action != "step":
@@ -498,4 +531,5 @@ def _late(target: _Target) -> NoReturn:
         f"{OP} failed: checking camera {target.label} took the call's {DEADLINE:.0f} s. "
         "Nothing was moved.",
         retryable=True,
+        suggestion=_ONE_MORE_TRY,
     )

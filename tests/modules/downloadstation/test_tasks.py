@@ -1324,6 +1324,23 @@ class TestCreateDownloadFile:
         with pytest.raises(ToolError, match="only apply to `uri`"):
             await create_download(mock_client, torrent_file_path=str(torrent), username="u")
 
+    @pytest.mark.parametrize(
+        ("given", "advice"),
+        [
+            ({"torrent_file_path": "no-such.torrent"}, "on the computer this server runs on"),
+            ({"uri": " "}, "Pass a download link"),
+        ],
+    )
+    async def test_nothing_to_send_says_what_to_pass(
+        self, mock_client: DsmClient, tmp_path: Path, given: dict[str, str], advice: str
+    ) -> None:
+        """#1022: neither had a suggestion."""
+        if "torrent_file_path" in given:
+            given = {"torrent_file_path": str(tmp_path / given["torrent_file_path"])}
+        with pytest.raises(ToolError) as exc:
+            await create_download(mock_client, **given, local_roots=[tmp_path])  # type: ignore[arg-type]
+        assert advice in _envelope(exc.value)["suggestion"]
+
     @respx.mock
     async def test_ds2_absent_gives_clear_error(
         self, mock_client: DsmClient, tmp_path: Path

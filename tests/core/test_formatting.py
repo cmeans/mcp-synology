@@ -6,12 +6,15 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.errors import (
+    CHECK_THE_NAS,
     ErrorCode,
     FileStationError,
     PathNotFoundError,
     SynologyError,
+    error_from_code,
 )
 from mcp_synology.core.formatting import (
+    NoSuggestion,
     TreeNode,
     error_response,
     format_error,
@@ -175,7 +178,7 @@ class TestFormatTimestamp:
 class TestErrorResponse:
     def test_raises_tool_error(self) -> None:
         with pytest.raises(ToolError) as exc_info:
-            error_response(ErrorCode.NOT_FOUND, "File not found", retryable=False)
+            error_response(ErrorCode.NOT_FOUND, "File not found", retryable=False, suggestion="Do.")
         body = json.loads(str(exc_info.value))
         assert body["status"] == "error"
         assert body["error"]["code"] == "not_found"
@@ -208,7 +211,12 @@ class TestErrorResponse:
         # the single legitimate way to exercise the "no help_url field"
         # omission path under the tightened ``code: ErrorCode`` signature.
         with pytest.raises(ToolError) as exc_info:
-            error_response(ErrorCode.SESSION_EXPIRED, "Something broke", retryable=True)
+            error_response(
+                ErrorCode.SESSION_EXPIRED,
+                "Something broke",
+                retryable=True,
+                suggestion=NoSuggestion("a test"),
+            )
         body = json.loads(str(exc_info.value))
         err = body["error"]
         assert "param" not in err
@@ -222,7 +230,7 @@ class TestErrorResponse:
         # Every code registered in HELP_URLS should be auto-populated
         # without the caller having to pass help_url explicitly.
         with pytest.raises(ToolError) as exc_info:
-            error_response(ErrorCode.DSM_ERROR, "Something broke", retryable=True)
+            error_response(ErrorCode.DSM_ERROR, "Something broke", retryable=True, suggestion="Do.")
         body = json.loads(str(exc_info.value))
         assert "help_url" in body["error"]
         assert body["error"]["help_url"].endswith("#dsm_error")
@@ -235,6 +243,7 @@ class TestErrorResponse:
                 ErrorCode.DSM_ERROR,
                 "Something broke",
                 retryable=True,
+                suggestion="Do.",
                 help_url="https://example.com/custom",
             )
         body = json.loads(str(exc_info.value))
@@ -242,6 +251,19 @@ class TestErrorResponse:
 
 
 class TestSynologyErrorResponse:
+    def test_an_unknown_code_says_what_to_check(self) -> None:
+        """#991: it said "(DSM error 1055): Unknown error (code 1055)", with no suggestion."""
+        with pytest.raises(ToolError) as exc_info:
+            synology_error_response(
+                "Resource usage", error_from_code(1055, "SYNO.Core.System.Utilization")
+            )
+        error = json.loads(str(exc_info.value))["error"]
+        assert error["message"] == (
+            "Resource usage failed: DSM answered with an unknown error (code 1055)"
+        )
+        assert error["suggestion"] == CHECK_THE_NAS
+        assert error["retryable"] is False
+
     def test_maps_path_not_found(self) -> None:
         exc = PathNotFoundError("No such file", code=408, suggestion="Check path")
         with pytest.raises(ToolError) as exc_info:

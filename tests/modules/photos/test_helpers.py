@@ -610,6 +610,7 @@ class TestPlaceNode:
                 await Photos(client, "personal", "Op").place_node(1, param="condition")
         assert _error(exc)["code"] == "invalid_parameter"
         assert "can't be used in a smart album condition" in str(_error(exc)["message"])
+        assert "type=place" in str(_error(exc)["suggestion"])
         assert 'place 1 "No (where)" can' in str(_error(exc)["message"])  # quoted (#700)
 
     def test_missing_note_empty(self) -> None:
@@ -736,9 +737,7 @@ class TestNamesPassedBackInQuotes:
 
     def test_hint_and_note(self) -> None:
         assert with_quotes_hint("Try X.", '"a"') == f"Try X. {QUOTES_HINT}"
-        assert with_quotes_hint(None, '"a"') == QUOTES_HINT
         assert with_quotes_hint("Try X.", "a") == "Try X."
-        assert with_quotes_hint(None, "a") is None
 
 
 class TestFolderPassedBackInQuotes:

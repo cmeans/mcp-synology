@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from mcp_synology.core.errors import ErrorCode, SynologyError, SynologyPermissionError
 from mcp_synology.core.formatting import (
+    NoSuggestion,
     error_response,
     format_key_value,
     synology_error_response,
@@ -183,6 +184,7 @@ async def set_download_config(
                 "emule_max_upload",
                 "default_destination",
             ],
+            suggestion=NoSuggestion("valid lists the fields"),
         )
 
     is_manager = await ds_is_manager(client)
@@ -249,6 +251,7 @@ async def set_schedule(
                 retryable=False,
                 param="schedule_plan",
                 value=schedule_plan,
+                suggestion=NoSuggestion("the problem says what a plan holds"),
             )
     for name, rate in (("download_rate", download_rate), ("upload_rate", upload_rate)):
         if rate is not None and rate < 0:
@@ -258,6 +261,7 @@ async def set_schedule(
                 retryable=False,
                 param=name,
                 value=rate,
+                suggestion=NoSuggestion("the message gives the accepted range"),
             )
 
     ds2_fields: dict[str, str] = {}
@@ -280,6 +284,7 @@ async def set_schedule(
             "Set schedule failed: no fields supplied (nothing to change).",
             retryable=False,
             valid=["enabled", "emule_enabled", "schedule_plan", "download_rate", "upload_rate"],
+            suggestion=NoSuggestion("valid lists the fields"),
         )
 
     # Tool-facing names of what each write applies, for partial-failure reports.
@@ -301,6 +306,10 @@ async def set_schedule(
                 f"Set schedule failed: the weekly plan and limited-speed rates need "
                 f"{_SCHEDULER_DS2}, which this NAS does not expose; nothing was applied.",
                 retryable=False,
+                suggestion=(
+                    "Leave out schedule_plan, download_rate and upload_rate, or set them in "
+                    "Download Station in DSM."
+                ),
             )
         try:
             await client.request(_SCHEDULER_DS2, "set", version=1, params=ds2_fields)

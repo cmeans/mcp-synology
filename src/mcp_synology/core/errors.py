@@ -103,6 +103,9 @@ _E = TypeVar("_E", bound=BaseException)
 # The advice for a write whose answer was lost after it was sent (#452).
 MAY_HAVE_APPLIED = "DSM may still have applied the request; check before retrying."
 
+# The advice when an error has none, such as a code the server has no entry for (#991).
+CHECK_THE_NAS = "Check the NAS in DSM (Log Center, Resource Monitor) before trying again."
+
 
 class SynologyError(Exception):
     """Base exception for all Synology DSM errors."""
@@ -691,4 +694,6 @@ def error_from_code(code: int, api_name: str = "", errors: object = None) -> Syn
             )
         return SynologyError(message, code=code, suggestion=suggestion)
 
-    return SynologyError(f"Unknown error (code {code})", code=code)
+    # No suggestion: a caller with better advice of its own gives that, and
+    # `synology_error_response` gives CHECK_THE_NAS otherwise.
+    return SynologyError(f"DSM answered with an unknown error (code {code})", code=code)

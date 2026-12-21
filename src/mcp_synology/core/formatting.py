@@ -398,18 +398,31 @@ def format_error(
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class NoSuggestion:
+    """Why an error gives no ``suggestion``, e.g. its message already names the valid values.
+
+    ``error_response`` requires one or the other, so no error leaves out what to do next by
+    accident (#1022). ``tests/test_ratchets.py`` counts these: the count only goes down."""
+
+    reason: str
+
+
 def error_response(
     code: ErrorCode,
     message: str,
     *,
     retryable: bool,
+    suggestion: str | NoSuggestion,
     param: str | None = None,
     value: Any | None = None,
     valid: list[str] | None = None,
-    suggestion: str | None = None,
     help_url: str | None = None,
 ) -> NoReturn:
     """Build a structured error envelope and raise ToolError.
+
+    ``suggestion`` says what to do next: brief, and something the reader can act on. Pass
+    ``NoSuggestion`` only when the message or ``valid`` already says it.
 
     The MCP SDK wraps ToolError in a CallToolResult with isError=True,
     so clients get proper error signaling. The JSON envelope provides
@@ -443,7 +456,7 @@ def error_response(
         error["value"] = value
     if valid is not None:
         error["valid"] = valid
-    if suggestion is not None:
+    if isinstance(suggestion, str):
         error["suggestion"] = suggestion
 
     resolved_help_url = help_url if help_url is not None else HELP_URLS.get(code.value)
@@ -497,8 +510,11 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     Raises:
         ToolError: always — this function never returns.
     """
+    from mcp_synology.core.errors import CHECK_THE_NAS
+
     msg = f"{operation} failed: {exc}"
-    if exc.code is not None:
+    # An unknown code's message already names it (#991).
+    if exc.code is not None and f"(code {exc.code})" not in msg:
         msg = f"{operation} failed (DSM error {exc.code}): {exc}"
 
     suggestion = exc.suggestion
@@ -511,7 +527,7 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
         exc.error_code,
         msg,
         retryable=retryable,
-        suggestion=suggestion,
+        suggestion=suggestion or CHECK_THE_NAS,
         help_url=exc.help_url,
     )
 

@@ -195,6 +195,7 @@ class TestChange:
             with pytest.raises(ToolError) as exc:
                 await photo_album(client, action="set_cover", album_id=4, ids=[99])
         assert _error(exc)["code"] == "not_found"
+        assert _error(exc)["suggestion"] == "Use an id from list_photos."
         assert not fake.of(ALBUM, "set_cover")
 
     @respx.mock
@@ -1145,8 +1146,9 @@ class TestNamesPassedBackInQuotes:
                 await photo_album(
                     client, action="set_condition", album_id=4, condition={"tags": ["no-such"]}
                 )
-        assert _error(exc)["suggestion"] == self.HINT, _error(exc)
-        assert _error(plain).get("suggestion") != self.HINT
+        listed = "list_photo_collections type=tag lists the tags."
+        assert _error(exc)["suggestion"] == f"{listed} {self.HINT}", _error(exc)
+        assert _error(plain)["suggestion"] == listed
 
     @respx.mock
     async def test_delete_and_share_members_by_a_name_in_quotes_hint(self) -> None:
@@ -1170,8 +1172,9 @@ class TestNamesPassedBackInQuotes:
             out
         )
         assert plain.splitlines()[-1] == "  Not found: named 'nope'", plain
-        assert _error(exc)["suggestion"] == self.HINT, _error(exc)
-        assert "suggestion" not in _error(bare), _error(bare)
+        who = "Pass the name of a DSM user or group."
+        assert _error(exc)["suggestion"] == f"{who} {self.HINT}", _error(exc)
+        assert _error(bare)["suggestion"] == who, _error(bare)
 
     @respx.mock
     async def test_a_padded_quoted_name_gets_the_hint(self) -> None:

@@ -20,6 +20,7 @@ from mcp_synology.core.formatting import (
 from mcp_synology.modules.params import whole_number
 from mcp_synology.modules.photos.helpers import (
     QUOTES_HINT,
+    USE_AN_ITEM,
     Photos,
     ReadBackFailed,
     Ref,
@@ -266,7 +267,9 @@ async def _photo_album(
     elif action == "set_cover":
         found, missing = await ph.items(ids)
         if missing:
-            not_found(ph.operation, f"no item {ids[0]}.", param="ids", value=ids)
+            not_found(
+                ph.operation, f"no item {ids[0]}.", param="ids", value=ids, suggestion=USE_AN_ITEM
+            )
         # A scalar here, unlike Folder.set_cover (verified).
         await ph.call(
             "Browse.Album", "set_cover", {"id": album_id, "id_item": ids[0]}, personal=True
@@ -408,7 +411,10 @@ async def _condition(ph: Photos, given: dict[str, Any]) -> dict[str, Any]:
                 "item has it).",
                 param="condition",
                 value=unknown_tags,
-                suggestion=QUOTES_HINT if any(in_reply_quotes(t) for t in unknown_tags) else None,
+                suggestion=with_quotes_hint(
+                    "list_photo_collections type=tag lists the tags.",
+                    next((t for t in unknown_tags if in_reply_quotes(t)), None),
+                ),
             )
         cond["general_tag"] = [i for i in ids.values() if i is not None]
         cond["general_tag_policy"] = policy("tags")
@@ -707,7 +713,9 @@ async def _permission(
                     f"no {kind} {member['name']!r}.",
                     param="members",
                     value=member["name"],
-                    suggestion=with_quotes_hint(None, member["name"]),
+                    suggestion=with_quotes_hint(
+                        "Pass the name of a DSM user or group.", member["name"]
+                    ),
                 )
             ref = {"type": kind, "id": int(match[0]["id"])}
             role = member.get("role", "view")
