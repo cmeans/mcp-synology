@@ -1,10 +1,11 @@
-"""A proxy that never opens its tunnel fails a transfer at the connect timeout (#928)."""
+"""A proxy that never opens its tunnel fails a request at the connect timeout (#928)."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -13,9 +14,9 @@ import pytest
 from mcp_synology.core.client import DsmClient
 from mcp_synology.core.client.calls import dsm_call_of, transfer_timeout_of
 from mcp_synology.core.client.catalog import ApiCatalog
-from mcp_synology.core.client.tunnel import tunnel_limit
 from mcp_synology.core.errors import DsmTimeoutError
 from mcp_synology.core.state import ApiInfoEntry
+from mcp_synology.core.tunnel import tunnel_limit
 from tests.core import test_tls
 from tests.virtual_clock import VirtualClock
 
@@ -27,7 +28,12 @@ nas = test_tls.nas  # a local HTTPS server
 
 _APIS = {
     api: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=2)
-    for api in ("SYNO.Foto.Upload.Item", "SYNO.DownloadStation2.Task", "SYNO.Foto.Thumbnail")
+    for api in (
+        "SYNO.Foto.Upload.Item",
+        "SYNO.DownloadStation2.Task",
+        "SYNO.Foto.Thumbnail",
+        "SYNO.FileStation.Rename",
+    )
 }
 
 
@@ -62,6 +68,8 @@ async def _proxy(answer: Any, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
 async def _transfer(client: DsmClient, call: str, tmp_path: Path, timeout: float) -> Any:
     local = tmp_path / "a.torrent"
     local.write_bytes(b"a")
+    if call == "request":
+        return await client.request("SYNO.FileStation.Rename", "rename", 1)
     if call == "download":
         return await client.download_binary(
             "SYNO.Foto.Thumbnail", "get", 2, {}, tmp_path / "t", timeout=timeout
@@ -76,15 +84,17 @@ async def _transfer(client: DsmClient, call: str, tmp_path: Path, timeout: float
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("call", ["upload", "torrent", "download"])
+@pytest.mark.parametrize("call", ["upload", "torrent", "download", "request"])
 async def test_a_proxy_that_never_answers(
     call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ConnectTimeout, which callers read as nothing sent, not the transfer's ReadTimeout. The
     transfer's own limit is long enough to tell the two apart, and short if this regresses."""
 
+    sent: list[bytes] = []  # after the CONNECT, by connection
+
     async def silent(reader: asyncio.StreamReader, _: asyncio.StreamWriter) -> None:
-        assert await reader.read() == b"", "the client sent something before the tunnel opened"
+        sent.append(await reader.read())
 
     async with (
         _proxy(silent, monkeypatch),
@@ -93,13 +103,19 @@ async def test_a_proxy_that_never_answers(
         client.apis = ApiCatalog(_APIS)
         with pytest.raises((httpx.ConnectTimeout, DsmTimeoutError)) as raised:
             await _transfer(client, call, tmp_path, 10)
+        for _ in range(100):  # until the proxy has seen the connection close
+            if sent:
+                break
+            await asyncio.sleep(0.02)
+    assert sent == [b""]
     error = raised.value
     if call == "torrent":  # a create words any failed connection itself (#154)
         assert isinstance(error, DsmTimeoutError) and "(ConnectTimeout)" in str(error)
     else:
         assert type(error) is httpx.ConnectTimeout
         assert str(error) == "the proxy didn't open a tunnel within 1 s"
-        assert transfer_timeout_of(error) == 10.0
+        # A lookup's too: the transfer after it isn't tried (`_end_if_unreachable`, #874).
+        assert transfer_timeout_of(error) == (None if call == "request" else 10.0)
         assert dsm_call_of(error) is not None
 
 
@@ -140,10 +156,30 @@ async def test_the_limit_ends_when_the_tunnel_opens(
         assert await _transfer(client, "upload", tmp_path, 30) == {}
 
 
-async def test_only_connect_is_limited(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A request with no tunnel to open has no limit from here, however slow."""
+def _connect() -> SimpleNamespace:
+    return SimpleNamespace(method=b"CONNECT")
+
+
+async def test_only_the_tunnel_is_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No limit without a CONNECT, and none after the next step, whatever httpcore calls it:
+    a renamed event mustn't cut off a healthy transfer."""
     VirtualClock(monkeypatch)
-    async with tunnel_limit(httpx.Timeout(300, connect=30)) as extensions:
-        request = httpx.Request("POST", "https://nas.invalid/")
-        await extensions["trace"]("http11.send_request_headers.started", {"request": request})
+    request = httpx.Request("POST", "https://nas.invalid/", extensions={"timeout": {"connect": 30}})
+    async with tunnel_limit(request):
+        trace = request.extensions["trace"]
+        await trace("connection.connect_tcp.started", {"host": "proxy"})
         await asyncio.sleep(290)
+        await trace("http11.any.started", {"request": _connect()})
+        await asyncio.sleep(29)
+        await trace("proxy.any.started", {"server_hostname": "nas.invalid"})
+        await asyncio.sleep(290)
+
+
+async def test_each_step_of_the_connect_shares_one_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    VirtualClock(monkeypatch)
+    request = httpx.Request("POST", "https://nas.invalid/", extensions={"timeout": {"connect": 30}})
+    with pytest.raises(httpx.ConnectTimeout, match="within 30 s"):
+        async with tunnel_limit(request):
+            for _ in range(3):
+                await request.extensions["trace"]("http11.any.started", {"request": _connect()})
+                await asyncio.sleep(20)
