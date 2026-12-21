@@ -163,13 +163,13 @@ jobs:
           # section, without its Maintenance list, becomes the Release body
           # (scripts/release_notes.py, #1005). The `gate` job requires that
           # section, so the fallback to --generate-notes below is only a backstop.
-          # Exit 1 is "no section for the tag"; anything else (a traceback) fails the
-          # job rather than publish notes without a security release's line.
+          # Exit 3 is "no section for the tag"; anything else (a traceback exits 1)
+          # fails the job rather than publish notes without a security release's line.
           status=0
           python scripts/release_notes.py "$TAG" "$REPOSITORY" release_notes.md || status=$?
           if [ "$status" -eq 0 ]; then
             echo "use_changelog=true" >> "$GITHUB_OUTPUT"
-          elif [ "$status" -eq 1 ]; then
+          elif [ "$status" -eq 3 ]; then
             echo "::warning::No CHANGELOG entry for $TAG: falling back to auto-generated notes"
             echo "use_changelog=false" >> "$GITHUB_OUTPUT"
           else

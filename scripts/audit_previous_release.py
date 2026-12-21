@@ -15,7 +15,8 @@ change what the notes say.
 
 pip-audit exits 1 both when it finds a vulnerability and when it can't reach PyPI, so its exit code
 isn't read: its JSON report is. No report, or a dependency it skipped, means the audit didn't run,
-and the job fails saying so; a rerun clears it once PyPI answers. Environment markers are dropped
+and the job fails saying so. A missing report is most likely PyPI out of reach, which a rerun clears
+once it answers; a skip (a package gone from PyPI) isn't. Environment markers are dropped
 before the audit: pip-audit would otherwise skip every dependency its own Python or platform
 doesn't install (pywin32 for Windows users, backports for Python 3.11).
 
@@ -95,10 +96,16 @@ def audit(lock: str, pyproject: str, where: str, *, shipped: bool) -> set[tuple[
             raise AuditError(f"uv couldn't export {where}'s lock: {export.stderr.strip()[-300:]}")
         requirements = folder / "requirements.txt"
         pins = requirements.read_text(encoding="utf-8").splitlines()
-        requirements.write_text(
-            "".join(f"{line.split(';')[0].strip()}\n" for line in pins if line.strip()),
-            encoding="utf-8",
-        )
+        kept: dict[str, str] = {}
+        for line in pins:
+            pin = line.split(";")[0].strip()
+            if not pin or pin.startswith("#"):
+                continue
+            name = normalized(re.split(r"[=<>!~ \[]", pin, maxsplit=1)[0])
+            if kept.setdefault(name, pin) != pin:
+                # A lock forked by marker pins one package twice: pip-audit refuses both.
+                raise AuditError(f"{where}'s lock pins {name} twice ({kept[name]}, {pin})")
+        requirements.write_text("".join(f"{pin}\n" for pin in kept.values()), encoding="utf-8")
         _run(
             ["uvx", "-q", PIP_AUDIT, "--disable-pip", "--no-deps", "-r", "requirements.txt"]
             # An empty cache of its own: a cached answer could miss a new advisory, and would
@@ -109,8 +116,6 @@ def audit(lock: str, pyproject: str, where: str, *, shipped: bool) -> set[tuple[
         report = folder / "report.json"
         try:
             return vulnerabilities(report.read_text(encoding="utf-8"))
-        except AuditError:
-            raise
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise AuditError(
                 f"pip-audit wrote no report for {where} ({type(error).__name__}): most likely "
@@ -154,14 +159,19 @@ def unnamed(fixed: set[tuple[str, str]], text: str, prs: dict[str, list[str]]) -
     """Each fixed package the release's text doesn't account for: by one of the PRs that updated
     it, or by its name when no PR did."""
     missing: list[str] = []
-    named = normalized(text)
+    lowered = text.lower()
     for package in sorted({package for package, _ in fixed}):
         numbers = prs.get(package, [])
         if numbers:
             if not any(re.search(rf"{re.escape(n)}(?![0-9])", text) for n in numbers):
                 missing.append(f"{package} ({' or '.join(numbers)})")
-        elif not re.search(rf"(?<![a-z0-9-]){re.escape(package)}(?![a-z0-9-])", named):
-            missing.append(package)
+        else:
+            # Its parts joined by any of `-_.`, not inside a longer name: `jaraco.context` names
+            # jaraco-context, `idna.` at a sentence's end names idna, `httpx` isn't httpx-sse.
+            parts = r"[-_.]+".join(re.escape(part) for part in package.split("-"))
+            before, after = r"(?<![a-z0-9])(?<![a-z0-9][-_.])", r"(?![a-z0-9]|[-_.][a-z0-9])"
+            if not re.search(before + parts + after, lowered):
+                missing.append(package)
     return missing
 
 

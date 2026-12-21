@@ -116,6 +116,6 @@ def test_it_runs_as_publish_yml_runs_it(tmp_path: Path) -> None:
     missing = subprocess.run(
         [*run, "v9.9.9", "o/r", "notes.md"], cwd=tmp_path, capture_output=True, text=True
     )
-    assert missing.returncode == 1 and "::error::" in missing.stdout
+    assert missing.returncode == script.NO_SECTION and "::error::" in missing.stdout
     usage = subprocess.run(run, cwd=tmp_path, capture_output=True, text=True)
     assert usage.returncode == 2

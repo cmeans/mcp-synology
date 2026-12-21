@@ -89,8 +89,8 @@ jobs:
 
   release-audit:
     # A release PR only (branch release/<version>, docs/releasing.md): which known vulnerabilities
-    # the previous release's dependencies had and this one's don't, and that the version's notes
-    # name each such package (#1005). It asks PyPI's advisory data, so it fails while PyPI can't be
+    # the previous release's dependencies had and this one's don't, and that the release's own
+    # text names the PR that updated each such package (#1005). It asks PyPI's advisory data, so it fails while PyPI can't be
     # reached, saying so: rerun it then. PyPI is where the release goes, so it would wait anyway.
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest

@@ -21,6 +21,8 @@ from pathlib import Path
 from check_release import _section
 
 MAINTENANCE = "### Maintenance"
+# Its own exit code, so publish.yml can tell it from a crash, which Python exits with 1.
+NO_SECTION = 3
 
 
 def release_notes(changelog: str, tag: str, repository: str) -> str | None:
@@ -50,7 +52,7 @@ def main(argv: list[str], root: Path = Path()) -> int:
     notes = release_notes((root / "CHANGELOG.md").read_text(encoding="utf-8"), tag, repository)
     if notes is None:
         print(f"::error::CHANGELOG.md has no section for {tag}.")
-        return 1
+        return NO_SECTION
     Path(output).write_text(notes, encoding="utf-8")
     print(f"Wrote the release notes for {tag} ({notes.count(chr(10))} lines).")
     return 0

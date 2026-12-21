@@ -219,6 +219,28 @@ def test_without_a_pr_the_package_name_is_looked_for() -> None:
     assert script.unnamed({("httpx-sse", "G-2")}, text, {}) == ["httpx-sse"]
 
 
+def test_a_name_at_a_sentences_end_counts() -> None:
+    assert script.unnamed({("idna", "G")}, "This release updates idna.", {"idna": []}) == []
+    assert script.unnamed({("idna", "G")}, "idna-3.21 only", {"idna": []}) == ["idna"]
+
+
+def test_a_forked_lock_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two pins of one package under different markers: pip-audit would refuse them, and the
+    job would blame PyPI."""
+
+    def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        (cwd / "requirements.txt").write_text(
+            "idna==3.10 ; python_version < '3.12'\nidna==3.20 ; python_version >= '3.12'\n"
+            "anyio==4.0\nanyio==4.0 ; sys_platform == 'win32'\n",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(script, "_run", run)
+    with pytest.raises(script.AuditError, match=r"pins idna twice \(idna==3.10, idna==3.20\)"):
+        script.audit("lock", "[project]\n", "v1.2.0", shipped=True)
+
+
 def test_a_pr_number_inside_another_isnt_it() -> None:
     assert script.unnamed({("httpx", "G-1")}, "see #200", {"httpx": ["#20"]}) == ["httpx (#20)"]
 
