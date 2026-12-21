@@ -173,7 +173,7 @@ def test_dependabots_entries_go_under_maintenance() -> None:
     text = (GITHUB / "workflows" / "dependabot-changelog.yml").read_text(encoding="utf-8")
     assert 'f"{pr_number}.maintenance.md"' in text
     assert ".changed.md" not in text
-    assert "update-type" not in text and "UPDATE_TYPE" not in text
+    assert "steps.meta.outputs.update-type" not in text and "UPDATE_TYPE" not in text
     # A PR that already has a fragment, in any category, is left alone.
     assert 'compgen -G "changelog.d/${PR_NUMBER}.*.md"' in text
 

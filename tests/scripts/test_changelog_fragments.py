@@ -1681,7 +1681,7 @@ def test_the_draft_check_refuses_notes_that_dont(
 
 
 def test_the_draft_check_takes_maintenance_last(tmp_path: Path) -> None:
-    """#1005: CI, tests, tooling and dependency updates have a category of their own, after Fixed."""
+    """#1005: CI, tests, tooling and dependency updates have a category of their own, last."""
     root = _dir(
         tmp_path,
         {"731.fixed.md": "- **b** (#731): b\n", "732.maintenance.md": "- **m** (#732): m\n"},
