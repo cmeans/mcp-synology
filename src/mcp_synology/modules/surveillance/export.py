@@ -93,8 +93,7 @@ POLL_INTERVAL = 2.0
 # memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
-# Replies that offered one more try, by camera and stretch, with when (#902: a DSM error or no
-# answer can repeat every time too): another failure overlapping one isn't retryable (`_retried`).
+# Replies that offered one more try, by camera and stretch, with when (#902, `_retried`).
 _retry_offered: dict[tuple[int, int, int], float] = {}
 # Each read while the file streams, and connecting unless connection.timeout is shorter, as
 # get_camera_image's image: nothing bounds the whole transfer.
@@ -182,8 +181,8 @@ def _after_export(
         else _no_retry_signal(suggestion) or "Check what's in front of the NAS."
     )
     if _offers_retry(suggestion) and _retried(job):
-        # Only the offer and "if that fails too" go: the cause's own advice stays (pre-QA r1).
-        rest = _OFFER_SENTENCES.sub("", suggestion).strip()
+        # The offer, "if that fails too" and "if it keeps happening" (it has) go (pre-QA r1, r2).
+        rest = _KEEPS.sub("Now ", _OFFER_SENTENCES.sub("", suggestion)).strip()
         suggestion = f"{_REPEAT} " + (rest or _CHECK_THE_NAS)
     error_response(
         code,
@@ -231,6 +230,7 @@ _RETRY_OFFER = re.compile(r"one more try is reasonable(?! once that's fixed)")
 
 
 _OFFER_SENTENCES = re.compile(r"[^.]*(?:one more try is reasonable|If that fails too,)[^.]*\.\s*")
+_KEEPS = re.compile(r"If it keeps happening, (?:or [^,]*, )?")
 _REPEAT = (
     "An export of this camera overlapping this stretch failed recently too, after a reply "
     "that offered one more try: one more now will likely fail the same way."

@@ -2010,9 +2010,46 @@ class TestRepeatedRetry:
             )
         assert error["retryable"] is False
         assert error["suggestion"].startswith(f"{export._REPEAT} A reverse proxy or captive")
+        assert "Now check what's in front of the NAS" in error["suggestion"]  # pre-QA r2
         assert "mcp-synology check" in error["suggestion"]
+        assert "keeps happening" not in error["suggestion"]
         assert "one more try" not in error["suggestion"].replace("offered one more try", "")
         assert "Check the NAS (Surveillance Station" not in error["suggestion"]
+
+    @pytest.mark.parametrize("case", ["keyring", "no answer"])
+    async def test_a_relogin_repeat_isnt_retryable(self, tmp_path: Path, case: str) -> None:
+        """pre-QA r2: a re-login's offer ("A new call logs in …") goes on the repeat too, and
+        the keyring's own advice stays, without its "if it keeps happening"."""
+        from mcp_synology.core.auth import KEYRING_RETRY_OPENING
+        from mcp_synology.core.errors import AuthenticationError
+
+        def login_error() -> Exception:
+            return {
+                "keyring": lambda: AuthenticationError(
+                    "No password found",
+                    suggestion=f"{KEYRING_RETRY_OPENING}or no password was ever stored, "
+                    "run setup to store it.",
+                ),
+                "no answer": lambda: httpx.ReadTimeout("slow"),
+            }[case]()
+
+        async def failing_login() -> None:
+            raise login_error()
+
+        for _ in range(2):
+            error, _ = await run_error(
+                _relogin_call(failing_login),
+                setup=_expired("GetRangeExportProgress"),
+                allowed_roots=[tmp_path],
+                **by_camera(),
+            )
+        assert error["retryable"] is False
+        assert "one more try is reasonable" not in error["suggestion"]
+        expected = {
+            "keyring": f"{export._REPEAT} Now run setup to store it.",
+            "no answer": self.AGAIN,
+        }[case]
+        assert error["suggestion"] == expected, error["suggestion"]
 
     async def test_the_memory_lapses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         now = [1000.0]
