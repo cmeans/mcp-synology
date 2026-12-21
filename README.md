@@ -706,7 +706,7 @@ logging:
   file: ~/.local/state/mcp-synology/nas/server.log  # optional, logs to stderr by default; a relative path is from this file's folder
 ```
 
-Debug output includes every DSM API request/response (passwords masked), credential resolution steps, config discovery, version negotiation, and module registration decisions.
+Debug output includes every DSM API request/response (passwords masked, as best effort: see [troubleshooting](docs/troubleshooting.md) before sharing a log), credential resolution steps, config discovery, version negotiation, and module registration decisions.
 
 ## Migrating from synology-mcp
 

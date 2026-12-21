@@ -220,10 +220,23 @@ def test_a_cut_value_masks_its_own_line_in_a_reply() -> None:
     assert shown == "rtsp://cam/live?pwd=***\nCamera 2 is recording"
 
 
-def test_a_cut_value_masks_the_rest_of_its_field() -> None:
-    # A field's value is one line in the reply, so the rest of it goes too (fails closed).
-    shown = _field("rtsp://cam/live#sid=«a SEC\nnext\nsid=＂a SEC2＂")
-    assert "SEC" not in shown and "next" not in shown
+def test_a_field_holding_a_cut_value_is_hidden_whole() -> None:
+    # Masking only from the cut would drop a login's `@host` (pre-QA r1 on #911).
+    assert _field("rtsp://cam/live?pwd=\u201ca SEC\u201d y") == "{'streamPath': '***'}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'rtsp://admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
+        'admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
+        'rtsp://cam/live/admin:Pa55#pin="w0rd@192.0.2.5/x',
+    ],
+)
+def test_the_cut_keeps_a_logins_mask(text: str) -> None:
+    """Pre-QA r1 on #911: the cut dropped the `@host` a login's reading needs, so the reply
+    showed `Pa55`, which it hid before; each line is now read both ways."""
+    assert "Pa55" not in _reply(text)
 
 
 @pytest.mark.parametrize(
