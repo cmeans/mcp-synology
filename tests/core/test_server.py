@@ -2279,7 +2279,9 @@ class TestInstructionComments:
 # clients never deliver the server instructions (Claude Desktop's chat) or cut them (Claude Code).
 # +1,141 by #904's pre-QA r1 and r2: the connection rule follows SERVER IDENTITY's wording (a named
 # connection, and what the user set or said makes one the default or says which to use).
-PAYLOAD_BUDGET_CHARS = 77_632
+# +57 by #1009: photo_share_link says to ask before turning on public access the user didn't ask
+# for (a model made an album public unasked in two live rounds).
+PAYLOAD_BUDGET_CHARS = 77_689
 
 
 class TestPayloadBudget:

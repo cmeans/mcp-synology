@@ -740,6 +740,8 @@ class TestShareLink:
         assert err["param"] == param
         assert message in err["message"]
         assert "public=view" in err["suggestion"]
+        # #1009: the user decides whether anyone with the link gets in.
+        assert "ask the user whether to turn it on" in err["suggestion"]
         assert not fake.of(SHARE)
 
     @respx.mock
