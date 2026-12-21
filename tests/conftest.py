@@ -132,6 +132,21 @@ def _known_dsm_calls(request: pytest.FixtureRequest) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_installer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail a test that would run the real uv or pipx (#934): one whose patch missed the call
+    ran `uv tool install` for real, and only the fake home kept it off the developer's copy."""
+    from mcp_synology.cli import version
+
+    real = version._run_limited
+
+    def run(cmd: list[str]) -> tuple[int, str]:
+        assert cmd[0] not in ("uv", "pipx"), f"a test would run the real installer: {cmd}"
+        return real(cmd)
+
+    monkeypatch.setattr(version, "_run_limited", run)
+
+
+@pytest.fixture(autouse=True)
 def _fake_home(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Point the home directory at an empty per-test folder, and the keyring at nothing (#311).
 

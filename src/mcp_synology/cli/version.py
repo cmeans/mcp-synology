@@ -568,6 +568,45 @@ def upgrade_to() -> str | None:
     return latest
 
 
+# How long uv or pipx may take before it's stopped (#934). Longer than the 5 minutes recent uv
+# waits for a lock by itself, so uv's own error is the one shown. This is for what has no limit
+# of its own, such as an older uv's lock wait. Never under serve.
+INSTALLER_TIMEOUT = 600
+
+
+def _run_limited(cmd: list[str]) -> tuple[int, str]:
+    """Run ``cmd`` for at most ``INSTALLER_TIMEOUT``, then raise ``TimeoutExpired``: its exit
+    code and stderr, read as UTF-8 whatever the locale (#733). Only ``cmd`` itself is stopped
+    at the limit, not what it started."""
+    done = subprocess.run(
+        cmd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=INSTALLER_TIMEOUT,
+    )
+    return done.returncode, done.stderr
+
+
+def _run_installer(cmd: list[str], what: str, then: str = "") -> bool:
+    """Run uv or pipx for ``what`` ("Upgrade", "Revert"): whether it worked. A failure, or a
+    run past ``INSTALLER_TIMEOUT``, is said; ``then`` is what to do after finishing by hand."""
+    try:
+        code, stderr = _run_limited(cmd)
+    except subprocess.TimeoutExpired:
+        say(
+            f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes, so it "
+            "may have been cut off partway. Check that no uv, pipx or pip is still installing "
+            f"{_PYPI_PACKAGE}, then finish by hand: {' '.join(cmd)}{then}",
+            fg="red",
+            err=True,
+        )
+        return False
+    if code != 0:
+        say(f"{what} failed: {stderr.strip()}", fg="red", err=True)
+    return code == 0
+
+
 def _do_auto_upgrade() -> bool:
     """Upgrade to the latest version. Returns True on success."""
     installer = _detect_installer()
@@ -591,17 +630,15 @@ def _do_auto_upgrade() -> bool:
         return False
 
     say(f"Upgrading {_PYPI_PACKAGE} via {installer}...")
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode == 0:
-        update_state(
-            f"record {current} as the version --revert goes back to",
-            lambda state: state.update(previous_version=current),
-            tell=True,
-        )
-        say("Upgrade complete — takes effect on next run.", fg="green")
-        return True
-    say(f"Upgrade failed: {result.stderr.strip()}", fg="red", err=True)
-    return False
+    if not _run_installer(cmd, "Upgrade"):
+        return False
+    update_state(
+        f"record {current} as the version --revert goes back to",
+        lambda state: state.update(previous_version=current),
+        tell=True,
+    )
+    say("Upgrade complete — takes effect on next run.", fg="green")
+    return True
 
 
 def _do_revert(target_version: str | None = None) -> None:
@@ -651,22 +688,23 @@ def _do_revert(target_version: str | None = None) -> None:
         return
 
     say(f"Reverting from {current} to {prev}...")
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode == 0:
-        saved, _ = update_state(
-            "turn auto-upgrade off after the revert",
-            lambda fresh: fresh.update(previous_version=None, auto_upgrade=False),
-            tell=True,
+    # Left on, auto-upgrade would undo a revert finished by hand. After the install: a stopped
+    # uv may have removed the command already (#934 pre-QA r3, r4).
+    off = f", then {_PYPI_PACKAGE} --auto-upgrade disable"
+    if not _run_installer(cmd, "Revert", then=off):
+        return
+    saved, _ = update_state(
+        "turn auto-upgrade off after the revert",
+        lambda fresh: fresh.update(previous_version=None, auto_upgrade=False),
+        tell=True,
+    )
+    say(f"Reverted to {prev}. Takes effect on next run.", fg="green")
+    if saved:
+        say("Auto-upgrade has been disabled to prevent immediately re-upgrading.")
+        say(f"Re-enable with: {_PYPI_PACKAGE} --auto-upgrade enable")
+    elif state.get("auto_upgrade"):
+        say(
+            "Auto-upgrade is still on and may upgrade again on the next run: "
+            f"{_PYPI_PACKAGE} --auto-upgrade disable turns it off.",
+            err=True,
         )
-        say(f"Reverted to {prev}. Takes effect on next run.", fg="green")
-        if saved:
-            say("Auto-upgrade has been disabled to prevent immediately re-upgrading.")
-            say(f"Re-enable with: {_PYPI_PACKAGE} --auto-upgrade enable")
-        elif state.get("auto_upgrade"):
-            say(
-                "Auto-upgrade is still on and may upgrade again on the next run: "
-                f"{_PYPI_PACKAGE} --auto-upgrade disable turns it off.",
-                err=True,
-            )
-    else:
-        say(f"Revert failed: {result.stderr.strip()}", fg="red", err=True)
