@@ -121,9 +121,11 @@ Every PR must:
   `tests/modules/filestation/test_listing.py`).
 - **Add a CHANGELOG entry** as a fragment, a file of its own in
   [`changelog.d/`](changelog.d/README.md), never in `CHANGELOG.md`
-  itself: `changelog.d/<PR number>.added.md` (new feature, including
-  tests and docs), `.changed.md` (behavior change) or `.fixed.md` (bug
-  fix), holding one line, `- **Title** (#NN): ... — closes #MM`. Open
+  itself: `changelog.d/<PR number>.added.md` (new feature or docs),
+  `.changed.md` (behavior change), `.fixed.md` (bug fix) or
+  `.maintenance.md` (CI, tests, tooling, dependencies), holding one line,
+  `- **Title** (#NN): ... — closes #MM`: what changed for a user, in one
+  or two sentences. Open
   the PR first if you need its number, then add the file. CI checks it;
   a PR that needs no entry can ask the maintainer for the `no changelog`
   label. A release PR, and any fix made for it before the tag, puts its
@@ -158,7 +160,7 @@ Two required sections:
 
     ## CHANGELOG
 
-    - [ ] Added `changelog.d/<PR>.<added|changed|fixed>.md` (or, for a
+    - [ ] Added `changelog.d/<PR>.<added|changed|fixed|maintenance>.md` (or, for a
       release PR, assembled the fragments into the version's notes)
 
     Closes #N

@@ -1,6 +1,6 @@
 name: Dependabot CHANGELOG
 
-# Adds a CHANGELOG fragment (changelog.d/<PR>.changed.md, #731) to
+# Adds a CHANGELOG fragment (changelog.d/<PR>.maintenance.md, #731, #1005) to
 # Dependabot-authored PRs so they satisfy the project rule documented in
 # docs/releasing.md § "Adding a CHANGELOG entry on every PR" without manual
 # intervention. The release PR assembles fragments into the notes.
@@ -71,8 +71,9 @@ jobs:
           if [ "$LAST_AUTHOR" = "cmeans-claude-dev[bot]" ]; then
             echo "Last commit authored by the bot; skipping to avoid loop."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ -e "changelog.d/${PR_NUMBER}.changed.md" ]; then
-            echo "changelog.d/${PR_NUMBER}.changed.md already exists; skipping."
+          elif compgen -G "changelog.d/${PR_NUMBER}.*.md" >/dev/null; then
+            # Any category: a PR opened before #1005 has its entry under changed.
+            echo "changelog.d/ already has a fragment for #${PR_NUMBER}; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif grep -qE "\(#${PR_NUMBER}\)" CHANGELOG.md; then
             echo "CHANGELOG.md already references (#${PR_NUMBER}); skipping."
@@ -96,7 +97,6 @@ jobs:
           DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
           DEPENDENCY_GROUP: ${{ steps.meta.outputs.dependency-group }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
         run: |
           python3 - <<'PY'
           import json
@@ -111,7 +111,6 @@ jobs:
           group = (os.environ.get("DEPENDENCY_GROUP") or "").strip()
           ecosystem = (os.environ.get("ECOSYSTEM") or "deps").strip()
           label = group if group else ecosystem
-          update_type = os.environ.get("UPDATE_TYPE") or "version-update"
 
           deps = json.loads(deps_json)
           if deps:
@@ -125,16 +124,12 @@ jobs:
               # without a fragment fails CI's changelog job (#731), so write one anyway.
               title = os.environ.get("PR_TITLE", "").strip() or f"Bump {label} dependencies"
 
-          # Severity hint from update-type — security updates are the
-          # interesting category at release time.
-          tag = ""
-          if "security" in update_type:
-              tag = " — picks up upstream security advisory; see PR body for CVE links."
-
-          entry = f"- **{title}** (#{pr_number}){tag}\n"
+          # No security hint: fetch-metadata's update-type is only ever
+          # version-update:semver-*, so a test for "security" never fired (#1005).
+          entry = f"- **{title}** (#{pr_number})\n"
 
           # One file per PR in changelog.d (#731); the release PR assembles them.
-          path = pathlib.Path("changelog.d") / f"{pr_number}.changed.md"
+          path = pathlib.Path("changelog.d") / f"{pr_number}.maintenance.md"
           path.parent.mkdir(exist_ok=True)  # a branch cut before #731 has none
           path.write_text(entry, encoding="utf-8")
           print(f"Wrote {path}: {entry.strip()}")

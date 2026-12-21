@@ -145,11 +145,25 @@ def test_nothing_publishes_before_the_release_gate() -> None:
 
 
 def test_the_gate_and_the_release_notes_read_the_same_heading() -> None:
-    """check_release.py requires the section the github-release job's awk extracts."""
-    text = (GITHUB / "workflows" / "publish.yml").read_text(encoding="utf-8")
-    assert '$0 ~ "^## "version"( |\\\\()" {flag=1; next}' in text
-    script = (GITHUB.parent / "scripts" / "check_release.py").read_text(encoding="utf-8")
-    assert 'rf"{escaped}(?: |\\()"' in script
+    """The github-release job writes the notes with release_notes.py, which finds the version's
+    section with check_release.py's own function and pattern: the one the gate requires."""
+    steps = _workflows()["publish.yml"]["jobs"]["github-release"]["steps"]
+    notes = next(step for step in steps if step.get("id") == "notes")
+    assert 'python scripts/release_notes.py "$TAG" "$REPOSITORY" release_notes.md' in notes["run"]
+    # Only "no section" (exit 3) falls back to generated notes; a crash (exit 1) fails the job.
+    assert 'elif [ "$status" -eq 3 ]; then' in notes["run"] and 'exit "$status"' in notes["run"]
+    assert notes["env"] == {
+        "TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+    }
+    scripts = GITHUB.parent / "scripts"
+    assert "from check_release import _section" in (scripts / "release_notes.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'rf"{escaped}(?: |\\()"' in (scripts / "check_release.py").read_text(encoding="utf-8")
+    assert 'rf"{re.escape(version)}(?: |\\()"' in (scripts / "release_notes.py").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_release_gate_checks_the_tag_on_a_full_checkout_and_cant_be_softened() -> None:
@@ -165,6 +179,17 @@ def test_the_release_gate_checks_the_tag_on_a_full_checkout_and_cant_be_softened
     assert "continue-on-error" not in job
     assert "if" not in job
     assert not [step for step in job["steps"] if {"continue-on-error", "if"} & step.keys()]
+
+
+def test_dependabots_entries_go_under_maintenance() -> None:
+    """#1005: Dependabot's fragment is a Maintenance entry, and the dead security hint is gone:
+    fetch-metadata's update-type is only ever version-update:semver-*, never "security"."""
+    text = (GITHUB / "workflows" / "dependabot-changelog.yml").read_text(encoding="utf-8")
+    assert 'f"{pr_number}.maintenance.md"' in text
+    assert ".changed.md" not in text
+    assert "steps.meta.outputs.update-type" not in text and "UPDATE_TYPE" not in text
+    # A PR that already has a fragment, in any category, is left alone.
+    assert 'compgen -G "changelog.d/${PR_NUMBER}.*.md"' in text
 
 
 def _floor_steps() -> list[dict[str, Any]]:

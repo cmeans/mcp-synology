@@ -498,7 +498,7 @@ Tagging `v*` triggers `.github/workflows/publish.yml`. Its `gate` job runs first
 1. `build` — runs the unit test suite and builds sdist + wheel. `validate-server-json` runs beside it, and `publish-pypi` needs both.
 2. `publish-pypi` — uploads the built distributions to PyPI via Trusted Publishing (OIDC, no long-lived token).
 3. `publish-registry` — installs [`mcp-publisher`](https://github.com/modelcontextprotocol/registry), authenticates via GitHub OIDC (`id-token: write`), and publishes `server.json` to `registry.modelcontextprotocol.io`. Idempotent on re-run: the registry's "version already exists" error is caught and downgraded to a workflow warning.
-4. `github-release` — extracts the release notes for the tag from `CHANGELOG.md` (via `awk` on the `## <version>` heading) and either creates a new GitHub Release or updates the existing one (`gh release create` / `gh release edit`).
+4. `github-release`: writes the release notes for the tag from `CHANGELOG.md` with `scripts/release_notes.py` (the `## <version>` section without its `### Maintenance` list, then a link to the full CHANGELOG; #1005) and either creates a new GitHub Release or updates the existing one (`gh release create` / `gh release edit`).
 
 `server.json` is validated on every PR by the `validate-server-json` job in `ci.yml`, which runs `mcp-publisher validate` against the current schema. The `version-sync` job in the same workflow enforces that `server.json`'s version fields stay aligned with `[project].version` in `pyproject.toml` via `scripts/sync-server-json.py --check`, and that every package passes `serve` as its first `packageArguments` entry (#975).
 

@@ -23,13 +23,13 @@
 ## CHANGELOG
 
 <!--
-  Add a fragment, changelog.d/<PR>.<added|changed|fixed>.md, holding the entry
+  Add a fragment, changelog.d/<PR>.<added|changed|fixed|maintenance>.md, holding the entry
   as it would read in CHANGELOG.md (per docs/releasing.md § "Adding a CHANGELOG entry
   on every PR" and changelog.d/README.md). Never edit CHANGELOG.md itself: the
   release PR assembles the fragments. CI checks the fragment; a PR that needs
   no entry asks the maintainer for the `no changelog` label.
 -->
 
-- [ ] Added `changelog.d/<PR>.<added|changed|fixed>.md` (or, for a release PR, assembled the fragments into the version's notes)
+- [ ] Added `changelog.d/<PR>.<added|changed|fixed|maintenance>.md` (or, for a release PR, assembled the fragments into the version's notes)
 
 Closes #

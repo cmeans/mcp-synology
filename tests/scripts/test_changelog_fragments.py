@@ -65,6 +65,8 @@ def test_the_repos_own_fragments_pass() -> None:
         "731.fixed.md",
         "731.fixed.1.md",
         "731.fixed.12.md",
+        "731.maintenance.md",
+        "731.maintenance.1.md",
     ],
 )
 def test_good_entry_names_pass(tmp_path: Path, name: str) -> None:
@@ -529,7 +531,7 @@ def test_git_output_is_read_as_utf8_whatever_the_locale(monkeypatch: pytest.Monk
 @pytest.mark.parametrize(
     "text",
     [
-        # publish.yml's awk stops at any line starting "## ": a fence doesn't hide it.
+        # release_notes.py stops at any line starting "## ": a fence doesn't hide it.
         "- **x** (#731): y\n\n  ```\n## 0.0.2 (fake)\n  ```\n",
         # A line with inline backticks used to flip the fence state for the lines after it.
         "- **x** (#731): y ```a``` b\n## 0.0.1 (fake)\n",
@@ -1676,6 +1678,55 @@ def test_the_draft_check_refuses_notes_that_dont(
     )
     found = script.notes_problems(root, _draft(entries))
     assert found and says in " ".join(found), found
+
+
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        ("- **x** (#731): see [the docs](docs/releasing.md)\n", "'docs/releasing.md'"),
+        ("- **x** (#731): see [above](#fixed)\n", "'#fixed'"),
+        ("- **x** (#731): ![a picture](img/a.png)\n", "'img/a.png'"),
+        ("- **x** (#731): see [docs](https:docs/a.md)\n", "'https:docs/a.md'"),
+        ("- **x** (#731): see [docs](javascript:alert(1))\n", "an empty or unsafe link"),
+    ],
+)
+def test_a_relative_link_is_refused(tmp_path: Path, text: str, says: str) -> None:
+    """#1005: the GitHub Release copies the notes to a page where a relative link breaks."""
+    found = script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text}))
+    assert len(found) == 1 and says in found[0] and "https://" in found[0], found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- **x** (#731): see [the docs](https://example.com/docs)\n",
+        "- **x** (#731): mail <mailto:a@example.com> or visit https://example.com\n",
+        "- **x** (#731): a code span `[x](docs/a.md)` isn't a link — closes #1\n",
+    ],
+)
+def test_an_absolute_link_passes(tmp_path: Path, text: str) -> None:
+    assert script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text})) == []
+
+
+def test_the_draft_check_takes_maintenance_last(tmp_path: Path) -> None:
+    """#1005: CI, tests, tooling and dependency updates have a category of their own, last."""
+    root = _dir(
+        tmp_path,
+        {"731.fixed.md": "- **b** (#731): b\n", "732.maintenance.md": "- **m** (#732): m\n"},
+    )
+    draft = _draft({"Fixed": ["- **b** (#731): b"], "Maintenance": ["- **m** (#732): m"]})
+    assert script.notes_problems(root, draft) == []
+
+
+def test_the_categories_match_pyproject() -> None:
+    """The script's categories are towncrier's types, in order, after the release text."""
+    import tomllib
+
+    types = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "towncrier"
+    ]["type"]
+    assert [(t["directory"], t["name"]) for t in types[1:]] == list(script.CATEGORIES.items())
+    assert types[0]["directory"] == "release"
 
 
 def test_the_draft_check_needs_the_versions_heading(tmp_path: Path) -> None:

@@ -56,7 +56,7 @@ def not_a_fragment(name: str) -> bool:
     return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in NOT_FRAGMENTS)
 
 
-# The release tools read CHANGELOG.md line by line (publish.yml's awk, the release gate), so a
+# The release tools read CHANGELOG.md line by line (release_notes.py, the release gate), so a
 # heading at a line's start ends a section there even inside a code block, where GitHub shows it
 # as code (pre-QA r5 on #731).
 _LINE_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
@@ -66,7 +66,16 @@ _FOOTNOTE = re.compile(r"[ \t>*+0-9.)-]*\[\^(?:[^\[\]\\]|\\[\s\S])+\]:")
 # A bullet list item's start, as CommonMark reads one at column 0 to 3.
 _BULLET = re.compile(r" {0,3}[-*+](?:[ \t]|$)")
 # The categories' headings, in towncrier's order (pyproject.toml's types, the template).
-CATEGORIES = {"added": "Added", "changed": "Changed", "fixed": "Fixed"}
+# Maintenance (CI, tests, tooling, dependency updates) comes last, and the GitHub Release leaves it
+# out (#1005; scripts/release_notes.py).
+CATEGORIES = {
+    "added": "Added",
+    "changed": "Changed",
+    "fixed": "Fixed",
+    "maintenance": "Maintenance",
+}
+# The types as a fragment's name gives them, for messages.
+_TYPES = "|".join(CATEGORIES)
 # A fragment is rendered between neighbors as a release assembles it (changelog.d/template.md):
 # the version's heading, then an entry above it and one below it in its category, then the next
 # category. An entry's neighbors are other PRs' entries, so what it does to them is what to check.
@@ -275,7 +284,7 @@ def _layout(text: str) -> _Layout:
 
 
 SKIP_LABEL = "no changelog"
-_ENTRY = re.compile(r"(?P<pr>[1-9][0-9]*)\.(?:added|changed|fixed)(?:\.[1-9][0-9]*)?\.md")
+_ENTRY = re.compile(rf"(?P<pr>[1-9][0-9]*)\.(?:{_TYPES})(?:\.[1-9][0-9]*)?\.md")
 _RELEASE = re.compile(r"\+[a-z0-9][a-z0-9-]*\.release\.md")
 _HOW = "see changelog.d/README.md"
 # What the running servers' update check looks for in a release's notes (cli/version.py): only a
@@ -341,7 +350,7 @@ def fragment_problems(root: Path) -> list[str]:
         if not path.is_file() or not (entry or release):
             found.append(
                 f"{shown} isn't a fragment name, so the notes would leave it out: name it "
-                f"<PR>.<added|changed|fixed>.md, or +<name>.release.md for a release's own "
+                f"<PR>.<{_TYPES}>.md, or +<name>.release.md for a release's own "
                 f"text ({_HOW})."
             )
             continue
@@ -381,7 +390,7 @@ def _content_problem(text: str, pr: str | None) -> str | None:
             f"it's {size:,} bytes, over the {_MAX_BYTES // 1024} KiB a fragment may be: an entry "
             f"is a line or a short paragraph, a release's own text a few ({_HOW})."
         )
-    # Markdown, towncrier and publish.yml's awk break lines only at \n, \r and \r\n; str's
+    # Markdown, towncrier and release_notes.py break lines only at \n, \r and \r\n; str's
     # splitlines() breaks at eight more, so the check read another document (QA r4 on #732).
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     invisible = _invisible_problem(text)
@@ -405,7 +414,7 @@ def _content_problem(text: str, pr: str | None) -> str | None:
             )
         if not lines[0].startswith("- "):
             return "an entry starts with `- `, as it would under its heading in CHANGELOG.md."
-    problem = _render_problem(lines, lead, release=pr is None)
+    problem = _render_problem(lines, lead, release=pr is None) or _relative_link_problem(text)
     if problem:
         return problem
     if pr is not None:
@@ -448,6 +457,40 @@ def _invisible_problem(text: str) -> str | None:
 def _more_than_one(shown: str) -> str:
     return (
         f"it holds more than one entry ({shown} starts another); give each its own file ({_HOW})."
+    )
+
+
+class _Targets(HTMLParser):
+    """Every link's and image's target in rendered HTML."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        wanted = {"a": "href", "img": "src"}.get(tag)
+        self.targets += [value or "" for name, value in attrs if name == wanted]
+
+
+# A target that works from a GitHub Release page as well as from CHANGELOG.md.
+_ABSOLUTE = re.compile(r"(?i)(?:https?://|mailto:)")
+
+
+def _relative_link_problem(text: str) -> str | None:
+    """Why a link or image in the fragment wouldn't work in the GitHub Release, or None: the
+    release copies the notes to a page where a relative target (`docs/x.md`, `#heading`) points
+    somewhere else (#1005). Read from how GitHub renders the text, not from the Markdown."""
+    targets = _Targets()
+    targets.feed(cmarkgfm.github_flavored_markdown_to_html(text, options=_OPTIONS))
+    relative = [target for target in targets.targets if not _ABSOLUTE.match(target)]
+    if not relative:
+        return None
+    if not relative[0]:
+        # cmark-gfm empties a target it won't link to (`javascript:`), and an empty one is empty.
+        return f"it has an empty or unsafe link: write the full https:// address ({_HOW})."
+    return (
+        f"it links to {relative[0][:60]!r}, which wouldn't work in the GitHub Release: "
+        f"write the full https:// address ({_HOW})."
     )
 
 
@@ -743,7 +786,7 @@ def branch_problem(root: Path, base: str, pr: int, labels: list[str]) -> str | N
         return None
     return (
         "this PR adds no CHANGELOG fragment of its own: add "
-        f"{DIRECTORY}/{pr}.<added|changed|fixed>.md "
+        f"{DIRECTORY}/{pr}.<{_TYPES}>.md "
         f"({_HOW}; an entry in CHANGELOG.md, or another PR's fragment, doesn't count), or, for a "
         f"change that needs no entry, ask the maintainer for the {SKIP_LABEL!r} label, then rerun "
         "this job."
@@ -904,7 +947,7 @@ def changelog_problems(root: Path) -> list[str]:
     if section.replace(start, "").replace(marker, "").strip():
         found.append(
             "CHANGELOG.md's '## Unreleased' holds something besides towncrier's marker: an "
-            f"entry goes in a fragment, {DIRECTORY}/<PR>.<added|changed|fixed>.md ({_HOW})."
+            f"entry goes in a fragment, {DIRECTORY}/<PR>.<{_TYPES}>.md ({_HOW})."
         )
     return found
 
