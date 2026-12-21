@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from mcp_synology.core.redaction import redact_secrets
 from mcp_synology.core.surveillance_errors import NO_APP_PRIVILEGE, NO_APP_PRIVILEGE_ADVICE
 from mcp_synology.modules.surveillance.cameras import get_camera, get_camera_image, list_cameras
+from mcp_synology.modules.surveillance.helpers import _shown_value, mask_reply
 from mcp_synology.modules.surveillance.info import get_home_mode, get_surveillance_info
 from mcp_synology.modules.surveillance.logs import list_surveillance_logs
 from mcp_synology.modules.surveillance.recordings import list_camera_snapshots, list_recordings
+from tests.linear_time import assert_linear
 from tests.modules.surveillance.dsm import SS, Replay, err, run_error
 
 if TYPE_CHECKING:
@@ -169,3 +172,98 @@ def test_the_cut_off_is_file_stations_stop_wait() -> None:
     from mcp_synology.modules.surveillance.cutoff import REQUEST_CUTOFF
 
     assert REQUEST_CUTOFF == STOP_WAIT
+
+
+# Masking a camera's stream path (#911 item 5): a credential's quoted value cut at a space.
+# Each quote a value can open with; the value holds a space, so the item patterns stop there.
+QUOTED = [
+    ("“", "”"),  # curly
+    ("‘", "’"),
+    ("„", "“"),  # low
+    ("`", "`"),  # backtick
+    ("«", "»"),  # guillemets
+    ("＂", "＂"),  # fullwidth
+    ('"', '"'),
+    ("'", "'"),
+]
+
+
+def _reply(text: str) -> str:
+    """As a tool's reply reaches the model: the module's pass, then the reply's names pass."""
+    return redact_secrets(mask_reply(text), names=True)
+
+
+def _field(text: str) -> str:
+    return _reply(str({"streamPath": _shown_value("streamPath", text)}))
+
+
+@pytest.mark.parametrize(("opens", "closes"), QUOTED)
+@pytest.mark.parametrize(
+    "template",
+    [
+        "rtsp://cam/live?pwd={o}a SEC{c} y",
+        "rtsp://cam/live?user=a&password={o}a SEC{c}",
+        "rtsp://cam/a;pwd={o}a SEC{c}/live",
+        "rtsp://cam/live#token={o}a b SEC{c}&x=1",
+    ],
+)
+def test_a_quoted_value_with_a_space_is_masked_whole(
+    template: str, opens: str, closes: str
+) -> None:
+    text = template.format(o=opens, c=closes)
+    assert "SEC" not in _reply(text), text
+    assert "SEC" not in _field(text), text
+
+
+def test_a_cut_value_masks_its_own_line_in_a_reply() -> None:
+    shown = _reply("rtsp://cam/live?pwd=“a SEC” y\nCamera 2 is recording")
+    assert shown == "rtsp://cam/live?pwd=***\nCamera 2 is recording"
+
+
+def test_a_field_holding_a_cut_value_is_hidden_whole() -> None:
+    # Masking only from the cut would drop a login's `@host` (pre-QA r1 on #911).
+    assert _field("rtsp://cam/live?pwd=\u201ca SEC\u201d y") == "{'streamPath': '***'}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'rtsp://admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
+        'admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
+        'rtsp://cam/live/admin:Pa55#pin="w0rd@192.0.2.5/x',
+        # The reply's names pass reads text past the cut (pre-QA r2 on #911).
+        "rtsp://admin:Pa55?pwd=\u201cw0rd&x@-cam",
+        "rtsp://admin:Pa55?pwd=\u201ca&x@http://u:v@cam/live",
+    ],
+)
+def test_the_cut_keeps_a_logins_mask(text: str) -> None:
+    """Pre-QA r1 and r2 on #911: the cut dropped the `@host` a login's reading needs, or text
+    the reply's names pass reads, so the reply showed `Pa55`, which it hid before."""
+    assert "Pa55" not in _reply(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        # A closed quote isn't cut: the value is masked as before, the rest kept.
+        ("rtsp://cam/live?pwd=“abc”&x=1", "rtsp://cam/live?pwd=***&x=1"),
+        # A quoted value that isn't a credential is shown.
+        ("rtsp://cam/live?name=“My cam”&x=1", "rtsp://cam/live?name=“My cam”&x=1"),
+        ("rtsp://cam/live?pwd=abc&x=1", "rtsp://cam/live?pwd=***&x=1"),
+    ],
+)
+def test_other_values_are_read_as_before(text: str, shown: str) -> None:
+    assert _reply(text) == shown
+
+
+def test_a_credential_after_a_quoted_name_is_masked() -> None:
+    shown = _reply('rtsp://cam/live?a="x y"&pwd="b SEC" q')
+    assert "SEC" not in shown and 'a="x y"' in shown
+
+
+def test_cut_values_are_read_in_linear_time() -> None:
+    def text(n: int) -> str:
+        return "\n".join(f"rtsp://cam/{i}?name=“A b”&pwd=“a SEC" for i in range(n))
+
+    small, large = text(2_000), text(8_000)
+    assert_linear(lambda: mask_reply(small), lambda: mask_reply(large))

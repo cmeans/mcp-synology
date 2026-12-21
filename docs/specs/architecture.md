@@ -433,6 +433,13 @@ Log level is set via:
 
 Logs go to stderr by default. Optionally `logging.file` adds a file (useful when launched by Claude Desktop where stderr may not be visible). What's logged while the config loads is replayed into it once it's open, so the security warnings reach it at any log level (#511 PR 3).
 
+### Masking credentials
+
+Every reply, error, progress message, CLI line and log record goes through `core/redaction.py` `redact_secrets` (`core/CLAUDE.md` names each sink). Masking text is best effort: it covers the forms `tests/core/test_redaction.py` lists, and a credential written another way may show part of its value (#911).
+
+- **Long texts:** the readings #823 added (a quoted value holding a space, curly quotes, a backtick, a cookie's quoted value holding `;`) run on a text of up to 16,384 characters, the whole reply or log record (`_MORE_MASKED_MAX_TEXT`). A longer one, such as a long listing or a log record holding a long traceback, gets the earlier reading, which masks a quoted value only up to its first space. A part masked on its own first keeps the added readings inside a long text: a Download Station task's title and URL, each logged request value, an error's own text.
+- **Accepted (#911, maintainer, 2026-12-20):** shapes no reply or log of ours produces from our own data are left as they are: a stray quote paired with the next credential's opening quote, or a key in a `#` fragment after a quoted value; a form body that starts with the secret, a tuple, a list value, a nested dict and %-encoded keys in the full pass; guillemets, fullwidth quotes and a JSON member's curly-quoted value (a Surveillance Station path or query masks these, #911); a cookie's single- or curly-quoted value holding `;`; a JSON-escaped cookie value (`Cookie: id=\"…\"`: request headers are never logged, and the session goes as a cookie mcp-synology doesn't write out); a single-quoted value holding an escaped `'`; and a quoted header value holding a space. A quoted value before a credential in a URL, in names mode, is #1015. Items #911 left open that it neither fixes nor accepts (three shapes, among them a token header run into a cookie, `X-SYNO-Token: aCookie: id=…`; two behaviors; untested guard parts; naming) are #1016.
+
 ---
 
 ## Open Design Topics

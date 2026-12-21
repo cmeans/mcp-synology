@@ -165,6 +165,10 @@ SECRET_NAMES = {"pass", "pin", "pw", "auth", "sid", "did", "otpcode", "deviceid"
 # A field whose text is a path or URL: a credential in its query is masked, at any depth.
 _PATHLIKE = ("path", "url", "uri", "src", "link")
 _QUERY_ITEM = re.compile(r"([?&;#])([^=&#;?]+)=([^&#;\s]*)")  # `#` too (QA r1 on #808)
+# A credential's quoted value cut at a space (`pwd=“a SEC”`, #911 item 5): the items above stop
+# at the space, so in a reply it's masked from its `=` to the line's end (`mask_reply`).
+_QUOTES = "\"'`“”‘’„‚«»‹›＂＇"
+_OPEN_QUOTE = re.compile(rf"([?&;#])([^=&#;?\s]+)=([{_QUOTES}][^&#;\s]*)")
 # An item in a path, before any `?`: its value ends at a `/` or whitespace (pre-QA r14).
 _PATH_ITEM = re.compile(r"([&;#])([^=&#;?/\s]+)=([^&#;/\s]*)")
 # Text outside a path or URL field counts as holding a query only from a `?` on (pre-QA
@@ -287,6 +291,18 @@ def is_secret(key: str) -> bool:
     return folded in SECRET_NAMES or folded.endswith("key") or any(s in folded for s in SECRET_KEYS)
 
 
+def _cut_quotes(text: str) -> str:
+    """Each cut value masked to its line's end."""
+    out, pos = [], 0
+    for m in _OPEN_QUOTE.finditer(text):
+        closed = len(m[3]) > 1 and m[3][-1] in _QUOTES
+        if m.start() >= pos and is_secret(m[2]) and not closed:
+            end = text.find("\n", m.end())
+            out += [text[pos : m.start(3)], "***"]
+            pos = len(text) if end < 0 else end
+    return "".join([*out, text[pos:]])
+
+
 def _masked_query(text: str) -> str:
     """``/video.cgi?user=admin&pwd=***``: each item whose name is a credential's
     (``is_secret``), then the core redaction's own forms (userinfo, its key list).
@@ -308,10 +324,34 @@ def _masked_query(text: str) -> str:
 
 def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
-    ``name=value`` item named by a credential term: the module's one point for text the
+    ``name=value`` item named by a credential term, then core's names pass line by line:
+    the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
-    text = _URL.sub(lambda m: _masked_query(m[0]), text)
-    return "\n".join(map(_mask_line, text.split("\n")))
+
+    def read(text: str) -> list[str]:
+        text = _URL.sub(lambda m: _masked_query(m[0]), text)
+        # With the reply's names pass (`server/replies.py`), which runs after this one and
+        # reads text past a cut (`@-cam`, pre-QA r2 on #911), so the union holds after it too.
+        return [redact_secrets(_mask_line(line), names=True) for line in text.split("\n")]
+
+    # Read with each cut quoted value masked (#911 item 5) and as before, line by line (the
+    # cut keeps every line break): the cut can drop text a login's reading needs
+    # (`admin:x&pwd="y@host`, pre-QA r1 on #911), so where the two differ the line is
+    # masked from the first difference, and nothing shows that the reading before hides.
+    return "\n".join(map(_union, read(_cut_quotes(text)), read(text)))
+
+
+def _union(one: str, other: str) -> str:
+    """Two readings of a line: the same, or masked from where they first differ to the end
+    (fails closed: neither can show what the other hides)."""
+    if one == other:
+        return one
+    same = 0
+    for a, b in zip(one, other, strict=False):
+        if a != b:
+            break
+        same += 1
+    return f"{one[:same].rstrip('*')}***"
 
 
 def _mask_logins(text: str) -> str:
@@ -330,14 +370,7 @@ def _mask_line(line: str) -> str:
     pre-QA r37)."""
     items_first = _mask_logins(_mask_items(_mask_items(line), _COLON_NAME))
     logins_first = _mask_items(_mask_items(_mask_logins(line)), _COLON_NAME)
-    if items_first == logins_first:
-        return items_first
-    same = 0
-    for a, b in zip(items_first, logins_first, strict=False):
-        if a != b:
-            break
-        same += 1
-    return f"{items_first[:same].rstrip('*')}***"
+    return _union(items_first, logins_first)
 
 
 # Handlers whose reply isn't NAS text: masking would rewrite a local path (pre-QA r13).
@@ -359,12 +392,19 @@ def masked(handler: _Handler) -> _Handler:
     return wrapper  # type: ignore[return-value]
 
 
+def _field_query(value: str) -> str:
+    """A path or URL field's value, its query credentials masked; one holding a credential's
+    quoted value cut at a space (#911 item 5) is hidden whole: masking only from the cut
+    drops text a login's reading needs later (`admin:x&pwd="y@host`, pre-QA r1 on #911)."""
+    return "***" if _cut_quotes(value) != value else _masked_query(value)
+
+
 def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
     """A path or URL field's text with any credential in its query masked: in a list or a
     dict under such a field too (``pathList``, ``urls: {main: …}``), at any depth; and any
     text holding a URL or a query, whatever its field is named (``rtspAddress``, pre-QA r9)."""
     if isinstance(value, str) and ("://" in value or _QUERY_START.search(value)):
-        return _masked_query(value)
+        return _field_query(value)
     pathlike = pathlike or any(p in _fold(key) for p in _PATHLIKE)
     if not pathlike:
         if isinstance(value, str):
@@ -375,7 +415,7 @@ def _shown_value(key: object, value: Any, pathlike: bool = False) -> Any:
             )
         return value
     if isinstance(value, str):
-        return _masked_query(value)
+        return _field_query(value)
     if isinstance(value, list):
         return [_shown_value(key, v, True) for v in value]
     if isinstance(value, dict):

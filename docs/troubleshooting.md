@@ -13,7 +13,9 @@ hasn't been reproduced says so. "vdsm" is the virtual DSM the test suite runs on
 
 To see what mcp-synology sent and what DSM answered, turn on debug logging:
 `SYNOLOGY_LOG_LEVEL=debug` for the server, or `mcp-synology check -v --config <your config file>`. Passwords and session IDs
-are masked.
+are masked, as best effort: a log record over 16,384 characters, such as a long traceback, gets a
+simpler reading that can show the rest of a quoted password after its first space
+([architecture spec](specs/architecture.md#masking-credentials)). Check a log before you share it.
 
 **Sections:** [Connection and sign-in](#connection-and-sign-in) ·
 [File Station](#file-station) · [Download Station](#download-station) ·
