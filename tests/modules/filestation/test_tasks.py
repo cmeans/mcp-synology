@@ -22,6 +22,7 @@ from mcp_synology.modules.filestation.tasks.progress import progress_text
 from mcp_synology.modules.filestation.tasks.records import (
     Handle,
     HandleKind,
+    StopNote,
     TaskRecord,
     TaskRecords,
     parse_handle,
@@ -135,6 +136,70 @@ def test_set_final_without_record() -> None:
     assert rec.final_status == status
 
 
+@pytest.mark.parametrize("noted_by", ["note_stop", "add"])
+def test_a_note_of_a_stop_sent_before_an_answered_one_isnt_kept(noted_by: str) -> None:
+    """#950. ``add``: a batch's own stop of a task that ``file_task`` stopped meanwhile."""
+    now = [0.0]
+    records = TaskRecords(clock=lambda: now[0])
+    records.add(_rec(1))
+    handle = _rec(1).handle
+
+    def note(sent: float) -> TaskRecord:
+        stop = StopNote(sent=1.0, sent_clock=sent)
+        if noted_by == "add":
+            later = _rec(1)
+            later.stop = stop
+            records.add(later)
+        else:
+            records.note_stop(handle, stop)
+        record = records.get(handle)
+        assert record is not None
+        return record
+
+    now[0] = 10.0
+    records.clear_stop(handle, "DSM confirmed a stop")
+    assert note(sent=5.0).stop is None
+    assert note(sent=11.0).stop is not None  # sent after the answer: DSM hasn't answered this one
+
+
+@pytest.mark.parametrize("second", ["confirmed", "refused"])
+@respx.mock
+async def test_two_stops_at_once_leave_no_note_after_dsm_answers_one(
+    mock_client: DsmClient, second: str
+) -> None:
+    """#950: the first stop's answer is lost after DSM answered the second, so its note came
+    last and held off another stop."""
+    from mcp_synology.modules.filestation.tasks.file_task import file_task
+
+    first_sent, second_done = asyncio.Event(), asyncio.Event()
+
+    async def dsm(request: httpx.Request) -> httpx.Response:
+        if _method(request) != "stop":
+            return _ok(RUNNING)
+        if first_sent.is_set():
+            return _ok({}) if second == "confirmed" else _err(401)
+        first_sent.set()
+        await second_done.wait()
+        raise httpx.ReadTimeout("slow")
+
+    respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=dsm)
+    records = TaskRecords()
+    handle = Handle("delete", "FileStation_D1")
+    records.add(TaskRecord(handle=handle, paths=["/s/a"]))
+
+    async def stop() -> str:
+        return await file_task(mock_client, records=records, handle=str(handle), action="stop")
+
+    first = asyncio.create_task(stop())
+    await first_sent.wait()
+    reply = await stop()
+    assert reply.startswith("Stopped" if second == "confirmed" else "DSM didn't accept"), reply
+    second_done.set()
+    assert "don't send another stop before" not in (await first).lower()
+    status = await file_task(mock_client, records=records, handle=str(handle), action="status")
+    assert "stop was sent" not in status, status
+
+
 API = "SYNO.FileStation.Delete"
 RUNNING = {"finished": False, "processed_num": 8, "total": 342, "progress": 0.02}
 
@@ -147,8 +212,6 @@ def _note(
     mark: tuple[Any, ...] | None = None,
 ) -> None:
     """Note an unconfirmed stop sent at ``sent`` (Unix time) and the store's clock now."""
-    from mcp_synology.modules.filestation.tasks.records import StopNote
-
     records.note_stop(handle, StopNote(sent, records.now(), progress, mark))
 
 
