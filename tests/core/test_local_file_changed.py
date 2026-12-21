@@ -110,8 +110,10 @@ async def test_the_reply_says_the_file_changed(
             await create_download(mock_client, torrent_file_path=str(local))
     error = _envelope(exc.value)
     assert (error["code"], error["retryable"]) == ("filesystem_error", True)
-    assert "the local file changed while it was being uploaded" in error["message"]
-    assert error["suggestion"] == "Try again once nothing is writing to the file."
+    assert "the local file didn't match the size it had" in error["message"]
+    assert error["suggestion"] == (
+        "Try again once nothing is writing to the file, or upload a copy of it."
+    )
 
 
 @respx.mock
@@ -141,7 +143,8 @@ async def test_the_other_photos_are_still_uploaded(
             client, local_paths=[str(p) for p in paths], allowed_roots=[tmp_path], folder_path="/"
         )
     assert out.splitlines()[1:3] == [
-        "  a.jpg  failed   the local file changed while it was being uploaded, so the upload was "
-        "stopped. Try again once nothing is writing to the file.",
+        "  a.jpg  failed   the local file didn't match the size it had when the upload started, so "
+        "the upload was stopped. Try again once nothing is writing to the file, or upload a copy "
+        "of it.",
         "  b.jpg  new      id 41",
     ]
