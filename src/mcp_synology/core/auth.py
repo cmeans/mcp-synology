@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 # Wording download_recording's suggestions and its test guard depend on (#894): its tests
 # build their errors from these, so a change to these constants fails them.
 KEYRING_RETRY_OPENING = "Try again shortly. If it keeps happening, "
+KEYRING_NO_PASSWORD_ADVICE = (
+    f"{KEYRING_RETRY_OPENING}or no password was ever stored, run {{setup}} to store the "
+    "password, or set SYNOLOGY_PASSWORD."
+)
 KEYRING_HOST_ADVICE = KEYRING_ADVICE
 
 # DSM Auth API error code for 2FA required
@@ -609,11 +613,7 @@ def resolve_credentials(config: AppConfig) -> tuple[str, str, str | None]:
                 err = AuthenticationError(
                     "No password found: the OS keyring gave none for this connection's "
                     "username. It may still be unlocking or starting.",
-                    suggestion=(
-                        f"{KEYRING_RETRY_OPENING}or no password was ever "
-                        f"stored, run {_setup_command(config)} to store it, or set "
-                        "SYNOLOGY_PASSWORD."
-                    ),
+                    suggestion=KEYRING_NO_PASSWORD_ADVICE.format(setup=_setup_command(config)),
                 )
                 err.retryable = True
                 raise err

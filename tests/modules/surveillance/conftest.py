@@ -17,5 +17,7 @@ def _forget_nas_failures() -> Iterator[None]:
     """download_recording remembers an export the NAS failed, per process: each test
     starts with none, so one test's failure can't change another's reply."""
     export._nas_failed.clear()
+    export._retry_offered.clear()
     yield
     export._nas_failed.clear()
+    export._retry_offered.clear()
