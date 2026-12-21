@@ -26,6 +26,7 @@ MAINTENANCE = "### Maintenance"
 def release_notes(changelog: str, tag: str, repository: str) -> str | None:
     """The release notes for ``tag``, or None when the CHANGELOG has no section for it."""
     version = tag.removeprefix("v")
+    changelog = changelog.replace("\r\n", "\n").replace("\r", "\n")
     section = _section(changelog, rf"{re.escape(version)}(?: |\()")
     if section is None:
         return None
@@ -36,7 +37,7 @@ def release_notes(changelog: str, tag: str, repository: str) -> str | None:
             skipping = line.rstrip() == MAINTENANCE
         if not skipping:
             kept.append(line)
-    body = "\n".join(kept).strip("\n")
+    body = "\n".join(kept).strip()
     link = f"https://github.com/{repository}/blob/{tag}/CHANGELOG.md"
     return f"{body}\n\nFull changelog, with maintenance updates: {link}\n"
 

@@ -94,6 +94,11 @@ def test_a_category_after_maintenance_is_kept() -> None:
     assert "### Security\n\n- **Dep** (#14): y." in notes
 
 
+def test_crlf_line_ends_read_as_lf() -> None:
+    notes = script.release_notes(_CHANGELOG.replace("\n", "\r\n"), "v1.2.3", "o/r")
+    assert notes == script.release_notes(_CHANGELOG, "v1.2.3", "o/r")
+
+
 def test_no_section_gives_none() -> None:
     assert script.release_notes(_CHANGELOG, "v9.9.9", "o/r") is None
     # A prefix of another version isn't its section.

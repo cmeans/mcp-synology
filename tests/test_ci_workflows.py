@@ -150,6 +150,8 @@ def test_the_gate_and_the_release_notes_read_the_same_heading() -> None:
     steps = _workflows()["publish.yml"]["jobs"]["github-release"]["steps"]
     notes = next(step for step in steps if step.get("id") == "notes")
     assert 'python scripts/release_notes.py "$TAG" "$REPOSITORY" release_notes.md' in notes["run"]
+    # Only "no section" (exit 1) falls back to generated notes; a crash fails the job.
+    assert 'elif [ "$status" -eq 1 ]; then' in notes["run"] and 'exit "$status"' in notes["run"]
     assert notes["env"] == {
         "TAG": "${{ github.ref_name }}",
         "REPOSITORY": "${{ github.repository }}",

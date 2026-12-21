@@ -67,7 +67,7 @@ _FOOTNOTE = re.compile(r"[ \t>*+0-9.)-]*\[\^(?:[^\[\]\\]|\\[\s\S])+\]:")
 _BULLET = re.compile(r" {0,3}[-*+](?:[ \t]|$)")
 # The categories' headings, in towncrier's order (pyproject.toml's types, the template).
 # Maintenance (CI, tests, tooling, dependency updates) comes last, and the GitHub Release leaves it
-# out (#1005; check_release.py `notes`).
+# out (#1005; scripts/release_notes.py).
 CATEGORIES = {
     "added": "Added",
     "changed": "Changed",
@@ -473,7 +473,7 @@ class _Targets(HTMLParser):
 
 
 # A target that works from a GitHub Release page as well as from CHANGELOG.md.
-_ABSOLUTE = re.compile(r"(?i)(?:https?|mailto):")
+_ABSOLUTE = re.compile(r"(?i)(?:https?://|mailto:)")
 
 
 def _relative_link_problem(text: str) -> str | None:
@@ -485,6 +485,9 @@ def _relative_link_problem(text: str) -> str | None:
     relative = [target for target in targets.targets if not _ABSOLUTE.match(target)]
     if not relative:
         return None
+    if not relative[0]:
+        # cmark-gfm empties a target it won't link to (`javascript:`), and an empty one is empty.
+        return f"it has an empty or unsafe link: write the full https:// address ({_HOW})."
     return (
         f"it links to {relative[0][:60]!r}, which wouldn't work in the GitHub Release: "
         f"write the full https:// address ({_HOW})."

@@ -1686,6 +1686,8 @@ def test_the_draft_check_refuses_notes_that_dont(
         ("- **x** (#731): see [the docs](docs/releasing.md)\n", "'docs/releasing.md'"),
         ("- **x** (#731): see [above](#fixed)\n", "'#fixed'"),
         ("- **x** (#731): ![a picture](img/a.png)\n", "'img/a.png'"),
+        ("- **x** (#731): see [docs](https:docs/a.md)\n", "'https:docs/a.md'"),
+        ("- **x** (#731): see [docs](javascript:alert(1))\n", "an empty or unsafe link"),
     ],
 )
 def test_a_relative_link_is_refused(tmp_path: Path, text: str, says: str) -> None:
