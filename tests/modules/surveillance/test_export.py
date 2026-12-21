@@ -1432,7 +1432,11 @@ class TestQaRound1:
         loses its retry signal; advice that asks for a fix first ("Try again with a fresh
         code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
         through. Built from auth.py's constants, so a change to them fails here."""
-        from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
+        from mcp_synology.core.auth import (
+            KEYRING_HOST_ADVICE,
+            KEYRING_NO_PASSWORD_ADVICE,
+            KEYRING_RETRY_OPENING,
+        )
         from mcp_synology.core.client.replies import _undecodable
         from mcp_synology.core.errors import (
             AuthenticationError,
@@ -1440,7 +1444,7 @@ class TestQaRound1:
             error_from_code,
         )
 
-        rest = "or no password was ever stored, run setup to store it."
+        rest = KEYRING_NO_PASSWORD_ADVICE.format(setup="setup").removeprefix(KEYRING_RETRY_OPENING)
         login_error: Exception = {
             "keyring": lambda: AuthenticationError(
                 "No password found", suggestion=f"{KEYRING_RETRY_OPENING}{rest}"
