@@ -765,6 +765,43 @@ class TestDoAutoUpgrade:
             assert v._do_auto_upgrade() is False
             assert "previous_version" not in v._load_global_state()
 
+    def test_a_hung_installer_is_stopped(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """#934: uv or pipx that never finishes is stopped after INSTALLER_TIMEOUT; nothing
+        is recorded, and the message says it may be partway and how to finish by hand."""
+        hung = subprocess.TimeoutExpired(cmd=["uv"], timeout=v.INSTALLER_TIMEOUT)
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
+            patch("subprocess.run", side_effect=hung) as run,
+        ):
+            assert v._do_auto_upgrade() is False
+            assert "previous_version" not in v._load_global_state()
+        assert run.call_args.kwargs["timeout"] == v.INSTALLER_TIMEOUT
+        err = capsys.readouterr().err
+        assert "Upgrade stopped: uv didn't finish in 5 minutes" in err
+        assert "cut off partway" in err
+        assert "To finish by hand: uv tool install mcp-synology@latest" in err
+
+    def test_installer_output_is_read_as_utf8(self) -> None:
+        """#733: the installer's output is decoded as UTF-8, bad bytes replaced, whatever
+        the locale."""
+        with patch("subprocess.run", return_value=self._fake_completed(0)) as run:
+            v._run_installer(["uv"], "Upgrade")
+        assert run.call_args.kwargs["encoding"] == "utf-8"
+        assert run.call_args.kwargs["errors"] == "replace"
+
+    def test_a_real_hang_is_stopped(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A real child that sleeps past the limit is stopped (no wall-clock assertion)."""
+        monkeypatch.setattr(v, "INSTALLER_TIMEOUT", 0.2)
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        assert v._run_installer(sleeper, "Revert") is False
+        assert "Revert stopped" in capsys.readouterr().err
+
 
 # ---------- _validate_version_string ----------
 
@@ -945,6 +982,26 @@ class TestDoRevert:
         ):
             # Just verify it doesn't crash; the function returns None either way
             v._do_revert("0.4.1")
+
+    def test_a_hung_revert_is_stopped(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """#934: nothing is recorded (auto-upgrade stays as it was), and it says how to
+        finish by hand."""
+        hung = subprocess.TimeoutExpired(cmd=["pipx"], timeout=v.INSTALLER_TIMEOUT)
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
+            patch("mcp_synology.cli.version._detect_installer", return_value="pipx"),
+            patch("subprocess.run", side_effect=hung),
+        ):
+            v._save_global_state({"auto_upgrade": True, "previous_version": "0.4.1"})
+            v._do_revert(None)
+            state = v._load_global_state()
+        assert state.get("auto_upgrade") is True and state.get("previous_version") == "0.4.1"
+        err = capsys.readouterr().err
+        assert "Revert stopped: pipx didn't finish" in err
+        assert "pipx install --force mcp-synology==0.4.1" in err
 
     def test_revert_rejects_invalid_explicit_version(self, tmp_path: Path) -> None:
         """Malformed --revert <VER> raises ClickException and never shells out."""
