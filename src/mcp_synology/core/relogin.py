@@ -13,6 +13,7 @@ from mcp_synology.core.errors import (
     ErrorCode,
     RequestTooLongError,
     SynologyError,
+    names_its_code,
 )
 from mcp_synology.core.transport_errors import describe_transport_error
 
@@ -56,7 +57,9 @@ def relogin_failure(exc: BaseException) -> ReloginFailure:
         elif isinstance(cause, RequestTooLongError):
             why = "HTTP 414"  # it has no DSM code (#852)
         else:
-            why = f"DSM error {cause.code}: {str(cause).rstrip('.')}"
+            why = str(cause).rstrip(".")
+            if not names_its_code(cause):
+                why = f"DSM error {cause.code}: {why}"
         return ReloginFailure(why, cause.retryable, cause.suggestion, busy, ErrorCode.UNAVAILABLE)
     # Cut off by the clock.
     why = str(exc).removeprefix("logging in again ").replace("took", "it took")

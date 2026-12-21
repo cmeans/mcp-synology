@@ -103,6 +103,7 @@ async def test_a_load_info_error_fails_the_tool() -> None:
 
     error = await run_error(get_storage_overview, setup=setup)
     assert error["code"] == "not_supported"
+    assert error["suggestion"].startswith("Trying again won't help.")
 
 
 @pytest.mark.parametrize(

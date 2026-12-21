@@ -312,7 +312,7 @@ async def test_an_error_never_carries_a_credential(leak: str) -> None:
     async def structured() -> str:
         # As real tools fail: error_response's JSON envelope, whose message escapes the quotes
         # of JSON inside it.
-        error_response(ErrorCode.UNAVAILABLE, f"DSM said {leak}", retryable=False)
+        error_response(ErrorCode.UNAVAILABLE, f"DSM said {leak}", retryable=False, suggestion="Do.")
 
     @server.tool(name="braces")
     async def braces() -> str:
@@ -347,7 +347,7 @@ async def test_a_structured_error_stays_json(message: str) -> None:
 
     @server.tool(name="structured")
     async def structured() -> str:
-        error_response(ErrorCode.UNAVAILABLE, message, retryable=False)
+        error_response(ErrorCode.UNAVAILABLE, message, retryable=False, suggestion="Do.")
 
     async with Client(server) as client:
         result = await client.call_tool("structured", {})
@@ -368,7 +368,7 @@ async def test_an_error_envelope_is_redacted_string_by_string(leak: str) -> None
 
     @server.tool(name="structured")
     async def structured() -> str:
-        error_response(ErrorCode.UNAVAILABLE, f"DSM said {leak}", retryable=False)
+        error_response(ErrorCode.UNAVAILABLE, f"DSM said {leak}", retryable=False, suggestion="Do.")
 
     async with Client(server) as client:
         result = await client.call_tool("structured", {})

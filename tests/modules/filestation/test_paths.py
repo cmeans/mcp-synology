@@ -1306,7 +1306,9 @@ class TestPathListsQuoteACommaName:
         from mcp_synology.modules.filestation.batch import _with_not_started
 
         try:
-            error_response(ErrorCode.DSM_ERROR, "Copy files failed.", retryable=False)
+            error_response(
+                ErrorCode.DSM_ERROR, "Copy files failed.", retryable=False, suggestion="Do."
+            )
         except ToolError as e:
             error = e
         out = _error_of(_with_not_started(error, [self.COMMA, "/s/b"]))
@@ -1966,7 +1968,10 @@ class TestPaddedPathsAreShownQuoted:
 
         try:
             error_response(
-                ErrorCode.DSM_ERROR, "Delete files failed: DSM error 900.", retryable=False
+                ErrorCode.DSM_ERROR,
+                "Delete files failed: DSM error 900.",
+                retryable=False,
+                suggestion="Do.",
             )
         except ToolError as e:
             error = e

@@ -36,8 +36,9 @@ from mcp_synology.core.errors import (
     DsmUnavailableError,
     ErrorCode,
     SynologyError,
+    names_its_code,
 )
-from mcp_synology.core.formatting import error_response
+from mcp_synology.core.formatting import NoSuggestion, error_response
 from mcp_synology.core.nas_paths import check_parts
 from mcp_synology.core.relogin import relogin_failure
 from mcp_synology.modules.params import (
@@ -71,7 +72,7 @@ def why_failed(e: SynologyError | httpx.TransportError) -> str:
     if isinstance(e, httpx.TransportError):
         return f"no answer from DSM ({type(e).__name__})"
     text = str(e).rstrip(".")
-    return f"DSM error {e.code}: {text}" if e.code is not None else text
+    return f"DSM error {e.code}: {text}" if e.code is not None and not names_its_code(e) else text
 
 
 @dataclass(frozen=True)
@@ -217,11 +218,11 @@ def in_reply_quotes(name: object, marks: str = '"') -> bool:
     return len(text) >= 3 and text[0] == text[-1] and text[0] in marks
 
 
-def with_quotes_hint(suggestion: str | None, name: object) -> str | None:
+def with_quotes_hint(suggestion: str, name: object) -> str:
     """``suggestion``, with `QUOTES_HINT` added when ``name`` is in a reply's quotes."""
     if not in_reply_quotes(name):
         return suggestion
-    return f"{suggestion} {QUOTES_HINT}" if suggestion else QUOTES_HINT
+    return f"{suggestion} {QUOTES_HINT}"
 
 
 def check_space(operation: str, space: str) -> Space:
@@ -236,6 +237,7 @@ def check_space(operation: str, space: str) -> Space:
         param="space",
         value=space,
         valid=list(SPACES),
+        suggestion=NoSuggestion("valid lists the spaces"),
     )
 
 
@@ -256,13 +258,14 @@ def invalid(
         param=param,
         value=value,
         valid=valid,
-        suggestion=suggestion,
+        suggestion=suggestion or NoSuggestion("the message or valid says what to pass"),
     )
 
 
-def not_found(
-    operation: str, message: str, *, param: str, value: Any, suggestion: str | None = None
-) -> NoReturn:
+USE_AN_ITEM = "Use an id from list_photos."
+
+
+def not_found(operation: str, message: str, *, param: str, value: Any, suggestion: str) -> NoReturn:
     error_response(
         ErrorCode.NOT_FOUND,
         f"{operation} failed: {message}",
@@ -723,6 +726,7 @@ class Photos:
                 "used in a smart album condition here.",
                 param=param,
                 value=place_id,
+                suggestion="Use another place: list_photo_collections type=place lists them.",
             )
         return int(node["id"])
 

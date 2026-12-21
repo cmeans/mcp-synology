@@ -693,6 +693,7 @@ class TestPhotoTask:
             with pytest.raises(ToolError) as exc:
                 await photo_task(client, handle="photos:999999", action="stop")
         assert _error(exc)["code"] == "not_found"
+        assert "photo_task without a handle" in str(_error(exc)["suggestion"])
 
     @respx.mock
     async def test_stop(self) -> None:

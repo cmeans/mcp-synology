@@ -18,7 +18,7 @@ import httpx
 
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, format_table
+from mcp_synology.core.formatting import NoSuggestion, error_response, format_table
 from mcp_synology.core.paging import check_range
 from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.surveillance.helpers import (
@@ -114,6 +114,7 @@ async def list_surveillance_logs(
                 param="level",
                 value=level,
                 valid=list(LEVELS),
+                suggestion=NoSuggestion("valid lists the levels"),
             )
         want_level = LEVELS[level]
     t_from = parse_nas_clock(op, start, param="start")

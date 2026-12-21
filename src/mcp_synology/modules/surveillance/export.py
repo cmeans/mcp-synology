@@ -34,6 +34,7 @@ from mcp_synology.core.errors import (
 )
 from mcp_synology.core.formatting import (
     SAVED_FILE_NOTES,
+    NoSuggestion,
     error_response,
     format_size,
     synology_error_response,
@@ -152,7 +153,7 @@ def _refuse(message: str, *, param: str | None = None, suggestion: str | None = 
         f"{OP} failed: {message}",
         retryable=False,
         param=param,
-        suggestion=suggestion,
+        suggestion=suggestion or NoSuggestion("the message says what to pass"),
     )
 
 

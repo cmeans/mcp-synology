@@ -177,6 +177,13 @@ class TestRefusedBeforeAnyRequest:
         assert replay.seen == []
 
 
+# A retryable failure says to try once and then stop (the loop of #902).
+ONE_MORE_TRY = (
+    "Try once more: a new call checks the camera again first. If that fails too, stop, and check "
+    "that Surveillance Station is running and answering."
+)
+
+
 class TestChecks:
     @pytest.mark.parametrize(
         ("kwargs", "says"),
@@ -191,6 +198,7 @@ class TestChecks:
         error, replay = await run_error(move_camera, camera_id=4, **kwargs)
         assert error["code"] == "not_supported" and error["retryable"] is False
         assert says in error["message"] and error["message"].endswith("Nothing was moved.")
+        assert error["suggestion"] == "get_camera shows what this camera can do."
         assert not [q for q in replay.seen if q.get("api") == PTZ]
 
     @pytest.mark.parametrize(
@@ -237,6 +245,7 @@ class TestChecks:
         assert error["code"] == "not_found" and error["param"] == "preset_id"
         assert error["valid"] == ["4"]
         assert "has no preset 5. Presets: 4 (Preset 01). Nothing was moved." in error["message"]
+        assert error["suggestion"] == "Use a preset id get_camera shows."
         assert replay.calls("PTZ", "GoPreset") == []
 
     async def test_an_unreadable_capability_refuses(self) -> None:
@@ -247,6 +256,7 @@ class TestChecks:
 
         error, replay = await run_error(move_camera, setup=setup, camera_id=3, action="home")
         assert "PTZ capability couldn't be read" in error["message"]
+        assert error["suggestion"].startswith("Check in Surveillance Station that the camera")
         assert error["message"].endswith("Nothing was moved.")
         assert replay.calls("PTZ", "Home") == []
 
@@ -271,6 +281,7 @@ class TestChecks:
             move_camera, setup=setup, camera_id=3, action="preset", preset_id=4
         )
         assert "has no position and type to send" in error["message"]
+        assert error["suggestion"].startswith("Use another preset")
         assert replay.calls("PTZ", "GoPreset") == []
 
     async def test_a_check_with_no_answer_is_retryable(self) -> None:
@@ -285,6 +296,7 @@ class TestChecks:
         assert (
             "checking camera 3 got no answer (ReadError). Nothing was moved." in (error["message"])
         )
+        assert error["suggestion"] == ONE_MORE_TRY
         assert replay.calls("PTZ", "Home") == []
 
     async def test_the_ptz_api_missing(self) -> None:
@@ -588,6 +600,7 @@ class TestTimeLimits:
         assert clock.now() - began < 2
         assert error["code"] == "timeout" and error["retryable"] is True
         assert "checking camera 3 took over 0 s. Nothing was moved." in error["message"]
+        assert error["suggestion"] == ONE_MORE_TRY
         assert replay.calls("PTZ", "Home") == []
 
 
@@ -607,6 +620,7 @@ class TestRemainingPaths:
             in (error["message"])
         )
         assert error["message"].endswith("Nothing was moved.")
+        assert error["suggestion"] == ONE_MORE_TRY
 
     async def test_an_unexpected_login_error_is_raised_as_it_is(self) -> None:
         async def login() -> None:
@@ -645,6 +659,7 @@ class TestRemainingPaths:
         error, replay = await run_error(move_camera, camera_id=3, action=action, **kwargs)
         assert error["code"] == "timeout" and error["retryable"] is True
         assert "took the call's 40 s. Nothing was moved." in error["message"]
+        assert error["suggestion"] == ONE_MORE_TRY
         assert not [q for q in replay.seen if q.get("method") in ("Move", "Home")]
 
 
@@ -770,6 +785,7 @@ class TestQaRound1:
         )
         assert error["code"] == "unavailable"
         assert "has no position and type to send" in error["message"]
+        assert error["suggestion"].startswith("Use another preset")
         assert not replay.calls("PTZ", "GoPreset")
 
     @pytest.mark.parametrize("number", ["1", True, 1.0, -1])

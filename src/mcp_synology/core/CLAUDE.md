@@ -19,7 +19,7 @@ The rules for `core/display.py` (`shown`, `shown_local`), `core/local_paths.py`,
 
 - DSM API errors map to typed exceptions in `core/errors.py`
 - Common error codes (100-series) handled in the core client; module-specific codes (400-series for File Station) handled in modules
-- Always include actionable suggestions in error messages
+- An error says what to do: `error_response` requires `suggestion`, or `NoSuggestion("<why>")` when the message or `valid` already names the fix (#1022). `tests/test_ratchets.py` counts the markers, and the count only goes down
 - Session errors (106/107/119) trigger transparent re-auth with exactly one retry; error 105 (permission denied) is NOT a session issue — never re-auth on 105; and never on `SYNO.API.Auth` itself (login, logout: #402)
 - `serve` logs out of DSM in the server's `lifespan` teardown (`SharedClientManager.aclose`, 5 s, shielded), never at atexit, where asyncio can't run a request (#402)
 

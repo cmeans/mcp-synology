@@ -56,6 +56,7 @@ class ApiCatalog(dict[str, ApiInfoEntry]):
             raise ApiNotFoundError(
                 f"API '{api}' not found. Call query_api_info() first.",
                 code=102,
+                suggestion="Check that the required Synology package is installed.",
             )
         return self[api]
 

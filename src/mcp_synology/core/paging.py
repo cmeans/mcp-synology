@@ -6,7 +6,7 @@ the tool sends a request of its own. File Station refuses none: it reads a negat
 from __future__ import annotations
 
 from mcp_synology.core.errors import ErrorCode
-from mcp_synology.core.formatting import error_response
+from mcp_synology.core.formatting import NoSuggestion, error_response
 
 
 def check_range(
@@ -29,5 +29,5 @@ def check_range(
             retryable=False,
             param=param,
             value=value,
-            suggestion=suggestion,
+            suggestion=suggestion or NoSuggestion("the message gives the accepted range"),
         )

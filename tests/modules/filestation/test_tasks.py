@@ -3188,10 +3188,12 @@ class TestFileTask:
             )
         err = json.loads(str(exc.value))["error"]
         assert [m for _, m in calls] == (["status"] if on == "status" else ["status", "stop"])
+        # An unknown code's text already names it (#991).
+        why = f"{refused}" if code == 599 else f"DSM error {code}: {refused}"
         assert err["message"] == (
             f"Stop task failed: the session had expired when the {on} request for "
-            f"`copy:FileStation_C1` was sent, and logging in again failed (DSM error {code}: "
-            f"{refused}). Nothing was stopped."
+            f"`copy:FileStation_C1` was sent, and logging in again failed ({why}). "
+            "Nothing was stopped."
         ), err
         assert err["retryable"] is refused.retryable
         assert "busy" not in err["suggestion"]

@@ -143,6 +143,7 @@ def refuse_bad_task_ids(
             retryable=False,
             param=param,
             value=task_ids,
+            suggestion="Pass at least one task id from list_downloads.",
         )
     for task_id in task_ids:
         if not task_id:

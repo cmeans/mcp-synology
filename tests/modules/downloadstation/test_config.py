@@ -130,6 +130,17 @@ class TestSetSchedule:
         assert json.loads(_sent(ds2)["schedule"]) == plan
         assert not v1.called
 
+    async def test_a_nas_without_ds2s_scheduler_says_what_to_leave_out(
+        self, mock_client: DsmClient
+    ) -> None:
+        """#1022: it had no suggestion."""
+        del mock_client.apis[SCHED_DS2]
+        with pytest.raises(ToolError) as exc:
+            await set_schedule(mock_client, schedule_plan="012" * 56)
+        error = json.loads(str(exc.value))["error"]
+        assert error["code"] == "api_not_found"
+        assert error["suggestion"].startswith("Leave out schedule_plan, download_rate")
+
     @respx.mock
     async def test_enabled_goes_to_v1_only(self, mock_client: DsmClient) -> None:
         ds2 = get_route(SCHED_DS2, "set").respond(json=ok())
