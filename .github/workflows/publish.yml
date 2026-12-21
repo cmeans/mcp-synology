@@ -157,28 +157,16 @@ jobs:
         id: notes
         env:
           TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          # CHANGELOG.md is the authoritative release narrative. Extract the
-          # section for the current tag and use it as the Release body so we
-          # don't duplicate content or rely on low-quality auto-generated
-          # commit lists. The `gate` job requires that entry, so the fallback
-          # to --generate-notes below is only a backstop.
-          VERSION="${TAG#v}"
-          awk -v version="$VERSION" '
-            $0 ~ "^## "version"( |\\()" {flag=1; next}
-            flag && /^## / {exit}
-            flag
-          ' CHANGELOG.md > release_notes.md
-
-          # Strip leading blank lines so the body does not start with an
-          # empty paragraph.
-          sed -i '/./,$!d' release_notes.md
-
-          if [ -s release_notes.md ]; then
-            echo "Found CHANGELOG entry for $VERSION ($(wc -l < release_notes.md) lines)"
+          # CHANGELOG.md is the authoritative release narrative: the version's
+          # section, without its Maintenance list, becomes the Release body
+          # (scripts/release_notes.py, #1005). The `gate` job requires that
+          # section, so the fallback to --generate-notes below is only a backstop.
+          if python scripts/release_notes.py "$TAG" "$REPOSITORY" release_notes.md; then
             echo "use_changelog=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No CHANGELOG entry for $VERSION — falling back to auto-generated notes"
+            echo "::warning::No CHANGELOG entry for $TAG — falling back to auto-generated notes"
             echo "use_changelog=false" >> "$GITHUB_OUTPUT"
           fi
 

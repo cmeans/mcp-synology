@@ -145,11 +145,23 @@ def test_nothing_publishes_before_the_release_gate() -> None:
 
 
 def test_the_gate_and_the_release_notes_read_the_same_heading() -> None:
-    """check_release.py requires the section the github-release job's awk extracts."""
-    text = (GITHUB / "workflows" / "publish.yml").read_text(encoding="utf-8")
-    assert '$0 ~ "^## "version"( |\\\\()" {flag=1; next}' in text
-    script = (GITHUB.parent / "scripts" / "check_release.py").read_text(encoding="utf-8")
-    assert 'rf"{escaped}(?: |\\()"' in script
+    """The github-release job writes the notes with release_notes.py, which finds the version's
+    section with check_release.py's own function and pattern: the one the gate requires."""
+    steps = _workflows()["publish.yml"]["jobs"]["github-release"]["steps"]
+    notes = next(step for step in steps if step.get("id") == "notes")
+    assert 'python scripts/release_notes.py "$TAG" "$REPOSITORY" release_notes.md' in notes["run"]
+    assert notes["env"] == {
+        "TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+    }
+    scripts = GITHUB.parent / "scripts"
+    assert "from check_release import _section" in (scripts / "release_notes.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'rf"{escaped}(?: |\\()"' in (scripts / "check_release.py").read_text(encoding="utf-8")
+    assert 'rf"{re.escape(version)}(?: |\\()"' in (scripts / "release_notes.py").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_release_gate_checks_the_tag_on_a_full_checkout_and_cant_be_softened() -> None:
