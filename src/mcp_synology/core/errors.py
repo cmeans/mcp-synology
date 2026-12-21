@@ -137,6 +137,12 @@ class SynologyError(Exception):
         super().__init__(message)
 
 
+def names_its_code(error: SynologyError) -> bool:
+    """Whether the text already gives the code, as an unknown code's does: it isn't added
+    again (#991)."""
+    return f"(code {error.code})" in str(error)
+
+
 def detached_copy(error: _E) -> _E | None:
     """A copy of ``error`` without its traceback or context, built without calling
     ``__init__``, or None when the type can't be rebuilt that way (pydantic's

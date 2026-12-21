@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import httpx
 
 from mcp_synology.core.display import shown, shown_local
-from mcp_synology.core.errors import CHECK_THE_NAS, ApiNotFoundError, ErrorCode, SynologyError
+from mcp_synology.core.errors import (
+    CHECK_THE_NAS,
+    ApiNotFoundError,
+    ErrorCode,
+    SynologyError,
+    names_its_code,
+)
 from mcp_synology.core.formatting import (
     NoSuggestion,
     error_response,
@@ -139,7 +145,7 @@ def _why_it_failed(e: Exception) -> str:
             logger.debug("Unexpected error in a task read or second pause", exc_info=e)
         return type(e).__name__
     text = redact_urls(repr(e))
-    return f"DSM error {e.code}: {text}" if e.code is not None else text
+    return f"DSM error {e.code}: {text}" if e.code is not None and not names_its_code(e) else text
 
 
 async def _read_tasks(

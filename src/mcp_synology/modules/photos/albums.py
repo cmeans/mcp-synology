@@ -239,6 +239,7 @@ async def _photo_album(
             f"album {album_id} isn't a smart album.",
             param=album.param,
             value=album.given,
+            suggestion="action=create_smart makes a smart album; add and remove change this one.",
         )
 
     if action == "rename":
@@ -714,7 +715,8 @@ async def _permission(
                     param="members",
                     value=member["name"],
                     suggestion=with_quotes_hint(
-                        "Pass the name of a DSM user or group.", member["name"]
+                        "Pass the name of a DSM user, or of a group with type=group.",
+                        member["name"],
                     ),
                 )
             ref = {"type": kind, "id": int(match[0]["id"])}

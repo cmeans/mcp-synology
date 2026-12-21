@@ -256,6 +256,7 @@ class TestChecks:
 
         error, replay = await run_error(move_camera, setup=setup, camera_id=3, action="home")
         assert "PTZ capability couldn't be read" in error["message"]
+        assert error["suggestion"].startswith("Check in Surveillance Station that the camera")
         assert error["message"].endswith("Nothing was moved.")
         assert replay.calls("PTZ", "Home") == []
 
@@ -280,6 +281,7 @@ class TestChecks:
             move_camera, setup=setup, camera_id=3, action="preset", preset_id=4
         )
         assert "has no position and type to send" in error["message"]
+        assert error["suggestion"].startswith("Use another preset")
         assert replay.calls("PTZ", "GoPreset") == []
 
     async def test_a_check_with_no_answer_is_retryable(self) -> None:
@@ -783,6 +785,7 @@ class TestQaRound1:
         )
         assert error["code"] == "unavailable"
         assert "has no position and type to send" in error["message"]
+        assert error["suggestion"].startswith("Use another preset")
         assert not replay.calls("PTZ", "GoPreset")
 
     @pytest.mark.parametrize("number", ["1", True, 1.0, -1])

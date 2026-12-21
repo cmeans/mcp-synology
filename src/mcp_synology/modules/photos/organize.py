@@ -134,7 +134,7 @@ async def photo_folder(
                 f"no item {item_id} in the {space_label(sp)}.",
                 param="item_id",
                 value=item_id,
-                suggestion=USE_AN_ITEM,
+                suggestion=f"{USE_AN_ITEM[:-1]}{' space=shared' if sp == 'shared' else ''}.",
             )
         await ph.call("Browse.Folder", "set_cover", {"id": fid, "id_item": [item_id]}, version=2)
         return f"Folder {fid}'s cover is now item {item_id}."
@@ -695,7 +695,13 @@ async def photo_request(
             )
             return _request_block(made)
         if not fields:
-            invalid(op, "nothing to change.", param="action", value=action)
+            invalid(
+                op,
+                "nothing to change: pass subject, description, folder_path, max_file_mib or "
+                "expires.",
+                param="action",
+                value=action,
+            )
         await ph.call("PhotoRequest", "update", {"passphrase": request, **fields}, personal=True)
         listed = await read_back(ph.walk("PhotoRequest", personal=True))
         # The fallback shows this call's own text: escaped as DSM's would be (#604).

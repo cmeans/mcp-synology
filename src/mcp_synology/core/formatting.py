@@ -510,11 +510,10 @@ def synology_error_response(operation: str, exc: SynologyError) -> NoReturn:
     Raises:
         ToolError: always — this function never returns.
     """
-    from mcp_synology.core.errors import CHECK_THE_NAS
+    from mcp_synology.core.errors import CHECK_THE_NAS, names_its_code
 
     msg = f"{operation} failed: {exc}"
-    # An unknown code's message already names it (#991).
-    if exc.code is not None and f"(code {exc.code})" not in msg:
+    if exc.code is not None and not names_its_code(exc):
         msg = f"{operation} failed (DSM error {exc.code}): {exc}"
 
     suggestion = exc.suggestion

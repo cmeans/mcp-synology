@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from mcp_synology.core.display import plain_quoted, shown, shown_local
-from mcp_synology.core.errors import DsmHttpError, DsmReplyError, ErrorCode, SynologyError
+from mcp_synology.core.errors import (
+    DsmHttpError,
+    DsmReplyError,
+    ErrorCode,
+    SynologyError,
+    names_its_code,
+)
 from mcp_synology.core.formatting import (
     SAVED_FILE_NOTES,
     error_response,
@@ -417,7 +423,7 @@ async def _download_one(
             False,
         )
     except SynologyError as e:
-        code = f" (DSM error {e.code})" if e.code else ""
+        code = f" (DSM error {e.code})" if e.code and not names_its_code(e) else ""
         return f"not downloaded: {e}{code}", e.retryable
     except OSError as e:
         if e.errno == errno.ENOSPC:

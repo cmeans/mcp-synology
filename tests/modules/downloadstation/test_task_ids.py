@@ -104,4 +104,5 @@ async def test_an_empty_list_is_refused(tool: str, mock_client: DsmClient) -> No
         await CALLS[tool](mock_client, [])
     error = _error(exc)
     assert error["message"] == f"{OPERATIONS[tool]} failed: task_ids list is empty."
+    assert "list_downloads" in error["suggestion"]
     assert error["param"] == "task_ids"

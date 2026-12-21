@@ -306,10 +306,7 @@ async def set_schedule(
                 f"Set schedule failed: the weekly plan and limited-speed rates need "
                 f"{_SCHEDULER_DS2}, which this NAS does not expose; nothing was applied.",
                 retryable=False,
-                suggestion=(
-                    "Leave out schedule_plan, download_rate and upload_rate, or set them in "
-                    "Download Station in DSM."
-                ),
+                suggestion="Leave out schedule_plan, download_rate and upload_rate.",
             )
         try:
             await client.request(_SCHEDULER_DS2, "set", version=1, params=ds2_fields)

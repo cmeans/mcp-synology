@@ -36,6 +36,7 @@ from mcp_synology.core.errors import (
     DsmUnavailableError,
     ErrorCode,
     SynologyError,
+    names_its_code,
 )
 from mcp_synology.core.formatting import NoSuggestion, error_response
 from mcp_synology.core.nas_paths import check_parts
@@ -71,7 +72,7 @@ def why_failed(e: SynologyError | httpx.TransportError) -> str:
     if isinstance(e, httpx.TransportError):
         return f"no answer from DSM ({type(e).__name__})"
     text = str(e).rstrip(".")
-    return f"DSM error {e.code}: {text}" if e.code is not None else text
+    return f"DSM error {e.code}: {text}" if e.code is not None and not names_its_code(e) else text
 
 
 @dataclass(frozen=True)

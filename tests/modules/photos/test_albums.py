@@ -390,6 +390,7 @@ class TestChange:
                     client, action="set_condition", album_id=4, condition={"ratings": [5]}
                 )
         assert "isn't a smart album" in _error(exc)["message"]
+        assert "action=create_smart" in _error(exc)["suggestion"]
         assert (_error(exc)["param"], _error(exc)["value"]) == ("album_id", 4)
 
     @pytest.mark.parametrize(
@@ -1172,7 +1173,7 @@ class TestNamesPassedBackInQuotes:
             out
         )
         assert plain.splitlines()[-1] == "  Not found: named 'nope'", plain
-        who = "Pass the name of a DSM user or group."
+        who = "Pass the name of a DSM user, or of a group with type=group."
         assert _error(exc)["suggestion"] == f"{who} {self.HINT}", _error(exc)
         assert _error(bare)["suggestion"] == who, _error(bare)
 

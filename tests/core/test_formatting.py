@@ -262,6 +262,13 @@ class TestSynologyErrorResponse:
             "Resource usage failed: DSM answered with an unknown error (code 1055)"
         )
         assert error["suggestion"] == CHECK_THE_NAS
+        # A known code stays, whatever the operation's name holds (pre-QA r1).
+        with pytest.raises(ToolError) as exc_info:
+            synology_error_response(
+                "Create download (a (code 400).torrent)",
+                error_from_code(400, "SYNO.DownloadStation2.Task"),
+            )
+        assert "(DSM error 400)" in json.loads(str(exc_info.value))["error"]["message"]
         assert error["retryable"] is False
 
     def test_maps_path_not_found(self) -> None:

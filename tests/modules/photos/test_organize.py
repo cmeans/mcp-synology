@@ -124,6 +124,7 @@ class TestFolder:
         async with client:
             with pytest.raises(ToolError) as exc:
                 await photo_folder(client, action="set_cover", folder_id=10, item_id=99)
+        assert _error(exc)["suggestion"] == "Use an id from list_photos."
         assert _error(exc)["code"] == "not_found"
         assert not fake.of(FOLDER, "set_cover")
 

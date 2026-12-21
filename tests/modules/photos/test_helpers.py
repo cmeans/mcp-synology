@@ -596,6 +596,14 @@ class TestPlaceNode:
                 await Photos(client, "personal", "Op").place_node(999, param="condition")
         assert _error(exc)["code"] == "not_found"
 
+    def test_an_unknown_code_is_shown_once(self) -> None:
+        """#991, in the reasons a partial reply gives."""
+        from mcp_synology.core.errors import error_from_code
+        from mcp_synology.modules.photos.helpers import why_failed
+
+        why = why_failed(error_from_code(1055, "SYNO.Foto.X"))
+        assert why == "DSM answered with an unknown error (code 1055)"
+
     @respx.mock
     async def test_place_missing_from_the_filter_tree(self) -> None:
         from mcp_synology.modules.photos.helpers import Photos
