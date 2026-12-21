@@ -458,6 +458,32 @@ class TestExportErrors:
         assert error["retryable"] is True and "fetching the file" in error["message"]
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.parametrize(
+        ("exc", "said"),
+        [
+            (
+                httpx.RemoteProtocolError("peer closed connection"),
+                "fetching the file failed: the connection dropped or the reply wasn't valid "
+                "HTTP (RemoteProtocolError)",
+            ),
+            (httpx.ReadTimeout("slow"), "fetching the file got no answer (ReadTimeout)"),
+        ],
+    )
+    async def test_a_lost_fetch_says_what_happened(
+        self, tmp_path: Path, exc: Exception, said: str
+    ) -> None:
+        """#902 (v26 live test): a connection dropped mid-file isn't no answer."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "OnRangeExportDone"}, raising(exc))
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert said in error["message"] and error["retryable"] is True
+        assert list(tmp_path.iterdir()) == []
+
     async def test_an_empty_body_isnt_a_recording(self, tmp_path: Path) -> None:
         error, _ = await run_error(
             download_recording, setup=export_ok(b""), allowed_roots=[tmp_path], **by_camera()
@@ -546,6 +572,27 @@ class TestMoreErrors:
         )
         assert error["code"] == "unavailable" and error["retryable"] is True
         assert "a progress read got no answer (ReadError)" in error["message"]
+
+    async def test_a_dropped_connection_is_said_as_one(self, tmp_path: Path) -> None:
+        """#902 (v26 live test): a RemoteProtocolError is a dropped connection or a broken
+        reply (pre-QA r1: h11 raises it for both), not no answer."""
+
+        def setup(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "GetRangeExportProgress"},
+                raising(httpx.RemoteProtocolError("peer closed connection")),
+            )
+
+        error, _ = await run_error(
+            download_recording, setup=setup, allowed_roots=[tmp_path], **by_camera()
+        )
+        assert error["retryable"] is True
+        assert (
+            "a progress read failed: the connection dropped or the reply wasn't valid HTTP "
+            "(RemoteProtocolError)" in error["message"]
+        )
+        assert "no answer" not in error["message"]
 
     async def test_a_progress_answer_with_no_progress(self, tmp_path: Path) -> None:
         def setup(replay: Replay) -> None:
@@ -1385,7 +1432,11 @@ class TestQaRound1:
         loses its retry signal; advice that asks for a fix first ("Try again with a fresh
         code", "… unlocked and try again") is kept, and the guard in ``run_error`` lets it
         through. Built from auth.py's constants, so a change to them fails here."""
-        from mcp_synology.core.auth import KEYRING_HOST_ADVICE, KEYRING_RETRY_OPENING
+        from mcp_synology.core.auth import (
+            KEYRING_HOST_ADVICE,
+            KEYRING_NO_PASSWORD_ADVICE,
+            KEYRING_RETRY_OPENING,
+        )
         from mcp_synology.core.client.replies import _undecodable
         from mcp_synology.core.errors import (
             AuthenticationError,
@@ -1393,7 +1444,7 @@ class TestQaRound1:
             error_from_code,
         )
 
-        rest = "or no password was ever stored, run setup to store it."
+        rest = KEYRING_NO_PASSWORD_ADVICE.format(setup="setup").removeprefix(KEYRING_RETRY_OPENING)
         login_error: Exception = {
             "keyring": lambda: AuthenticationError(
                 "No password found", suggestion=f"{KEYRING_RETRY_OPENING}{rest}"
@@ -1882,6 +1933,143 @@ class TestFileNamesNameOneCamera:
         assert saved.name.startswith("camera-4-") and saved.suffix == ".zip", saved.name
 
 
+class TestRepeatedRetry:
+    """#902: the flag can't count tries, so after a reply that offered one more try, the
+    next failure of an overlapping stretch of that camera, within NAS_FAILED_MEMORY, isn't
+    retryable, whatever failed: a DSM error, no answer, or the NAS's own failure."""
+
+    AGAIN = (
+        "An export of this camera overlapping this stretch failed recently too, after a reply "
+        "that offered one more try: one more now will likely fail the same way. Check the NAS "
+        "(Surveillance Station, how busy it is) before asking again."
+    )
+
+    @staticmethod
+    async def _dsm_error(tmp_path: Path, **kw: str) -> dict[str, Any]:
+        def progress_error(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(400))
+
+        error, _ = await run_error(
+            download_recording,
+            setup=progress_error,
+            allowed_roots=[tmp_path],
+            **(by_camera() | kw),
+        )
+        return error
+
+    @staticmethod
+    async def _no_answer(tmp_path: Path) -> dict[str, Any]:
+        def dropped(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "GetRangeExportProgress"},
+                raising(httpx.ReadError("gone")),
+            )
+
+        error, _ = await run_error(
+            download_recording, setup=dropped, allowed_roots=[tmp_path], **by_camera()
+        )
+        return error
+
+    async def test_a_dsm_error_twice_isnt_retryable_the_second_time(self, tmp_path: Path) -> None:
+        """Pre-QA r5 on the repeat-failure PR replayed three of these, all retryable."""
+        first = await self._dsm_error(tmp_path)
+        assert first["retryable"] is True
+        flags = [(await self._dsm_error(tmp_path))["retryable"] for _ in range(2)]
+        assert flags == [False, False]
+        again = await self._dsm_error(tmp_path)
+        assert again["suggestion"] == self.AGAIN
+        assert "one more try is reasonable" not in again["suggestion"]
+
+    async def test_no_answer_twice_isnt_retryable_the_second_time(self, tmp_path: Path) -> None:
+        assert (await self._no_answer(tmp_path))["retryable"] is True
+        assert (await self._no_answer(tmp_path))["retryable"] is False
+
+    async def test_any_mix_counts(self, tmp_path: Path) -> None:
+        assert (await self._no_answer(tmp_path))["retryable"] is True
+        assert (await self._dsm_error(tmp_path))["retryable"] is False
+
+    async def test_a_touching_stretch_doesnt_count(self, tmp_path: Path) -> None:
+        assert (await self._dsm_error(tmp_path))["retryable"] is True
+        later = await self._dsm_error(
+            tmp_path, start="2026-12-01T22:01:00", end="2026-12-01T22:02:00"
+        )
+        assert later["retryable"] is True  # touching, not overlapping
+
+    async def test_the_causes_own_advice_stays(self, tmp_path: Path) -> None:
+        """pre-QA r1: a page from a proxy on the fetch keeps its advice on the repeat (the
+        proxy to check, `mcp-synology check`); the offer and its "if it keeps happening" go."""
+
+        def page(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "OnRangeExportDone"},
+                httpx.Response(200, text="<html>x</html>", headers=HTML),
+            )
+
+        for _ in range(2):
+            error, _ = await run_error(
+                download_recording, setup=page, allowed_roots=[tmp_path], **by_camera()
+            )
+        assert error["retryable"] is False
+        assert error["suggestion"].startswith(f"{export._REPEAT} A reverse proxy or captive")
+        assert "Now check what's in front of the NAS" in error["suggestion"]  # pre-QA r2
+        assert "mcp-synology check" in error["suggestion"]
+        assert "keeps happening" not in error["suggestion"]
+        assert "one more try" not in error["suggestion"].replace("offered one more try", "")
+        assert "Check the NAS (Surveillance Station" not in error["suggestion"]
+
+    @pytest.mark.parametrize("case", ["keyring", "no answer"])
+    async def test_a_relogin_repeat_isnt_retryable(self, tmp_path: Path, case: str) -> None:
+        """pre-QA r2: a re-login's offer ("A new call logs in …") goes on the repeat too, and
+        the keyring's own advice stays, without its "if it keeps happening"."""
+        from mcp_synology.core.auth import KEYRING_NO_PASSWORD_ADVICE
+        from mcp_synology.core.errors import AuthenticationError
+
+        def login_error() -> Exception:
+            return {
+                "keyring": lambda: AuthenticationError(
+                    "No password found",
+                    suggestion=KEYRING_NO_PASSWORD_ADVICE.format(setup="setup"),
+                ),
+                "no answer": lambda: httpx.ReadTimeout("slow"),
+            }[case]()
+
+        async def failing_login() -> None:
+            raise login_error()
+
+        for _ in range(2):
+            error, _ = await run_error(
+                _relogin_call(failing_login),
+                setup=_expired("GetRangeExportProgress"),
+                allowed_roots=[tmp_path],
+                **by_camera(),
+            )
+        assert error["retryable"] is False
+        assert "one more try is reasonable" not in error["suggestion"]
+        expected = {
+            "keyring": f"{export._REPEAT} Now run setup to store the password, or set "
+            "SYNOLOGY_PASSWORD.",
+            "no answer": self.AGAIN,
+        }[case]
+        assert error["suggestion"] == expected, error["suggestion"]
+
+    async def test_the_memory_lapses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        now = [1000.0]
+        monkeypatch.setattr(export.time, "monotonic", lambda: now[0])
+        await self._dsm_error(tmp_path)
+        now[0] += export.NAS_FAILED_MEMORY
+        assert (await self._dsm_error(tmp_path))["retryable"] is True
+
+    async def test_a_save_of_the_whole_stretch_clears_it(self, tmp_path: Path) -> None:
+        await self._dsm_error(tmp_path)
+        await run(download_recording, setup=export_ok(), allowed_roots=[tmp_path], **by_camera())
+        for saved in tmp_path.iterdir():
+            saved.unlink()
+        assert (await self._dsm_error(tmp_path))["retryable"] is True
+
+
 class TestRepeatedNasFailure:
     """The flag can't count tries (0.13.0rc5 live test): a second export of the same
     stretch that Surveillance Station also reports failed isn't retryable."""
@@ -2078,7 +2266,11 @@ class TestRepeatedNasFailure:
         again = await self._fail(tmp_path)
         assert again["retryable"] is True and again["suggestion"] == self.FIRST
 
-    async def test_other_failures_dont_count(self, tmp_path: Path) -> None:
+    async def test_other_failures_dont_count_as_damage(self, tmp_path: Path) -> None:
+        """A DSM error isn't the NAS saying the export failed: the NAS failure after it
+        doesn't say the recording is damaged. It isn't retryable, though: it's the second
+        failure in a row of a reply that offered one more try (#902)."""
+
         def progress_error(replay: Replay) -> None:
             export_ok()(replay)
             replay.answer({"api": REC, "method": "GetRangeExportProgress"}, err(400))
@@ -2087,4 +2279,6 @@ class TestRepeatedNasFailure:
             download_recording, setup=progress_error, allowed_roots=[tmp_path], **by_camera()
         )
         first = await self._fail(tmp_path)
-        assert first["retryable"] is True and first["suggestion"] == self.FIRST
+        assert first["retryable"] is False and first["suggestion"] == TestRepeatedRetry.AGAIN
+        export._retry_offered.clear()
+        assert (await self._fail(tmp_path))["suggestion"] == self.AGAIN  # now remembered
