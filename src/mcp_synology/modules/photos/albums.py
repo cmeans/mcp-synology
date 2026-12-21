@@ -562,7 +562,11 @@ async def photo_share_link(
                 "members only included.",
                 param=needs_public[0],
                 value=expires if needs_public[0] == "expires" else None,
-                suggestion="Pass public=view or public=download too.",
+                # #1009: a model given this refusal made an album public unasked.
+                suggestion=(
+                    "Public access lets anyone with the link in: ask the user whether to turn "
+                    "it on (public=view, or public=download), then pass it in the same call."
+                ),
             )
         # Members are looked up before set_shared (#645): an unknown one used to be found
         # only after the album was shared, leaving it shared with an error that didn't say so.
