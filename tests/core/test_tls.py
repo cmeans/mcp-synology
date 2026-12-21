@@ -1,6 +1,6 @@
 """Which certificate a connection to the NAS trusts (#577): `core/tls.py`.
 
-Against a real local HTTPS server with a self-signed certificate, as DSM's own is: the
+Against a real local HTTPS server with a certificate no CA here signed, as DSM's own is: the
 fingerprint pin, the CA file, setup's probe, and what check and serve say when the pinned
 certificate changes.
 """
@@ -196,7 +196,8 @@ def _serve(
 
 @pytest.fixture
 def nas(tmp_path: Path) -> Iterator[Nas]:
-    """DSM's own kind: self-signed, naming only `synology`."""
+    """Naming only `synology`, as DSM's own does; self-signed, where DSM's own is signed by a CA
+    the NAS doesn't send (#895): both fail who-signed-it, and the pin skips that check."""
     yield from _serve(tmp_path, "synology", ip=False)
 
 
@@ -382,7 +383,7 @@ class TestPinnedConnections:
 class TestProbe:
     def test_a_self_signed_certificate(self, nas: Nas) -> None:
         probe = tls.probe_certificate("127.0.0.1", nas.port, timeout=5)
-        assert probe == tls.Probe(False, nas.fingerprint, probe.reason, self_signed=True)
+        assert probe == tls.Probe(False, nas.fingerprint, probe.reason, dsm_own=18)
         assert probe.reason
 
     def test_a_certificate_this_machine_trusts(
@@ -407,8 +408,9 @@ class TestProbe:
         probe = tls.probe_certificate("[::1]", nas6.port, timeout=5)
         assert probe.fingerprint == nas6.fingerprint
 
-    def test_an_unknown_ca_isnt_called_self_signed(self, tmp_path: Path) -> None:
-        """Signed by a CA nobody trusts (not by itself): no DSM self-signed wording."""
+    def test_an_unknown_ca_is_worded_as_dsms_own(self, tmp_path: Path) -> None:
+        """Signed by a CA nobody trusts, which the server doesn't send, as DSM's own certificate
+        is (#895): code 20, worded as DSM's own, with the intermediate caveat."""
         served = _serve(tmp_path, "nas", ip=False, issuer="Some Private CA")
         nas = next(served)
         try:
@@ -416,7 +418,7 @@ class TestProbe:
         finally:
             served.close()
         assert not probe.verified
-        assert not probe.self_signed
+        assert probe.dsm_own == 20
         assert not probe.other_name
         assert probe.fingerprint == nas.fingerprint
 
@@ -494,7 +496,7 @@ class TestProbe:
         finally:
             thread.join(10)
             listener.close()
-        assert probe.self_signed
+        assert probe.dsm_own == 18
         assert all(not data for data in seen), seen
 
     def test_setup_probes_with_a_timeout(self) -> None:
@@ -683,14 +685,24 @@ class TestCheck:
     @pytest.mark.parametrize(
         ("code", "said", "not_said"),
         [
-            (18, "DSM's own certificate is self-signed", "has expired"),
-            (19, "DSM's own certificate is self-signed", "has expired"),
-            (10, "The certificate has expired", "self-signed"),
-            (62, "doesn't name the host this config connects to", "self-signed"),
-            (20, "set connection.tls_ca_file to the CA that signed it", "self-signed"),
-            (25, "isn't allowed to sign certificates", "self-signed"),
-            (79, "isn't allowed to sign certificates", "self-signed"),
-            (64, "doesn't name the host this config connects to", "self-signed"),
+            # A self-signed certificate has no CA to name (pre-QA r1 on #895).
+            (18, "expected for DSM's own certificate, which no machine trusts", "intermediate"),
+            (19, "expected for DSM's own certificate, which no machine trusts", "intermediate"),
+            # DSM's default certificate, signed by the CA the NAS doesn't send (#895).
+            (20, "expected for DSM's own certificate", "has expired"),
+            (20, "such as a private CA or a proxy's", "has expired"),
+            (20, "sends without its CA's intermediate", "has expired"),
+            # The CA file's conditions are in docs/https.md (pre-QA r1 to r3 on #895), never
+            # "the CA that signed it", which reads as DSM's own CA here.
+            (18, "for one from your own CA, see https://github.com/", "signed it"),
+            (19, "docs/https.md#the-certificate for connection.tls_ca_file", "signed it"),
+            (20, "docs/https.md#the-certificate for connection.tls_ca_file", "signed it"),
+            (10, "The certificate has expired", "DSM's own"),
+            (62, "doesn't name the host this config connects to", "DSM's own"),
+            (21, "set connection.tls_ca_file to the CA that signed it", "DSM's own"),
+            (25, "isn't allowed to sign certificates", "DSM's own"),
+            (79, "isn't allowed to sign certificates", "DSM's own"),
+            (64, "doesn't name the host this config connects to", "DSM's own"),
         ],
     )
     def test_worded_by_what_failed(self, code: int, said: str, not_said: str) -> None:
@@ -716,7 +728,7 @@ class TestCheck:
         assert out.index(command) < out.index("If it is the NAS's certificate")
         # check couldn't read the certificate here (tests reach no network): how to pin.
         assert "trusts only the NAS's certificate" in out
-        assert "DSM's own certificate is self-signed" not in out
+        assert "expected for DSM's own certificate" not in out
         assert "Or set connection.tls_ca_file" not in out
         assert tls.nas_fingerprint_command(nas.port) in out
 
