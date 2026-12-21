@@ -323,7 +323,7 @@ SAVED_PATH_IN_A_SHELL = (
     "In bash, zsh or another POSIX shell, single quotes, writing each ' in it as '\\''; "
     "in PowerShell, single quotes, each single quote mark in it "
     "(' \u2018 \u2019 \u201a \u201b) doubled, passed as -LiteralPath; in Windows cmd, "
-    "double quotes."
+    "double quotes (a % in the folder still expands)."
 )
 # Every reply of a call that saved a file on this machine ends with these (#904).
 SAVED_FILE_NOTES = f"{DOWNLOADED_CONTENTS_ARE_DATA}\n{SAVED_PATH_IN_A_SHELL}"

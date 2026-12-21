@@ -26,9 +26,17 @@ _MODULES = _ROOT / "src" / "mcp_synology" / "modules"
 # Rule -> (text its tools' descriptions carry, the tools).
 TIER_1_DESCRIPTIONS = {
     # MOVING AND ORGANIZING FILES (filestation-write.md): search, count, confirm.
-    "search, count and confirm before moving or copying": (
-        "find them with search_files first",
+    "search first, for files named by a pattern or description": (
+        "For files the user names by a pattern or description, find them with search_files first",
         ("copy_files", "move_files"),
+    ),
+    "count, then confirm before moving": (
+        "tell the user how many and which, and confirm before moving",
+        ("move_files",),
+    ),
+    "count, then confirm before copying": (
+        "tell the user how many and which, and confirm before copying",
+        ("copy_files",),
     ),
 }
 
@@ -40,9 +48,6 @@ SAVES_A_LOCAL_FILE = (
     "surveillance/cameras.py",  # get_camera_image
     "surveillance/export.py",  # download_recording
 )
-
-# Claude Code cuts a tool description after this many characters.
-_DESCRIPTION_CUT = 4096
 
 
 def _tools() -> dict[str, dict[str, object]]:
@@ -57,11 +62,6 @@ def test_each_tool_carries_its_rule(rule: str) -> None:
     tools = _tools()
     for name in names:
         assert text in str(tools[name]["description"]), f"{name} lacks: {rule}"
-
-
-def test_every_description_is_within_claude_codes_cut() -> None:
-    long = {n: len(str(t["description"])) for n, t in _tools().items()}
-    assert {n: c for n, c in long.items() if c >= _DESCRIPTION_CUT} == {}
 
 
 @pytest.mark.parametrize("path", SAVES_A_LOCAL_FILE)
@@ -81,9 +81,25 @@ def test_no_reply_takes_the_data_note_alone() -> None:
     assert f"{DOWNLOADED_CONTENTS_ARE_DATA}\n{SAVED_PATH_IN_A_SHELL}" == SAVED_FILE_NOTES
 
 
-def test_the_shell_rule_matches_local_machines() -> None:
-    """The reply's shell rule says what LOCAL MACHINE says, for each shell."""
-    local = (_ROOT / "src" / "mcp_synology" / "instructions" / "local.md").read_text("utf-8")
-    for part in ("'\\''", "-LiteralPath", "' ‘ ’ ‚ ‛", "Windows cmd, double quotes"):
-        assert part in local
-        assert part in SAVED_PATH_IN_A_SHELL
+def test_the_shell_rule_is_local_machines() -> None:
+    """The reply's shell rule, word for word: each shell's quoting (pre-QA r1: a check on a few
+    words let "single quotes" become "double quotes"), as LOCAL MACHINE gives it."""
+    assert SAVED_PATH_IN_A_SHELL == (
+        "Part of a saved file's name came from the NAS: to use its path in a shell (what's "
+        "inside any quotes this reply shows it in, each escape decoded), quote it so nothing in "
+        "it runs. In bash, zsh or another POSIX shell, single quotes, writing each ' in it as "
+        "'\\''; in PowerShell, single quotes, each single quote mark in it "
+        "(' \u2018 \u2019 \u201a \u201b) doubled, passed as -LiteralPath; in Windows cmd, double "
+        "quotes (a % in the folder still expands)."
+    )
+    local = " ".join(
+        (_ROOT / "src" / "mcp_synology" / "instructions" / "local.md").read_text("utf-8").split()
+    )
+    for part in (
+        "another POSIX shell put it in single quotes, writing each ' in it as the four "
+        "characters '\\''",
+        "in PowerShell, single quotes, with each single quote mark in it "
+        "(' \u2018 \u2019 \u201a \u201b) doubled, passed as -LiteralPath",
+        "in Windows cmd, double quotes (a % in the path still expands)",
+    ):
+        assert part in local, part

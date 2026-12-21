@@ -632,7 +632,8 @@ class TestPreviews:
         assert thumb.params == {"id": 12, "cache_key": "12_1792274689", "type": "unit", "size": "m"}
         assert (tmp_path / "forest-trail_m.jpg").read_bytes() == b"jpeg"
         assert "isn't generated yet (converting); try again shortly" in out
-        # A file was written, so the reply's last line says what's in it is data (#640).
+        # A file was written, so the reply's last lines say what's in it is data (#640) and how
+        # to quote its path (#904).
         assert out.endswith(SAVED_FILE_NOTES)
 
     @respx.mock

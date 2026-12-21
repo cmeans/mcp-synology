@@ -494,7 +494,7 @@ class TestDownloadFile:
         )
         assert "[+]" in result
         assert "movie.mkv" in result
-        # The last line says what's in the file is data (#640).
+        # The last lines say what's in the file is data (#640) and how to quote its path (#904).
         assert result.endswith(SAVED_FILE_NOTES)
 
         downloaded = tmp_path / "movie.mkv"
