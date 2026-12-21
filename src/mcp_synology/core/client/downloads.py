@@ -28,6 +28,7 @@ from mcp_synology.core.client.replies import (
     _undecodable,
 )
 from mcp_synology.core.client.transport import _SESSION_ERROR_CODES, Transport, _log_safe
+from mcp_synology.core.client.tunnel import tunnel_limit
 from mcp_synology.core.errors import (
     CHECK_COMMAND,
     NO_FILE_NOTE,
@@ -344,13 +345,18 @@ class Downloads(Transport):
 
         # The file's own bytes (#857): with a compressed body, Content-Length counts the
         # compressed bytes, so neither it nor the free-space check measures the file.
-        async with http.stream(
-            "GET",
-            url,
-            params=req_params,
-            headers={**headers, "Accept-Encoding": "identity"},
-            timeout=self._transfer_timeouts(timeout),
-        ) as resp:
+        timeouts = self._transfer_timeouts(timeout)
+        async with (
+            tunnel_limit(timeouts) as extensions,
+            http.stream(
+                "GET",
+                url,
+                params=req_params,
+                headers={**headers, "Accept-Encoding": "identity"},
+                timeout=timeouts,
+                extensions=extensions,
+            ) as resp,
+        ):
             # Check for HTTP-level errors (502, 404, etc.) before reading body.
             # Some DSM errors come back as HTTP errors rather than JSON envelopes.
             if resp.status_code >= 400:

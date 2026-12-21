@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Iterable
+    from collections.abc import AsyncIterator, Iterable
     from pathlib import Path
 
 import httpx
@@ -25,6 +25,7 @@ from mcp_synology.core.client.transport import (
     _guarded_post,
     _log_safe,
 )
+from mcp_synology.core.client.tunnel import tunnel_limit
 from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
@@ -122,25 +123,28 @@ class Uploads(Transport):
         fh = await off_the_loop(_open_file)
         sent_sid, headers = self._session()
 
-        def send() -> Awaitable[httpx.Response]:
+        timeouts = self._transfer_timeouts(timeout)
+
+        async def send() -> httpx.Response:
             built = http.build_request(
                 "POST",
                 url,
                 headers=headers,
                 data=form_data,
                 files={file_field: (filename, fh, content_type)},
-                timeout=self._transfer_timeouts(timeout),
+                timeout=timeouts,
             )
             assert isinstance(built.stream, httpx.SyncByteStream)  # httpx's multipart body
-            return http.send(
-                httpx.Request(
-                    built.method,
-                    built.url,
-                    headers=built.headers,
-                    stream=_ReadOffTheLoop(built.stream),
-                    extensions=built.extensions,
+            async with tunnel_limit(timeouts) as extensions:
+                return await http.send(
+                    httpx.Request(
+                        built.method,
+                        built.url,
+                        headers=built.headers,
+                        stream=_ReadOffTheLoop(built.stream),
+                        extensions={**built.extensions, **extensions},
+                    )
                 )
-            )
 
         try:
             resp = await (_guarded_post(f"{api}/{method}", send) if creates else send())

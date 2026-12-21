@@ -684,8 +684,9 @@ Common causes:
   SYNO.FileStation.List/list_share in time" (an `unavailable` error, "The
   connection to DSM failed during …", if the connection dropped).
 - A file transfer stalled (#784): `upload_file` and `download_file` use
-  `connection.timeout` only to connect (#874). Each later wait (sending, receiving,
-  DSM's answer, and a proxy's answer to its CONNECT, #928) is bounded by File Station's `upload_timeout` or `download_timeout`
+  `connection.timeout` only to connect (#874), a proxy's answer to its CONNECT included (#928).
+  Each later wait (sending, receiving, DSM's answer) is bounded by File Station's
+  `upload_timeout` or `download_timeout`
   (300 s by default; the message gives the value in force), not the whole
   transfer. After an upload that timed out or dropped, check the destination
   folder before retrying: part of the file may be there. When no connection was
