@@ -66,7 +66,16 @@ _FOOTNOTE = re.compile(r"[ \t>*+0-9.)-]*\[\^(?:[^\[\]\\]|\\[\s\S])+\]:")
 # A bullet list item's start, as CommonMark reads one at column 0 to 3.
 _BULLET = re.compile(r" {0,3}[-*+](?:[ \t]|$)")
 # The categories' headings, in towncrier's order (pyproject.toml's types, the template).
-CATEGORIES = {"added": "Added", "changed": "Changed", "fixed": "Fixed"}
+# Maintenance (CI, tests, tooling, dependency updates) comes last, and the GitHub Release leaves it
+# out (#1005; check_release.py `notes`).
+CATEGORIES = {
+    "added": "Added",
+    "changed": "Changed",
+    "fixed": "Fixed",
+    "maintenance": "Maintenance",
+}
+# The types as a fragment's name gives them, for messages.
+_TYPES = "|".join(CATEGORIES)
 # A fragment is rendered between neighbors as a release assembles it (changelog.d/template.md):
 # the version's heading, then an entry above it and one below it in its category, then the next
 # category. An entry's neighbors are other PRs' entries, so what it does to them is what to check.
@@ -275,7 +284,7 @@ def _layout(text: str) -> _Layout:
 
 
 SKIP_LABEL = "no changelog"
-_ENTRY = re.compile(r"(?P<pr>[1-9][0-9]*)\.(?:added|changed|fixed)(?:\.[1-9][0-9]*)?\.md")
+_ENTRY = re.compile(rf"(?P<pr>[1-9][0-9]*)\.(?:{_TYPES})(?:\.[1-9][0-9]*)?\.md")
 _RELEASE = re.compile(r"\+[a-z0-9][a-z0-9-]*\.release\.md")
 _HOW = "see changelog.d/README.md"
 # What the running servers' update check looks for in a release's notes (cli/version.py): only a
@@ -341,7 +350,7 @@ def fragment_problems(root: Path) -> list[str]:
         if not path.is_file() or not (entry or release):
             found.append(
                 f"{shown} isn't a fragment name, so the notes would leave it out: name it "
-                f"<PR>.<added|changed|fixed>.md, or +<name>.release.md for a release's own "
+                f"<PR>.<{_TYPES}>.md, or +<name>.release.md for a release's own "
                 f"text ({_HOW})."
             )
             continue
@@ -743,7 +752,7 @@ def branch_problem(root: Path, base: str, pr: int, labels: list[str]) -> str | N
         return None
     return (
         "this PR adds no CHANGELOG fragment of its own: add "
-        f"{DIRECTORY}/{pr}.<added|changed|fixed>.md "
+        f"{DIRECTORY}/{pr}.<{_TYPES}>.md "
         f"({_HOW}; an entry in CHANGELOG.md, or another PR's fragment, doesn't count), or, for a "
         f"change that needs no entry, ask the maintainer for the {SKIP_LABEL!r} label, then rerun "
         "this job."
@@ -904,7 +913,7 @@ def changelog_problems(root: Path) -> list[str]:
     if section.replace(start, "").replace(marker, "").strip():
         found.append(
             "CHANGELOG.md's '## Unreleased' holds something besides towncrier's marker: an "
-            f"entry goes in a fragment, {DIRECTORY}/<PR>.<added|changed|fixed>.md ({_HOW})."
+            f"entry goes in a fragment, {DIRECTORY}/<PR>.<{_TYPES}>.md ({_HOW})."
         )
     return found
 

@@ -190,6 +190,13 @@ directory = "fixed"
 name = "Fixed"
 showcontent = true
 
+# CI, tests, tooling and dependency updates, one line each; last, and left out of the GitHub
+# Release (#1005).
+[[tool.towncrier.type]]
+directory = "maintenance"
+name = "Maintenance"
+showcontent = true
+
 [tool.coverage.run]
 # Branch coverage (#910, Phase 0): a refactor that drops a path a test took shows up.
 branch = true

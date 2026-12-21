@@ -65,6 +65,8 @@ def test_the_repos_own_fragments_pass() -> None:
         "731.fixed.md",
         "731.fixed.1.md",
         "731.fixed.12.md",
+        "731.maintenance.md",
+        "731.maintenance.1.md",
     ],
 )
 def test_good_entry_names_pass(tmp_path: Path, name: str) -> None:
@@ -1676,6 +1678,27 @@ def test_the_draft_check_refuses_notes_that_dont(
     )
     found = script.notes_problems(root, _draft(entries))
     assert found and says in " ".join(found), found
+
+
+def test_the_draft_check_takes_maintenance_last(tmp_path: Path) -> None:
+    """#1005: CI, tests, tooling and dependency updates have a category of their own, after Fixed."""
+    root = _dir(
+        tmp_path,
+        {"731.fixed.md": "- **b** (#731): b\n", "732.maintenance.md": "- **m** (#732): m\n"},
+    )
+    draft = _draft({"Fixed": ["- **b** (#731): b"], "Maintenance": ["- **m** (#732): m"]})
+    assert script.notes_problems(root, draft) == []
+
+
+def test_the_categories_match_pyproject() -> None:
+    """The script's categories are towncrier's types, in order, after the release text."""
+    import tomllib
+
+    types = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "towncrier"
+    ]["type"]
+    assert [(t["directory"], t["name"]) for t in types[1:]] == list(script.CATEGORIES.items())
+    assert types[0]["directory"] == "release"
 
 
 def test_the_draft_check_needs_the_versions_heading(tmp_path: Path) -> None:
