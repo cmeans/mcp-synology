@@ -414,7 +414,7 @@ def _content_problem(text: str, pr: str | None) -> str | None:
             )
         if not lines[0].startswith("- "):
             return "an entry starts with `- `, as it would under its heading in CHANGELOG.md."
-    problem = _render_problem(lines, lead, release=pr is None)
+    problem = _render_problem(lines, lead, release=pr is None) or _relative_link_problem(text)
     if problem:
         return problem
     if pr is not None:
@@ -457,6 +457,37 @@ def _invisible_problem(text: str) -> str | None:
 def _more_than_one(shown: str) -> str:
     return (
         f"it holds more than one entry ({shown} starts another); give each its own file ({_HOW})."
+    )
+
+
+class _Targets(HTMLParser):
+    """Every link's and image's target in rendered HTML."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        wanted = {"a": "href", "img": "src"}.get(tag)
+        self.targets += [value or "" for name, value in attrs if name == wanted]
+
+
+# A target that works from a GitHub Release page as well as from CHANGELOG.md.
+_ABSOLUTE = re.compile(r"(?i)(?:https?|mailto):")
+
+
+def _relative_link_problem(text: str) -> str | None:
+    """Why a link or image in the fragment wouldn't work in the GitHub Release, or None: the
+    release copies the notes to a page where a relative target (`docs/x.md`, `#heading`) points
+    somewhere else (#1005). Read from how GitHub renders the text, not from the Markdown."""
+    targets = _Targets()
+    targets.feed(cmarkgfm.github_flavored_markdown_to_html(text, options=_OPTIONS))
+    relative = [target for target in targets.targets if not _ABSOLUTE.match(target)]
+    if not relative:
+        return None
+    return (
+        f"it links to {relative[0][:60]!r}, which wouldn't work in the GitHub Release: "
+        f"write the full https:// address ({_HOW})."
     )
 
 

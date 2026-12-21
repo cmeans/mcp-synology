@@ -1680,6 +1680,32 @@ def test_the_draft_check_refuses_notes_that_dont(
     assert found and says in " ".join(found), found
 
 
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        ("- **x** (#731): see [the docs](docs/releasing.md)\n", "'docs/releasing.md'"),
+        ("- **x** (#731): see [above](#fixed)\n", "'#fixed'"),
+        ("- **x** (#731): ![a picture](img/a.png)\n", "'img/a.png'"),
+    ],
+)
+def test_a_relative_link_is_refused(tmp_path: Path, text: str, says: str) -> None:
+    """#1005: the GitHub Release copies the notes to a page where a relative link breaks."""
+    found = script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text}))
+    assert len(found) == 1 and says in found[0] and "https://" in found[0], found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- **x** (#731): see [the docs](https://example.com/docs)\n",
+        "- **x** (#731): mail <mailto:a@example.com> or visit https://example.com\n",
+        "- **x** (#731): a code span `[x](docs/a.md)` isn't a link — closes #1\n",
+    ],
+)
+def test_an_absolute_link_passes(tmp_path: Path, text: str) -> None:
+    assert script.fragment_problems(_dir(tmp_path, {"731.fixed.md": text})) == []
+
+
 def test_the_draft_check_takes_maintenance_last(tmp_path: Path) -> None:
     """#1005: CI, tests, tooling and dependency updates have a category of their own, last."""
     root = _dir(
