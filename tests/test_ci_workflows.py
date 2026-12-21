@@ -190,6 +190,21 @@ def test_dependabots_entries_go_under_maintenance() -> None:
     assert 'compgen -G "changelog.d/${PR_NUMBER}.*.md"' in text
 
 
+def test_the_release_audit_runs_on_release_prs_and_cant_be_softened() -> None:
+    """#1005: a release PR's dependency audit is a check that blocks, not advice."""
+    job = _workflows()["ci.yml"]["jobs"]["release-audit"]
+    assert (
+        job["if"]
+        == "github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')"
+    )
+    assert job["steps"][0]["with"]["fetch-depth"] == 0  # The previous release's tag.
+    assert _scripts(job["steps"]) == [
+        "uv run --locked --only-group changelog python scripts/audit_previous_release.py"
+    ]
+    assert "continue-on-error" not in job and "permissions" not in job
+    assert not [step for step in job["steps"] if {"continue-on-error", "if"} & step.keys()]
+
+
 def _floor_steps() -> list[dict[str, Any]]:
     steps: list[dict[str, Any]] = _workflows()["ci.yml"]["jobs"]["floor"]["steps"]
     return steps
