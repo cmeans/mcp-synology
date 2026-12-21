@@ -6,9 +6,7 @@ import contextlib
 import errno
 import json as json_mod
 import logging
-import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -577,38 +575,15 @@ def upgrade_to() -> str | None:
 INSTALLER_TIMEOUT = 600
 
 
-def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
-    """Kill an installer and what it started: pipx runs pip as a child of its own, which would
-    go on writing the install (#934)."""
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
-        proc.kill()
-    else:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    proc.wait()
-
-
 def _run_limited(cmd: list[str]) -> tuple[int, str]:
-    """Run ``cmd`` for at most ``INSTALLER_TIMEOUT``: its exit code and stderr, read as UTF-8
-    whatever the locale (#733). Past the limit (``TimeoutExpired``) or on Ctrl-C, everything it
-    started is killed: in a session of its own, the terminal's Ctrl-C doesn't reach it. stderr
-    is a file, not a pipe, which a surviving child could hold open."""
+    """Run ``cmd`` for at most ``INSTALLER_TIMEOUT``, then raise ``TimeoutExpired``: its exit
+    code and stderr, read as UTF-8 whatever the locale (#733). stderr is a file, not a pipe,
+    which a child of the installer's could hold open after it's killed. It stays in the
+    terminal's session, so Ctrl-C or closing the terminal reaches it and what it started."""
     with tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=err,
-            start_new_session=True,
-        )
-        try:
-            code = proc.wait(timeout=INSTALLER_TIMEOUT)
-        except BaseException:
-            _kill_tree(proc)
-            raise
+        done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err, timeout=INSTALLER_TIMEOUT)
         err.seek(0)
-        return code, err.read().decode("utf-8", errors="replace")
+        return done.returncode, err.read().decode("utf-8", errors="replace")
 
 
 def _run_installer(cmd: list[str], what: str) -> bool:
@@ -619,7 +594,8 @@ def _run_installer(cmd: list[str], what: str) -> bool:
     except subprocess.TimeoutExpired:
         say(
             f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes, so it "
-            f"may have been cut off partway. To finish by hand: {' '.join(cmd)}",
+            f"may have been cut off partway. Check that no {cmd[0]} or pip it started is still "
+            f"running, then finish by hand: {' '.join(cmd)}",
             fg="red",
             err=True,
         )

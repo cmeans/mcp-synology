@@ -786,7 +786,8 @@ class TestDoAutoUpgrade:
         err = capsys.readouterr().err
         assert "Upgrade stopped: uv didn't finish in 10 minutes" in err
         assert "cut off partway" in err
-        assert "To finish by hand: uv tool install mcp-synology@latest" in err
+        assert "Check that no uv or pip it started is still running" in err
+        assert "then finish by hand: uv tool install mcp-synology@latest" in err
 
     @pytest.mark.parametrize("what", ["Upgrade", "Revert"])
     def test_a_failure_says_what_the_installer_said(
@@ -797,10 +798,10 @@ class TestDoAutoUpgrade:
         assert v._run_installer([sys.executable, "-c", script], what) is False
         assert f"{what} failed: café \ufffd" in capsys.readouterr().err
 
-    def test_a_run_that_works_says_nothing(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_a_run_that_works_says_nothing(self, capfd: pytest.CaptureFixture[str]) -> None:
         script = "import sys; print('out'); print('note', file=sys.stderr)"
         assert v._run_installer([sys.executable, "-c", script], "Upgrade") is True
-        captured = capsys.readouterr()
+        captured = capfd.readouterr()
         assert captured.out == captured.err == ""
 
     def test_a_real_hang_is_stopped(
@@ -812,32 +813,15 @@ class TestDoAutoUpgrade:
         assert v._run_installer(sleeper, "Revert") is False
         assert "Revert stopped" in capsys.readouterr().err
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups and FIFOs")
-    @pytest.mark.usefixtures("_pipe_timeout")
-    @pytest.mark.parametrize("stop", [subprocess.TimeoutExpired("x", 1), KeyboardInterrupt()])
-    def test_what_the_installer_started_is_killed_too(
-        self, stop: BaseException, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """pipx runs pip as a child of its own (#934): at the limit or on Ctrl-C it's killed
-        too. The grandchild holds a FIFO open and writes to it if it outlives the kill."""
-        fifo = tmp_path / "fifo"
-        os.mkfifo(fifo)
-        inner = f"import time; f = open({str(fifo)!r}, 'wb'); time.sleep(20); f.write(b'alive')"
-        outer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
-        opened = []
-        real_wait = subprocess.Popen.wait
-
-        def wait(proc: subprocess.Popen[bytes], timeout: float | None = None) -> int:
-            if timeout is None:
-                return real_wait(proc)
-            opened.append(fifo.open("rb"))  # returns once the grandchild has it open
-            raise stop
-
-        monkeypatch.setattr(subprocess.Popen, "wait", wait)
-        with pytest.raises(type(stop)):
-            v._run_limited([sys.executable, "-c", outer])
-        with opened[0] as reader:
-            assert reader.read() == b""
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX sessions")
+    def test_the_terminal_still_reaches_the_installer(self) -> None:
+        """In a session of its own, closing the terminal would leave a hung installer running
+        with nothing to stop it (#934 pre-QA r2)."""
+        script = "import os, sys; sys.stderr.write(f'{os.getsid(0)} {os.getpgrp()}')"
+        assert v._run_limited([sys.executable, "-c", script]) == (
+            0,
+            f"{os.getsid(0)} {os.getpgrp()}",
+        )
 
     def test_the_limit_outlasts_uvs_own(self) -> None:
         """uv gives up on a held lock after 300 s with a clear error; ours must not win."""
