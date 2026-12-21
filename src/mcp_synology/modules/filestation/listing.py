@@ -570,6 +570,16 @@ async def _not_enabled(
     )
 
 
+# A user's own deletes go to their home's bin, not `homes`'s (#1008): a search of the homes
+# bin found nothing, and an administrator asked for a user's deleted file could stop at that
+# "0 found". (`homes`'s bin holds only what was deleted through /homes, #610.)
+HOMES_BIN_NOTE = (
+    "A user's own deletes go to their home folder's bin, /homes/<user>/#recycle, not to "
+    "this one: browse it with list_files, one folder at a time; that user, on their own "
+    "connection, can list or search it with list_recycle_bin, share='home'."
+)
+
+
 async def list_recycle_bin(
     client: DsmClient,
     *,
@@ -583,6 +593,34 @@ async def list_recycle_bin(
     recycle_bin_status: dict[str, bool] | None = None,
 ) -> str:
     """List contents of a shared folder's recycle bin."""
+    result = await _list_bin(
+        client,
+        share=share,
+        pattern=pattern,
+        sort_by=sort_by,
+        sort_direction=sort_direction,
+        limit=limit,
+        offset=offset,
+        file_type_indicator=file_type_indicator,
+        recycle_bin_status=recycle_bin_status,
+    )
+    if share.strip("/").split("/")[0].casefold() == "homes":
+        return f"{result}\n\n{HOMES_BIN_NOTE}"
+    return result
+
+
+async def _list_bin(
+    client: DsmClient,
+    *,
+    share: ResolvedPath,
+    pattern: str | None,
+    sort_by: str,
+    sort_direction: str,
+    limit: int,
+    offset: int,
+    file_type_indicator: str,
+    recycle_bin_status: dict[str, bool] | None,
+) -> str:
     offset = max(0, offset)  # a negative slice would page from the end
     # Normalize share name
     share_name = share.strip("/").split("/")[0]
