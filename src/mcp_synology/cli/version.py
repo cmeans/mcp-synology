@@ -6,9 +6,12 @@ import contextlib
 import errno
 import json as json_mod
 import logging
+import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -568,37 +571,62 @@ def upgrade_to() -> str | None:
     return latest
 
 
-# How long uv or pipx may take before it's stopped (#934). An install takes well under a minute
-# on a working network; uv and pip limit each request (UV_HTTP_TIMEOUT, pip's --timeout), but
-# not a lock another process holds, so a hang would otherwise wait forever. Never under serve.
-INSTALLER_TIMEOUT = 300
+# How long uv or pipx may take before it's stopped (#934). Longer than the 5 minutes recent uv
+# waits for a lock by itself, so uv's own error is the one shown. This is for what has no limit
+# of its own, such as an older uv's lock wait. Never under serve.
+INSTALLER_TIMEOUT = 600
+
+
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Kill an installer and what it started: pipx runs pip as a child of its own, which would
+    go on writing the install (#934)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        proc.kill()
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+def _run_limited(cmd: list[str]) -> tuple[int, str]:
+    """Run ``cmd`` for at most ``INSTALLER_TIMEOUT``: its exit code and stderr, read as UTF-8
+    whatever the locale (#733). Past the limit (``TimeoutExpired``) or on Ctrl-C, everything it
+    started is killed: in a session of its own, the terminal's Ctrl-C doesn't reach it. stderr
+    is a file, not a pipe, which a surviving child could hold open."""
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err,
+            start_new_session=True,
+        )
+        try:
+            code = proc.wait(timeout=INSTALLER_TIMEOUT)
+        except BaseException:
+            _kill_tree(proc)
+            raise
+        err.seek(0)
+        return code, err.read().decode("utf-8", errors="replace")
 
 
 def _run_installer(cmd: list[str], what: str) -> bool:
     """Run uv or pipx for ``what`` ("Upgrade", "Revert"): whether it worked. A failure, or a
-    run past ``INSTALLER_TIMEOUT``, is said. Its output is read as UTF-8 whatever the locale
-    (#733)."""
+    run past ``INSTALLER_TIMEOUT``, is said."""
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=INSTALLER_TIMEOUT,
-        )
+        code, stderr = _run_limited(cmd)
     except subprocess.TimeoutExpired:
         say(
-            f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes "
-            "(a stalled network, or another process holding its lock), so it may have been "
-            f"cut off partway. To finish by hand: {' '.join(cmd)}",
+            f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes, so it "
+            f"may have been cut off partway. To finish by hand: {' '.join(cmd)}",
             fg="red",
             err=True,
         )
         return False
-    if result.returncode != 0:
-        say(f"{what} failed: {result.stderr.strip()}", fg="red", err=True)
-    return result.returncode == 0
+    if code != 0:
+        say(f"{what} failed: {stderr.strip()}", fg="red", err=True)
+    return code == 0
 
 
 def _do_auto_upgrade() -> bool:

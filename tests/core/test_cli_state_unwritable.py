@@ -159,10 +159,9 @@ def test_a_revert_that_can_t_turn_auto_upgrade_off_says_so(
     monkeypatch.setattr(
         v, "_load_global_state", lambda: {"auto_upgrade": True, "previous_version": "0.1.0"}
     )
-    done = type("Done", (), {"returncode": 0, "stderr": ""})()
     with (
         patch.object(v, "_detect_installer", return_value="uv"),
-        patch.object(v.subprocess, "run", return_value=done),
+        patch.object(v, "_run_limited", return_value=(0, "")),
     ):
         result = _run("--revert")
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]

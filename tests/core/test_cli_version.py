@@ -13,6 +13,7 @@ Coverage target per #14: cli/version.py 27% → 90%+.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -703,17 +704,15 @@ class TestCheckAndDescribeUpdate:
 
 class TestDoAutoUpgrade:
     @staticmethod
-    def _fake_completed(returncode: int, stderr: str = "") -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            args=["fake"], returncode=returncode, stdout="", stderr=stderr
-        )
+    def _fake_completed(returncode: int, stderr: str = "") -> tuple[int, str]:
+        return returncode, stderr
 
     def test_under_uvx_it_says_a_restart_upgrades(self, capsys: pytest.CaptureFixture[str]) -> None:
         # uvx has nothing installed to upgrade (#635 pre-QA r1).
         with (
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             assert v._do_auto_upgrade() is False
         run.assert_not_called()
@@ -726,7 +725,9 @@ class TestDoAutoUpgrade:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run", return_value=self._fake_completed(0)) as run,
+            patch(
+                "mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)
+            ) as run,
         ):
             assert v._do_auto_upgrade() is True
             saved = v._load_global_state()
@@ -740,7 +741,7 @@ class TestDoAutoUpgrade:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="pipx"),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run", return_value=self._fake_completed(0)),
+            patch("mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)),
         ):
             assert v._do_auto_upgrade() is True
             saved = v._load_global_state()
@@ -760,7 +761,10 @@ class TestDoAutoUpgrade:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run", return_value=self._fake_completed(1, stderr="boom")),
+            patch(
+                "mcp_synology.cli.version._run_limited",
+                return_value=self._fake_completed(1, stderr="boom"),
+            ),
         ):
             assert v._do_auto_upgrade() is False
             assert "previous_version" not in v._load_global_state()
@@ -775,23 +779,29 @@ class TestDoAutoUpgrade:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run", side_effect=hung) as run,
+            patch("mcp_synology.cli.version._run_limited", side_effect=hung),
         ):
             assert v._do_auto_upgrade() is False
             assert "previous_version" not in v._load_global_state()
-        assert run.call_args.kwargs["timeout"] == v.INSTALLER_TIMEOUT
         err = capsys.readouterr().err
-        assert "Upgrade stopped: uv didn't finish in 5 minutes" in err
+        assert "Upgrade stopped: uv didn't finish in 10 minutes" in err
         assert "cut off partway" in err
         assert "To finish by hand: uv tool install mcp-synology@latest" in err
 
-    def test_installer_output_is_read_as_utf8(self) -> None:
-        """#733: the installer's output is decoded as UTF-8, bad bytes replaced, whatever
-        the locale."""
-        with patch("subprocess.run", return_value=self._fake_completed(0)) as run:
-            v._run_installer(["uv"], "Upgrade")
-        assert run.call_args.kwargs["encoding"] == "utf-8"
-        assert run.call_args.kwargs["errors"] == "replace"
+    @pytest.mark.parametrize("what", ["Upgrade", "Revert"])
+    def test_a_failure_says_what_the_installer_said(
+        self, what: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The installer's stderr is shown, read as UTF-8 with bad bytes replaced (#733)."""
+        script = r"import sys; sys.stderr.buffer.write(b'caf\xc3\xa9 \xff'); sys.exit(2)"
+        assert v._run_installer([sys.executable, "-c", script], what) is False
+        assert f"{what} failed: café \ufffd" in capsys.readouterr().err
+
+    def test_a_run_that_works_says_nothing(self, capsys: pytest.CaptureFixture[str]) -> None:
+        script = "import sys; print('out'); print('note', file=sys.stderr)"
+        assert v._run_installer([sys.executable, "-c", script], "Upgrade") is True
+        captured = capsys.readouterr()
+        assert captured.out == captured.err == ""
 
     def test_a_real_hang_is_stopped(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -801,6 +811,37 @@ class TestDoAutoUpgrade:
         sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
         assert v._run_installer(sleeper, "Revert") is False
         assert "Revert stopped" in capsys.readouterr().err
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups and FIFOs")
+    @pytest.mark.usefixtures("_pipe_timeout")
+    @pytest.mark.parametrize("stop", [subprocess.TimeoutExpired("x", 1), KeyboardInterrupt()])
+    def test_what_the_installer_started_is_killed_too(
+        self, stop: BaseException, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """pipx runs pip as a child of its own (#934): at the limit or on Ctrl-C it's killed
+        too. The grandchild holds a FIFO open and writes to it if it outlives the kill."""
+        fifo = tmp_path / "fifo"
+        os.mkfifo(fifo)
+        inner = f"import time; f = open({str(fifo)!r}, 'wb'); time.sleep(20); f.write(b'alive')"
+        outer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
+        opened = []
+        real_wait = subprocess.Popen.wait
+
+        def wait(proc: subprocess.Popen[bytes], timeout: float | None = None) -> int:
+            if timeout is None:
+                return real_wait(proc)
+            opened.append(fifo.open("rb"))  # returns once the grandchild has it open
+            raise stop
+
+        monkeypatch.setattr(subprocess.Popen, "wait", wait)
+        with pytest.raises(type(stop)):
+            v._run_limited([sys.executable, "-c", outer])
+        with opened[0] as reader:
+            assert reader.read() == b""
+
+    def test_the_limit_outlasts_uvs_own(self) -> None:
+        """uv gives up on a held lock after 300 s with a clear error; ours must not win."""
+        assert v.INSTALLER_TIMEOUT > 300
 
 
 # ---------- _validate_version_string ----------
@@ -860,17 +901,15 @@ class TestValidateVersionString:
 
 class TestDoRevert:
     @staticmethod
-    def _fake_completed(returncode: int, stderr: str = "") -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            args=["fake"], returncode=returncode, stdout="", stderr=stderr
-        )
+    def _fake_completed(returncode: int, stderr: str = "") -> tuple[int, str]:
+        return returncode, stderr
 
     def test_revert_with_no_state_and_no_explicit(self, tmp_path: Path) -> None:
         """No previous_version recorded and no explicit version → message + return."""
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             v._do_revert(None)
         run.assert_not_called()
@@ -880,7 +919,9 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
-            patch("subprocess.run", return_value=self._fake_completed(0)) as run,
+            patch(
+                "mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)
+            ) as run,
         ):
             v._do_revert("0.4.1")
         cmd = run.call_args.args[0]
@@ -892,7 +933,9 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="pipx"),
-            patch("subprocess.run", return_value=self._fake_completed(0)) as run,
+            patch(
+                "mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)
+            ) as run,
         ):
             v._do_revert("0.4.1")
         cmd = run.call_args.args[0]
@@ -907,7 +950,7 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             v._do_revert("0.4.1")
         run.assert_not_called()
@@ -921,7 +964,7 @@ class TestDoRevert:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             v._do_revert(None)
         run.assert_not_called()
@@ -932,7 +975,7 @@ class TestDoRevert:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._detect_installer", return_value="uvx"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
             pytest.raises(click.ClickException),
         ):
             v._do_revert("latest")
@@ -943,7 +986,7 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value=None),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             v._do_revert("0.4.1")
         run.assert_not_called()
@@ -958,7 +1001,9 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
-            patch("subprocess.run", return_value=self._fake_completed(0)) as run,
+            patch(
+                "mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)
+            ) as run,
         ):
             v._do_revert(None)
         cmd = run.call_args.args[0]
@@ -968,7 +1013,7 @@ class TestDoRevert:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.4.1"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
         ):
             v._do_revert("0.4.1")
         run.assert_not_called()
@@ -978,7 +1023,10 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
-            patch("subprocess.run", return_value=self._fake_completed(1, stderr="bad")),
+            patch(
+                "mcp_synology.cli.version._run_limited",
+                return_value=self._fake_completed(1, stderr="bad"),
+            ),
         ):
             # Just verify it doesn't crash; the function returns None either way
             v._do_revert("0.4.1")
@@ -993,7 +1041,7 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="pipx"),
-            patch("subprocess.run", side_effect=hung),
+            patch("mcp_synology.cli.version._run_limited", side_effect=hung),
         ):
             v._save_global_state({"auto_upgrade": True, "previous_version": "0.4.1"})
             v._do_revert(None)
@@ -1008,7 +1056,7 @@ class TestDoRevert:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
             pytest.raises(click.ClickException),
         ):
             v._do_revert("latest")
@@ -1023,7 +1071,7 @@ class TestDoRevert:
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
-            patch("subprocess.run") as run,
+            patch("mcp_synology.cli.version._run_limited") as run,
             pytest.raises(click.ClickException),
         ):
             v._do_revert(None)
@@ -1038,7 +1086,7 @@ class TestDoRevert:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("mcp_synology.cli.version._get_current_version", return_value="0.5.0"),
             patch("mcp_synology.cli.version._detect_installer", return_value="uv"),
-            patch("subprocess.run", return_value=self._fake_completed(0)),
+            patch("mcp_synology.cli.version._run_limited", return_value=self._fake_completed(0)),
         ):
             v._do_revert(None)
 
