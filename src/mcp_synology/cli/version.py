@@ -9,7 +9,6 @@ import logging
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -577,25 +576,28 @@ INSTALLER_TIMEOUT = 600
 
 def _run_limited(cmd: list[str]) -> tuple[int, str]:
     """Run ``cmd`` for at most ``INSTALLER_TIMEOUT``, then raise ``TimeoutExpired``: its exit
-    code and stderr, read as UTF-8 whatever the locale (#733). stderr is a file, not a pipe,
-    which a child of the installer's could hold open after it's killed. It stays in the
-    terminal's session, so Ctrl-C or closing the terminal reaches it and what it started."""
-    with tempfile.TemporaryFile() as err:
-        done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err, timeout=INSTALLER_TIMEOUT)
-        err.seek(0)
-        return done.returncode, err.read().decode("utf-8", errors="replace")
+    code and stderr, read as UTF-8 whatever the locale (#733). Only ``cmd`` itself is stopped
+    at the limit, not what it started."""
+    done = subprocess.run(
+        cmd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=INSTALLER_TIMEOUT,
+    )
+    return done.returncode, done.stderr
 
 
-def _run_installer(cmd: list[str], what: str) -> bool:
+def _run_installer(cmd: list[str], what: str, first: str = "") -> bool:
     """Run uv or pipx for ``what`` ("Upgrade", "Revert"): whether it worked. A failure, or a
-    run past ``INSTALLER_TIMEOUT``, is said."""
+    run past ``INSTALLER_TIMEOUT``, is said; ``first`` is what to do before finishing by hand."""
     try:
         code, stderr = _run_limited(cmd)
     except subprocess.TimeoutExpired:
         say(
             f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes, so it "
-            f"may have been cut off partway. Check that no {cmd[0]} or pip it started is still "
-            f"running, then finish by hand: {' '.join(cmd)}",
+            "may have been cut off partway. Check that no uv, pipx or pip is still installing "
+            f"{_PYPI_PACKAGE}, then finish by hand: {first}{' '.join(cmd)}",
             fg="red",
             err=True,
         )
@@ -686,7 +688,9 @@ def _do_revert(target_version: str | None = None) -> None:
         return
 
     say(f"Reverting from {current} to {prev}...")
-    if not _run_installer(cmd, "Revert"):
+    # Left on, auto-upgrade would undo a revert finished by hand (#934 pre-QA r3).
+    off = f"{_PYPI_PACKAGE} --auto-upgrade disable, then "
+    if not _run_installer(cmd, "Revert", first=off):
         return
     saved, _ = update_state(
         "turn auto-upgrade off after the revert",

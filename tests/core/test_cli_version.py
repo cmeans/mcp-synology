@@ -786,7 +786,7 @@ class TestDoAutoUpgrade:
         err = capsys.readouterr().err
         assert "Upgrade stopped: uv didn't finish in 10 minutes" in err
         assert "cut off partway" in err
-        assert "Check that no uv or pip it started is still running" in err
+        assert "Check that no uv, pipx or pip is still installing mcp-synology" in err
         assert "then finish by hand: uv tool install mcp-synology@latest" in err
 
     @pytest.mark.parametrize("what", ["Upgrade", "Revert"])
@@ -1033,7 +1033,10 @@ class TestDoRevert:
         assert state.get("auto_upgrade") is True and state.get("previous_version") == "0.4.1"
         err = capsys.readouterr().err
         assert "Revert stopped: pipx didn't finish" in err
-        assert "pipx install --force mcp-synology==0.4.1" in err
+        assert (
+            "finish by hand: mcp-synology --auto-upgrade disable, "
+            "then pipx install --force mcp-synology==0.4.1"
+        ) in err
 
     def test_revert_rejects_invalid_explicit_version(self, tmp_path: Path) -> None:
         """Malformed --revert <VER> raises ClickException and never shells out."""
