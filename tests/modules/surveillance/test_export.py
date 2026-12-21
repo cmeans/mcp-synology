@@ -463,8 +463,8 @@ class TestExportErrors:
         [
             (
                 httpx.RemoteProtocolError("peer closed connection"),
-                "fetching the file was cut off: the NAS closed the connection "
-                "(RemoteProtocolError)",
+                "fetching the file failed: the connection dropped or the reply wasn't valid "
+                "HTTP (RemoteProtocolError)",
             ),
             (httpx.ReadTimeout("slow"), "fetching the file got no answer (ReadTimeout)"),
         ],
@@ -472,7 +472,7 @@ class TestExportErrors:
     async def test_a_lost_fetch_says_what_happened(
         self, tmp_path: Path, exc: Exception, said: str
     ) -> None:
-        """#902 (v26 live test): the NAS closing the connection mid-file isn't no answer."""
+        """#902 (v26 live test): a connection dropped mid-file isn't no answer."""
 
         def setup(replay: Replay) -> None:
             export_ok()(replay)
@@ -574,8 +574,8 @@ class TestMoreErrors:
         assert "a progress read got no answer (ReadError)" in error["message"]
 
     async def test_a_dropped_connection_is_said_as_one(self, tmp_path: Path) -> None:
-        """#902 (v26 live test): a RemoteProtocolError is the NAS closing the connection,
-        not no answer."""
+        """#902 (v26 live test): a RemoteProtocolError is a dropped connection or a broken
+        reply (pre-QA r1: h11 raises it for both), not no answer."""
 
         def setup(replay: Replay) -> None:
             export_ok()(replay)
@@ -589,8 +589,8 @@ class TestMoreErrors:
         )
         assert error["retryable"] is True
         assert (
-            "a progress read was cut off: the NAS closed the connection (RemoteProtocolError)"
-            in error["message"]
+            "a progress read failed: the connection dropped or the reply wasn't valid HTTP "
+            "(RemoteProtocolError)" in error["message"]
         )
         assert "no answer" not in error["message"]
 
@@ -1986,12 +1986,33 @@ class TestRepeatedRetry:
         assert (await self._no_answer(tmp_path))["retryable"] is True
         assert (await self._dsm_error(tmp_path))["retryable"] is False
 
-    async def test_another_stretch_or_camera_doesnt_count(self, tmp_path: Path) -> None:
+    async def test_a_touching_stretch_doesnt_count(self, tmp_path: Path) -> None:
         assert (await self._dsm_error(tmp_path))["retryable"] is True
         later = await self._dsm_error(
             tmp_path, start="2026-12-01T22:01:00", end="2026-12-01T22:02:00"
         )
         assert later["retryable"] is True  # touching, not overlapping
+
+    async def test_the_causes_own_advice_stays(self, tmp_path: Path) -> None:
+        """pre-QA r1: a page from a proxy on the fetch keeps its advice on the repeat (the
+        proxy to check, `mcp-synology check`); only the offer goes."""
+
+        def page(replay: Replay) -> None:
+            export_ok()(replay)
+            replay.answer(
+                {"api": REC, "method": "OnRangeExportDone"},
+                httpx.Response(200, text="<html>x</html>", headers=HTML),
+            )
+
+        for _ in range(2):
+            error, _ = await run_error(
+                download_recording, setup=page, allowed_roots=[tmp_path], **by_camera()
+            )
+        assert error["retryable"] is False
+        assert error["suggestion"].startswith(f"{export._REPEAT} A reverse proxy or captive")
+        assert "mcp-synology check" in error["suggestion"]
+        assert "one more try" not in error["suggestion"].replace("offered one more try", "")
+        assert "Check the NAS (Surveillance Station" not in error["suggestion"]
 
     async def test_the_memory_lapses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         now = [1000.0]

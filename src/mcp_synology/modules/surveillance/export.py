@@ -93,9 +93,8 @@ POLL_INTERVAL = 2.0
 # memory, per server process.
 NAS_FAILED_MEMORY = 600.0
 _nas_failed: dict[tuple[int, int, int], float] = {}
-# Replies that offered one more try, by camera and stretch, with when: within
-# NAS_FAILED_MEMORY, another failure of a stretch overlapping one isn't retryable, whatever
-# failed (#902: a DSM error or no answer can repeat every time too, and the flag can't count).
+# Replies that offered one more try, by camera and stretch, with when (#902: a DSM error or no
+# answer can repeat every time too): another failure overlapping one isn't retryable (`_retried`).
 _retry_offered: dict[tuple[int, int, int], float] = {}
 # Each read while the file streams, and connecting unless connection.timeout is shorter, as
 # get_camera_image's image: nothing bounds the whole transfer.
@@ -183,11 +182,9 @@ def _after_export(
         else _no_retry_signal(suggestion) or "Check what's in front of the NAS."
     )
     if _offers_retry(suggestion) and _retried(job):
-        suggestion = (
-            "An export of this camera overlapping this stretch failed recently too, after "
-            "a reply that offered one more try: one more now will likely fail the same way. "
-            "Check the NAS (Surveillance Station, how busy it is) before asking again."
-        )
+        # Only the offer and "if that fails too" go: the cause's own advice stays (pre-QA r1).
+        rest = _OFFER_SENTENCES.sub("", suggestion).strip()
+        suggestion = f"{_REPEAT} " + (rest or _CHECK_THE_NAS)
     error_response(
         code,
         f"{OP} failed: {cause}. Nothing was saved of {job}.{clears}",
@@ -197,16 +194,15 @@ def _after_export(
 
 
 def _lost(what: str, e: httpx.TransportError) -> str:
-    """No answer, or the NAS closed the connection partway (a ``RemoteProtocolError``: the
-    v26 live test's fetch, #902), said as what happened."""
+    """No answer, or a ``RemoteProtocolError``: a dropped connection or a broken reply (#902)."""
+    name = type(e).__name__
     if isinstance(e, httpx.RemoteProtocolError):
-        return f"{what} was cut off: the NAS closed the connection ({type(e).__name__})"
-    return f"{what} got no answer ({type(e).__name__})"
+        return f"{what} failed: the connection dropped or the reply wasn't valid HTTP ({name})"
+    return f"{what} got no answer ({name})"
 
 
 def _forget_saved(job: _Job) -> None:
-    """Saved: a remembered failure inside this stretch wasn't damage after all, and its retry
-    worked. Not at 100%: the fetch can still fail (pre-QA r3)."""
+    """Saved: a remembered failure inside this stretch is forgotten. Not at 100% (pre-QA r3)."""
     for memory in (_nas_failed, _retry_offered):
         for key in _overlapping(job, memory):
             if job.start <= key[1] and key[2] <= job.end:
@@ -217,9 +213,8 @@ def _forget_saved(job: _Job) -> None:
 
 
 def _retried(job: _Job) -> bool:
-    """Whether a reply offered one more try for this camera, on a stretch overlapping the
-    job's, within ``NAS_FAILED_MEMORY`` (#902): the flag can't count tries, so the second
-    failure in a row isn't retryable. Records this one when it wasn't."""
+    """Whether a reply offered one more try for an overlapping stretch of this camera within
+    ``NAS_FAILED_MEMORY`` (#902: the flag can't count tries); records this one if not."""
     now = time.monotonic()
     for key in [k for k, at in _retry_offered.items() if now - at >= NAS_FAILED_MEMORY]:
         del _retry_offered[key]
@@ -233,6 +228,14 @@ def _retried(job: _Job) -> bool:
 # "one more try is reasonable", but not "... once that's fixed": the flag and the advice
 # agree (0.13.0rc3 and rc4 live tests: false beside "one more try" read as a contradiction).
 _RETRY_OFFER = re.compile(r"one more try is reasonable(?! once that's fixed)")
+
+
+_OFFER_SENTENCES = re.compile(r"[^.]*(?:one more try is reasonable|If that fails too,)[^.]*\.\s*")
+_REPEAT = (
+    "An export of this camera overlapping this stretch failed recently too, after a reply "
+    "that offered one more try: one more now will likely fail the same way."
+)
+_CHECK_THE_NAS = "Check the NAS (Surveillance Station, how busy it is) before asking again."
 
 
 def _offers_retry(suggestion: str) -> bool:
