@@ -167,6 +167,17 @@ def test_the_release_gate_checks_the_tag_on_a_full_checkout_and_cant_be_softened
     assert not [step for step in job["steps"] if {"continue-on-error", "if"} & step.keys()]
 
 
+def test_dependabots_entries_go_under_maintenance() -> None:
+    """#1005: Dependabot's fragment is a Maintenance entry, and the dead security hint is gone:
+    fetch-metadata's update-type is only ever version-update:semver-*, never "security"."""
+    text = (GITHUB / "workflows" / "dependabot-changelog.yml").read_text(encoding="utf-8")
+    assert 'f"{pr_number}.maintenance.md"' in text
+    assert ".changed.md" not in text
+    assert "update-type" not in text and "UPDATE_TYPE" not in text
+    # A PR that already has a fragment, in any category, is left alone.
+    assert 'compgen -G "changelog.d/${PR_NUMBER}.*.md"' in text
+
+
 def _floor_steps() -> list[dict[str, Any]]:
     steps: list[dict[str, Any]] = _workflows()["ci.yml"]["jobs"]["floor"]["steps"]
     return steps
