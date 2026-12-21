@@ -318,11 +318,12 @@ def failure_advice(
         return f"{failed} {advice}"
     if code in _DSM_OWN:
         return (
-            # Not "set tls_ca_file to the CA that signed it": DSM's own CA verifies none of
-            # the NAS's names, as its certificate names only `synology` (pre-QA r1 on #895).
+            # The CA file is for a certificate from the user's own CA; DSM's own CA would
+            # end in the CA file's warning (pre-QA r1 and r2 on #895).
             f"{failed} That's {dsm_own_note(code)}: to trust it, {pin}. Or install a "
-            "trusted certificate in DSM: DSM's own CA won't do for connection.tls_ca_file, "
-            "as its certificate names only `synology`."
+            "trusted certificate in DSM; for one from your own CA, set "
+            "connection.tls_ca_file to that CA (not DSM's own, which DSM replaces every "
+            "year, and whose certificate names only `synology`)."
         )
     if code in _WRONG_NAME:
         cause = (
