@@ -231,6 +231,9 @@ def test_a_field_holding_a_cut_value_is_hidden_whole() -> None:
         'rtsp://admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
         'admin:Pa55&pwd="w0rd@192.0.2.5:554/live',
         'rtsp://cam/live/admin:Pa55#pin="w0rd@192.0.2.5/x',
+        # The reply's names pass reads text past the cut (pre-QA r2 on #911).
+        "rtsp://admin:Pa55?pwd=\u201cw0rd&x@-cam",
+        "rtsp://admin:Pa55?pwd=\u201ca&x@http://u:v@cam/live",
     ],
 )
 def test_the_cut_keeps_a_logins_mask(text: str) -> None:

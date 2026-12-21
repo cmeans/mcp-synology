@@ -329,7 +329,9 @@ def mask_reply(text: str) -> str:
 
     def read(text: str) -> list[str]:
         text = _URL.sub(lambda m: _masked_query(m[0]), text)
-        return [_mask_line(line) for line in text.split("\n")]
+        # With the reply's names pass (`server/replies.py`), which runs after this one and
+        # reads text past a cut (`@-cam`, pre-QA r2 on #911), so the union holds after it too.
+        return [redact_secrets(_mask_line(line), names=True) for line in text.split("\n")]
 
     # Read with each cut quoted value masked (#911 item 5) and as before, line by line (the
     # cut keeps every line break): the cut can drop text a login's reading needs
