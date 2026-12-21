@@ -411,7 +411,7 @@ class Transport:
         """A file transfer's own limit on each wait to send or receive. Getting a connection
         keeps the client's (unless the transfer's is shorter): an unreachable NAS could
         take the whole ``upload_timeout`` or ``download_timeout`` to fail (#874). A proxy's
-        answer to CONNECT isn't covered (#928)."""
+        answer to CONNECT gets the same limit, from ``core/tunnel.py`` (#928)."""
         connect = min(self._timeout, seconds)
         return httpx.Timeout(seconds, connect=connect, pool=connect)
 
