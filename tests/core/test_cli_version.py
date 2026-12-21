@@ -1034,8 +1034,8 @@ class TestDoRevert:
         err = capsys.readouterr().err
         assert "Revert stopped: pipx didn't finish" in err
         assert (
-            "finish by hand: mcp-synology --auto-upgrade disable, "
-            "then pipx install --force mcp-synology==0.4.1"
+            "finish by hand: pipx install --force mcp-synology==0.4.1, "
+            "then mcp-synology --auto-upgrade disable"
         ) in err
 
     def test_revert_rejects_invalid_explicit_version(self, tmp_path: Path) -> None:

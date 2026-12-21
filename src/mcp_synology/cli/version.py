@@ -588,16 +588,16 @@ def _run_limited(cmd: list[str]) -> tuple[int, str]:
     return done.returncode, done.stderr
 
 
-def _run_installer(cmd: list[str], what: str, first: str = "") -> bool:
+def _run_installer(cmd: list[str], what: str, then: str = "") -> bool:
     """Run uv or pipx for ``what`` ("Upgrade", "Revert"): whether it worked. A failure, or a
-    run past ``INSTALLER_TIMEOUT``, is said; ``first`` is what to do before finishing by hand."""
+    run past ``INSTALLER_TIMEOUT``, is said; ``then`` is what to do after finishing by hand."""
     try:
         code, stderr = _run_limited(cmd)
     except subprocess.TimeoutExpired:
         say(
             f"{what} stopped: {cmd[0]} didn't finish in {INSTALLER_TIMEOUT // 60} minutes, so it "
             "may have been cut off partway. Check that no uv, pipx or pip is still installing "
-            f"{_PYPI_PACKAGE}, then finish by hand: {first}{' '.join(cmd)}",
+            f"{_PYPI_PACKAGE}, then finish by hand: {' '.join(cmd)}{then}",
             fg="red",
             err=True,
         )
@@ -688,9 +688,10 @@ def _do_revert(target_version: str | None = None) -> None:
         return
 
     say(f"Reverting from {current} to {prev}...")
-    # Left on, auto-upgrade would undo a revert finished by hand (#934 pre-QA r3).
-    off = f"{_PYPI_PACKAGE} --auto-upgrade disable, then "
-    if not _run_installer(cmd, "Revert", first=off):
+    # Left on, auto-upgrade would undo a revert finished by hand. After the install: a stopped
+    # uv may have removed the command already (#934 pre-QA r3, r4).
+    off = f", then {_PYPI_PACKAGE} --auto-upgrade disable"
+    if not _run_installer(cmd, "Revert", then=off):
         return
     saved, _ = update_state(
         "turn auto-upgrade off after the revert",
