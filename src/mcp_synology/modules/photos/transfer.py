@@ -18,6 +18,7 @@ from mcp_synology.core.errors import (
     DsmHttpError,
     DsmReplyError,
     ErrorCode,
+    LocalFileChangedError,
     SynologyError,
     names_its_code,
 )
@@ -668,7 +669,8 @@ async def upload_photos(
             break
         except SynologyError as e:
             code = f" ({e.code})" if e.code and not names_its_code(e) else ""
-            note = f"{e}{code}"
+            advice = f" {e.suggestion}" if isinstance(e, LocalFileChangedError) else ""
+            note = f"{e}{code}{advice}"
             if e.code == 117 and personal_root and unanswered:
                 # Only the file whose 117 came before that call: a later file's 117, sent
                 # after it, says the folder still isn't there.
