@@ -125,7 +125,7 @@ class TestOriginals:
             out = await download_photos(
                 client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
             )
-        assert "unknown error (code 1055)" in out and out.count("1055") == 1, out
+        assert out.endswith("not downloaded: DSM answered with an unknown error (code 1055)"), out
 
     @respx.mock
     async def test_a_proxy_page_is_not_saved(self, tmp_path: Path) -> None:
