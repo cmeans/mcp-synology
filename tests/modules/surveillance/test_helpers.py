@@ -237,8 +237,8 @@ def test_a_field_holding_a_cut_value_is_hidden_whole() -> None:
     ],
 )
 def test_the_cut_keeps_a_logins_mask(text: str) -> None:
-    """Pre-QA r1 on #911: the cut dropped the `@host` a login's reading needs, so the reply
-    showed `Pa55`, which it hid before; each line is now read both ways."""
+    """Pre-QA r1 and r2 on #911: the cut dropped the `@host` a login's reading needs, or text
+    the reply's names pass reads, so the reply showed `Pa55`, which it hid before."""
     assert "Pa55" not in _reply(text)
 
 

@@ -324,7 +324,8 @@ def _masked_query(text: str) -> str:
 
 def mask_reply(text: str) -> str:
     """A tool's whole reply with every URL's query credentials and login masked, and every
-    ``name=value`` item named by a credential term: the module's one point for text the
+    ``name=value`` item named by a credential term, then core's names pass line by line:
+    the module's one point for text the
     fixed columns show as DSM sent it (a log's text, a camera's model; pre-QA r12)."""
 
     def read(text: str) -> list[str]:
