@@ -126,7 +126,6 @@ jobs:
 
           # No security hint: fetch-metadata's update-type is only ever
           # version-update:semver-*, so a test for "security" never fired (#1005).
-          # The release PR's pip-audit job says which updates fixed an advisory.
           entry = f"- **{title}** (#{pr_number})\n"
 
           # One file per PR in changelog.d (#731); the release PR assembles them.
