@@ -1995,7 +1995,7 @@ class TestRepeatedRetry:
 
     async def test_the_causes_own_advice_stays(self, tmp_path: Path) -> None:
         """pre-QA r1: a page from a proxy on the fetch keeps its advice on the repeat (the
-        proxy to check, `mcp-synology check`); only the offer goes."""
+        proxy to check, `mcp-synology check`); the offer and its "if it keeps happening" go."""
 
         def page(replay: Replay) -> None:
             export_ok()(replay)
@@ -2020,15 +2020,14 @@ class TestRepeatedRetry:
     async def test_a_relogin_repeat_isnt_retryable(self, tmp_path: Path, case: str) -> None:
         """pre-QA r2: a re-login's offer ("A new call logs in …") goes on the repeat too, and
         the keyring's own advice stays, without its "if it keeps happening"."""
-        from mcp_synology.core.auth import KEYRING_RETRY_OPENING
+        from mcp_synology.core.auth import KEYRING_NO_PASSWORD_ADVICE
         from mcp_synology.core.errors import AuthenticationError
 
         def login_error() -> Exception:
             return {
                 "keyring": lambda: AuthenticationError(
                     "No password found",
-                    suggestion=f"{KEYRING_RETRY_OPENING}or no password was ever stored, "
-                    "run setup to store it.",
+                    suggestion=KEYRING_NO_PASSWORD_ADVICE.format(setup="setup"),
                 ),
                 "no answer": lambda: httpx.ReadTimeout("slow"),
             }[case]()
@@ -2046,7 +2045,8 @@ class TestRepeatedRetry:
         assert error["retryable"] is False
         assert "one more try is reasonable" not in error["suggestion"]
         expected = {
-            "keyring": f"{export._REPEAT} Now run setup to store it.",
+            "keyring": f"{export._REPEAT} Now run setup to store the password, or set "
+            "SYNOLOGY_PASSWORD.",
             "no answer": self.AGAIN,
         }[case]
         assert error["suggestion"] == expected, error["suggestion"]
