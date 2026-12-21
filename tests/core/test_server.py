@@ -2281,7 +2281,8 @@ class TestInstructionComments:
 # connection, and what the user set or said makes one the default or says which to use).
 # +57 by #1009: photo_share_link says to ask before turning on public access the user didn't ask
 # for (a model made an album public unasked in two live rounds).
-# +387 by #904's tier 1: copy_files and move_files say to search, count and confirm first
+# +387 by #904's tier 1: copy_files and move_files say to search, count and confirm first for
+# files the user names by a pattern or description
 # (MOVING AND ORGANIZING FILES, which Claude Desktop's chat doesn't deliver).
 PAYLOAD_BUDGET_CHARS = 78_076
 
