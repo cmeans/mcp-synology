@@ -145,7 +145,7 @@ class TaskStop(TaskFollowUp):
         self.before = status
         if (reply := await self.send()) is not None:
             return reply
-        self.records.clear_stop(self.handle, "DSM confirmed a stop")
+        self.records.clear_stop(self.handle, "DSM confirmed a stop", confirmed=True)
         return (
             f"Stopped {self.handle.kind} of {self.what}; it may be partly done. "
             f"{_LIST_HINT}{self.earlier_skip()}"
@@ -274,12 +274,16 @@ class TaskStop(TaskFollowUp):
                 "A stop was sent and DSM was slow to answer it; the task ended meanwhile, so it "
                 f"may have stopped partway: check what's left.\n{await self.final_in_time(now)}"
             )
-        self.note_unconfirmed(now, after=True)
+        advice = self.before_another(self.note_unconfirmed(now, after=True))
         return (
             f"{sent} hasn't confirmed it yet: the task still shows as running "
             f"({progress_text(now)}). DSM can be slow to confirm a stop that already took effect. "
-            f"{self.no_resend_before(self.sent[0])}{self.earlier_skip()}"
+            f"{advice}{self.earlier_skip()}"
         )
+
+    def before_another(self, noted: bool) -> str:
+        """The advice on another stop, matching what a later status call says."""
+        return self.no_resend_before(self.sent[0]) if noted else _CHECK_BEFORE_ANOTHER
 
     def gone_after(self, sent: str) -> str:
         """DSM has no such task after a stop it was slow to answer."""
@@ -293,7 +297,9 @@ class TaskStop(TaskFollowUp):
                 f"{sent} was slow to answer it; a status check then got DSM's answer that it has "
                 "no such task, which can pass, and there was no time to check again"
             )
-        self.records.clear_stop(self.handle, "the task was gone right after a slow stop")
+        self.records.clear_stop(
+            self.handle, "the task was gone right after a slow stop", confirmed=True
+        )
         return (
             f"Stopped {self.handle.kind} of {self.what}; it may be partly done. DSM was slow to "
             f"answer the stop, but the task is gone. {_LIST_HINT}{self.earlier_skip()}"
@@ -301,8 +307,7 @@ class TaskStop(TaskFollowUp):
 
     def unknown(self, why: str) -> str:
         """Whether the stop worked isn't known."""
-        noted = self.note_unconfirmed(self.before)
-        advice = self.no_resend_before(self.sent[0]) if noted else _CHECK_BEFORE_ANOTHER
+        advice = self.before_another(self.note_unconfirmed(self.before))
         return f"{why}, so whether it stopped isn't known. {advice}{self.earlier_skip()}"
 
     async def refused(self, code: int) -> str:
@@ -362,11 +367,12 @@ class TaskStop(TaskFollowUp):
         otherwise the next read's are.
 
         False, noting nothing, for a handle with no record and no status read showing its task:
-        a made-up handle mustn't add records (pre-QA r6 on #660; pre-QA r2 on #643)."""
+        a made-up handle mustn't add records (pre-QA r6 on #660; pre-QA r2 on #643). False too
+        when DSM has confirmed another stop since this one was sent (#950)."""
         if self.record is None and status is None:
             logger.debug("No record of %s, so its unconfirmed stop isn't noted", self.handle)
             return False
-        self.records.note_stop(
+        return self.records.note_stop(
             self.handle,
             StopNote(
                 sent=self.sent[0],
@@ -376,7 +382,6 @@ class TaskStop(TaskFollowUp):
                 settled=after,
             ),
         )
-        return True
 
 
 def _read_after(exc: httpx.TransportError | SynologyError) -> str:

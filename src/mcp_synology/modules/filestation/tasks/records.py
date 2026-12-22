@@ -107,6 +107,9 @@ class TaskRecord:
     # A stop sent that DSM hasn't confirmed (#657): a status reply then says so instead of
     # offering another stop.
     stop: StopNote | None = None
+    # When DSM last confirmed a stop (the store's clock): a note of one sent before that comes
+    # too late (#950).
+    stop_confirmed: float | None = None
 
 
 class TaskRecords:
@@ -150,6 +153,7 @@ class TaskRecords:
             )
             record.dest_of = {**old.dest_of, **record.dest_of}
             record.stop = record.stop or old.stop
+            record.stop_confirmed = old.stop_confirmed
         self._items[key] = (self._clock(), record)
         while len(self._items) > self._max:
             self._items.popitem(last=False)
@@ -163,19 +167,28 @@ class TaskRecords:
         """The store's own clock (monotonic), for a ``StopNote.sent_clock``."""
         return self._clock()
 
-    def note_stop(self, handle: Handle, note: StopNote) -> None:
-        """A stop was sent for this task and DSM hasn't confirmed it (#657)."""
+    def note_stop(self, handle: Handle, note: StopNote) -> bool:
+        """A stop was sent for this task and DSM hasn't confirmed it (#657). False when DSM has
+        confirmed another stop since this one was sent (#950)."""
         record = self.get(handle)
         if record is None:
             record = TaskRecord(handle=handle, paths=[])
             self.add(record)
+        if record.stop_confirmed is not None and note.sent_clock < record.stop_confirmed:
+            logger.debug("DSM confirmed another stop of %s, so this one isn't noted", handle)
+            return False
         record.stop = note
         logger.debug("Noted an unconfirmed stop of %s (progress then: %s)", handle, note.progress)
+        return True
 
-    def clear_stop(self, handle: Handle, reason: str) -> None:
+    def clear_stop(self, handle: Handle, reason: str, *, confirmed: bool = False) -> None:
         """DSM confirmed a stop, or refused one: an earlier unconfirmed note no longer holds."""
         record = self.get(handle)
-        if record is not None and record.stop is not None:
+        if record is None:
+            return
+        if confirmed:
+            record.stop_confirmed = self._clock()
+        if record.stop is not None:
             logger.debug("Cleared the stop note of %s: %s", handle, reason)
             record.stop = None
 

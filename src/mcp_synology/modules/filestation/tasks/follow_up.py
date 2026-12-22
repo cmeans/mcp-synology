@@ -182,7 +182,7 @@ class TaskFollowUp:
             status = await self.read_status()
         except (httpx.TransportError, SynologyError) as e:
             self.read_failed(e)
-        # A task that ends after a stop DSM hadn't confirmed may have stopped partway (#657).
+        # A task that ends after a stop, confirmed (#950) or not (#657), may have stopped partway.
         partway = self.partway_line()
         if status is None:
             if self.remembered is not None:
@@ -358,10 +358,12 @@ class TaskFollowUp:
         return "\n" + "\n".join(lines)
 
     def partway_line(self) -> str:
-        """After a stop DSM hadn't confirmed (#657), a task that has ended may have stopped
+        """After a stop, confirmed (#950) or not (#657), a task that has ended may have stopped
         partway rather than run to the end: the line before its result, or ""."""
         if self.noted_stop is None:
-            return ""
+            if self.record is None or self.record.stop_confirmed is None:
+                return ""
+            return "An earlier stop may have ended it partway: check what's left.\n"
         return (
             f"A stop was sent at {format_timestamp(self.noted_stop.sent)}, and the task has ended "
             "since, so it may have stopped partway: check what's left.\n"
