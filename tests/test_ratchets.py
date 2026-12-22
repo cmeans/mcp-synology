@@ -9,6 +9,9 @@ fails too, until its entry is lowered or removed, so the baseline only ever tigh
 
     UPDATE_RATCHETS=1 uv run pytest --no-cov tests/test_ratchets.py
 
+It also holds how many errors give no advice (`NoSuggestion`, #1022): `error_response` requires
+a suggestion or that marker, and the count only goes down too.
+
 That rewrite takes any value as it is, a grown one too: the diff of `tests/ratchets.json` is
 what review reads, and a line that goes up needs a reason in the PR.
 """
@@ -123,6 +126,17 @@ def _lengths() -> dict[str, int]:
     return found
 
 
+def _no_suggestions() -> int:
+    """How many `NoSuggestion(...)` markers `src/` has: errors that give no advice."""
+    return sum(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name | ast.Attribute)
+        and (node.func.id if isinstance(node.func, ast.Name) else node.func.attr) == "NoSuggestion"
+        for path in (ROOT / "src").rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+    )
+
+
 def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int]) -> list[str]:
     problems: list[str] = []
     gone = allowed.keys() - now
@@ -166,7 +180,7 @@ def _problems(kind: str, limit: int, now: dict[str, int], allowed: dict[str, int
 
 
 def test_complexity_and_file_length_only_tighten() -> None:
-    now = {"complexity": _complexity(), "lines": _lengths()}
+    now = {"complexity": _complexity(), "lines": _lengths(), "no_suggestion": _no_suggestions()}
     if os.environ.get("UPDATE_RATCHETS") == "1":
         assert not _in_ci(), "UPDATE_RATCHETS=1 is refused in CI: rewrite the baseline locally"
         BASELINE.write_text(
@@ -176,6 +190,16 @@ def test_complexity_and_file_length_only_tighten() -> None:
     problems = _problems(
         "complexity", MAX_COMPLEXITY, now["complexity"], baseline["complexity"]
     ) + _problems("lines", MAX_LINES, now["lines"], baseline["lines"])
+    if now["no_suggestion"] > baseline["no_suggestion"]:
+        problems.append(
+            f"NoSuggestion markers grew from {baseline['no_suggestion']} to "
+            f"{now['no_suggestion']}: give the new error a suggestion"
+        )
+    elif now["no_suggestion"] < baseline["no_suggestion"]:
+        problems.append(
+            f"NoSuggestion markers fell from {baseline['no_suggestion']} to "
+            f"{now['no_suggestion']}: lower no_suggestion"
+        )
     assert not problems, "\n".join(
         [
             *problems,

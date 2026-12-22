@@ -31,6 +31,7 @@ from mcp_synology.core.errors import (
     SynologyError,
 )
 from mcp_synology.core.formatting import (
+    NoSuggestion,
     error_response,
     format_size,
     synology_error_response,
@@ -665,6 +666,7 @@ def check_camera_id(operation: str, param: str, value: object) -> int:
             f"{operation} failed: {param} must be a camera id (a whole number) from list_cameras.",
             retryable=False,
             param=param,
+            suggestion=NoSuggestion("the message says where ids come from"),
         )
     return value
 
@@ -720,7 +722,7 @@ def _invalid_time(
         retryable=False,
         param=param,
         value=value,
-        suggestion=suggestion,
+        suggestion=suggestion or NoSuggestion("the message gives the accepted form"),
     )
 
 
@@ -831,6 +833,7 @@ def check_order(operation: str, start: object, end: object) -> None:
             f"{operation} failed: start is after end.",
             retryable=False,
             param="start",
+            suggestion=NoSuggestion("the message says which way round they go"),
         )
 
 

@@ -116,6 +116,18 @@ class TestOriginals:
             assert _error(exc)["message"].endswith(f"not a local file: {gone!r}")
 
     @respx.mock
+    async def test_an_unknown_code_is_shown_once(self, tmp_path: Path) -> None:
+        """#991."""
+        fake = FakePhotos().on(ITEM, "get", 2, {"list": _items("ready")["list"][:1]})
+        fake.error("SYNO.Foto.Download", "download", 1, 1055)
+        install(fake)
+        async with make_client() as client:
+            out = await download_photos(
+                client, ids=[12], dest_folder=str(tmp_path), allowed_roots=[tmp_path]
+            )
+        assert out.endswith("not downloaded: DSM answered with an unknown error (code 1055)"), out
+
+    @respx.mock
     async def test_a_proxy_page_is_not_saved(self, tmp_path: Path) -> None:
         """A login page in front of the NAS isn't saved as the photo (#292)."""
         (tmp_path / "forest-trail.jpg").write_bytes(b"mine")
@@ -1664,7 +1676,8 @@ class TestUploadRetry:
             {"success": False, "error": {"code": 623}},
         )
         assert sent == 2
-        assert "failed" in out and "(623)" in out
+        # An unknown code is shown once (#991).
+        assert "failed" in out and "unknown error (code 623)" in out and out.count("623") == 1, out
 
 
 _NO_FOLDER = {"success": False, "error": {"code": 117}}

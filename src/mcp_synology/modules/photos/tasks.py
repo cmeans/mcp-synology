@@ -569,6 +569,7 @@ def _relogin_error(op: str, exc: Exception, request: str, then: str = "") -> NoR
 
 
 _FOLLOW_UP = "Call photo_task with this handle to see whether the task is still running."
+_LIST_TASKS = "photo_task without a handle lists the tasks Photos still has."
 _ONCE_FIXED = f"Once that's fixed, call{_FOLLOW_UP.removeprefix('Call')}"
 # How the error ends when DSM accepted the stop and the status read after it failed.
 _STOP_REQUESTED = " The stop was requested; its status couldn't be read."
@@ -816,7 +817,13 @@ async def photo_task(
                 _request_failed(op, task_id, e, request="stop", note=note)
             except SynologyError as e:
                 if e.code == 117:
-                    not_found(op, f"no task {handle_of(task_id)}.", param="handle", value=handle)
+                    not_found(
+                        op,
+                        f"no task {handle_of(task_id)}.",
+                        param="handle",
+                        value=handle,
+                        suggestion=_LIST_TASKS,
+                    )
                 raise
         try:
             status = await call.cut(_status(ph, task_id))
@@ -842,6 +849,7 @@ async def photo_task(
                 f"no task {handle_of(task_id)} (finished tasks disappear once cleared).",
                 param="handle",
                 value=handle,
+                suggestion=_LIST_TASKS,
             )
         line = (
             f"{handle_of(task_id)} {status.get('operation', 'task')}"

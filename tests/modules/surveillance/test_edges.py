@@ -2105,6 +2105,7 @@ class TestNamesAndAddresses:
         )
         assert error["code"] == "already_exists"
         assert "a folder has the image's name" in error["message"]
+        assert error["suggestion"].startswith("Pass another dest_folder")
         assert replay.calls("Camera", "GetSnapshot") == []
 
 

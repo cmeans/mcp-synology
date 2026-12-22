@@ -407,7 +407,7 @@ ERROR unavailable, retryable: Check task failed for `copy:FileStation_1791844378
 
 ```text
 ERROR auth_failed, not retryable: Check task failed (DSM error 400): Invalid username or password.
--> None
+-> Check the NAS in DSM (Log Center, Resource Monitor) before trying again.
 ```
 
 - status: no record | status expired, login refused
@@ -2690,7 +2690,7 @@ ERROR unavailable, retryable: Stop task failed: the session had expired when the
 
 ```text
 ERROR auth_failed, not retryable: Stop task failed (DSM error 400): Invalid username or password.
--> None
+-> Check the NAS in DSM (Log Center, Resource Monitor) before trying again.
 ```
 
 - stop: no record | status expired, login refused

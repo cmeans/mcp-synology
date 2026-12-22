@@ -16,7 +16,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.errors import error_from_code
+from mcp_synology.core.errors import CHECK_THE_NAS, error_from_code
 from mcp_synology.core.formatting import ESCAPED_NAME_ADVICE
 from mcp_synology.modules.filestation.operations.copy_move import copy_files, move_files
 from mcp_synology.modules.filestation.operations.create import create_folder
@@ -4524,7 +4524,7 @@ class TestDeleteFailurePartway:
         ("code", "suggestion"),
         [
             # No advice of its own: the note alone (QA round 4 on #480).
-            (403, _RETRY_NOTE),
+            (403, f"{CHECK_THE_NAS} {_RETRY_NOTE}"),
             # Its own advice first, then the note (QA round 3).
             (416, f"Free space on the NAS. {_RETRY_NOTE}"),
             # Advice that already says to check with list_files: no second check (QA round

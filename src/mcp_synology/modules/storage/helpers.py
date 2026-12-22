@@ -109,6 +109,7 @@ async def call(
                 ErrorCode.NOT_SUPPORTED,
                 f"{operation} failed: this NAS doesn't support it (DSM error 121).",
                 retryable=False,
+                suggestion="Trying again won't help. Storage Manager shows what this NAS has.",
             )
         synology_error_response(operation, e)
 

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from mcp_synology.core.tls import tls_failure
+from mcp_synology.core.tunnel import tunnel_limit
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,11 +58,12 @@ def certificate_failure_told() -> None:
 
 class WatchedHttpClient(httpx.AsyncClient):
     """The HTTP client `DsmClient` sends everything with: ``send`` is what ``get``, ``post`` and
-    ``stream`` all call."""
+    ``stream`` all call. A proxy's tunnel gets the connect timeout to open (#928)."""
 
     async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         try:
-            return await super().send(request, **kwargs)
+            async with tunnel_limit(request):
+                return await super().send(request, **kwargs)
         except httpx.TransportError as e:
             note_certificate_failure(e)
             raise

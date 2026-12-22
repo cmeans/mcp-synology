@@ -13,8 +13,15 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import httpx
 
 from mcp_synology.core.display import shown, shown_local
-from mcp_synology.core.errors import ApiNotFoundError, ErrorCode, SynologyError
+from mcp_synology.core.errors import (
+    CHECK_THE_NAS,
+    ApiNotFoundError,
+    ErrorCode,
+    SynologyError,
+    names_its_code,
+)
 from mcp_synology.core.formatting import (
+    NoSuggestion,
     error_response,
     format_key_value,
     format_size,
@@ -138,7 +145,7 @@ def _why_it_failed(e: Exception) -> str:
             logger.debug("Unexpected error in a task read or second pause", exc_info=e)
         return type(e).__name__
     text = redact_urls(repr(e))
-    return f"DSM error {e.code}: {text}" if e.code is not None else text
+    return f"DSM error {e.code}: {text}" if e.code is not None and not names_its_code(e) else text
 
 
 async def _read_tasks(
@@ -251,6 +258,7 @@ async def list_downloads(
             param="status_filter",
             value=status_filter,
             valid=sorted(_VALID_STATUS_FILTERS),
+            suggestion=NoSuggestion("valid lists the filters"),
         )
     if sort_by not in _VALID_SORTS:
         error_response(
@@ -260,6 +268,7 @@ async def list_downloads(
             param="sort_by",
             value=sort_by,
             valid=sorted(_VALID_SORTS),
+            suggestion=NoSuggestion("valid lists the sorts"),
         )
     # Checked here because the filtered/sorted path pages with a Python slice
     # (where -1 drops a row and a negative offset counts from the end) while
@@ -618,7 +627,7 @@ def _create_failed(operation: str, e: SynologyError, destination: str | None) ->
             retryable=False,
             param="destination",
             value=destination,
-            suggestion=e.suggestion,
+            suggestion=e.suggestion or CHECK_THE_NAS,
             help_url=e.help_url,
         )
     synology_error_response(operation, e)
@@ -788,12 +797,14 @@ async def create_download(
             "Create download failed: must supply either `uri` or `torrent_file_path`.",
             retryable=False,
             valid=["uri", "torrent_file_path"],
+            suggestion=NoSuggestion("the message says what to pass"),
         )
     if uri is not None and torrent_file_path is not None:
         error_response(
             ErrorCode.INVALID_PARAMETER,
             "Create download failed: supply exactly one of `uri` or `torrent_file_path`, not both.",
             retryable=False,
+            suggestion=NoSuggestion("the message says what to pass"),
         )
     if destination is not None:
         destination = normalize_destination(destination, operation="Create download")
@@ -806,6 +817,7 @@ async def create_download(
                 "sources (HTTP/FTP authentication), not to torrent files.",
                 retryable=False,
                 param="username" if username is not None else "password",
+                suggestion="Leave username and password out for a torrent file.",
             )
         raw = Path(torrent_file_path)
         if raw.suffix.lower() not in _TORRENT_SUFFIXES:
@@ -859,6 +871,7 @@ async def create_download(
                 retryable=False,
                 param="torrent_file_path",
                 value=torrent_file_path,
+                suggestion="Pass the path of a file on the computer this server runs on.",
             )
         destination, note = await _resolve_destination(client, destination)
         try:
@@ -875,6 +888,7 @@ async def create_download(
             "Create download failed: `uri` is empty.",
             retryable=False,
             param="uri",
+            suggestion="Pass a download link, or torrent_file_path for a local file.",
         )
     refuse_local_sources(uris, nas_host=nas_host, allow_local_addresses=allow_local_addresses)
 
@@ -1233,6 +1247,7 @@ async def edit_download(
             "(destination is the only currently-supported field).",
             retryable=False,
             valid=["destination"],
+            suggestion=NoSuggestion("the message names the field"),
         )
     destination = normalize_destination(destination, operation="Edit download")
 

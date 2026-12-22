@@ -15,6 +15,7 @@ from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import DsmReplyError, ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
     SAVED_FILE_NOTES,
+    NoSuggestion,
     error_response,
     forges,
     format_key_value,
@@ -468,6 +469,7 @@ def refuse_existing(
             f"{op} failed: a folder has {what}'s name: {shown_local(dest)}",
             retryable=False,
             param="dest_folder",
+            suggestion="Pass another dest_folder, or rename or move that folder.",
         )
     if os.path.lexists(dest) and not overwrite:
         error_response(
@@ -496,6 +498,7 @@ async def get_camera_image(
             param="quality",
             value=quality,
             valid=list(QUALITIES),
+            suggestion=NoSuggestion("valid lists the qualities"),
         )
     local_dir = local_folder(op, dest_folder, allowed_roots)
     (cam,), cams = await resolve_cameras_and_list(client, op, "camera_id", [camera_id])

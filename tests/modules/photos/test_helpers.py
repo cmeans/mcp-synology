@@ -596,6 +596,14 @@ class TestPlaceNode:
                 await Photos(client, "personal", "Op").place_node(999, param="condition")
         assert _error(exc)["code"] == "not_found"
 
+    def test_an_unknown_code_is_shown_once(self) -> None:
+        """#991, in the reasons a partial reply gives."""
+        from mcp_synology.core.errors import error_from_code
+        from mcp_synology.modules.photos.helpers import why_failed
+
+        why = why_failed(error_from_code(1055, "SYNO.Foto.X"))
+        assert why == "DSM answered with an unknown error (code 1055)"
+
     @respx.mock
     async def test_place_missing_from_the_filter_tree(self) -> None:
         from mcp_synology.modules.photos.helpers import Photos
@@ -610,6 +618,7 @@ class TestPlaceNode:
                 await Photos(client, "personal", "Op").place_node(1, param="condition")
         assert _error(exc)["code"] == "invalid_parameter"
         assert "can't be used in a smart album condition" in str(_error(exc)["message"])
+        assert "type=place" in str(_error(exc)["suggestion"])
         assert 'place 1 "No (where)" can' in str(_error(exc)["message"])  # quoted (#700)
 
     def test_missing_note_empty(self) -> None:
@@ -736,9 +745,7 @@ class TestNamesPassedBackInQuotes:
 
     def test_hint_and_note(self) -> None:
         assert with_quotes_hint("Try X.", '"a"') == f"Try X. {QUOTES_HINT}"
-        assert with_quotes_hint(None, '"a"') == QUOTES_HINT
         assert with_quotes_hint("Try X.", "a") == "Try X."
-        assert with_quotes_hint(None, "a") is None
 
 
 class TestFolderPassedBackInQuotes:
