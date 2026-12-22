@@ -248,9 +248,7 @@ async def test_a_task_that_ends_after_a_confirmed_stop_may_be_partly_done(
     await file_task(mock_client, records=records, handle=str(handle), action="stop")
     status.append(_ok({**RUNNING, "finished": True}))
     text = await file_task(mock_client, records=records, handle=str(handle), action=action)
-    assert text.startswith(
-        "An earlier stop may have ended it partway: check what's left.\n"
-    ), text
+    assert text.startswith("An earlier stop may have ended it partway: check what's left.\n"), text
 
 
 API = "SYNO.FileStation.Delete"
