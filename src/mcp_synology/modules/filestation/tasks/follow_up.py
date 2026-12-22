@@ -363,7 +363,7 @@ class TaskFollowUp:
         if self.noted_stop is None:
             if self.record is None or self.record.stop_confirmed is None:
                 return ""
-            return "DSM confirmed a stop, so it may have stopped partway: check what's left.\n"
+            return "An earlier stop may have ended it partway: check what's left.\n"
         return (
             f"A stop was sent at {format_timestamp(self.noted_stop.sent)}, and the task has ended "
             "since, so it may have stopped partway: check what's left.\n"
