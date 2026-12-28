@@ -1060,7 +1060,7 @@ class TestWithheldToolsNotice:
                 "system": {"enabled": True, "permission": "write"},
                 "downloadstation": {"enabled": True, "permission": "write"},
                 "photos": {"enabled": True, "permission": "write"},
-                "storage": {"enabled": True},
+                "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
             }
         )
@@ -2284,7 +2284,8 @@ class TestInstructionComments:
 # +387 by #904's tier 1: copy_files and move_files say to search, count and confirm first for
 # files the user names by a pattern or description
 # (MOVING AND ORGANIZING FILES, which Claude Desktop's chat doesn't deliver).
-PAYLOAD_BUDGET_CHARS = 78_076
+# +443 by #1024: Storage's first WRITE tools, which a read-tier connection lists as withheld.
+PAYLOAD_BUDGET_CHARS = 78_519
 
 
 class TestPayloadBudget:

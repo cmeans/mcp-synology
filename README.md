@@ -59,7 +59,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [File Station](#file-station) | `filestation` | 7 · Most | 8 · Partial | Any | 7.1 – 7.4.1 |
 | [Synology Photos](#synology-photos) | `photos` | 4 · Most | 15 · Most | Any, with the Photos privilege | 7.1 – 7.4.1 (favorites and concepts: 7.2.2+) |
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
-| [Storage](#storage) | `storage` | 11 · Most | — | Admin only | 7.1 – 7.4.1 |
+| [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 
 What's not covered, in short (each module's section has the full list):
@@ -68,7 +68,7 @@ What's not covered, in short (each module's section has the full list):
 - **File Station:** compress and extract, share links, favorites, thumbnails, MD5 checksums, permissions and ownership changes, mounting remote folders.
 - **Synology Photos:** timeline and similar-photo views, video streaming, Shared Space folder permissions, face-level People edits, guest uploads to photo requests, changing Photos' own settings.
 - **Download Station:** BT search, RSS feeds, choosing files inside a torrent, editing a torrent's trackers, settings other than speed limits and the default destination.
-- **Storage:** no WRITE tools (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings, TRIM or snapshot changes); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
+- **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 
 ## Quick start
@@ -397,26 +397,27 @@ Spec: [`docs/specs/downloadstation-module-spec.md`](docs/specs/downloadstation-m
 
 ### Storage
 
-See the health of the NAS's storage: storage pools and RAID, volumes and free space, disks with S.M.A.R.T., SSD caches, external drives and share snapshots.
+See the health of the NAS's storage: storage pools and RAID, volumes and free space, disks with S.M.A.R.T., SSD caches, external drives and share snapshots. Take, edit and delete share snapshots, and set their schedule.
 
 - **READ:** `get_storage_overview`, `list_storage_pools`, `list_volumes`, `get_volume`, `list_disks`, `get_disk`, `list_ssd_caches`, `get_storage_schedules`, `get_storage_settings`, `list_external_storage`, `list_snapshots`
-- **WRITE:** none
+- **WRITE:** `share_snapshot`, `delete_snapshots`, `set_snapshot_schedule`
 
 ```yaml
 modules:
   storage:
-    enabled: true   # no write tools, so no permission is needed
+    enabled: true
+    permission: write       # or read
 ```
 
 **Settings:** none.
 
-**Tools.** Start with `get_storage_overview`: DSM's own status summary, every pool, volume, disk and SSD cache in one line each, anything that needs attention (a degraded pool, a failing disk, a nearly full volume) and the storage tasks running or scheduled next. The others give one area in full, with every field DSM sends: `get_disk` adds every S.M.A.R.T. attribute, test results and history and a 12-month health trend; `get_volume` adds space by category, TRIM, deduplication and the attached SSD cache.
+**Tools.** Start with `get_storage_overview`: DSM's own status summary, every pool, volume, disk and SSD cache in one line each, anything that needs attention (a degraded pool, a failing disk, a nearly full volume) and the storage tasks running or scheduled next. The others give one area in full, with every field DSM sends: `get_disk` adds every S.M.A.R.T. attribute, test results and history and a 12-month health trend; `get_volume` adds space by category, TRIM, deduplication and the attached SSD cache. `share_snapshot` takes a snapshot or changes one's description or lock, `delete_snapshots` deletes snapshots by name (a locked one only with `include_locked`), and `set_snapshot_schedule` changes when a shared folder's snapshots are taken.
 
-**Accounts.** An administrator account only: Storage Manager answers no other account, so with any other account every tool returns `permission_denied`. `list_snapshots` also needs the Snapshot Replication package.
+**Accounts.** An administrator account only: Storage Manager answers no other account, so with any other account every tool returns `permission_denied`. The snapshot tools also need the Snapshot Replication package.
 
 **DSM versions:** 7.1 – 7.4.1, the same tools on each. A volume's encryption and lock state, a snapshot's immutable flag and the drive database version appear from DSM 7.2.2. A section a NAS doesn't support (deduplication on some models, for example) is left out with a note.
 
-**Not covered:** no WRITE tools: no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings, TRIM or snapshot management. iSCSI LUNs and SAN Manager, Hyper Backup and Task Scheduler aren't covered. Anything that wipes disks or changes a pool's layout (creating, deleting, expanding or repairing pools and volumes, secure erase) is left out on purpose.
+**Not covered:** the WRITE tools manage share snapshots only: no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM, and no snapshot restore, replication or retention policy. iSCSI LUNs and SAN Manager, Hyper Backup and Task Scheduler aren't covered. Anything that wipes disks or changes a pool's layout (creating, deleting, expanding or repairing pools and volumes, secure erase) is left out on purpose.
 
 Spec: [`docs/specs/storage-module-spec.md`](docs/specs/storage-module-spec.md).
 

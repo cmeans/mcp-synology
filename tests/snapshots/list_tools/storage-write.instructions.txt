@@ -23,7 +23,7 @@ Times ending in UTC are exact: give them in the user's own time zone. Times with
 local clock times; show them as they are.
 
 STORAGE:
-The storage tools read Storage Manager, which answers only a DSM administrator account; with
+The storage tools use Storage Manager, which answers only a DSM administrator account; with
 any other account each one returns permission_denied. For any question about disks, RAID or
 free space, start with get_storage_overview.
 

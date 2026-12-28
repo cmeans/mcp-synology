@@ -49,11 +49,11 @@ def snapshot_time(name: str) -> str:
     return local.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def require_snapshot_api(client: DsmClient) -> int:
+def require_snapshot_api(client: DsmClient, operation: str = OPERATION) -> int:
     if _SNAPSHOT not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
-            f"{OPERATION} failed: snapshots need the Snapshot Replication package.",
+            f"{operation} failed: snapshots need the Snapshot Replication package.",
             retryable=False,
             suggestion="Install Snapshot Replication from Package Center, then retry.",
         )
@@ -64,18 +64,45 @@ def require_snapshot_api(client: DsmClient) -> int:
     except SynologyError:
         error_response(
             ErrorCode.NOT_SUPPORTED,
-            f"{OPERATION} failed: this NAS's Snapshot Replication doesn't offer the snapshot "
+            f"{operation} failed: this NAS's Snapshot Replication doesn't offer the snapshot "
             "list (version 2) these tools need.",
             retryable=False,
             suggestion="Update Snapshot Replication (and DSM) on the NAS, then retry.",
         )
 
 
-async def shares(client: DsmClient) -> list[dict[str, Any]]:
+async def shares(client: DsmClient, operation: str = OPERATION) -> list[dict[str, Any]]:
     data = await call(
-        client, OPERATION, "SYNO.Core.Share", "list", {"additional": _SHARE_ADDITIONAL}
+        client, operation, "SYNO.Core.Share", "list", {"additional": _SHARE_ADDITIONAL}
     )
     return [s for s in (data or {}).get("shares") or [] if isinstance(s, dict)]
+
+
+def find_share(operation: str, share: str, all_shares: list[dict[str, Any]]) -> str:
+    """DSM's own spelling of the shared folder ``share`` names, in any case; not_found if none."""
+    wanted = share.strip().strip("/").casefold()
+    match = next((s for s in all_shares if str(s.get("name")).casefold() == wanted), None)
+    if match is None:
+        not_found(
+            operation, "shared folder", "share", share, [str(s.get("name")) for s in all_shares]
+        )
+        raise AssertionError  # not_found raises
+    return str(match.get("name"))
+
+
+async def snapshots_of(
+    client: DsmClient, operation: str, name: str, version: int
+) -> list[dict[str, Any]]:
+    """Every snapshot of the shared folder ``name`` (DSM's spelling), as DSM lists them."""
+    reply = await call(
+        client,
+        operation,
+        _SNAPSHOT,
+        "list",
+        {"name": dsm_str(name), "additional": _SNAPSHOT_ADDITIONAL, "offset": 0, "limit": -1},
+        version=version,
+    )
+    return [x for x in (reply or {}).get("snapshots") or [] if isinstance(x, dict)]
 
 
 def schedule_text(reply: Any) -> list[tuple[str, str]]:
@@ -141,23 +168,8 @@ async def list_snapshots(
             )
         return table + notes_block(optional.notes)
 
-    wanted = share.strip().strip("/").casefold()
-    match = next((s for s in all_shares if str(s.get("name")).casefold() == wanted), None)
-    if match is None:
-        not_found(
-            OPERATION, "shared folder", "share", share, [str(s.get("name")) for s in all_shares]
-        )
-        raise AssertionError  # not_found raises
-    name = str(match.get("name"))  # DSM's own spelling of the name
-    reply = await call(
-        client,
-        OPERATION,
-        _SNAPSHOT,
-        "list",
-        {"name": dsm_str(name), "additional": _SNAPSHOT_ADDITIONAL, "offset": 0, "limit": -1},
-        version=version,
-    )
-    snaps = [x for x in (reply or {}).get("snapshots") or [] if isinstance(x, dict)]
+    name = find_share(OPERATION, share, all_shares)
+    snaps = await snapshots_of(client, OPERATION, name, version)
 
     # Newest first; a name that isn't a readable time goes last, under its own name.
     def newest(x: dict[str, Any]) -> tuple[bool, str]:

@@ -27,5 +27,5 @@ Some mcp-synology tools aren't available on this connection. If the user asks fo
 - The downloadstation module (12 tools) is not enabled. The user can set `enabled: true` for `downloadstation` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can set `enabled: true` for `filestation` in the mcp-synology config.
 - The photos module (19 tools) is not enabled. The user can set `enabled: true` for `photos` in the mcp-synology config.
-- The storage module (11 tools) is not enabled. The user can set `enabled: true` for `storage` in the mcp-synology config (it needs a DSM administrator account).
+- The storage module (14 tools) is not enabled. The user can set `enabled: true` for `storage` in the mcp-synology config (it needs a DSM administrator account).
 - The surveillance module (10 tools) is not enabled. The user can set `enabled: true` for `surveillance` in the mcp-synology config.

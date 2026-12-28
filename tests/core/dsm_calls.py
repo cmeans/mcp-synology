@@ -139,6 +139,10 @@ READS = frozenset(
 
 WRITES = frozenset(
     {
+        "SYNO.Core.Share.Snapshot/create",
+        "SYNO.Core.Share.Snapshot/delete",
+        "SYNO.Core.Share.Snapshot/set",
+        "SYNO.Core.Share.Snapshot/set_schedule",
         "SYNO.DownloadStation2.Settings.Scheduler/set",
         "SYNO.DownloadStation2.Task/create",
         "SYNO.DownloadStation.Info/setserverconfig",

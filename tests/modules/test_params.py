@@ -128,6 +128,7 @@ class TestUserTime:
             ("list_surveillance_logs", "start"),
             ("list_surveillance_logs", "end"),
             ("set_schedule", "schedule_plan"),
+            ("set_snapshot_schedule", "start_time"),
             ("list_photos", "start_date"),
             ("list_photos", "end_date"),
             ("photo_album", "condition"),
