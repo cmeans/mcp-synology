@@ -512,7 +512,7 @@ Locked snapshots are refused unless `include_locked` is true (maintainer, 2026-1
 > Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first
 > snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes;
 > list_snapshots shows the current schedule. Turning it off takes no other change, since DSM then
-> resets its start time to 00:00. Replies with the schedule as DSM then has it. Needs a DSM
+> resets it to 00:00 every day: read it with list_snapshots first to set it again. Replies with the schedule as DSM then has it. Needs a DSM
 > administrator account and the Snapshot Replication package.
 
 **Parameters:**
@@ -526,7 +526,7 @@ Locked snapshots are refused unless `include_locked` is true (maintainer, 2026-1
 | `repeat` | str \| None | None | Take another snapshot every interval after the first: none, 5m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h, 12h (none is once a day). Leave it out to keep the current one. |
 | `until_hour` | int \| None | None | With a repeat, the hour of the day's last snapshot (from the start hour to 23). Leave it out to keep the current one (23 when a repeat is first set). |
 
-`schedule` fields: `week_name` is DSM's day numbers, Sunday first (`"0,6"` next ran on a Saturday); `hour` and `min` the start; `repeat_hour` or `repeat_min` the interval (Admin Center's choices, `MinInterval` and `HourInterval`, are the ones `repeat` takes); `last_work_hour` the last hour, set to the start hour for no repeat. A day is its short or full English name in any case; anything else (`mon-fri`, a typo) is refused, naming the valid ones. A repeat set on a schedule that had none runs to hour 23 unless `until_hour` says otherwise; a new `start_time` after an existing repeat's last hour is refused, asking for `until_hour`. Turning a schedule off with its `task_id` keeps the task, disabled, and DSM resets its times to 00:00 (verified), so `enabled: false` with any other parameter is refused: what was passed would be lost. No scheduled snapshot fired on vdsm within about 7 minutes of its time, inferred to be because Snapshot Replication was installed but stopped there; that a schedule takes snapshots on a running NAS is to verify.
+`schedule` fields: `week_name` is DSM's day numbers, Sunday first (`"0,6"` next ran on a Saturday); `hour` and `min` the start; `repeat_hour` or `repeat_min` the interval (Admin Center's choices, `MinInterval` and `HourInterval`, are the ones `repeat` takes); `last_work_hour` the last hour, set to the start hour for no repeat. A day is its short or full English name in any case; anything else (`mon-fri`, a typo) is refused, naming the valid ones. A repeat set on a schedule that had none runs to hour 23 unless `until_hour` says otherwise; a new `start_time` after an existing repeat's last hour is refused, asking for `until_hour`. Turning a schedule off with its `task_id` keeps the task, disabled, and DSM resets it to 00:00 every day (verified; whether the repeat survives isn't captured), so `enabled: false` with any other parameter is refused: what was passed would be lost. No scheduled snapshot fired on vdsm within about 7 minutes of its time, inferred to be because Snapshot Replication was installed but stopped there; that a schedule takes snapshots on a running NAS is to verify.
 
 ---
 

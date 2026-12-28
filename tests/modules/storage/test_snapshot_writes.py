@@ -170,9 +170,8 @@ async def test_create_read_back_failing_is_no_error() -> None:
     original = fake.answer
 
     def answer(query: dict[str, str]) -> dict[str, Any] | None:
-        if query.get("method") == "list" and query.get("api") == SNAP:
-            if _sent(fake, "create"):
-                raise httpx.ReadTimeout("")
+        if query.get("method") == "list" and query.get("api") == SNAP and _sent(fake, "create"):
+            raise httpx.ReadTimeout("")
         return original(query)
 
     fake.answer = answer  # type: ignore[method-assign]
@@ -476,7 +475,10 @@ async def test_schedule_with_no_task_id_is_not_set() -> None:
     assert _sent(fake, "set_schedule") == []
 
 
-@pytest.mark.parametrize("passed", [{"days": ["mon"]}, {"start_time": "05:00"}, {"repeat": "1h"}])
+@pytest.mark.parametrize(
+    "passed",
+    [{"days": ["mon"]}, {"start_time": "05:00"}, {"repeat": "1h"}, {"until_hour": 20}],
+)
 async def test_schedule_off_takes_nothing_else(passed: dict[str, Any]) -> None:
     # DSM resets the times when a schedule is turned off: what was passed would be lost.
     replays: list[Replay] = []

@@ -475,8 +475,8 @@ async def set_snapshot_schedule(
         # DSM resets the times when a schedule is turned off: they'd be lost.
         _invalid(
             operation,
-            f"{', '.join(passed)} can't be set while turning the schedule off: DSM resets its "
-            "start time to 00:00 when it's turned off.",
+            f"{', '.join(passed)} can't be set while turning the schedule off: DSM resets it "
+            "to 00:00 every day when it's turned off.",
             passed[0],
             changes[passed[0]],
             "Turn it off alone; set the days and times when turning it back on.",
