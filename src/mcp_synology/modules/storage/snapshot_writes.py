@@ -10,26 +10,32 @@ both answer success, ``set_schedule`` stores hour 25 as given, and ``set_schedul
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from mcp_synology.core.dsm_values import dsm_str
-from mcp_synology.core.errors import ErrorCode
+from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, forges, format_key_value
+from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.storage.helpers import NOT_SENT, call, yes_no
 from mcp_synology.modules.storage.snapshots import (
     find_share,
+    list_params,
     require_snapshot_api,
     schedule_text,
     shares,
+    snapshot_rows,
     snapshot_time,
     snapshots_of,
 )
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
+
+logger = logging.getLogger(__name__)
 
 _SNAPSHOT = "SYNO.Core.Share.Snapshot"
 ACTIONS = ("create", "edit")
@@ -46,15 +52,18 @@ REPEATS = (
 )
 # week_name is DSM's day numbers, Sunday first: "0,6" next ran on a Saturday.
 DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+_FULL_DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 _TIME = re.compile(r"(\d{1,2}):(\d{2})")
 # create answers 3300 when a snapshot of the shared folder was taken in the same second
-# (a snapshot's name is its time to the second): captured on all four versions.
-_SAME_SECOND = {
+# (a snapshot's name is its time to the second): captured on all four versions. 3300 is DSM's
+# code for other refusals too, so it isn't called retryable: a model would retry in a loop.
+_CREATE_3300 = {
     3300: (
         "DSM refused the snapshot. It answers this when a snapshot of this shared folder was "
-        "taken in the same second.",
-        "Wait a second, then try again.",
-        True,
+        "taken in the same second, and for other refusals too.",
+        "list_snapshots for this shared folder: if one was taken just now, wait a second and "
+        "try once more; otherwise check Snapshot Replication in DSM.",
+        False,
     )
 }
 
@@ -184,7 +193,7 @@ async def _create(
             _SNAPSHOT,
             "create",
             {"name": dsm_str(name), "snapinfo": snapinfo},
-            known=_SAME_SECOND,
+            known=_CREATE_3300,
         )
     except httpx.TransportError as e:
         if isinstance(e, NOT_SENT):
@@ -197,7 +206,10 @@ async def _create(
             retryable=False,
             suggestion=f"list_snapshots share={name} shows whether it was, before trying again.",
         )
-    snap = _row(str(taken), await snapshots_of(client, operation, name, version))
+    listed = await _after_write(client, name, version)
+    if isinstance(listed, str):
+        return f"DSM took snapshot {taken} of {name}, but {listed}."
+    snap = _row(str(taken), listed)
     if snap is None:
         return (
             f"DSM took snapshot {taken} of {name}, but its list doesn't show it yet: "
@@ -238,6 +250,22 @@ async def _edit(
     return format_key_value(_described(after), title=f"Changed snapshot {snapshot} of {name}")
 
 
+async def _after_write(client: DsmClient, name: str, version: int) -> list[dict[str, Any]] | str:
+    """The snapshots after a write DSM did, or why they couldn't be listed. Never an error:
+    the write is done, and a retry would do it again (a second snapshot), as Photos'
+    ``read_back`` (#788)."""
+    try:
+        reply = await client.request(_SNAPSHOT, "list", version=version, params=list_params(name))
+    except (SynologyError, httpx.TransportError) as e:
+        why = failure(e) if isinstance(e, SynologyError) else type(e).__name__
+        logger.warning("Listing snapshots after a write DSM did failed: %s", why)
+        return (
+            f"its snapshots couldn't be listed again ({why}): list_snapshots share={name} "
+            "shows them"
+        )
+    return snapshot_rows(reply)
+
+
 # --- delete_snapshots ---------------------------------------------------------------
 
 
@@ -273,9 +301,13 @@ async def delete_snapshots(
     if locked and not include_locked:
         _invalid(
             operation,
-            f"{', '.join(locked)} {'is' if len(locked) == 1 else 'are'} locked. Someone locked "
-            "it to keep it, so it isn't deleted without include_locked=true. Nothing was "
-            "deleted.",
+            (
+                f"{locked[0]} is locked. Someone locked it to keep it, so it isn't"
+                if len(locked) == 1
+                else f"{', '.join(locked)} are locked. Someone locked them to keep them, so "
+                "they aren't"
+            )
+            + " deleted without include_locked=true. Nothing was deleted.",
             "include_locked",
             False,
             "Ask the user before deleting a locked snapshot; then pass include_locked=true.",
@@ -287,7 +319,10 @@ async def delete_snapshots(
         "delete",
         {"name": dsm_str(name), "snapshots": json.dumps(wanted)},
     )
-    left = {str(x.get("time")) for x in await snapshots_of(client, operation, name, version)}
+    listed = await _after_write(client, name, version)
+    if isinstance(listed, str):
+        return f"DSM answered the delete of {len(wanted)} snapshot(s) of {name}, but {listed}."
+    left = {str(x.get("time")) for x in listed}
     return _deleted_text(name, wanted, locked, _refused(reply), left)
 
 
@@ -341,20 +376,24 @@ def _hour_minute(operation: str, value: str) -> tuple[int, int]:
     return hour, minute
 
 
+def _day(text: str) -> int | None:
+    """A day's number, Sunday first, from its short or full English name in any case."""
+    word = text.strip().casefold()
+    names = zip(DAYS, _FULL_DAYS, strict=True)
+    return next((i for i, (short, full) in enumerate(names) if word in (short, full)), None)
+
+
 def _week(operation: str, days: list[str]) -> str:
-    try:
-        numbers = sorted({DAYS.index(d.strip().casefold()[:3]) for d in days})
-    except ValueError:
-        numbers = []
-    if not numbers:
+    numbers = [_day(d) for d in days]
+    if not numbers or None in numbers:
         _invalid(
             operation,
-            f"days must name days of the week: {', '.join(DAYS)} (got {days!r}).",
+            f"days must each be a day of the week: {', '.join(DAYS)} or its full name.",
             "days",
             days,
-            'Pass days such as ["mon", "wed", "fri"], or leave days out for every day.',
+            'Name each day, such as ["mon", "tue", "wed", "thu", "fri"] for weekdays.',
         )
-    return ",".join(str(n) for n in numbers)
+    return ",".join(str(n) for n in sorted({n for n in numbers if n is not None}))
 
 
 def _repeat(operation: str, repeat: str) -> tuple[int, int]:
@@ -384,6 +423,7 @@ def _new_schedule(
 ) -> dict[str, Any]:
     """The schedule DSM has, with what was passed changed. Only what's passed changes."""
     sched = dict(current)
+    was_repeating = bool(sched.get("repeat_hour") or sched.get("repeat_min"))
     if days is not None:
         sched["week_name"] = _week(operation, days)
     if start_time is not None:
@@ -404,8 +444,17 @@ def _new_schedule(
         sched["last_work_hour"] = until_hour
     elif not repeating:
         sched["last_work_hour"] = sched.get("hour", 0)
+    elif not was_repeating:
+        sched["last_work_hour"] = 23  # a new repeat runs to the end of the day unless told
     elif int(sched.get("last_work_hour") or 0) < int(sched.get("hour") or 0):
-        sched["last_work_hour"] = 23  # a repeat runs to the end of the day unless told
+        last = sched.get("last_work_hour")
+        _invalid(
+            operation,
+            f"the start hour ({sched.get('hour')}) is after the repeat's last hour ({last}).",
+            "until_hour",
+            None,
+            "Pass until_hour too: the hour of the day's last snapshot, from the start hour to 23.",
+        )
     return sched
 
 
@@ -420,6 +469,18 @@ async def set_snapshot_schedule(
 ) -> str:
     """Turn a shared folder's snapshot schedule on or off, or change when it runs."""
     operation = "Set snapshot schedule"
+    changes = {"days": days, "start_time": start_time, "repeat": repeat, "until_hour": until_hour}
+    passed = [k for k, v in changes.items() if v is not None]
+    if not enabled and passed:
+        # DSM resets the times when a schedule is turned off: they'd be lost.
+        _invalid(
+            operation,
+            f"{', '.join(passed)} can't be set while turning the schedule off: DSM resets its "
+            "start time to 00:00 when it's turned off.",
+            passed[0],
+            changes[passed[0]],
+            "Turn it off alone; set the days and times when turning it back on.",
+        )
     name, _ = await _setup(client, operation, share)
     # Read first: its task_id. Sending -1 when the share has a task adds another and
     # leaves the old one running, one that DSM 7.2.2 and later won't let the user delete.

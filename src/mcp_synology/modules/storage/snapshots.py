@@ -94,14 +94,15 @@ async def snapshots_of(
     client: DsmClient, operation: str, name: str, version: int
 ) -> list[dict[str, Any]]:
     """Every snapshot of the shared folder ``name`` (DSM's spelling), as DSM lists them."""
-    reply = await call(
-        client,
-        operation,
-        _SNAPSHOT,
-        "list",
-        {"name": dsm_str(name), "additional": _SNAPSHOT_ADDITIONAL, "offset": 0, "limit": -1},
-        version=version,
-    )
+    reply = await call(client, operation, _SNAPSHOT, "list", list_params(name), version=version)
+    return snapshot_rows(reply)
+
+
+def list_params(name: str) -> dict[str, Any]:
+    return {"name": dsm_str(name), "additional": _SNAPSHOT_ADDITIONAL, "offset": 0, "limit": -1}
+
+
+def snapshot_rows(reply: Any) -> list[dict[str, Any]]:
     return [x for x in (reply or {}).get("snapshots") or [] if isinstance(x, dict)]
 
 

@@ -49,7 +49,7 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
                 description=(
                     "Lock the snapshot so DSM's retention policy never removes it. `create` "
                     "leaves it unlocked unless this is true; for `edit`, leave it out to keep "
-                    "the lock as it is."
+                    "the lock as it is, and pass false only when the user asks to unlock it."
                 )
             ),
         ] = None,
@@ -82,13 +82,20 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
     async def tool_set_snapshot_schedule(
         share: Annotated[str, Field(description=_SHARE)],
         enabled: Annotated[
-            bool, Field(description="Whether the schedule takes snapshots (true) or is off.")
+            bool,
+            Field(
+                description=(
+                    "Whether the schedule takes snapshots (true) or is off. Turning it off "
+                    "takes none of the other parameters."
+                )
+            ),
         ],
         days: Annotated[
             list[str] | None,
             Field(
                 description=(
-                    f"The days it runs: {', '.join(DAYS)}. Leave it out to keep the current days."
+                    f"The days it runs, each {', '.join(DAYS)} or its full name. Leave it out "
+                    "to keep the current days."
                 )
             ),
         ] = None,

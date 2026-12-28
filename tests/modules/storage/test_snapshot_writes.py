@@ -143,14 +143,43 @@ async def test_create_locked() -> None:
     assert flat("Locked: yes") in flat(text)
 
 
-async def test_create_in_the_same_second_is_explained() -> None:
+async def test_create_3300_is_explained_but_not_retryable() -> None:
+    # 3300 is also DSM's code for other refusals: a model mustn't retry it in a loop.
     fake = FakeSnapshots()
     fake.create_reply = err(3300)
     error = await run_error(
         share_snapshot, VDSM, setup=_setup(fake), action="create", share="writable"
     )
     assert "3300" in error["message"] and "same second" in error["message"]
-    assert error["retryable"] is True and "Wait a second" in error["suggestion"]
+    assert "other refusals" in error["message"]
+    assert error["retryable"] is False and "list_snapshots" in error["suggestion"]
+    assert [q["method"] for q in fake.sent] == ["create"]
+
+
+async def test_create_never_sent_is_the_transport_error() -> None:
+    # Nothing reached DSM, so nothing was taken: the server's usual `unavailable`.
+    fake = FakeSnapshots()
+    fake.create_reply = httpx.ConnectError("refused")
+    with pytest.raises(httpx.ConnectError):
+        await run(share_snapshot, VDSM, setup=_setup(fake), action="create", share="writable")
+
+
+async def test_create_read_back_failing_is_no_error() -> None:
+    # The snapshot was taken: an error would read as a failure, and a retry take a second one.
+    fake = FakeSnapshots()
+    original = fake.answer
+
+    def answer(query: dict[str, str]) -> dict[str, Any] | None:
+        if query.get("method") == "list" and query.get("api") == SNAP:
+            if _sent(fake, "create"):
+                raise httpx.ReadTimeout("")
+        return original(query)
+
+    fake.answer = answer  # type: ignore[method-assign]
+    text, _ = await run(share_snapshot, VDSM, setup=_setup(fake), action="create", share="writable")
+    assert f"DSM took snapshot {NEW} of writable" in text
+    assert "couldn't be listed again (ReadTimeout)" in text and "list_snapshots" in text
+    assert len(_sent(fake, "create")) == 1
 
 
 async def test_create_with_no_answer_is_not_known() -> None:
@@ -292,6 +321,32 @@ async def test_one_still_there_after_the_delete_is_reported() -> None:
     assert flat(f"Still there after the delete: {TAKEN} (DSM error 3351)") in flat(text)
 
 
+async def test_delete_read_back_failing_is_no_error() -> None:
+    fake = FakeSnapshots()
+    original = fake.answer
+
+    def answer(query: dict[str, str]) -> dict[str, Any] | None:
+        if query.get("method") == "list" and _sent(fake, "delete"):
+            return err(117)
+        return original(query)
+
+    fake.answer = answer  # type: ignore[method-assign]
+    text, _ = await run(
+        delete_snapshots, VDSM, setup=_setup(fake), share="writable", snapshots=[TAKEN]
+    )
+    assert "DSM answered the delete of 1 snapshot(s) of writable" in text
+    assert "couldn't be listed again (DSM error 117)" in text
+
+
+async def test_several_locked_are_named_together() -> None:
+    fake = FakeSnapshots(locked=True)
+    fake.snaps.append({**fake.snaps[0], "time": NEW})
+    error = await run_error(
+        delete_snapshots, VDSM, setup=_setup(fake), share="writable", snapshots=[TAKEN, NEW]
+    )
+    assert f"{TAKEN}, {NEW} are locked. Someone locked them to keep them" in error["message"]
+
+
 @pytest.mark.parametrize("snapshots", [[], [f"n{i}" for i in range(21)]])
 async def test_count_out_of_range(snapshots: list[str]) -> None:
     replays: list[Replay] = []
@@ -351,6 +406,88 @@ async def test_schedule_keeps_what_is_not_passed() -> None:
     assert (sched["week_name"], sched["hour"], sched["min"]) == ("1,3", 4, 15)
 
 
+async def test_schedule_new_repeat_on_a_daily_schedule_runs_to_23() -> None:
+    # A daily schedule's last hour is its start hour: a repeat added to it runs to 23.
+    fake = FakeSnapshots(task_id=3)
+    fake.schedule.update(hour=8, last_work_hour=8)
+    await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        repeat="2h",
+    )  # fmt: skip
+    sched = json.loads(_sent(fake, "set_schedule")[0]["schedule"])
+    assert (sched["hour"], sched["repeat_hour"], sched["last_work_hour"]) == (8, 2, 23)
+
+
+async def test_schedule_repeat_on_the_default_schedule_runs_to_23() -> None:
+    fake = FakeSnapshots()  # hour 0, last 0, no repeat
+    await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        repeat="1h",
+    )  # fmt: skip
+    sched = json.loads(_sent(fake, "set_schedule")[0]["schedule"])
+    assert (sched["hour"], sched["repeat_hour"], sched["last_work_hour"]) == (0, 1, 23)
+
+
+async def test_schedule_repeat_none_is_once_a_day() -> None:
+    fake = FakeSnapshots(task_id=3)
+    fake.schedule.update(hour=6, repeat_hour=2, last_work_hour=20)
+    await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        repeat="none",
+    )  # fmt: skip
+    sched = json.loads(_sent(fake, "set_schedule")[0]["schedule"])
+    assert (sched["repeat_hour"], sched["repeat_min"], sched["last_work_hour"]) == (0, 0, 6)
+
+
+async def test_schedule_full_day_names() -> None:
+    fake = FakeSnapshots()
+    await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        days=["Saturday", " SUN "],
+    )  # fmt: skip
+    assert json.loads(_sent(fake, "set_schedule")[0]["schedule"])["week_name"] == "0,6"
+
+
+async def test_schedule_start_after_the_last_hour_is_refused() -> None:
+    fake = FakeSnapshots(task_id=3)
+    fake.schedule.update(hour=8, repeat_hour=1, last_work_hour=18)
+    error = await run_error(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        start_time="20:00",
+    )  # fmt: skip
+    assert error["param"] == "until_hour" and "Pass until_hour" in error["suggestion"]
+    assert _sent(fake, "set_schedule") == []
+
+
+async def test_schedule_with_no_task_id_is_not_set() -> None:
+    fake = FakeSnapshots()
+    original = fake.answer
+
+    def answer(query: dict[str, str]) -> dict[str, Any] | None:
+        if query.get("method") == "get_schedule":
+            return ok({"enable_snapshot_schedule": False, "schedule": {}})
+        return original(query)
+
+    fake.answer = answer  # type: ignore[method-assign]
+    error = await run_error(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True
+    )
+    assert error["code"] == "dsm_error" and "task_id" in error["message"]
+    assert _sent(fake, "set_schedule") == []
+
+
+@pytest.mark.parametrize("passed", [{"days": ["mon"]}, {"start_time": "05:00"}, {"repeat": "1h"}])
+async def test_schedule_off_takes_nothing_else(passed: dict[str, Any]) -> None:
+    # DSM resets the times when a schedule is turned off: what was passed would be lost.
+    replays: list[Replay] = []
+    error = await run_error(
+        set_snapshot_schedule, VDSM, replay_out=replays, share="writable", enabled=False,
+        **passed,
+    )  # fmt: skip
+    assert error["code"] == "invalid_parameter" and error["param"] == next(iter(passed))
+    assert replays[0].seen == []
+
+
 @pytest.mark.parametrize(
     ("kwargs", "param"),
     [
@@ -358,6 +495,9 @@ async def test_schedule_keeps_what_is_not_passed() -> None:
         ({"start_time": "12:75"}, "start_time"),
         ({"start_time": "noon"}, "start_time"),
         ({"days": ["someday"]}, "days"),
+        ({"days": ["mon-fri"]}, "days"),
+        ({"days": ["Monkey"]}, "days"),
+        ({"days": ["mon", "tues"]}, "days"),
         ({"days": []}, "days"),
         ({"repeat": "7m"}, "repeat"),
         ({"until_hour": 20}, "until_hour"),  # no repeat

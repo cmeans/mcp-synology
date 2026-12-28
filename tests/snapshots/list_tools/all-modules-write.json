@@ -1875,7 +1875,7 @@
         },
         "lock": {
           "type": "boolean",
-          "description": "Lock the snapshot so DSM's retention policy never removes it. `create` leaves it unlocked unless this is true; for `edit`, leave it out to keep the lock as it is."
+          "description": "Lock the snapshot so DSM's retention policy never removes it. `create` leaves it unlocked unless this is true; for `edit`, leave it out to keep the lock as it is, and pass false only when the user asks to unlock it."
         }
       },
       "required": [
@@ -1923,7 +1923,7 @@
   },
   {
     "name": "set_snapshot_schedule",
-    "description": "Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes; list_snapshots shows the current schedule. Replies with the schedule as DSM then has it. Needs a DSM administrator account and the Snapshot Replication package.",
+    "description": "Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes; list_snapshots shows the current schedule. Turning it off takes no other change, since DSM then resets its start time to 00:00. Replies with the schedule as DSM then has it. Needs a DSM administrator account and the Snapshot Replication package.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1932,7 +1932,7 @@
           "type": "string"
         },
         "enabled": {
-          "description": "Whether the schedule takes snapshots (true) or is off.",
+          "description": "Whether the schedule takes snapshots (true) or is off. Turning it off takes none of the other parameters.",
           "type": "boolean"
         },
         "days": {
@@ -1940,7 +1940,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "The days it runs: sun, mon, tue, wed, thu, fri, sat. Leave it out to keep the current days."
+          "description": "The days it runs, each sun, mon, tue, wed, thu, fri, sat or its full name. Leave it out to keep the current days."
         },
         "start_time": {
           "type": "string",

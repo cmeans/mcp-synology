@@ -222,7 +222,8 @@ MODULE_INFO = ModuleInfo(
                 "Turn a shared folder's snapshot schedule on or off, or change when it runs: "
                 "the days, the first snapshot's time on the NAS's clock, and a repeat through "
                 "the day. Only what's passed changes; list_snapshots shows the current "
-                "schedule. Replies with the schedule as DSM then has it. Needs a DSM "
+                "schedule. Turning it off takes no other change, since DSM then resets its "
+                "start time to 00:00. Replies with the schedule as DSM then has it. Needs a DSM "
                 "administrator account and the Snapshot Replication package."
             ),
             permission_tier=PermissionTier.WRITE,
