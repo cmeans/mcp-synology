@@ -79,8 +79,8 @@ _LOST_TASK_WAIT = 0.5
 
 # A status or stop request that never reached DSM (QA r2 on #847): a connection that couldn't
 # be opened, a proxy that refused it (ProxyError), no connection free in the pool, or one httpx
-# refused to send. The set Storage and Surveillance Station use (_NOT_SENT); File Station's
-# never_sent is narrower, which #442 tracks for its other callers.
+# refused to send. The set Storage (`storage/helpers.py` NOT_SENT) and Surveillance Station
+# use; File Station's never_sent is narrower, which #442 tracks for its other callers.
 _STOP_NOT_SENT = (
     httpx.ConnectError,
     httpx.ConnectTimeout,

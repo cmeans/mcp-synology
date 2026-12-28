@@ -196,5 +196,7 @@ def test_only_tools_that_take_free_text_have_those_argument_names() -> None:
     assert taking == {
         ("edit_photo", "description"),
         ("photo_request", "description"),
+        # Refuses what `forges` refuses itself, and never echoes it (snapshot_writes.py).
+        ("share_snapshot", "description"),
         ("create_download", "uri"),
     }

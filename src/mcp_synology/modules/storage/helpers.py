@@ -79,8 +79,12 @@ async def call(
     params: dict[str, Any] | None = None,
     *,
     version: int = 1,
+    known: dict[int, tuple[str, str, bool]] | None = None,
 ) -> Any:
     """A call the tool can't do without: any DSM error fails the tool.
+
+    ``known`` maps a DSM code this call is known to answer to what it means: the
+    message, the suggestion, and whether trying again can help.
 
     Every call is pinned to v1, the version the captures verified, unless the caller
     names another (the client would otherwise send the NAS's highest).
@@ -104,6 +108,14 @@ async def call(
     except SynologyError as e:
         if e.code == 105:
             refuse_non_admin(operation)
+        if known and e.code in known:
+            message, suggestion, retryable = known[e.code]
+            error_response(
+                ErrorCode.DSM_ERROR,
+                f"{operation} failed (DSM error {e.code}): {message}",
+                retryable=retryable,
+                suggestion=suggestion,
+            )
         if e.code == NOT_SUPPORTED:
             error_response(
                 ErrorCode.NOT_SUPPORTED,
@@ -126,7 +138,7 @@ class Sections:
     # Set by the first request DSM didn't answer: a busy NAS would make each later section
     # wait out its own timeout, past an MCP client's 60 s, so the rest aren't sent.
     stalled: bool = False
-    # The stall was a request that never reached DSM (``_NOT_SENT``): the skipped sections'
+    # The stall was a request that never reached DSM (``NOT_SENT``): the skipped sections'
     # note then says DSM couldn't be reached, not that it didn't answer (pre-QA r6 on #661).
     unreached: bool = False
     # Sections skipped since: one shared note, not one each (a loop over 500 shares).
@@ -200,7 +212,7 @@ class Sections:
             # The error's type only, never its text.
             logger.debug("%s %s/%s got no answer: %r", self.operation, api, method, e)
             self.stalled = True
-            sent = not isinstance(e, _NOT_SENT)
+            sent = not isinstance(e, NOT_SENT)
             self.unreached = not sent
             why = f"no answer: {type(e).__name__}" if sent else type(e).__name__
             self.notes.append(f"{label}: couldn't be read ({why})")
@@ -212,7 +224,7 @@ class Sections:
 # environment proxy, #565), a URL httpx can't send, or a request h11 refused to write. Anything
 # else may have reached it: "no answer" (QA round 1 on #661). #442 tracks one shared predicate
 # for every module.
-_NOT_SENT = (
+NOT_SENT = (
     httpx.ConnectError,
     httpx.ConnectTimeout,
     httpx.PoolTimeout,

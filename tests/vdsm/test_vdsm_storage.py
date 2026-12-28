@@ -11,6 +11,7 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_storage.py --dsm-version
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,11 @@ from mcp_synology.modules.storage.overview import get_storage_overview
 from mcp_synology.modules.storage.pools import list_storage_pools
 from mcp_synology.modules.storage.schedules import get_storage_schedules
 from mcp_synology.modules.storage.settings import get_storage_settings
+from mcp_synology.modules.storage.snapshot_writes import (
+    delete_snapshots,
+    set_snapshot_schedule,
+    share_snapshot,
+)
 from mcp_synology.modules.storage.snapshots import list_snapshots
 from mcp_synology.modules.storage.volumes import get_volume, list_volumes
 
@@ -36,6 +42,10 @@ SIMPLE = [
     get_storage_overview, list_storage_pools, list_volumes, list_disks, list_ssd_caches,
     get_storage_schedules, get_storage_settings, list_external_storage,
 ]  # fmt: skip
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
 
 
 def _error(exc: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
@@ -122,12 +132,64 @@ async def test_snapshots(admin_client: Any) -> None:
     assert _error(exc)["code"] == "not_found"
 
 
+async def test_snapshot_writes(admin_client: Any) -> None:
+    """#1024: take, edit and delete a snapshot of writable through the tools."""
+    client = admin_client[0]
+    await asyncio.sleep(1.1)  # two creates in one second: the second answers 3300
+    taken = await share_snapshot(client, "create", "writable", description="write check")
+    name = next(line.split(":", 1)[1].strip() for line in taken.splitlines() if "Name" in line)
+    try:
+        assert "write check" in taken and "Locked" in taken and "yes" not in taken, taken
+        locked = await share_snapshot(client, "edit", "writable", snapshot=name, lock=True)
+        assert "write check" in locked and "yes" in locked, locked  # set merges: desc kept
+        with pytest.raises(ToolError) as exc:
+            await delete_snapshots(client, "writable", [name])
+        assert _error(exc)["param"] == "include_locked"
+        assert name in await list_snapshots(client, "writable")
+        gone = await delete_snapshots(client, "writable", [name], include_locked=True)
+        assert "Deleted 1 snapshot" in gone and "Still there" not in gone, gone
+    finally:
+        await client.request(
+            "SYNO.Core.Share.Snapshot",
+            "delete",
+            version=1,
+            params={"name": '"writable"', "snapshots": json.dumps([name])},
+        )
+    assert name not in await list_snapshots(client, "writable")
+
+
+async def test_snapshot_schedule_edits_one_task(admin_client: Any) -> None:
+    """#1024: set_schedule with task_id -1 adds a task each time; the tool sends get_schedule's
+    task_id, so a second change edits the same task."""
+    client = admin_client[0]
+    params = {"name": '"writable"'}
+
+    async def task_id() -> int:
+        reply = await client.request(
+            "SYNO.Core.Share.Snapshot", "get_schedule", version=1, params=params
+        )
+        return int(reply["task_id"])
+
+    on = await set_snapshot_schedule(
+        client, "writable", True, days=["mon", "fri"], start_time="03:15"
+    )
+    first = await task_id()
+    assert first != -1, on
+    assert "hour: 3" in flat(on) and "min: 15" in flat(on) and "week_name: 1,5" in flat(on), on
+    off = await set_snapshot_schedule(client, "writable", False)
+    assert await task_id() == first
+    assert "off" in off.lower(), off
+
+
 # get_volume and get_disk read load_info before resolving their ID, so any ID gets the 105.
 ALL_TOOLS = [
     *((t, {}) for t in SIMPLE),
     (list_snapshots, {}),
     (get_volume, {"volume": "/volume1"}),
     (get_disk, {"disk": "sda"}),
+    (share_snapshot, {"action": "create", "share": "writable"}),
+    (delete_snapshots, {"share": "writable", "snapshots": ["GMT+00-2026.10.28-15.04.00"]}),
+    (set_snapshot_schedule, {"share": "writable", "enabled": False}),
 ]
 
 

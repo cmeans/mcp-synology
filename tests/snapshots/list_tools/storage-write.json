@@ -166,5 +166,124 @@
       "readOnlyHint": true,
       "destructiveHint": false
     }
+  },
+  {
+    "name": "share_snapshot",
+    "description": "Take a snapshot of a shared folder now (action `create`), or change one's description or lock (action `edit`). A locked snapshot is kept when DSM's retention policy removes old ones, but it can still be deleted by hand; it's not immutable. Replies with the snapshot as DSM then lists it. Needs a DSM administrator account and the Snapshot Replication package.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "`create` takes a snapshot now; `edit` changes one.",
+          "enum": [
+            "create",
+            "edit"
+          ],
+          "type": "string"
+        },
+        "share": {
+          "description": "The shared folder's name (`media`, not a path), as list_snapshots shows it.",
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string",
+          "description": "For `edit`: a snapshot's name as list_snapshots shows it (`GMT+00-2026.10.28-15.04.00`). Not for `create`."
+        },
+        "description": {
+          "type": "string",
+          "description": "The snapshot's description, on one line. For `edit`, leave it out to keep the current one."
+        },
+        "lock": {
+          "type": "boolean",
+          "description": "Lock the snapshot so DSM's retention policy never removes it. `create` leaves it unlocked unless this is true; for `edit`, leave it out to keep the lock as it is, and pass false only when the user asks to unlock it."
+        }
+      },
+      "required": [
+        "action",
+        "share"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "delete_snapshots",
+    "description": "Delete snapshots of a shared folder by name, as list_snapshots shows them. A deleted snapshot can't be brought back. Refuses the whole call, deleting nothing, if a name isn't one of the folder's snapshots, or if one is locked and `include_locked` isn't true. Replies with what was deleted and anything still there. Needs a DSM administrator account and the Snapshot Replication package.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "share": {
+          "description": "The shared folder's name (`media`, not a path), as list_snapshots shows it.",
+          "type": "string"
+        },
+        "snapshots": {
+          "description": "The snapshots to delete (1 to 20): each a snapshot's name as list_snapshots shows it (`GMT+00-2026.10.28-15.04.00`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "include_locked": {
+          "default": false,
+          "description": "Delete locked snapshots too. Without it, a locked one in the list refuses the whole call, so nothing is deleted. Pass it only once the user has said to delete the locked ones.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "share",
+        "snapshots"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "set_snapshot_schedule",
+    "description": "Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes; list_snapshots shows the current schedule. Turning it off takes no other change: DSM keeps its days and times, and turning it on again brings them back. Replies with the schedule as DSM then has it. Needs a DSM administrator account and the Snapshot Replication package.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "share": {
+          "description": "The shared folder's name (`media`, not a path), as list_snapshots shows it.",
+          "type": "string"
+        },
+        "enabled": {
+          "description": "Whether the schedule takes snapshots (true) or is off. Turning it off takes none of the other parameters.",
+          "type": "boolean"
+        },
+        "days": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "The days it runs, each sun, mon, tue, wed, thu, fri, sat or its full name. Leave it out to keep the current days."
+        },
+        "start_time": {
+          "type": "string",
+          "description": "The first snapshot's time each day, `HH:MM` on the NAS's own clock (24 hours, no zone). Leave it out to keep the current time."
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Take another snapshot every interval after the first: none, 5m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h, 12h (none is once a day). Leave it out to keep the current one."
+        },
+        "until_hour": {
+          "type": "integer",
+          "description": "With a repeat, the hour of the day's last snapshot (from the start hour to 23). Leave it out to keep the current one (23 when a repeat is first set)."
+        }
+      },
+      "required": [
+        "share",
+        "enabled"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
   }
 ]

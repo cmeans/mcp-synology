@@ -27,6 +27,6 @@ Some mcp-synology tools aren't available on this connection. If the user asks fo
 - downloadstation is read-only here. Withheld: create_download, delete_download, pause_download, resume_download, edit_download, set_download_config, set_schedule. To enable them, the user sets `permission: write` for downloadstation in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.
-- The storage module (11 tools) is not enabled. The user can add `storage` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
+- The storage module (14 tools) is not enabled. The user can add `storage` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The surveillance module (10 tools) is not enabled. The user can add `surveillance` under `modules:` in the mcp-synology config.
 - The system module (2 tools) is not enabled. The user can add `system` under `modules:` in the mcp-synology config.

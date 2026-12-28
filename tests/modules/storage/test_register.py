@@ -17,6 +17,7 @@ TOOLS = {
     "get_disk", "list_ssd_caches", "get_storage_schedules", "get_storage_settings",
     "list_external_storage", "list_snapshots",
 }  # fmt: skip
+WRITES = {"share_snapshot", "delete_snapshots", "set_snapshot_schedule"}
 
 
 def _server(allowed: set[str], client: object = None) -> MCPServer:
@@ -28,8 +29,10 @@ def _server(allowed: set[str], client: object = None) -> MCPServer:
 
 
 def test_module_info() -> None:
-    assert {t.name for t in MODULE_INFO.tools} == TOOLS
-    assert all(t.permission_tier is PermissionTier.READ for t in MODULE_INFO.tools)
+    assert {t.name for t in MODULE_INFO.tools} == TOOLS | WRITES
+    tiers = {t.name: t.permission_tier for t in MODULE_INFO.tools}
+    assert {n for n, tier in tiers.items() if tier is PermissionTier.READ} == TOOLS
+    assert {n for n, tier in tiers.items() if tier is PermissionTier.WRITE} == WRITES
     required = [r.api_name for r in MODULE_INFO.required_apis if not r.optional]
     assert "SYNO.Storage.CGI.Storage" in required
     assert all("administrator" in t.description for t in MODULE_INFO.tools)
@@ -39,6 +42,15 @@ async def test_registers_every_allowed_tool_read_only() -> None:
     tools = await _server(TOOLS).list_tools()
     assert {t.name for t in tools} == TOOLS
     assert all(t.annotations and t.annotations.read_only_hint for t in tools)
+
+
+async def test_write_tools_are_annotated() -> None:
+    tools = {t.name: t.annotations for t in await _server(WRITES).list_tools()}
+    assert set(tools) == WRITES
+    assert all(a is not None and a.read_only_hint is False for a in tools.values())
+    # Only adding a snapshot or changing its description or lock isn't destructive.
+    destructive = {n for n, a in tools.items() if a is not None and a.destructive_hint}
+    assert destructive == {"delete_snapshots", "set_snapshot_schedule"}
 
 
 async def test_registers_only_allowed_tools() -> None:

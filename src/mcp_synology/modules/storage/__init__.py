@@ -1,11 +1,14 @@
 """Storage module: MODULE_INFO, register().
 
 Phase 1 is 11 READ tools over Storage Manager: pools, volumes, disks and S.M.A.R.T.,
-SSD caches, schedules, settings, external storage and share snapshots
-(docs/specs/storage-module-spec.md). Every API is administrator-only.
+SSD caches, schedules, settings, external storage and share snapshots; phase 2 adds WRITE
+tools, so far for share snapshots (docs/specs/storage-module-spec.md). Every API is
+administrator-only.
 """
 
 from typing import TYPE_CHECKING
+
+from mcp.types import ToolAnnotations
 
 from mcp_synology.modules import (
     ApiRequirement,
@@ -14,11 +17,19 @@ from mcp_synology.modules import (
     ToolInfo,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
-from mcp_synology.modules.runtime import ModuleRuntime
 from mcp_synology.modules.storage import instructions
 
 if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
+
+# Clients may auto-approve tools that don't claim destructiveHint. A deleted snapshot is gone,
+# and a schedule's previous days and times are replaced. share_snapshot only adds a snapshot or
+# changes its description or lock, which the same tool changes back.
+_ANNO_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+_ANNO_DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True
+)
+_ANNO_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
 MODULE_INFO = ModuleInfo(
     name="storage",
@@ -179,6 +190,45 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=PermissionTier.READ,
         ),
+        ToolInfo(
+            name="share_snapshot",
+            description=(
+                "Take a snapshot of a shared folder now (action `create`), or change one's "
+                "description or lock (action `edit`). A locked snapshot is kept when DSM's "
+                "retention policy removes old ones, but it can still be deleted by hand; it's "
+                "not immutable. Replies with the snapshot as DSM then lists it. Needs a DSM "
+                "administrator account and the Snapshot Replication package."
+            ),
+            permission_tier=PermissionTier.WRITE,
+            annotations=_ANNO_WRITE,
+        ),
+        ToolInfo(
+            name="delete_snapshots",
+            description=(
+                "Delete snapshots of a shared folder by name, as list_snapshots shows them. A "
+                "deleted snapshot can't be brought back. Refuses the whole call, deleting "
+                "nothing, if a name isn't one of the folder's snapshots, or if one is locked "
+                "and `include_locked` isn't true. Replies with what was deleted and anything "
+                "still there. Needs a DSM administrator account and the Snapshot Replication "
+                "package."
+            ),
+            permission_tier=PermissionTier.WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="set_snapshot_schedule",
+            description=(
+                "Turn a shared folder's snapshot schedule on or off, or change when it runs: "
+                "the days, the first snapshot's time on the NAS's clock, and a repeat through "
+                "the day. Only what's passed changes; list_snapshots shows the current "
+                "schedule. Turning it off takes no other change: DSM keeps its days and times, "
+                "and turning it on again brings them back. Replies "
+                "with the schedule as DSM then has it. Needs a DSM "
+                "administrator account and the Snapshot Replication package."
+            ),
+            permission_tier=PermissionTier.WRITE,
+            annotations=_ANNO_DESTRUCTIVE_IDEMPOTENT,
+        ),
     ],
     discovery_tools=("get_storage_overview",),
 )
@@ -186,9 +236,11 @@ MODULE_INFO = ModuleInfo(
 
 def register(ctx: "RegisterContext") -> None:
     """Register the storage tools allowed for this connection."""
-    from mcp_synology.modules.storage.tools import reads
+    from mcp_synology.modules.storage.runtime import StorageRuntime
+    from mcp_synology.modules.storage.tools import reads, snapshots
 
-    rt = ModuleRuntime(ctx, None)
+    rt = StorageRuntime(ctx)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     reads.register(rt, registrar)
+    snapshots.register(rt, registrar)
     registrar.serve()

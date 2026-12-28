@@ -1,6 +1,6 @@
 # Storage Module — Tool Specifications
 
-> **Version:** 0.2 | **Updated:** 2026-10-28. Written before the code (#49) from live request and reply captures; phase 1 (11 READ tools) is implemented in `src/mcp_synology/modules/storage/`. Phase 2 (reversible WRITE tools) is planned below and gets its own spec revision.
+> **Version:** 0.3 | **Updated:** 2026-12-28. Written before the code (#49) from live request and reply captures; phase 1 (11 READ tools) is implemented in `src/mcp_synology/modules/storage/`. Phase 2 (reversible WRITE tools) comes in parts: the first, share snapshots (3 WRITE tools, #1024), is implemented; the rest is planned below.
 > **Parent doc:** `docs/specs/architecture.md`
 >
 > **Verified on:** vdsm DSM 7.1, 7.2.2, 7.3.2 and 7.4.1 (admin and the non-admin test user), and a real NAS: a DS1618+ on DSM 7.1.1 Update 9 with four HDDs in a RAID 5 pool, a hot spare, an SSD read cache and Snapshot Replication installed (admin, read-only). Request shapes come from DSM's own webapi definitions (`SYNO.Storage.CGI.lib`, `SYNO.Core.Storage.lib`, …: methods and who may call them) and Storage Manager's web client (`storage_panel.js`, `storage_wizard.js`: parameters), then each call was sent and its reply recorded. A claim marked **verified** has a capture in the fixtures; **inferred** marks a reading of evidence that no capture proves outright.
@@ -15,7 +15,7 @@ Maintainer decisions, 2026-10-28:
 
 - **In this module:** Storage Manager (storage pools, volumes, disks and S.M.A.R.T., data scrubbing, hot spares, SSD cache, TRIM, space reclamation, Btrfs deduplication, health thresholds and repair settings), external USB and eSATA storage and expansion units, share snapshots (`SYNO.Core.Share.Snapshot`), and DSM's system health summary.
 - **Separate modules later:** iSCSI LUNs and SAN Manager, Task Scheduler, Hyper Backup.
-- **Phases:** phase 1 is the READ tools in this document; phase 2 adds the reversible WRITE tools (planned below).
+- **Phases:** phase 1 is the READ tools in this document; phase 2 adds the reversible WRITE tools, share snapshots first (tools 12 to 14), the rest planned below.
 - **Excluded, with the reason:** operations that wipe disks or change a pool's layout: creating, deleting, expanding, migrating (RAID type change) or repairing pools and volumes, `secure_erase`, deactivating a disk, KMIP `erase_all_data`, assembling or removing detected pools, and encryption-key operations. Each can destroy all data on the NAS, and none can be tested: vdsm has no disks or pools (below), and the only real NAS available holds real data. The project's whole-API rule allows an exclusion for a stated, specific reason; these are it. `SYNO.Storage.CGI.Volume enum_resource` and `pre_delete_check` (what a volume's deletion would affect) go with them.
 
 ## Module Metadata
@@ -45,7 +45,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Core.Share.Snapshot", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Core.System.SystemHealth", min_version=1, optional=True),
     ],
-    tools=[...],  # phase 1: 11 READ tools, below
+    tools=[...],  # 11 READ tools and 3 WRITE tools, below
 )
 ```
 
@@ -63,7 +63,7 @@ So a non-admin connection that enables the module gets `permission_denied` from 
 
 ```
 STORAGE:
-The storage tools read Storage Manager, which answers only a DSM administrator account; with
+The storage tools use Storage Manager, which answers only a DSM administrator account; with
 any other account each one returns permission_denied. For any question about disks, RAID or
 free space, start with get_storage_overview.
 ```
@@ -437,7 +437,101 @@ Immutability: the captures carry only `worm_lock: false` (7.2.2+; 7.1 sends no `
 
 ---
 
-## Phase 2: reversible WRITE tools (planned)
+## WRITE Tier Tools (3 tools)
+
+Phase 2, part 1 (#1024): a shared folder's snapshots and their schedule. Written from captures on all four vdsm versions as admin and as the non-admin test user. The unit tests (`tests/modules/storage/test_snapshot_writes.py`) answer the snapshot calls with replies of the captured shapes; `tests/vdsm/test_vdsm_storage.py` runs the three tools on all four versions. Request shapes are Admin Center's (`admin_center.js`) and `SYNO.Core.Share.lib`'s: `create`, `set`, `delete`, `get_schedule` and `set_schedule` are v1 only (v2 has only `list`), and every one is administrator-only (105 to the test user, verified on all four).
+
+What DSM doesn't check, the tools do (all verified on all four versions):
+
+- `set` on a snapshot that doesn't exist answers success and changes nothing; `get_schedule` on a shared folder that doesn't exist answers success with a default schedule. Every tool first finds the shared folder in `Core.Share list` (any case, `not_found` with the valid names otherwise), and `share_snapshot edit` and `delete_snapshots` find each snapshot in `list` v2 before writing.
+- `set_schedule` with `task_id: -1` adds a new Task Scheduler task every time and leaves the earlier one as it was, still enabled. On DSM 7.4.1 those tasks are `can_delete: false` in Task Scheduler (`TaskScheduler list` v3); on 7.2.2 and 7.3.2 they're `can_delete: true`, and on 7.1 (v3 answers 103, v2 works) too. `set_snapshot_schedule` always reads `get_schedule` first and sends back its `task_id`, which edits that task in place. It holds a lock per shared folder from that read to its read-back, so two calls at once on one share can't both send `-1` (QA round 1 on #1034 reproduced two tasks on all four versions); a second server process can still race. Turning off a schedule that was never set (`task_id` -1) sends nothing: `set_schedule` would make a task, a disabled one.
+- `set_schedule` stores hour 25 and minute 75 as given; the tool refuses a time outside 00:00 to 23:59 before any call. A `week_name` that isn't a day number answers 3300.
+- `create` with no `snapinfo`, `{}` or `{lock: true}` takes a **locked** snapshot with an empty description: the tool always sends `lock`.
+- A description is stored up to the first line break (`a\nb` is stored as `a`); 300 characters, Unicode and HTML are stored as sent, except that DSM trims leading spaces (`"  lead"` is stored as `lead`, verified on 7.2.2 and 7.4.1). A description with any character `forges` refuses (a line break, control character, line or paragraph separator, bidi control or tag character) is refused before any call, without echoing it, since `description` is exempt from the server's own argument check (it's Photos' free-text parameter).
+- Two `create` calls on one shared folder in the same second: the second answers **3300** (a snapshot's name is its time to the second). 3300 is DSM's code for other refusals too (a bad `week_name`, a missing name in `delete`), so the tool's error says both, isn't retryable, and points at `list_snapshots`: if one was taken just now, wait a second and try once more.
+- A locked snapshot deletes like any other (DSM's own Delete button allows it too: it checks only the selection, `volume_crashed` and `support_action`). Phase 2's plan said a locked snapshot can't be deleted; that's wrong. A lock only keeps a snapshot from the retention policy. Immutable (WORM) snapshots can't be made on vdsm, so what `delete` does with one is to verify.
+- `delete` with names that don't exist answers success, its `data` listing each with a code: `[{"<name>": 3300}]` on 7.1 and 7.2.2, 3351 on 7.3.2 and 7.4.1. The tool refuses a name the list doesn't have before deleting anything, then lists the snapshots again after the delete and reports any still there, with DSM's code if it gave one.
+- Missing parameters answer 403 and a shared folder that doesn't exist 402 (`create`, `set`, `delete`, `set_schedule`); both are checked before the call.
+
+A `create` that gets no answer isn't sent again: the reply says whether it was taken isn't known and points at `list_snapshots`. One that never reached DSM (no connection) is the server's usual `unavailable`. After a `create` or `delete` DSM did, the list that reads it back never fails the call: a retry would take a second snapshot, or find the deleted ones gone (as Photos' `read_back`, #788). If that list fails, the reply says what DSM did and that the snapshots couldn't be listed again.
+
+### 12. `share_snapshot`
+
+**Permission tier:** WRITE (not destructive: it adds a snapshot or changes one's description or lock)
+
+**DSM API:** `Core.Share list`; `Core.Share.Snapshot create` v1 `{name, snapinfo: {desc, lock}}` (replies with the new snapshot's name), `set` v1 `{name, snapshot, snapinfo}` (only the fields sent change: `desc` alone keeps the lock, `lock` alone keeps the description); `list` v2 before an edit and after either
+
+**Tool description (LLM-facing):**
+> Take a snapshot of a shared folder now (action `create`), or change one's description or lock
+> (action `edit`). A locked snapshot is kept when DSM's retention policy removes old ones, but it
+> can still be deleted by hand; it's not immutable. Replies with the snapshot as DSM then lists it.
+> Needs a DSM administrator account and the Snapshot Replication package.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `action` | `create` \| `edit` | — | `create` takes a snapshot now; `edit` changes one. |
+| `share` | str | — | The shared folder's name (`media`, not a path), as list_snapshots shows it. |
+| `snapshot` | str \| None | None | For `edit`: a snapshot's name as list_snapshots shows it (`GMT+00-2026.10.28-15.04.00`). Not for `create`. |
+| `description` | str \| None | None | The snapshot's description, on one line. For `edit`, leave it out to keep the current one. |
+| `lock` | bool \| None | None | Lock the snapshot so DSM's retention policy never removes it. `create` leaves it unlocked unless this is true; for `edit`, leave it out to keep the lock as it is, and pass false only when the user asks to unlock it. |
+
+`create` with `snapshot` is refused, and so is `edit` without it or with neither `description` nor `lock`. The reply shows the snapshot's name, time (UTC), description, lock and, on DSM 7.2.2 and later, whether it's immutable.
+
+### 13. `delete_snapshots`
+
+**Permission tier:** WRITE (destructive-annotated)
+
+**DSM API:** `Core.Share list`; `Core.Share.Snapshot list` v2 before and after; `delete` v1 `{name, snapshots: [...]}`
+
+**Tool description (LLM-facing):**
+> Delete snapshots of a shared folder by name, as list_snapshots shows them. A deleted snapshot
+> can't be brought back. Refuses the whole call, deleting nothing, if a name isn't one of the
+> folder's snapshots, or if one is locked and `include_locked` isn't true. Replies with what was
+> deleted and anything still there. Needs a DSM administrator account and the Snapshot
+> Replication package.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `share` | str | — | The shared folder's name (`media`, not a path), as list_snapshots shows it. |
+| `snapshots` | list[str] | — | The snapshots to delete (1 to 20): each a snapshot's name as list_snapshots shows it (`GMT+00-2026.10.28-15.04.00`). |
+| `include_locked` | bool | false | Delete locked snapshots too. Without it, a locked one in the list refuses the whole call, so nothing is deleted. Pass it only once the user has said to delete the locked ones. |
+
+Locked snapshots are refused unless `include_locked` is true (maintainer, 2026-12-28): DSM deletes them, but someone locked each to keep it. At most 20 names a call: Admin Center allows a delete 2 seconds a snapshot (at least 120 s), and 20 keeps a call well inside a client's 60 s. A name given twice is sent once.
+
+### 14. `set_snapshot_schedule`
+
+**Permission tier:** WRITE (destructive-annotated and idempotent: the previous days and times are replaced, and the same call again changes nothing more)
+
+**DSM API:** `Core.Share list`; `Core.Share.Snapshot get_schedule` v1 `{name}` before and after; `set_schedule` v1 `{name, enable_snapshot_schedule, schedule, task_id}`, with `schedule` the one `get_schedule` gave, changed where a parameter was passed, and its `task_id`
+
+**Tool description (LLM-facing):**
+> Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first
+> snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes;
+> list_snapshots shows the current schedule. Turning it off takes no other change: DSM keeps its days
+> and times, and turning it on again brings them back. Replies with the schedule as DSM then has it.
+> Needs a DSM
+> administrator account and the Snapshot Replication package.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `share` | str | — | The shared folder's name (`media`, not a path), as list_snapshots shows it. |
+| `enabled` | bool | — | Whether the schedule takes snapshots (true) or is off. Turning it off takes none of the other parameters. |
+| `days` | list[str] \| None | None | The days it runs, each sun, mon, tue, wed, thu, fri, sat or its full name. Leave it out to keep the current days. |
+| `start_time` | str \| None | None | The first snapshot's time each day, `HH:MM` on the NAS's own clock (24 hours, no zone). Leave it out to keep the current time. |
+| `repeat` | str \| None | None | Take another snapshot every interval after the first: none, 5m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h, 12h (none is once a day). Leave it out to keep the current one. |
+| `until_hour` | int \| None | None | With a repeat, the hour of the day's last snapshot (from the start hour to 23). Leave it out to keep the current one (23 when a repeat is first set). |
+
+`schedule` fields: `week_name` is DSM's day numbers, Sunday first (`"0,6"` next ran on a Saturday); `hour` and `min` the start; `repeat_hour` or `repeat_min` the interval (Admin Center's choices, `MinInterval` and `HourInterval`, are the ones `repeat` takes); `last_work_hour` the last hour, set to the start hour for no repeat. A day is its short or full English name in any case; anything else (`mon-fri`, a typo) is refused, naming the valid ones. A repeat set on a schedule that had none runs to hour 23 unless `until_hour` says otherwise; a new `start_time` after an existing repeat's last hour is refused, asking for `until_hour`. Turning a schedule off with its `task_id` keeps the task, disabled, and keeps its days, times and repeat: `enabled: true` alone brings them back (QA round 1 on #1034, all four versions; the research note's "reset to 00:00" was the 00:00 schedule its own capture sent). A schedule that's off shows only as off, in this tool's reply and in `list_snapshots`, so `enabled: false` with any other parameter is refused: the change couldn't be checked. No scheduled snapshot fired on vdsm within about 7 minutes of its time, inferred to be because Snapshot Replication was installed but stopped there; that a schedule takes snapshots on a running NAS is to verify.
+
+---
+
+## Phase 2: the other reversible WRITE tools (planned)
 
 Each gets a capture on vdsm (where the object exists there) before its spec section is written; most act on disks or pools, which vdsm doesn't have, so their writes are verified on the real NAS only with the maintainer's go-ahead, one at a time, and only where reversible.
 
@@ -452,7 +546,7 @@ Each gets a capture on vdsm (where the object exists there) before its spec sect
 | Deduplication | `BtrfsDedupe manual_dedupe`, `stop`, `set_schedule_plan`, `set_volume_schedule_config` | Only where supported (121 elsewhere) |
 | SSD cache | `Flashcache shared_cache_config_set`, `advisor_start`, `advisor_stop` | Creating or removing a cache changes the layout: excluded |
 | External | `Core.ExternalDevice.Storage.USB eject`, `eSATA eject` | `format` erases the device: excluded |
-| Snapshots | `Core.Share.Snapshot create`, `set` (description, lock), `delete`, `set_schedule` | `delete` is destructive-annotated, confirm first; a locked or immutable snapshot can't be deleted (to verify) |
+| Snapshots | `Core.Share.Snapshot create`, `set` (description, lock), `delete`, `set_schedule` | Done: tools 12 to 14 above (#1024) |
 
 ---
 

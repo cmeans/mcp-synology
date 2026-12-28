@@ -196,7 +196,7 @@ modules:
   #   enabled: true   # no WRITE tools, so no permission is needed
 
   # storage:
-  #   enabled: true   # READ tools only; needs a DSM administrator account
+  #   enabled: true   # read-only here (permission: write adds the snapshot tools); needs a DSM administrator account
 
   # surveillance:
   #   enabled: true   # read by default (permission: write adds move_camera); most need a Surveillance Station privilege profile

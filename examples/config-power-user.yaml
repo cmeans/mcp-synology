@@ -72,7 +72,7 @@ modules:
         - ~/Downloads       # adds to a top-level list; without one, replaces the Downloads
         - ~/Torrents        # default, so ~/Downloads is listed to keep it
   storage:
-    enabled: true  # read-only (no write tools); needs a DSM administrator account
+    enabled: true  # read-only here (permission: write adds the snapshot tools); needs a DSM administrator account
   surveillance:
     enabled: true  # read-only here (permission: write adds move_camera); the account needs a Surveillance Station privilege profile
 
