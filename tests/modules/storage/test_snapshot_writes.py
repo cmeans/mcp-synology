@@ -8,18 +8,24 @@ code per missing name, `set_schedule` with `task_id` -1 adds a task.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
 import httpx
 import pytest
+import respx
 
+from mcp_synology.core.client import DsmClient
+from mcp_synology.core.client.catalog import ApiCatalog
+from mcp_synology.modules.storage.runtime import ShareLocks
 from mcp_synology.modules.storage.snapshot_writes import (
     delete_snapshots,
     set_snapshot_schedule,
     share_snapshot,
 )
-from tests.modules.storage.dsm import Replay, err, flat, ok, run, run_error
+from tests.conftest import BASE_URL
+from tests.modules.storage.dsm import Replay, api_cache, err, flat, ok, run, run_error
 
 VDSM = "dsm-7.4.1-vdsm.json"
 SNAP = "SYNO.Core.Share.Snapshot"
@@ -480,7 +486,7 @@ async def test_schedule_with_no_task_id_is_not_set() -> None:
     [{"days": ["mon"]}, {"start_time": "05:00"}, {"repeat": "1h"}, {"until_hour": 20}],
 )
 async def test_schedule_off_takes_nothing_else(passed: dict[str, Any]) -> None:
-    # DSM resets the times when a schedule is turned off: what was passed would be lost.
+    # A schedule that's off shows only as off: a change made then couldn't be checked.
     replays: list[Replay] = []
     error = await run_error(
         set_snapshot_schedule, VDSM, replay_out=replays, share="writable", enabled=False,
@@ -525,3 +531,38 @@ async def test_schedule_unknown_share_is_not_found_before_get_schedule() -> None
     )
     assert error["code"] == "not_found"
     assert fake.sent == []
+
+
+async def test_two_schedule_changes_at_once_make_one_task() -> None:
+    # QA r1 on #1034: both read task_id -1 and DSM made two tasks. The lock per share keeps
+    # the second call's read until the first's set is done.
+    fake = FakeSnapshots()
+    replay = Replay(VDSM)
+    locks = ShareLocks()
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)  # let the other call run between requests, as a NAS would
+        return replay.handler(request)
+
+    with respx.mock:
+        client = DsmClient(base_url=BASE_URL)
+        client.apis = ApiCatalog(api_cache())
+        respx.get(f"{BASE_URL}/webapi/entry.cgi").mock(side_effect=answer)
+        async with client:
+            _setup(fake)(replay, client)
+            await asyncio.gather(
+                set_snapshot_schedule(client, "writable", True, days=["mon"], locks=locks),
+                set_snapshot_schedule(client, "WRITABLE", True, start_time="04:00", locks=locks),
+            )
+    assert [q["task_id"] for q in _sent(fake, "set_schedule")] == ["-1", "7"]
+    sched = fake.schedule
+    assert (sched["week_name"], sched["hour"]) == ("1", 4)  # neither change lost
+
+
+async def test_turning_off_a_schedule_never_set_sends_nothing() -> None:
+    # set_schedule with task_id -1 would make a task, a disabled one (QA r1 on #1034).
+    fake = FakeSnapshots()
+    text, _ = await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=False
+    )
+    assert _sent(fake, "set_schedule") == [] and "Schedule: off" in flat(text).replace(" :", ":")

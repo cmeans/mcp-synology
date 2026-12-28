@@ -21,6 +21,7 @@ from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, forges, format_key_value
 from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.storage.helpers import NOT_SENT, call, yes_no
+from mcp_synology.modules.storage.runtime import ShareLocks
 from mcp_synology.modules.storage.snapshots import (
     find_share,
     list_params,
@@ -466,25 +467,47 @@ async def set_snapshot_schedule(
     start_time: str | None = None,
     repeat: str | None = None,
     until_hour: int | None = None,
+    locks: ShareLocks | None = None,
 ) -> str:
-    """Turn a shared folder's snapshot schedule on or off, or change when it runs."""
+    """Turn a shared folder's snapshot schedule on or off, or change when it runs.
+
+    ``locks`` is the server's (``StorageRuntime``): without it, the call takes a lock of
+    its own, which keeps out no other call."""
     operation = "Set snapshot schedule"
     changes = {"days": days, "start_time": start_time, "repeat": repeat, "until_hour": until_hour}
     passed = [k for k, v in changes.items() if v is not None]
     if not enabled and passed:
-        # DSM resets the times when a schedule is turned off: they'd be lost.
+        # DSM keeps a schedule's days and times while it's off, but the reply (and
+        # list_snapshots) shows only "off": a change made then couldn't be checked.
         _invalid(
             operation,
-            f"{', '.join(passed)} can't be set while turning the schedule off: DSM resets it "
-            "to 00:00 every day when it's turned off.",
+            f"{', '.join(passed)} can't be set while turning the schedule off: a schedule "
+            "that's off shows only as off, so the change couldn't be checked.",
             passed[0],
             changes[passed[0]],
-            "Read the current schedule with list_snapshots first, then turn it off alone; set "
-            "the days and times again when turning it back on.",
+            "Turn it off alone: DSM keeps its days and times, and enabled=true brings them "
+            "back. Set new ones when turning it on.",
         )
     name, _ = await _setup(client, operation, share)
-    # Read first: its task_id. Sending -1 when the share has a task adds another and
-    # leaves the old one running, one that DSM 7.2.2 and later won't let the user delete.
+    lock = (locks or ShareLocks()).lock(name)
+    async with lock:
+        return await _set_schedule(
+            client, operation, name, enabled, days, start_time, repeat, until_hour
+        )
+
+
+async def _set_schedule(
+    client: DsmClient,
+    operation: str,
+    name: str,
+    enabled: bool,
+    days: list[str] | None,
+    start_time: str | None,
+    repeat: str | None,
+    until_hour: int | None,
+) -> str:
+    # Read first: its task_id. Sending -1 when the share has a task adds another and leaves
+    # the old one as it was, still enabled; on DSM 7.4.1 the user can't delete it.
     current = await call(client, operation, _SNAPSHOT, "get_schedule", {"name": dsm_str(name)})
     if not isinstance(current, dict) or "task_id" not in current:
         error_response(
@@ -493,6 +516,9 @@ async def set_snapshot_schedule(
             retryable=False,
             suggestion="Check Snapshot Replication in DSM (Package Center), then try again.",
         )
+    if not enabled and current["task_id"] == -1:
+        # No schedule was ever set: turning it off would make a task, a disabled one.
+        return format_key_value([("Schedule", "off")], title=f"Snapshot schedule of {name}")
     sched = _new_schedule(
         operation, dict(current.get("schedule") or {}), days, start_time, repeat, until_hour
     )

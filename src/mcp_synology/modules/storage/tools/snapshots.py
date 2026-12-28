@@ -16,13 +16,13 @@ from mcp_synology.modules.storage.snapshot_writes import (
 
 if TYPE_CHECKING:
     from mcp_synology.modules.registrar import ToolRegistrar
-    from mcp_synology.modules.runtime import ModuleRuntime
+    from mcp_synology.modules.storage.runtime import StorageRuntime
 
 _SHARE = "The shared folder's name (`media`, not a path), as list_snapshots shows it."
 _NAME = "a snapshot's name as list_snapshots shows it (`GMT+00-2026.10.28-15.04.00`)"
 
 
-def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
+def register(rt: "StorageRuntime", registrar: "ToolRegistrar") -> None:
     @registrar.tool("share_snapshot")
     async def tool_share_snapshot(
         action: Annotated[
@@ -129,5 +129,5 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
     ) -> str:
         client = await rt.client()
         return await set_snapshot_schedule(
-            client, share, enabled, days, start_time, repeat, until_hour
+            client, share, enabled, days, start_time, repeat, until_hour, rt.schedule_locks
         )

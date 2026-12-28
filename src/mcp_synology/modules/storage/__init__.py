@@ -17,7 +17,6 @@ from mcp_synology.modules import (
     ToolInfo,
 )
 from mcp_synology.modules.registrar import ToolRegistrar
-from mcp_synology.modules.runtime import ModuleRuntime
 from mcp_synology.modules.storage import instructions
 
 if TYPE_CHECKING:
@@ -222,8 +221,8 @@ MODULE_INFO = ModuleInfo(
                 "Turn a shared folder's snapshot schedule on or off, or change when it runs: "
                 "the days, the first snapshot's time on the NAS's clock, and a repeat through "
                 "the day. Only what's passed changes; list_snapshots shows the current "
-                "schedule. Turning it off takes no other change, since DSM then resets it to "
-                "00:00 every day: read it with list_snapshots first to set it again. Replies "
+                "schedule. Turning it off takes no other change: DSM keeps its days and times, "
+                "and turning it on again brings them back. Replies "
                 "with the schedule as DSM then has it. Needs a DSM "
                 "administrator account and the Snapshot Replication package."
             ),
@@ -237,9 +236,10 @@ MODULE_INFO = ModuleInfo(
 
 def register(ctx: "RegisterContext") -> None:
     """Register the storage tools allowed for this connection."""
+    from mcp_synology.modules.storage.runtime import StorageRuntime
     from mcp_synology.modules.storage.tools import reads, snapshots
 
-    rt = ModuleRuntime(ctx, None)
+    rt = StorageRuntime(ctx)
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     reads.register(rt, registrar)
     snapshots.register(rt, registrar)
