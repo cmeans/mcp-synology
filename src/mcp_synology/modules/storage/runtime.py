@@ -21,11 +21,11 @@ class ShareLocks:
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     def lock(self, share: str) -> asyncio.Lock:
-        key = share.casefold()
-        lock = self._locks.get(key)
+        """``share`` is DSM's own spelling of the name (``find_share``)."""
+        lock = self._locks.get(share)
         if lock is None:
             lock = asyncio.Lock()
-            self._locks[key] = lock
+            self._locks[share] = lock
         return lock
 
 

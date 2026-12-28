@@ -516,9 +516,9 @@ async def _set_schedule(
             retryable=False,
             suggestion="Check Snapshot Replication in DSM (Package Center), then try again.",
         )
-    if not enabled and current["task_id"] == -1:
+    if not enabled and current["task_id"] == -1 and not current.get("enable_snapshot_schedule"):
         # No schedule was ever set: turning it off would make a task, a disabled one.
-        return format_key_value([("Schedule", "off")], title=f"Snapshot schedule of {name}")
+        return format_key_value(schedule_text(current), title=f"Snapshot schedule of {name}")
     sched = _new_schedule(
         operation, dict(current.get("schedule") or {}), days, start_time, repeat, until_hour
     )
