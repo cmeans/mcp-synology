@@ -479,7 +479,8 @@ async def set_snapshot_schedule(
             "to 00:00 every day when it's turned off.",
             passed[0],
             changes[passed[0]],
-            "Turn it off alone; set the days and times when turning it back on.",
+            "Read the current schedule with list_snapshots first, then turn it off alone; set "
+            "the days and times again when turning it back on.",
         )
     name, _ = await _setup(client, operation, share)
     # Read first: its task_id. Sending -1 when the share has a task adds another and
