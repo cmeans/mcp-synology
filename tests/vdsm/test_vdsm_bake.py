@@ -39,7 +39,7 @@ async def test_nas_runs_the_baked_dsm_update(admin_client: Any, dsm_version: str
 
 
 async def test_snapshot_replication_is_installed(admin_client: Any, dsm_version: str) -> None:
-    """Bake v8 installs Snapshot Replication (#49): a share snapshot can be taken, and
+    """Bake v8 installs Replication Service (#49): a share snapshot can be taken, and
     `Share.Snapshot list` v2 shows it while v1 doesn't (captured on all four versions while
     writing the Storage spec; the module will pin v2)."""
     assert "ReplicationService" in load_golden_meta(dsm_version).get("dsm_packages", [])
