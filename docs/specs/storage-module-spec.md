@@ -118,7 +118,7 @@ The real NAS (DSM 7.1.1) answered every call the 7.1 vdsm did except the `BtrfsD
 
 ### vdsm has no disks
 
-`load_info` on vdsm reports **0 disks, 0 pools** and one `basic` volume on `/dev/sdb1` (verified, all four versions): VirtualDSM's storage is a virtual block device, not a Synology pool. So disk, S.M.A.R.T., RAID, hot-spare and SSD-cache replies come only from the real NAS, and those code paths are tested against its (anonymized) fixture. vdsm tests cover the overview, volumes, schedules, settings, external storage, snapshots (with Snapshot Replication installed, below), the empty-disk and empty-pool paths, and the non-admin 105.
+`load_info` on vdsm reports **0 disks, 0 pools** and one `basic` volume on `/dev/sdb1` (verified, all four versions): VirtualDSM's storage is a virtual block device, not a Synology pool. So disk, S.M.A.R.T., RAID, hot-spare and SSD-cache replies come only from the real NAS, and those code paths are tested against its (anonymized) fixture. vdsm tests cover the overview, volumes, schedules, settings, external storage, snapshots (with Replication Service installed and, since bake v10, Snapshot Replication: below), the empty-disk and empty-pool paths, and the non-admin 105.
 
 ### Snapshots: `list` v1 hides snapshots
 
@@ -127,7 +127,7 @@ The real NAS (DSM 7.1.1) answered every call the 7.1 vdsm did except the `BtrfsD
 - The parameter is `name` (the share name, JSON-quoted). Without it the call answers **403** (verified), which is what made Snapshot Replication look missing during the first sweep.
 - `list` is sent with `offset: 0, limit: -1` (as captured) and the tool pages the result itself, newest first; whether v2 honors `offset` and `limit` isn't verified.
 - A share that doesn't exist answers **402** from `list` (verified), but `get_schedule` **reports success** with a default, disabled schedule for it (verified). So the tool checks the share name against `Core.Share list` first, and never reports a schedule for a share that isn't there.
-- `list` and `create` work with Snapshot Replication installed but its service stopped (vdsm; inferred to need only the package's APIs). The vdsm images include the package since bake v8 (open item 2).
+- `list` and `create` work with only Replication Service installed (vdsm bakes v8 and v9, which had no `SnapshotReplication`; inferred to need only its APIs). Bake v10 adds Snapshot Replication (open item 2).
 - `get_share_conf` answers 403 even with `name` (real NAS, verified); its parameters aren't known yet. It's not used in phase 1.
 
 ### Unknown IDs
@@ -553,7 +553,7 @@ Each gets a capture on vdsm (where the object exists there) before its spec sect
 ## Remaining Open Items
 
 1. **eSATA devices and expansion units.** The USB shape is captured (a stick on the real NAS, 2026-10-28); no capture has an eSATA device or an expansion unit, so those are shown by their fields' names until one does.
-2. **Snapshot Replication on vdsm:** done. Bake v8 installs it (#434), and `tests/vdsm/test_vdsm_bake.py` takes a snapshot on `writable` and checks that `list` v2 shows it while v1 doesn't.
+2. **Snapshot Replication on vdsm:** done. Bake v8 installs Replication Service (#434), taken then for Snapshot Replication; bake v10 adds Snapshot Replication itself (#1033). And `tests/vdsm/test_vdsm_bake.py` takes a snapshot on `writable` and checks that `list` v2 shows it while v1 doesn't.
 3. **`SYNO.Storage.CGI.VolumeReduction`** (DSM 7.4.1 only). Storage Manager's UI (`storage_panel.js`) calls its reads, `get_auto_enable_reduction_for_new` and `list_reduction_share`, with `volume` set to the volume's ID (`volume_1`), and its writes `set_reduction_config {volume, mode, auto_enable, update_shares}` and `manual_reduction {volume}`. On vdsm 7.4.1 both reads answer **101** with `volume: "volume_1"` and **120** with any other parameter name (`volume_path`, `volume_id`, `vol_path`), and **105** to the non-admin user (verified, in the 7.4.1 fixture): the parameter is right and the basic vdsm volume is refused, inferred to be ineligible for data reduction. Phase 1 doesn't call it; `get_volume` adds it once a capture on a NAS that supports it shows the reply.
 4. **Which fields list tools leave out:** settled. QA (#438 round 1) agreed with leaving UI-only fields out of the list tools and showing them only in the `get_*` tools: on the real-NAS replay, the only names left in the list tools' output that look like UI fields are `below_remain_life_show_thr` and `data_scrubbing.can_do_*`, and both are real data.
 5. **Payload:** measured. The 11 tools and the instructions section add 5,520 characters to a connection with every module enabled (`tests/core/test_server.py`'s budget, now 55,483); a connection without the module carries none of the tools or the section, only one line in the PERMISSIONS list (`The storage module (11 tools) is not enabled. … (it needs a DSM administrator account)`), about 160 characters. `list_external_storage` stays a tool of its own.

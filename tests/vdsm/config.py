@@ -110,9 +110,9 @@ DEFAULT_DSM_VERSION: str = "7.2.2"
 #   v7: each DSM version runs in its own fixed timezone (DSM_TIMEZONES, #342).
 #       Before, DSM kept the zone the wizard's browser had, i.e. the bake
 #       host's: US Central for local bakes, UTC for CI's.
-#   v8: Snapshot Replication (ReplicationService), for share snapshots in the coming
-#       Storage module (#49): its vdsm tests take and list snapshots, as on a real NAS
-#       with the package.
+#   v8: Replication Service (ReplicationService), for share snapshots in the coming
+#       Storage module (#49): its vdsm tests take and list snapshots. It was taken then
+#       for Snapshot Replication (see v10).
 #   v9: the latest DSM update for each version (DsmVersionInfo.update), installed
 #       before the packages, and 7.1 moves to 7.1.1-42962; the virtual-dsm container
 #       image is pinned (VDSM_IMAGE). meta.json records the firmware version DSM reports.

@@ -59,7 +59,8 @@ _PHOTOS_NODE_20_26 = ("Node.js_v20", "Node.js_v26", "SynologyApplicationService"
 # adds SYNO.Btrfs.Replica.Core, its gate (base DSM registers SYNO.DR.Node without it,
 # 2026-10-28). It isn't Snapshot Replication: a share's snapshot schedule takes snapshots
 # only with `SnapshotReplication` installed and enabled (its task script checks
-# /var/packages/SnapshotReplication/enabled), so since bake v10 that's installed after it,
+# /var/packages/SnapshotReplication/enabled, and ScsiTarget's flag, which vdsm ships
+# enabled), so since bake v10 that's installed after it,
 # gated on that file (#1033; vdsm 7.1, 2026-12-28). Not `synopkg status`, which reports
 # Download Station stopped on vdsm whatever its state.
 SNAPSHOT_PACKAGE = "ReplicationService"
@@ -940,7 +941,8 @@ def _install_snapshot_replication_via_ssh(
     """Install Replication Service, then Snapshot Replication, with synopkg over SSH.
 
     Share snapshots (#49) need the first; a snapshot schedule's snapshots, the second
-    (#1033). Idempotent: each is skipped when it's already there.
+    (#1033). Each is skipped when it's installed and enabled; one that's installed but
+    stopped makes the install fail.
     """
     if not _missing_apis(base_url, _SNAPSHOT_APIS):
         print("    Replication Service already installed (its APIs are in the cache)")

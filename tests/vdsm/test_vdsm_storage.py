@@ -2,9 +2,9 @@
 
 vdsm has no disks and no storage pools, only one basic volume, so these cover what it
 does have: the overview, volumes, schedules, settings, external storage, snapshots (bake
-v8 installs Snapshot Replication), the empty disk and pool paths, unknown IDs, and the
-non-admin refusal. Disk, S.M.A.R.T., RAID and SSD-cache replies are tested against the
-real NAS's capture in ``tests/modules/storage/``.
+v8 installs Replication Service; v10 adds Snapshot Replication), the empty disk and pool
+paths, unknown IDs, and the non-admin refusal. Disk, S.M.A.R.T., RAID and SSD-cache
+replies are tested against the real NAS's capture in ``tests/modules/storage/``.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_storage.py --dsm-version 7.2.2
 """
