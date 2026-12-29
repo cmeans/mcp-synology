@@ -38,8 +38,8 @@ async def test_nas_runs_the_baked_dsm_update(admin_client: Any, dsm_version: str
     assert meta.get("firmware_ver") == firmware
 
 
-async def test_snapshot_replication_is_installed(admin_client: Any, dsm_version: str) -> None:
-    """Bake v8 installs Snapshot Replication (#49): a share snapshot can be taken, and
+async def test_replication_service_is_installed(admin_client: Any, dsm_version: str) -> None:
+    """Bake v8 installs Replication Service (#49): a share snapshot can be taken, and
     `Share.Snapshot list` v2 shows it while v1 doesn't (captured on all four versions while
     writing the Storage spec; the module will pin v2)."""
     assert "ReplicationService" in load_golden_meta(dsm_version).get("dsm_packages", [])
@@ -71,3 +71,15 @@ async def test_snapshot_replication_is_installed(admin_client: Any, dsm_version:
             version=1,
             params={"name": '"writable"', "snapshots": f'["{taken}"]'},
         )
+
+
+async def test_snapshot_replication_package_is_running(admin_client: Any, dsm_version: str) -> None:
+    """Bake v10 adds Snapshot Replication itself (`SnapshotReplication`), which a share's
+    snapshot schedule needs to take snapshots (#1033)."""
+    assert "SnapshotReplication" in load_golden_meta(dsm_version).get("dsm_packages", [])
+    reply = await admin_client[0].request(
+        "SYNO.Core.Package", "list", version=2, params={"additional": '["status"]'}
+    )
+    status = {p.get("id"): p.get("additional", {}).get("status") for p in reply["packages"]}
+    assert status.get("SnapshotReplication") == "running", status
+    assert status.get("ReplicationService") == "running", status
