@@ -72,6 +72,9 @@ class FakeSnapshots:
     def answer(self, query: dict[str, str]) -> dict[str, Any] | None:
         if query.get("api") == "SYNO.Core.Package" and query.get("method") == "list":
             self.sent.append(query)
+            # Only v2 with the status field gives each package's status.
+            if query.get("version") != "2" or query.get("additional") != '["status"]':
+                return None
             packages = [{"id": "ReplicationService", "additional": {"status": "running"}}]
             for package, status in (
                 ("SnapshotReplication", self.replication),
@@ -607,6 +610,7 @@ async def test_turning_off_a_schedule_never_set_sends_nothing() -> None:
         ("stop", "running", "Snapshot Replication isn't running"),
         ("running", "stop", "SAN Manager isn't running"),
         ("running", None, "SAN Manager isn't installed"),
+        ("upgrading", "running", "Snapshot Replication isn't running"),
     ],
 )
 async def test_schedule_on_needs_snapshot_replication(

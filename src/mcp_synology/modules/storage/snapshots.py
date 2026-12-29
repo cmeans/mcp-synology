@@ -96,7 +96,10 @@ def require_snapshot_api(client: DsmClient, operation: str = OPERATION) -> int:
             f"{operation} failed: this NAS's Snapshot Replication doesn't offer the snapshot "
             "list (version 2) these tools need.",
             retryable=False,
-            suggestion="Update Snapshot Replication (and DSM) on the NAS, then retry.",
+            suggestion=(
+                "Update Snapshot Replication (and DSM) on the NAS, then restart mcp-synology: "
+                "it reads the NAS's list of APIs when it starts."
+            ),
         )
 
 

@@ -502,8 +502,7 @@ async def set_snapshot_schedule(
                 "schedule and shows it on, but it takes no snapshots.",
                 retryable=False,
                 suggestion=(
-                    "Ask the user to install or start it in Package Center, then try again. "
-                    "share_snapshot takes one now without it."
+                    "Ask the user to install or start it in Package Center, then try again."
                 ),
             )
     lock = (locks or ShareLocks()).lock(name)

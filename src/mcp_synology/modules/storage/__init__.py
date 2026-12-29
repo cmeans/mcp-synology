@@ -225,8 +225,8 @@ MODULE_INFO = ModuleInfo(
                 "schedule. Turning it off takes no other change: DSM keeps its days and times, "
                 "and turning it on again brings them back. Replies "
                 "with the schedule as DSM then has it. Needs a DSM administrator account; "
-                "turning a schedule on also needs Snapshot Replication installed and running "
-                "(without it, DSM stores the schedule but takes no snapshots)."
+                "turning a schedule on is refused unless Snapshot Replication and SAN Manager "
+                "are running: without them, DSM would store it but take no snapshots."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE_IDEMPOTENT,
