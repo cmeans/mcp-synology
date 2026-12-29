@@ -81,7 +81,10 @@ def require_snapshot_api(client: DsmClient, operation: str = OPERATION) -> int:
             ErrorCode.API_NOT_FOUND,
             f"{operation} failed: snapshots need the Snapshot Replication package.",
             retryable=False,
-            suggestion="Install Snapshot Replication from Package Center, then retry.",
+            suggestion=(
+                "Install Snapshot Replication from Package Center, then restart mcp-synology: "
+                "it reads the NAS's list of APIs when it starts."
+            ),
         )
     # v1 answers an empty list even when the share has snapshots; v2 lists them. Pinned to
     # exactly v2, the version verified on all four DSM versions.

@@ -84,6 +84,8 @@ async def test_snapshot_replication_missing() -> None:
     error = await run_error(list_snapshots, setup=setup)
     assert error["code"] == "api_not_found"
     assert "Snapshot Replication" in error["message"]
+    # #807: the server reads the API list once, so installing the package needs a restart.
+    assert "restart mcp-synology" in error["suggestion"]
 
 
 async def test_paging_newest_first() -> None:
