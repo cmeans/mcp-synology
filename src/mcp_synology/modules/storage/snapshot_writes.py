@@ -498,12 +498,12 @@ async def set_snapshot_schedule(
         if problem:
             error_response(
                 ErrorCode.NOT_SUPPORTED,
-                f"{operation} failed: Snapshot Replication {problem} on this NAS. Without it, "
-                "DSM stores a schedule and shows it on, but it takes no snapshots.",
+                f"{operation} failed: {problem} on this NAS. Without it, DSM stores a "
+                "schedule and shows it on, but it takes no snapshots.",
                 retryable=False,
                 suggestion=(
-                    "Ask the user to install or start Snapshot Replication in Package Center, "
-                    "then try again. share_snapshot takes one now without it."
+                    "Ask the user to install or start it in Package Center, then try again. "
+                    "share_snapshot takes one now without it."
                 ),
             )
     lock = (locks or ShareLocks()).lock(name)

@@ -32,9 +32,12 @@ from mcp_synology.modules.storage.snapshot_writes import (
 )
 from mcp_synology.modules.storage.snapshots import list_snapshots
 from mcp_synology.modules.storage.volumes import get_volume, list_volumes
+from tests.vdsm.conftest import _ssh
+from tests.vdsm.golden_image import load_golden_meta
 
 if TYPE_CHECKING:
     from tests.personas import ReauthSpy
+    from tests.vdsm.container import VirtualDsmContainer
 
 pytestmark = pytest.mark.vdsm
 
@@ -179,6 +182,68 @@ async def test_snapshot_schedule_edits_one_task(admin_client: Any) -> None:
     off = await set_snapshot_schedule(client, "writable", False)
     assert await task_id() == first
     assert "off" in off.lower(), off
+
+
+_DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+async def test_snapshot_schedule_takes_a_snapshot(
+    admin_client: Any, vdsm_container: VirtualDsmContainer, dsm_version: str
+) -> None:
+    """#1033: with Snapshot Replication and SAN Manager running (bake v10), a schedule set
+    with the tool takes its snapshot at the minute set, on the NAS's own clock."""
+    client = admin_client[0]
+    reply = await client.request(
+        "SYNO.Core.Package", "list", version=2, params={"additional": '["status"]'}
+    )
+    names = {p.get("id"): p.get("name") for p in reply["packages"]}
+    # The names the tool's refusal uses for them.
+    assert names.get("SnapshotReplication") == "Snapshot Replication", names
+    assert names.get("ScsiTarget") == "SAN Manager", names
+
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+    rc, out = _ssh(vdsm_container, password, "date '+%w %H %M %S'", 30, sudo=False)
+    assert rc == 0, out
+    weekday, hour, minute, second = map(int, out.strip().splitlines()[-1].split())
+    start = hour * 60 + minute + (3 if second > 40 else 2)  # never a minute already begun
+    day = _DAYS[(weekday + start // 1440) % 7]
+    start %= 1440
+
+    params = {
+        "name": '"writable"',
+        "additional": '["schedule_snapshot"]',
+        "offset": 0,
+        "limit": -1,
+    }
+
+    async def snapshots() -> list[dict[str, Any]]:
+        listed = await client.request("SYNO.Core.Share.Snapshot", "list", version=2, params=params)
+        return list(listed["snapshots"])
+
+    before = {s["time"] for s in await snapshots()}
+    try:
+        on = await set_snapshot_schedule(
+            client, "writable", True, days=[day], start_time=f"{start // 60:02d}:{start % 60:02d}"
+        )
+        taken: list[dict[str, Any]] = []
+        for _ in range(36):  # DSM's scheduler, up to 6 minutes after the call
+            await asyncio.sleep(10)
+            taken = [s for s in await snapshots() if s["time"] not in before]
+            if taken:
+                break
+        assert taken, on
+        assert all(s.get("schedule_snapshot") for s in taken), taken
+    finally:
+        await set_snapshot_schedule(client, "writable", False)
+        # Never leave a snapshot on writable for later tests to count.
+        new = [s["time"] for s in await snapshots() if s["time"] not in before]
+        if new:
+            await client.request(
+                "SYNO.Core.Share.Snapshot",
+                "delete",
+                version=1,
+                params={"name": '"writable"', "snapshots": json.dumps(new)},
+            )
 
 
 # get_volume and get_disk read load_info before resolving their ID, so any ID gets the 105.

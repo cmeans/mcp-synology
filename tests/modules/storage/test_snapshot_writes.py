@@ -38,10 +38,16 @@ class FakeSnapshots:
     """DSM's snapshot calls for the shared folder `writable`, with state."""
 
     def __init__(
-        self, *, locked: bool = False, task_id: int = -1, replication: str | None = "running"
+        self,
+        *,
+        locked: bool = False,
+        task_id: int = -1,
+        replication: str | None = "running",
+        san: str | None = "running",
     ) -> None:
-        # Snapshot Replication's status in Package list; None: not installed.
+        # Snapshot Replication's and SAN Manager's status in Package list; None: not installed.
         self.replication = replication
+        self.san = san
         self.snaps: list[dict[str, Any]] = [
             {
                 "desc": "mcp capture",
@@ -67,10 +73,12 @@ class FakeSnapshots:
         if query.get("api") == "SYNO.Core.Package" and query.get("method") == "list":
             self.sent.append(query)
             packages = [{"id": "ReplicationService", "additional": {"status": "running"}}]
-            if self.replication is not None:
-                packages.append(
-                    {"id": "SnapshotReplication", "additional": {"status": self.replication}}
-                )
+            for package, status in (
+                ("SnapshotReplication", self.replication),
+                ("ScsiTarget", self.san),
+            ):
+                if status is not None:
+                    packages.append({"id": package, "additional": {"status": status}})
             return ok({"packages": packages, "total": len(packages)})
         if query.get("api") != SNAP:
             return None
@@ -592,15 +600,25 @@ async def test_turning_off_a_schedule_never_set_sends_nothing() -> None:
 # 2026-12-28; with the package installed, the same schedule fired on vdsm 7.1).
 
 
-@pytest.mark.parametrize(("status", "said"), [(None, "isn't installed"), ("stop", "isn't running")])
-async def test_schedule_on_needs_snapshot_replication(status: str | None, said: str) -> None:
-    fake = FakeSnapshots(replication=status)
+@pytest.mark.parametrize(
+    ("replication", "san", "said"),
+    [
+        (None, "running", "Snapshot Replication isn't installed"),
+        ("stop", "running", "Snapshot Replication isn't running"),
+        ("running", "stop", "SAN Manager isn't running"),
+        ("running", None, "SAN Manager isn't installed"),
+    ],
+)
+async def test_schedule_on_needs_snapshot_replication(
+    replication: str | None, san: str | None, said: str
+) -> None:
+    fake = FakeSnapshots(replication=replication, san=san)
     error = await run_error(
         set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
         days=["mon"], start_time="03:00",
     )  # fmt: skip
     assert error["code"] == "not_supported" and error["retryable"] is False
-    assert f"Snapshot Replication {said}" in error["message"]
+    assert f"failed: {said} on this NAS" in error["message"]
     assert "takes no snapshots" in error["message"]
     assert "Package Center" in error["suggestion"]
     assert _sent(fake, "set_schedule") == [] and _sent(fake, "get_schedule") == []

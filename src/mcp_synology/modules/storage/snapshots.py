@@ -30,21 +30,29 @@ _SNAPSHOT_ADDITIONAL = json_list(["desc", "lock", "worm_lock", "schedule_snapsho
 _KNOWN = {"time", "desc", "lock", "worm_lock", "schedule_snapshot"}
 PACKAGE = "SYNO.Core.Package"
 PACKAGE_PARAMS = {"additional": json_list(["status"])}
-REPLICATION = "SnapshotReplication"
+# The packages a snapshot schedule's task needs running, with the names Package Center shows.
+_SCHEDULE_NEEDS = (("SnapshotReplication", "Snapshot Replication"), ("ScsiTarget", "SAN Manager"))
 
 
 def replication_problem(reply: Any) -> str | None:
     """Why a share's snapshot schedule takes no snapshots, from Package ``list`` v2, or None.
 
     DSM stores a schedule without Snapshot Replication and shows it on, but the task it runs
-    (``synosnapschedtask.sh``) exits when the package isn't enabled. On vdsm 7.1 our schedule
-    took no snapshot with only Replication Service installed, and fired once Snapshot
-    Replication was (2026-12-28); a real DSM 7.1.1 without it took none either."""
-    for package in as_dict(reply).get("packages") or []:
-        if isinstance(package, dict) and package.get("id") == REPLICATION:
-            status = as_dict(package.get("additional")).get("status")
-            return None if status == "running" else "isn't running"
-    return "isn't installed"
+    (``synosnapschedtask.sh``) exits unless Snapshot Replication and SAN Manager
+    (``ScsiTarget``, one of its dependencies) are both enabled. On vdsm 7.1 our schedule took
+    no snapshot with only Replication Service installed, and fired once Snapshot Replication
+    was (2026-12-28); a real DSM 7.1.1 without it took none either."""
+    status = {
+        p.get("id"): as_dict(p.get("additional")).get("status")
+        for p in as_dict(reply).get("packages") or []
+        if isinstance(p, dict)
+    }
+    for package, name in _SCHEDULE_NEEDS:
+        if package not in status:
+            return f"{name} isn't installed"
+        if status[package] != "running":
+            return f"{name} isn't running"
+    return None
 
 
 # "GMT+00-2026.10.28-15.04.00": DSM names a snapshot by its time, with the UTC offset.
@@ -133,7 +141,7 @@ def schedule_text(reply: Any, problem: str | None = None) -> list[tuple[str, str
     sched = reply.get("schedule") or {}
     on = f"on, next {sched.get('next_trigger_time') or '—'} (NAS time)"
     if problem:
-        on += f", but it takes no snapshots: Snapshot Replication {problem} on this NAS"
+        on += f", but it takes no snapshots: {problem} on this NAS"
     pairs = [("Schedule", on)]
     pairs.extend((f"  {k}", value_text(v)) for k, v in sched.items() if k != "next_trigger_time")
     return pairs
@@ -195,7 +203,7 @@ async def list_snapshots(
             title="Snapshots per shared folder",
         )
         if problem:
-            table += f"\n\nNo schedule takes snapshots: Snapshot Replication {problem} on this NAS."
+            table += f"\n\nNo schedule takes snapshots: {problem} on this NAS."
         if offset + limit < len(all_shares):
             table += (
                 f"\n\nShowing {offset + 1}–{offset + len(shown)} of {len(all_shares)} shared "
