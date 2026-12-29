@@ -243,7 +243,7 @@
   },
   {
     "name": "set_snapshot_schedule",
-    "description": "Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes; list_snapshots shows the current schedule. Turning it off takes no other change: DSM keeps its days and times, and turning it on again brings them back. Replies with the schedule as DSM then has it. Needs a DSM administrator account and the Snapshot Replication package.",
+    "description": "Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes; list_snapshots shows the current schedule. Turning it off takes no other change: DSM keeps its days and times, and turning it on again brings them back. Replies with the schedule as DSM then has it. Needs a DSM administrator account; turning a schedule on is refused unless Snapshot Replication and SAN Manager are running: without them, DSM would store it but take no snapshots.",
     "inputSchema": {
       "type": "object",
       "properties": {

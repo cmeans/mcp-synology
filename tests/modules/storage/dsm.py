@@ -43,6 +43,9 @@ def api_cache(*, snapshot_max: int = 2) -> dict[str, ApiInfoEntry]:
         api: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3, request_format="JSON")
         for api in STORAGE_APIS
     }
+    cache["SYNO.Core.Package"] = ApiInfoEntry(
+        path="entry.cgi", min_version=1, max_version=3, request_format="JSON"
+    )
     cache["SYNO.Core.Share.Snapshot"] = ApiInfoEntry(
         path="entry.cgi", min_version=1, max_version=snapshot_max, request_format="JSON"
     )

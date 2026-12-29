@@ -23,8 +23,11 @@ from mcp_synology.core.transport_errors import failure
 from mcp_synology.modules.storage.helpers import NOT_SENT, call, yes_no
 from mcp_synology.modules.storage.runtime import ShareLocks
 from mcp_synology.modules.storage.snapshots import (
+    PACKAGE,
+    PACKAGE_PARAMS,
     find_share,
     list_params,
+    replication_problem,
     require_snapshot_api,
     schedule_text,
     shares,
@@ -489,6 +492,19 @@ async def set_snapshot_schedule(
             "back. Set new ones when turning it on.",
         )
     name, _ = await _setup(client, operation, share)
+    if enabled:
+        packages = await call(client, operation, PACKAGE, "list", PACKAGE_PARAMS, version=2)
+        problem = replication_problem(packages)
+        if problem:
+            error_response(
+                ErrorCode.NOT_SUPPORTED,
+                f"{operation} failed: {problem} on this NAS. Without it, DSM stores a "
+                "schedule and shows it on, but it takes no snapshots.",
+                retryable=False,
+                suggestion=(
+                    "Ask the user to install or start it in Package Center, then try again."
+                ),
+            )
     lock = (locks or ShareLocks()).lock(name)
     async with lock:
         return await _set_schedule(

@@ -413,7 +413,7 @@ modules:
 
 **Tools.** Start with `get_storage_overview`: DSM's own status summary, every pool, volume, disk and SSD cache in one line each, anything that needs attention (a degraded pool, a failing disk, a nearly full volume) and the storage tasks running or scheduled next. The others give one area in full, with every field DSM sends: `get_disk` adds every S.M.A.R.T. attribute, test results and history and a 12-month health trend; `get_volume` adds space by category, TRIM, deduplication and the attached SSD cache. `share_snapshot` takes a snapshot or changes one's description or lock, `delete_snapshots` deletes snapshots by name (a locked one only with `include_locked`), and `set_snapshot_schedule` changes when a shared folder's snapshots are taken.
 
-**Accounts.** An administrator account only: Storage Manager answers no other account, so with any other account every tool returns `permission_denied`. The snapshot tools also need the Snapshot Replication package.
+**Accounts.** An administrator account only: Storage Manager answers no other account, so with any other account every tool returns `permission_denied`. The snapshot tools also need the Snapshot Replication package, and a schedule takes snapshots only while it and SAN Manager are running: `set_snapshot_schedule` won't turn one on otherwise.
 
 **DSM versions:** 7.1 – 7.4.1, the same tools on each. A volume's encryption and lock state, a snapshot's immutable flag and the drive database version appear from DSM 7.2.2. A section a NAS doesn't support (deduplication on some models, for example) is left out with a note.
 

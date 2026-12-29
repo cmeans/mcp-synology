@@ -28,6 +28,32 @@ _SNAPSHOT = "SYNO.Core.Share.Snapshot"
 _SHARE_ADDITIONAL = json_list(["vol_path", "enable_snapshot", "snapshot_count"])
 _SNAPSHOT_ADDITIONAL = json_list(["desc", "lock", "worm_lock", "schedule_snapshot"])
 _KNOWN = {"time", "desc", "lock", "worm_lock", "schedule_snapshot"}
+PACKAGE = "SYNO.Core.Package"
+PACKAGE_PARAMS = {"additional": json_list(["status"])}
+# The packages a snapshot schedule's task needs running, with the names Package Center shows.
+_SCHEDULE_NEEDS = (("SnapshotReplication", "Snapshot Replication"), ("ScsiTarget", "SAN Manager"))
+
+
+def replication_problem(reply: Any) -> str | None:
+    """Why a share's snapshot schedule takes no snapshots, from Package ``list`` v2, or None.
+
+    DSM stores a schedule without Snapshot Replication and shows it on, but the task it runs
+    (``synosnapschedtask.sh``) exits unless Snapshot Replication and SAN Manager
+    (``ScsiTarget``, one of its dependencies) are both enabled. On vdsm 7.1 our schedule took
+    no snapshot with only Replication Service installed, and fired once Snapshot Replication
+    was (2026-12-28); a real DSM 7.1.1 without it took none either."""
+    status = {
+        p.get("id"): as_dict(p.get("additional")).get("status")
+        for p in as_dict(reply).get("packages") or []
+        if isinstance(p, dict)
+    }
+    for package, name in _SCHEDULE_NEEDS:
+        if package not in status:
+            return f"{name} isn't installed"
+        if status[package] != "running":
+            return f"{name} isn't running"
+    return None
+
 
 # "GMT+00-2026.10.28-15.04.00": DSM names a snapshot by its time, with the UTC offset.
 _NAME = re.compile(
@@ -55,7 +81,10 @@ def require_snapshot_api(client: DsmClient, operation: str = OPERATION) -> int:
             ErrorCode.API_NOT_FOUND,
             f"{operation} failed: snapshots need the Snapshot Replication package.",
             retryable=False,
-            suggestion="Install Snapshot Replication from Package Center, then retry.",
+            suggestion=(
+                "Install Snapshot Replication from Package Center, then restart mcp-synology: "
+                "it reads the NAS's list of APIs when it starts."
+            ),
         )
     # v1 answers an empty list even when the share has snapshots; v2 lists them. Pinned to
     # exactly v2, the version verified on all four DSM versions.
@@ -67,7 +96,10 @@ def require_snapshot_api(client: DsmClient, operation: str = OPERATION) -> int:
             f"{operation} failed: this NAS's Snapshot Replication doesn't offer the snapshot "
             "list (version 2) these tools need.",
             retryable=False,
-            suggestion="Update Snapshot Replication (and DSM) on the NAS, then retry.",
+            suggestion=(
+                "Update Snapshot Replication (and DSM) on the NAS, then restart mcp-synology: "
+                "it reads the NAS's list of APIs when it starts."
+            ),
         )
 
 
@@ -106,13 +138,17 @@ def snapshot_rows(reply: Any) -> list[dict[str, Any]]:
     return [x for x in (reply or {}).get("snapshots") or [] if isinstance(x, dict)]
 
 
-def schedule_text(reply: Any) -> list[tuple[str, str]]:
+def schedule_text(reply: Any, problem: str | None = None) -> list[tuple[str, str]]:
+    """``problem`` is ``replication_problem``'s answer, for a schedule that's on."""
     if not isinstance(reply, dict):
         return []
     if not reply.get("enable_snapshot_schedule"):
         return [("Schedule", "off")]
     sched = reply.get("schedule") or {}
-    pairs = [("Schedule", f"on, next {sched.get('next_trigger_time') or '—'} (NAS time)")]
+    on = f"on, next {sched.get('next_trigger_time') or '—'} (NAS time)"
+    if problem:
+        on += f", but it takes no snapshots: {problem} on this NAS"
+    pairs = [("Schedule", on)]
     pairs.extend((f"  {k}", value_text(v)) for k, v in sched.items() if k != "next_trigger_time")
     return pairs
 
@@ -121,6 +157,16 @@ async def _schedule(client: DsmClient, optional: Sections, name: str) -> Any:
     return await optional.get(
         client, f"{name} schedule", _SNAPSHOT, "get_schedule", {"name": dsm_str(name)}
     )
+
+
+async def _replication(client: DsmClient, optional: Sections, schedules: list[Any]) -> str | None:
+    """Why the schedules that are on take no snapshots; asked only when one is on."""
+    if not any(isinstance(s, dict) and s.get("enable_snapshot_schedule") for s in schedules):
+        return None
+    reply = await optional.get(
+        client, "Snapshot Replication's status", PACKAGE, "list", PACKAGE_PARAMS, version=2
+    )
+    return None if reply is None else replication_problem(reply)
 
 
 async def list_snapshots(
@@ -148,6 +194,7 @@ async def list_snapshots(
             return f"No shared folders at offset {offset} (there are {len(all_shares)})."
         names = [str(s.get("name")) for s in shown]
         schedules = await asyncio.gather(*(schedule(n) for n in names))
+        problem = await _replication(client, optional, schedules)
         rows = []
         for s, name, sched in zip(shown, names, schedules, strict=True):
             count = as_dict(s.get("snapshot_info")).get("snapshot_count", "—")
@@ -162,6 +209,7 @@ async def list_snapshots(
             rows,
             title="Snapshots per shared folder",
         )
+        table += f"\n\nNo schedule takes snapshots: {problem} on this NAS." if problem else ""
         if offset + limit < len(all_shares):
             table += (
                 f"\n\nShowing {offset + 1}–{offset + len(shown)} of {len(all_shares)} shared "
@@ -182,7 +230,8 @@ async def list_snapshots(
     page = snaps[offset : offset + limit]
 
     pairs: list[tuple[str, str]] = [("Snapshots", str(len(snaps)))]
-    pairs.extend(schedule_text(await _schedule(client, optional, name)))
+    sched = await _schedule(client, optional, name)
+    pairs.extend(schedule_text(sched, await _replication(client, optional, [sched])))
     parts = [format_key_value(pairs, title=f"Snapshots of {name}")]
     if page:
         rows = []
