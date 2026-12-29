@@ -118,6 +118,8 @@ DEFAULT_DSM_VERSION: str = "7.2.2"
 #       image is pinned (VDSM_IMAGE). meta.json records the firmware version DSM reports.
 #   v10: Snapshot Replication (SnapshotReplication) after Replication Service, which v8
 #       took for it: a share's snapshot schedule takes snapshots only with it (#1033).
+#       And Photos' dependencies on 7.2.2 and later: Node.js_v26, not v22, for
+#       SynologyApplicationService 1.9.2.
 BAKE_VERSION: int = 10
 
 # The virtual-dsm container image, pinned so a new upstream release can't change the
