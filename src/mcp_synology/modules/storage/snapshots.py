@@ -153,7 +153,10 @@ async def _schedule(client: DsmClient, optional: Sections, name: str) -> Any:
     )
 
 
-async def _replication(client: DsmClient, optional: Sections) -> str | None:
+async def _replication(client: DsmClient, optional: Sections, schedules: list[Any]) -> str | None:
+    """Why the schedules that are on take no snapshots; asked only when one is on."""
+    if not any(isinstance(s, dict) and s.get("enable_snapshot_schedule") for s in schedules):
+        return None
     reply = await optional.get(
         client, "Snapshot Replication's status", PACKAGE, "list", PACKAGE_PARAMS, version=2
     )
@@ -185,9 +188,7 @@ async def list_snapshots(
             return f"No shared folders at offset {offset} (there are {len(all_shares)})."
         names = [str(s.get("name")) for s in shown]
         schedules = await asyncio.gather(*(schedule(n) for n in names))
-        problem = None
-        if any(isinstance(s, dict) and s.get("enable_snapshot_schedule") for s in schedules):
-            problem = await _replication(client, optional)
+        problem = await _replication(client, optional, schedules)
         rows = []
         for s, name, sched in zip(shown, names, schedules, strict=True):
             count = as_dict(s.get("snapshot_info")).get("snapshot_count", "—")
@@ -202,8 +203,7 @@ async def list_snapshots(
             rows,
             title="Snapshots per shared folder",
         )
-        if problem:
-            table += f"\n\nNo schedule takes snapshots: {problem} on this NAS."
+        table += f"\n\nNo schedule takes snapshots: {problem} on this NAS." if problem else ""
         if offset + limit < len(all_shares):
             table += (
                 f"\n\nShowing {offset + 1}–{offset + len(shown)} of {len(all_shares)} shared "
@@ -225,8 +225,7 @@ async def list_snapshots(
 
     pairs: list[tuple[str, str]] = [("Snapshots", str(len(snaps)))]
     sched = await _schedule(client, optional, name)
-    scheduled = isinstance(sched, dict) and sched.get("enable_snapshot_schedule")
-    pairs.extend(schedule_text(sched, await _replication(client, optional) if scheduled else None))
+    pairs.extend(schedule_text(sched, await _replication(client, optional, [sched])))
     parts = [format_key_value(pairs, title=f"Snapshots of {name}")]
     if page:
         rows = []
