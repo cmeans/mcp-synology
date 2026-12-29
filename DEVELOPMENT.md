@@ -129,7 +129,7 @@ echo y | uv run python scripts/vdsm_setup.py --version 7.2.2 \
 The setup script:
 1. Boots a fresh virtual-dsm container (the pinned `VDSM_IMAGE`) via Podman/Docker
 2. Automates the DSM first-boot wizard via headless Playwright (account, updates, analytics)
-3. Sets the timezone and enables SSH via the DSM API, then over SSH installs the DSM update and reboots, creates the `mcptest` and `mcpfresh` users (`synouser`), installs Download Station, Synology Photos and Snapshot Replication (`synopkg`), and creates the shared folders and seed data (`synoshare`) (`tests/vdsm/setup_dsm.py:setup_dsm_for_testing`)
+3. Sets the timezone and enables SSH via the DSM API, then over SSH installs the DSM update and reboots, creates the `mcptest` and `mcpfresh` users (`synouser`), installs Download Station, Synology Photos, Replication Service and Snapshot Replication (`synopkg`), and creates the shared folders and seed data (`synoshare`) (`tests/vdsm/setup_dsm.py:setup_dsm_for_testing`)
 4. Configures Download Station and Photos via the DSM API, and checks each test user's access
 5. Saves a compressed golden image to `.vdsm/golden/`, with its `meta.json`
 

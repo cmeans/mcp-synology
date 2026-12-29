@@ -941,8 +941,9 @@ def _install_snapshot_replication_via_ssh(
     """Install Replication Service, then Snapshot Replication, with synopkg over SSH.
 
     Share snapshots (#49) need the first; a snapshot schedule's snapshots, the second
-    (#1033). Each is skipped when it's installed and enabled; one that's installed but
-    stopped makes the install fail.
+    (#1033). Replication Service is skipped when its API is registered; Snapshot
+    Replication when its `enabled` flag is there, so one installed but stopped makes the
+    install fail.
     """
     if not _missing_apis(base_url, _SNAPSHOT_APIS):
         print("    Replication Service already installed (its APIs are in the cache)")
@@ -1022,7 +1023,7 @@ def _install_replication_service(
     while _missing_apis(base_url, _SNAPSHOT_APIS):
         if time.monotonic() > deadline:
             msg = (
-                f"Snapshot Replication's APIs still missing after {register_timeout_sec}s. "
+                f"Replication Service's APIs still missing after {register_timeout_sec}s. "
                 "Check /var/log/synopkg.log on the NAS."
             )
             raise RuntimeError(msg)
@@ -1350,7 +1351,8 @@ def setup_dsm_for_testing(
     Sets the timezone (DSM_TIMEZONES) and enables SSH via the DSM API, then
     SSHes into the DSM guest VM (via QEMU) to install the DSM update
     (DsmVersionInfo.update, then a reboot), create the test user (synouser),
-    install Download Station, Synology Photos and Snapshot Replication (synopkg), and
+    install Download Station, Synology Photos, Replication Service and Snapshot
+    Replication (synopkg), and
     create shared folders, test data, and permissions (synoshare).
 
     Returns metadata dict for the golden image sidecar.
@@ -1403,7 +1405,7 @@ def setup_dsm_for_testing(
     print("\n  [6/10] Installing Synology Photos via synopkg (SSH)...")
     _install_photos_via_ssh(ssh_host, ssh_port, admin_password, base_url, photos_packages)
 
-    print("\n  [7/10] Installing Snapshot Replication via synopkg (SSH)...")
+    print("\n  [7/10] Installing Replication Service and Snapshot Replication via synopkg (SSH)...")
     _install_snapshot_replication_via_ssh(ssh_host, ssh_port, admin_password, base_url)
 
     print("\n  [8/10] Creating shared folders and test data via SSH...")
