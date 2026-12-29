@@ -65,6 +65,7 @@ MODULE_INFO = ModuleInfo(
         ),
         ApiRequirement(api_name="SYNO.Core.Share", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Share.Snapshot", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Core.System.SystemHealth", min_version=1, optional=True),
     ],
     tools=[
@@ -223,8 +224,9 @@ MODULE_INFO = ModuleInfo(
                 "the day. Only what's passed changes; list_snapshots shows the current "
                 "schedule. Turning it off takes no other change: DSM keeps its days and times, "
                 "and turning it on again brings them back. Replies "
-                "with the schedule as DSM then has it. Needs a DSM "
-                "administrator account and the Snapshot Replication package."
+                "with the schedule as DSM then has it. Needs a DSM administrator account; "
+                "turning a schedule on also needs Snapshot Replication installed and running "
+                "(without it, DSM stores the schedule but takes no snapshots)."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE_IDEMPOTENT,

@@ -43,6 +43,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Core.ExternalDevice.Storage.Setting", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Share", min_version=1, optional=True),  # recycle bin setting, when List doesn't say (administrators)
         ApiRequirement(api_name="SYNO.Core.Share.Snapshot", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.Core.System.SystemHealth", min_version=1, optional=True),
     ],
     tools=[...],  # 11 READ tools and 3 WRITE tools, below
@@ -506,15 +507,15 @@ Locked snapshots are refused unless `include_locked` is true (maintainer, 2026-1
 
 **Permission tier:** WRITE (destructive-annotated and idempotent: the previous days and times are replaced, and the same call again changes nothing more)
 
-**DSM API:** `Core.Share list`; `Core.Share.Snapshot get_schedule` v1 `{name}` before and after; `set_schedule` v1 `{name, enable_snapshot_schedule, schedule, task_id}`, with `schedule` the one `get_schedule` gave, changed where a parameter was passed, and its `task_id`
+**DSM API:** `Core.Share list`; to turn a schedule on, `Core.Package list` v2 `{additional: ["status"]}` first (Snapshot Replication, package `SnapshotReplication`, must be `running`); `Core.Share.Snapshot get_schedule` v1 `{name}` before and after; `set_schedule` v1 `{name, enable_snapshot_schedule, schedule, task_id}`, with `schedule` the one `get_schedule` gave, changed where a parameter was passed, and its `task_id`
 
 **Tool description (LLM-facing):**
 > Turn a shared folder's snapshot schedule on or off, or change when it runs: the days, the first
 > snapshot's time on the NAS's clock, and a repeat through the day. Only what's passed changes;
 > list_snapshots shows the current schedule. Turning it off takes no other change: DSM keeps its days
 > and times, and turning it on again brings them back. Replies with the schedule as DSM then has it.
-> Needs a DSM
-> administrator account and the Snapshot Replication package.
+> Needs a DSM administrator account; turning a schedule on also needs Snapshot Replication installed
+> and running (without it, DSM stores the schedule but takes no snapshots).
 
 **Parameters:**
 
@@ -527,7 +528,7 @@ Locked snapshots are refused unless `include_locked` is true (maintainer, 2026-1
 | `repeat` | str \| None | None | Take another snapshot every interval after the first: none, 5m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h, 12h (none is once a day). Leave it out to keep the current one. |
 | `until_hour` | int \| None | None | With a repeat, the hour of the day's last snapshot (from the start hour to 23). Leave it out to keep the current one (23 when a repeat is first set). |
 
-`schedule` fields: `week_name` is DSM's day numbers, Sunday first (`"0,6"` next ran on a Saturday); `hour` and `min` the start; `repeat_hour` or `repeat_min` the interval (Admin Center's choices, `MinInterval` and `HourInterval`, are the ones `repeat` takes); `last_work_hour` the last hour, set to the start hour for no repeat. A day is its short or full English name in any case; anything else (`mon-fri`, a typo) is refused, naming the valid ones. A repeat set on a schedule that had none runs to hour 23 unless `until_hour` says otherwise; a new `start_time` after an existing repeat's last hour is refused, asking for `until_hour`. Turning a schedule off with its `task_id` keeps the task, disabled, and keeps its days, times and repeat: `enabled: true` alone brings them back (QA round 1 on #1034, all four versions; the research note's "reset to 00:00" was the 00:00 schedule its own capture sent). A schedule that's off shows only as off, in this tool's reply and in `list_snapshots`, so `enabled: false` with any other parameter is refused: the change couldn't be checked. No scheduled snapshot fired on vdsm within about 7 minutes of its time, inferred to be because Snapshot Replication was installed but stopped there; that a schedule takes snapshots on a running NAS is to verify.
+`schedule` fields: `week_name` is DSM's day numbers, Sunday first (`"0,6"` next ran on a Saturday); `hour` and `min` the start; `repeat_hour` or `repeat_min` the interval (Admin Center's choices, `MinInterval` and `HourInterval`, are the ones `repeat` takes); `last_work_hour` the last hour, set to the start hour for no repeat. A day is its short or full English name in any case; anything else (`mon-fri`, a typo) is refused, naming the valid ones. A repeat set on a schedule that had none runs to hour 23 unless `until_hour` says otherwise; a new `start_time` after an existing repeat's last hour is refused, asking for `until_hour`. Turning a schedule off with its `task_id` keeps the task, disabled, and keeps its days, times and repeat: `enabled: true` alone brings them back (QA round 1 on #1034, all four versions; the research note's "reset to 00:00" was the 00:00 schedule its own capture sent). A schedule that's off shows only as off, in this tool's reply and in `list_snapshots`, so `enabled: false` with any other parameter is refused: the change couldn't be checked. **A schedule takes snapshots only with Snapshot Replication** (package `SnapshotReplication`) installed and running. Without it, DSM stores the schedule, shows it on and moves `next_trigger_time` on, but the Task Scheduler task it makes runs `/usr/syno/bin/synosnapschedtask.sh local share "<name>"`, which checks `/var/packages/SnapshotReplication/enabled` first and exits with "SnapshotReplication is stopped" (vdsm 7.1, 2026-12-28: no snapshot at the time or when the task was run by hand; on a real DSM 7.1.1 without the package, none either). Replication Service (`ReplicationService`, which the vdsm bake installs and which registers `SYNO.Btrfs.Replica.Core`) isn't enough. With Snapshot Replication 7.4.2 installed on vdsm 7.1, the same schedule took its snapshot at the minute set (`schedule_snapshot: true`, description "Scheduled snapshot taken by [<hostname>]"). So turning a schedule on is refused (`not_supported`, not retryable) unless `Core.Package list` shows `SnapshotReplication` with status `running`, saying to ask the user to install or start it; turning one off needs no package. `list_snapshots` says when a schedule that's on takes no snapshots. Taking a snapshot now (`share_snapshot`) works without the package.
 
 ---
 

@@ -28,6 +28,24 @@ _SNAPSHOT = "SYNO.Core.Share.Snapshot"
 _SHARE_ADDITIONAL = json_list(["vol_path", "enable_snapshot", "snapshot_count"])
 _SNAPSHOT_ADDITIONAL = json_list(["desc", "lock", "worm_lock", "schedule_snapshot"])
 _KNOWN = {"time", "desc", "lock", "worm_lock", "schedule_snapshot"}
+PACKAGE = "SYNO.Core.Package"
+PACKAGE_PARAMS = {"additional": json_list(["status"])}
+REPLICATION = "SnapshotReplication"
+
+
+def replication_problem(reply: Any) -> str | None:
+    """Why a share's snapshot schedule takes no snapshots, from Package ``list`` v2, or None.
+
+    DSM stores a schedule without Snapshot Replication and shows it on, but the task it runs
+    (``synosnapschedtask.sh``) exits when the package isn't enabled. On vdsm 7.1 our schedule
+    took no snapshot with only Replication Service installed, and fired once Snapshot
+    Replication was (2026-12-28); a real DSM 7.1.1 without it took none either."""
+    for package in as_dict(reply).get("packages") or []:
+        if isinstance(package, dict) and package.get("id") == REPLICATION:
+            status = as_dict(package.get("additional")).get("status")
+            return None if status == "running" else "isn't running"
+    return "isn't installed"
+
 
 # "GMT+00-2026.10.28-15.04.00": DSM names a snapshot by its time, with the UTC offset.
 _NAME = re.compile(
@@ -106,13 +124,17 @@ def snapshot_rows(reply: Any) -> list[dict[str, Any]]:
     return [x for x in (reply or {}).get("snapshots") or [] if isinstance(x, dict)]
 
 
-def schedule_text(reply: Any) -> list[tuple[str, str]]:
+def schedule_text(reply: Any, problem: str | None = None) -> list[tuple[str, str]]:
+    """``problem`` is ``replication_problem``'s answer, for a schedule that's on."""
     if not isinstance(reply, dict):
         return []
     if not reply.get("enable_snapshot_schedule"):
         return [("Schedule", "off")]
     sched = reply.get("schedule") or {}
-    pairs = [("Schedule", f"on, next {sched.get('next_trigger_time') or '—'} (NAS time)")]
+    on = f"on, next {sched.get('next_trigger_time') or '—'} (NAS time)"
+    if problem:
+        on += f", but it takes no snapshots: Snapshot Replication {problem} on this NAS"
+    pairs = [("Schedule", on)]
     pairs.extend((f"  {k}", value_text(v)) for k, v in sched.items() if k != "next_trigger_time")
     return pairs
 
@@ -121,6 +143,13 @@ async def _schedule(client: DsmClient, optional: Sections, name: str) -> Any:
     return await optional.get(
         client, f"{name} schedule", _SNAPSHOT, "get_schedule", {"name": dsm_str(name)}
     )
+
+
+async def _replication(client: DsmClient, optional: Sections) -> str | None:
+    reply = await optional.get(
+        client, "Snapshot Replication's status", PACKAGE, "list", PACKAGE_PARAMS, version=2
+    )
+    return None if reply is None else replication_problem(reply)
 
 
 async def list_snapshots(
@@ -148,6 +177,9 @@ async def list_snapshots(
             return f"No shared folders at offset {offset} (there are {len(all_shares)})."
         names = [str(s.get("name")) for s in shown]
         schedules = await asyncio.gather(*(schedule(n) for n in names))
+        problem = None
+        if any(isinstance(s, dict) and s.get("enable_snapshot_schedule") for s in schedules):
+            problem = await _replication(client, optional)
         rows = []
         for s, name, sched in zip(shown, names, schedules, strict=True):
             count = as_dict(s.get("snapshot_info")).get("snapshot_count", "—")
@@ -162,6 +194,8 @@ async def list_snapshots(
             rows,
             title="Snapshots per shared folder",
         )
+        if problem:
+            table += f"\n\nNo schedule takes snapshots: Snapshot Replication {problem} on this NAS."
         if offset + limit < len(all_shares):
             table += (
                 f"\n\nShowing {offset + 1}–{offset + len(shown)} of {len(all_shares)} shared "
@@ -182,7 +216,9 @@ async def list_snapshots(
     page = snaps[offset : offset + limit]
 
     pairs: list[tuple[str, str]] = [("Snapshots", str(len(snaps)))]
-    pairs.extend(schedule_text(await _schedule(client, optional, name)))
+    sched = await _schedule(client, optional, name)
+    scheduled = isinstance(sched, dict) and sched.get("enable_snapshot_schedule")
+    pairs.extend(schedule_text(sched, await _replication(client, optional) if scheduled else None))
     parts = [format_key_value(pairs, title=f"Snapshots of {name}")]
     if page:
         rows = []

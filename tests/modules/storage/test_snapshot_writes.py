@@ -24,6 +24,7 @@ from mcp_synology.modules.storage.snapshot_writes import (
     set_snapshot_schedule,
     share_snapshot,
 )
+from mcp_synology.modules.storage.snapshots import list_snapshots
 from tests.conftest import BASE_URL
 from tests.modules.storage.dsm import Replay, api_cache, err, flat, ok, run, run_error
 
@@ -36,7 +37,11 @@ NEW = "GMT+01-2026.12.28-20.50.21"
 class FakeSnapshots:
     """DSM's snapshot calls for the shared folder `writable`, with state."""
 
-    def __init__(self, *, locked: bool = False, task_id: int = -1) -> None:
+    def __init__(
+        self, *, locked: bool = False, task_id: int = -1, replication: str | None = "running"
+    ) -> None:
+        # Snapshot Replication's status in Package list; None: not installed.
+        self.replication = replication
         self.snaps: list[dict[str, Any]] = [
             {
                 "desc": "mcp capture",
@@ -59,6 +64,14 @@ class FakeSnapshots:
         self.list_shows_new = True
 
     def answer(self, query: dict[str, str]) -> dict[str, Any] | None:
+        if query.get("api") == "SYNO.Core.Package" and query.get("method") == "list":
+            self.sent.append(query)
+            packages = [{"id": "ReplicationService", "additional": {"status": "running"}}]
+            if self.replication is not None:
+                packages.append(
+                    {"id": "SnapshotReplication", "additional": {"status": self.replication}}
+                )
+            return ok({"packages": packages, "total": len(packages)})
         if query.get("api") != SNAP:
             return None
         method = query["method"]
@@ -377,7 +390,12 @@ async def test_schedule_sends_back_the_task_id() -> None:
     assert (sched["week_name"], sched["hour"], sched["min"]) == ("0,1,5", 2, 30)
     assert sched["last_work_hour"] == 2  # no repeat: the start hour
     assert fake.task_id == 3  # edited in place, no new task
-    assert [q["method"] for q in fake.sent] == ["get_schedule", "set_schedule", "get_schedule"]
+    assert [q["method"] for q in fake.sent] == [
+        "list",  # Package list: Snapshot Replication running
+        "get_schedule",
+        "set_schedule",
+        "get_schedule",
+    ]
     assert "Snapshot schedule of writable" in text
 
 
@@ -566,3 +584,54 @@ async def test_turning_off_a_schedule_never_set_sends_nothing() -> None:
         set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=False
     )
     assert _sent(fake, "set_schedule") == [] and "Schedule: off" in flat(text).replace(" :", ":")
+
+
+# --- Snapshot Replication -----------------------------------------------------------
+# DSM stores a share's schedule without Snapshot Replication and shows it on, but the task
+# it runs exits when the package isn't enabled: no snapshot (vdsm 7.1 and a real DSM 7.1.1,
+# 2026-12-28; with the package installed, the same schedule fired on vdsm 7.1).
+
+
+@pytest.mark.parametrize(("status", "said"), [(None, "isn't installed"), ("stop", "isn't running")])
+async def test_schedule_on_needs_snapshot_replication(status: str | None, said: str) -> None:
+    fake = FakeSnapshots(replication=status)
+    error = await run_error(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
+        days=["mon"], start_time="03:00",
+    )  # fmt: skip
+    assert error["code"] == "not_supported" and error["retryable"] is False
+    assert f"Snapshot Replication {said}" in error["message"]
+    assert "takes no snapshots" in error["message"]
+    assert "Package Center" in error["suggestion"]
+    assert _sent(fake, "set_schedule") == [] and _sent(fake, "get_schedule") == []
+
+
+async def test_schedule_off_needs_no_snapshot_replication() -> None:
+    fake = FakeSnapshots(replication=None, task_id=3)
+    fake.enabled = True
+    text, _ = await run(
+        set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=False
+    )
+    assert fake.enabled is False and "Schedule: off" in flat(text).replace(" :", ":")
+    assert all(q.get("api") != "SYNO.Core.Package" for q in fake.sent)
+
+
+@pytest.mark.parametrize("status", [None, "stop"])
+async def test_list_says_an_on_schedule_takes_no_snapshots(status: str | None) -> None:
+    fake = FakeSnapshots(replication=status, task_id=3)
+    fake.enabled = True
+    text, _ = await run(list_snapshots, VDSM, setup=_setup(fake), share="writable")
+    assert "but it takes no snapshots: Snapshot Replication" in flat(text)
+    whole, _ = await run(list_snapshots, VDSM, setup=_setup(fake))
+    assert "No schedule takes snapshots: Snapshot Replication" in flat(whole)
+
+
+async def test_list_with_snapshot_replication_running_or_schedule_off() -> None:
+    fake = FakeSnapshots(task_id=3)
+    fake.enabled = True
+    text, _ = await run(list_snapshots, VDSM, setup=_setup(fake), share="writable")
+    assert "takes no snapshots" not in flat(text)
+    off = FakeSnapshots(replication=None)
+    text, _ = await run(list_snapshots, VDSM, setup=_setup(off), share="writable")
+    assert "takes no snapshots" not in flat(text)
+    assert all(q.get("api") != "SYNO.Core.Package" for q in off.sent)  # not asked
