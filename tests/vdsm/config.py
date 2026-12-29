@@ -116,7 +116,9 @@ DEFAULT_DSM_VERSION: str = "7.2.2"
 #   v9: the latest DSM update for each version (DsmVersionInfo.update), installed
 #       before the packages, and 7.1 moves to 7.1.1-42962; the virtual-dsm container
 #       image is pinned (VDSM_IMAGE). meta.json records the firmware version DSM reports.
-BAKE_VERSION: int = 9
+#   v10: Snapshot Replication (SnapshotReplication) after Replication Service, which v8
+#       took for it: a share's snapshot schedule takes snapshots only with it (#1033).
+BAKE_VERSION: int = 10
 
 # The virtual-dsm container image, pinned so a new upstream release can't change the
 # VM a bake or a test run boots without a bake change. By digest, from the maintainer's

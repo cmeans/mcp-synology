@@ -54,11 +54,15 @@ _SYNO_PATH = "PATH=/usr/syno/bin:/usr/syno/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 # (SYNO.Core.Package.Server list, 2026-10-19) gives Photos 1.9.1-10928 needing
 # Node.js_v20 and SynologyApplicationService 1.9.0, which needs Node.js_v22 (#307).
 _PHOTOS_NODE_20_22 = ("Node.js_v20", "Node.js_v22", "SynologyApplicationService", "SynologyPhotos")
-# Snapshot Replication, for share snapshots (the Storage module, #49). One package with
-# nothing to install first, on all four versions (installed by hand on each, 2026-10-28).
-# The gate is SYNO.Btrfs.Replica.Core, the one API the package adds on 7.1. Not
-# SYNO.DR.Node: base DSM registers that without the package (2026-10-28).
+# Share snapshots (the Storage module, #49). Replication Service (`ReplicationService`)
+# adds SYNO.Btrfs.Replica.Core, its gate (base DSM registers SYNO.DR.Node without it,
+# 2026-10-28). It isn't Snapshot Replication: a share's snapshot schedule takes snapshots
+# only with `SnapshotReplication` installed and enabled (its task script checks
+# /var/packages/SnapshotReplication/enabled), so since bake v10 that's installed after it,
+# gated on that file (#1033; vdsm 7.1, 2026-12-28). Not `synopkg status`, which reports
+# Download Station stopped on vdsm whatever its state.
 SNAPSHOT_PACKAGE = "ReplicationService"
+SCHEDULE_PACKAGE = "SnapshotReplication"
 _SNAPSHOT_APIS = ("SYNO.Btrfs.Replica.Core",)
 
 PHOTOS_PACKAGES: dict[str, tuple[str, ...]] = {
@@ -932,14 +936,67 @@ def _install_snapshot_replication_via_ssh(
     *,
     register_timeout_sec: int = 300,
 ) -> None:
-    """Install Snapshot Replication with synopkg over SSH (share snapshots, #49).
+    """Install Replication Service, then Snapshot Replication, with synopkg over SSH.
 
-    As for Photos, the gate is the API cache. Idempotent: returns at once if its APIs
-    are already registered.
+    Share snapshots (#49) need the first; a snapshot schedule's snapshots, the second
+    (#1033). Idempotent: each is skipped when it's already there.
     """
     if not _missing_apis(base_url, _SNAPSHOT_APIS):
-        print("    Snapshot Replication already installed (its APIs are in the cache)")
+        print("    Replication Service already installed (its APIs are in the cache)")
+    else:
+        _install_replication_service(host, ssh_port, admin_password, base_url, register_timeout_sec)
+    _install_schedule_package(host, ssh_port, admin_password)
+
+
+def _package_running(host: str, ssh_port: int, admin_password: str, package: str) -> bool:
+    """The flag file a snapshot schedule's task script checks (synosnapschedtask.sh)."""
+    rc, _ = _ssh_exec(
+        host, ssh_port, admin_password, f"test -f /var/packages/{package}/enabled", timeout=60
+    )
+    return rc == 0
+
+
+def _install_schedule_package(
+    host: str, ssh_port: int, admin_password: str, *, start_timeout_sec: int = 300
+) -> None:
+    """Snapshot Replication (#1033): installed and enabled."""
+    if _package_running(host, ssh_port, admin_password, SCHEDULE_PACKAGE):
+        print(f"    {SCHEDULE_PACKAGE} already installed and running")
         return
+    start = time.monotonic()
+    rc, out = _ssh_exec(
+        host,
+        ssh_port,
+        admin_password,
+        f"sh -c 'echo; env {_SYNO_PATH} /usr/syno/bin/synopkg install_from_server "
+        f"{SCHEDULE_PACKAGE}'",
+        sudo=True,
+        timeout=900,
+    )
+    elapsed = int(time.monotonic() - start)
+    if rc != 0:
+        msg = (
+            f"synopkg install_from_server {SCHEDULE_PACKAGE} failed after {elapsed}s "
+            f"(rc={rc}): {out}"
+        )
+        raise RuntimeError(msg)
+    print(f"    Installed {SCHEDULE_PACKAGE} in {elapsed}s")
+    deadline = time.monotonic() + start_timeout_sec
+    while not _package_running(host, ssh_port, admin_password, SCHEDULE_PACKAGE):
+        if time.monotonic() > deadline:
+            msg = (
+                f"{SCHEDULE_PACKAGE} isn't running {start_timeout_sec}s after its install. "
+                "Check /var/log/synopkg.log on the NAS."
+            )
+            raise RuntimeError(msg)
+        time.sleep(3)
+    print(f"    {SCHEDULE_PACKAGE} installed and running.")
+
+
+def _install_replication_service(
+    host: str, ssh_port: int, admin_password: str, base_url: str, register_timeout_sec: int
+) -> None:
+    """Replication Service, gated on its API registering in the API cache."""
     start = time.monotonic()
     rc, out = _ssh_exec(
         host,
@@ -957,7 +1014,7 @@ def _install_snapshot_replication_via_ssh(
             f"(rc={rc}): {out}"
         )
         raise RuntimeError(msg)
-    print(f"    Installed {SNAPSHOT_PACKAGE} in {elapsed}s")
+    print(f"    Installed {SNAPSHOT_PACKAGE} in {elapsed}s")  # Replication Service
     deadline = time.monotonic() + register_timeout_sec
     while _missing_apis(base_url, _SNAPSHOT_APIS):
         if time.monotonic() > deadline:
@@ -967,7 +1024,7 @@ def _install_snapshot_replication_via_ssh(
             )
             raise RuntimeError(msg)
         time.sleep(3)
-    print("    Snapshot Replication installed and API-verified.")
+    print("    Replication Service installed and API-verified.")
 
 
 _SYNOUPGRADE = "/usr/syno/sbin/synoupgrade"
@@ -1389,7 +1446,12 @@ def setup_dsm_for_testing(
         "admin_password": admin_password,
         "test_user": DEFAULT_TEST_USER,
         "test_password": DEFAULT_TEST_PASSWORD,
-        "dsm_packages": ["DownloadStation", *photos_packages, SNAPSHOT_PACKAGE],
+        "dsm_packages": [
+            "DownloadStation",
+            *photos_packages,
+            SNAPSHOT_PACKAGE,
+            SCHEDULE_PACKAGE,
+        ],
         "bake_version": BAKE_VERSION,
         "dsm_build": DSM_VERSIONS[dsm_version].build,
         "dsm_update": DSM_VERSIONS[dsm_version].update,
