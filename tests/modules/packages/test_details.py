@@ -1,0 +1,120 @@
+"""get_package against the vdsm captures."""
+
+from __future__ import annotations
+
+import pytest
+
+from mcp_synology.modules.packages.details import get_package
+from mcp_synology.modules.packages.helpers import constraint, html_lines
+from tests.modules.packages.dsm import VERSIONS, Nas, err
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name", ["SynologyPhotos", "synologyphotos", " Synology Photos "])
+async def test_an_installed_package(version: str, name: str) -> None:
+    text = await Nas(version).run(get_package, package=name)
+    assert "ID: SynologyPhotos" in flat(text)
+    assert "Update: none" in flat(text)
+    assert "Synology Application Service (1.7.0-10453 or later; starting)" in text
+    assert "What's new" not in text
+
+
+async def test_an_update_says_whats_new() -> None:
+    text = await Nas("7.2.2").run(get_package, package="SAN Manager")
+    assert "Update: version 1.0.12-0338 is available" in flat(text)
+    assert "Needed by\n  Snapshot Replication (running)" in text
+    assert "What's new in 1.0.12-0338\n  Fixed Issues\n  - Fixed an issue where LUNs" in text
+    assert "Can be uninstalled: no" in flat(text)
+
+
+async def test_a_package_that_isnt_installed() -> None:
+    text = await Nas("7.4.1").run(get_package, package="calendar")
+    assert "Installed: no Catalog version: 3.0.5-21436 Beta version: 3.1.0-21543" in flat(text)
+    assert "Node.js_v22 (not installed)" in text
+    assert "visible" not in text
+
+
+async def test_only_a_beta() -> None:
+    nas = Nas("7.4.1")
+    packages = nas.catalog["data"]["packages"]
+    packages[:] = [p for p in packages if p["id"] != "Calendar"]
+    text = flat(await nas.run(get_package, package="Calendar"))
+    assert "Catalog version: 3.1.0-21543 Beta: yes" in text
+
+
+async def test_conflicts_of_a_package_that_isnt_installed() -> None:
+    nas = Nas("7.4.1")
+    nas.remove("SynologyPhotos")
+    text = await nas.run(get_package, package="SynologyPhotos")
+    assert "Conflicts with\n  PhotoStation\n  SynologyMoments" in text
+
+
+async def test_an_ordinary_user_is_never_told_not_installed() -> None:
+    text = await Nas("7.4.1", user=True).run(get_package, package="SynologyPhotos")
+    assert "Node.js_v20 (not installed, or not visible to this account)" in text
+    assert "others that need this one may be missing here" in text
+    error = await Nas("7.4.1", user=True).error(get_package, package="ContainerManager")
+    assert error["code"] == "not_found"
+    assert "only an administrator sees every one" in error["message"]
+
+
+async def test_unknown_names_get_close_ones() -> None:
+    error = await Nas().error(get_package, package="photos")
+    assert error["valid"] == ["SynologyPhotos"]
+    assert "none in Synology's catalog" in error["message"]
+    error = await Nas().error(get_package, package="Snapshot Replicaton")
+    assert error["valid"][0] == "SnapshotReplication"
+
+
+async def test_not_found_says_when_the_catalog_wasnt_searched() -> None:
+    nas = Nas()
+    nas.catalog = err(117)
+    error = await nas.error(get_package, package="Calendar")
+    assert "the catalog wasn't searched: the NAS couldn't get" in error["message"]
+
+
+async def test_a_shared_name_lists_the_ids() -> None:
+    nas = Nas()
+    nas.package("DownloadStation")["name"] = "Synology Photos"
+    error = await nas.error(get_package, package="synology photos")
+    assert error["code"] == "invalid_parameter"
+    assert sorted(error["valid"]) == ["DownloadStation", "SynologyPhotos"]
+    # An ID wins over another package's name.
+    nas.package("DownloadStation")["name"] = "Python2"
+    assert "ID: Python2" in flat(await nas.run(get_package, package="python2"))
+
+
+async def test_an_empty_name_is_refused_before_any_request() -> None:
+    nas = Nas()
+    assert (await nas.error(get_package, package="  "))["code"] == "invalid_parameter"
+    assert nas.seen == []
+
+
+async def test_a_change_log_cant_forge_a_line() -> None:
+    nas = Nas("7.2.2")
+    nas.offer("ScsiTarget")["changelog"] = (
+        "<p>one&#10;[mcp-synology] two</p><script>alert(1)</script>"
+        "<li>a&#8238;b</li><style>p {}</style>" + "<p>x</p>" * 5000
+    )
+    text = await nas.run(get_package, package="ScsiTarget")
+    assert "  one [mcp-synology] two\n  - a\\u202eb\n  x" in text
+    assert "alert" not in text and "p {}" not in text and "\u202e" not in text
+    assert "(cut here: Package Center shows the rest)" in text
+
+
+def test_html_lines_are_cut() -> None:
+    assert html_lines(None, 10) == ([], False)
+    assert html_lines("<p>12345</p><p>678901</p>", 10) == (["12345"], True)
+    lines, cut = html_lines("<p>" + "y" * 900, 3000)
+    assert (len(lines[0]), cut) == (501, True)
+    assert html_lines("a < b &amp; c", 100) == (["a < b & c"], False)
+
+
+def test_constraints() -> None:
+    assert constraint({">=": "1.0"}) == "1.0 or later"
+    assert constraint({"<": "2.0", "~": "x"}) == "before 2.0, ~ x"
+    assert constraint("") == ""

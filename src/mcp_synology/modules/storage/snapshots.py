@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_synology.core.dsm_values import as_dict, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, format_key_value, format_table, notes_block
+from mcp_synology.core.packages import PackageProblem, package_problem
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.storage.helpers import (
     Sections,
@@ -34,7 +35,7 @@ PACKAGE_PARAMS = {"additional": json_list(["status"])}
 _SCHEDULE_NEEDS = (("SnapshotReplication", "Snapshot Replication"), ("ScsiTarget", "SAN Manager"))
 
 
-def replication_problem(reply: Any) -> str | None:
+def replication_problem(reply: Any) -> PackageProblem | None:
     """Why a share's snapshot schedule takes no snapshots, from Package ``list`` v2, or None.
 
     DSM stores a schedule without Snapshot Replication and shows it on, but the task it runs
@@ -42,17 +43,7 @@ def replication_problem(reply: Any) -> str | None:
     (``ScsiTarget``, one of its dependencies) are both enabled. On vdsm 7.1 our schedule took
     no snapshot with only Replication Service installed, and fired once Snapshot Replication
     was (2026-12-28); a real DSM 7.1.1 without it took none either."""
-    status = {
-        p.get("id"): as_dict(p.get("additional")).get("status")
-        for p in as_dict(reply).get("packages") or []
-        if isinstance(p, dict)
-    }
-    for package, name in _SCHEDULE_NEEDS:
-        if package not in status:
-            return f"{name} isn't installed"
-        if status[package] != "running":
-            return f"{name} isn't running"
-    return None
+    return package_problem(reply, _SCHEDULE_NEEDS)
 
 
 # "GMT+00-2026.10.28-15.04.00": DSM names a snapshot by its time, with the UTC offset.
@@ -139,7 +130,7 @@ def snapshot_rows(reply: Any) -> list[dict[str, Any]]:
 
 
 def schedule_text(reply: Any, problem: str | None = None) -> list[tuple[str, str]]:
-    """``problem`` is ``replication_problem``'s answer, for a schedule that's on."""
+    """``problem`` is ``replication_problem``'s text, for a schedule that's on."""
     if not isinstance(reply, dict):
         return []
     if not reply.get("enable_snapshot_schedule"):
@@ -166,7 +157,8 @@ async def _replication(client: DsmClient, optional: Sections, schedules: list[An
     reply = await optional.get(
         client, "Snapshot Replication's status", PACKAGE, "list", PACKAGE_PARAMS, version=2
     )
-    return None if reply is None else replication_problem(reply)
+    problem = None if reply is None else replication_problem(reply)
+    return problem.text if problem else None
 
 
 async def list_snapshots(

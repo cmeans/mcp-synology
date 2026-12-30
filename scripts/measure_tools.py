@@ -52,6 +52,7 @@ modules:
   photos: {enabled: true, permission: write}
   storage: {enabled: true}
   surveillance: {enabled: true}
+  packages: {enabled: true}
 """
 
 

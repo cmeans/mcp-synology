@@ -611,6 +611,7 @@ async def test_turning_off_a_schedule_never_set_sends_nothing() -> None:
         ("running", "stop", "SAN Manager isn't running"),
         ("running", None, "SAN Manager isn't installed"),
         ("upgrading", "running", "Snapshot Replication isn't running"),
+        ("starting", "running", "Snapshot Replication is still starting"),
     ],
 )
 async def test_schedule_on_needs_snapshot_replication(
@@ -621,10 +622,11 @@ async def test_schedule_on_needs_snapshot_replication(
         set_snapshot_schedule, VDSM, setup=_setup(fake), share="writable", enabled=True,
         days=["mon"], start_time="03:00",
     )  # fmt: skip
-    assert error["code"] == "not_supported" and error["retryable"] is False
+    starting = "starting" in said  # the one worth trying again
+    assert error["code"] == "not_supported" and error["retryable"] is starting
     assert f"failed: {said} on this NAS" in error["message"]
     assert "takes no snapshots" in error["message"]
-    assert "Package Center" in error["suggestion"]
+    assert ("try again shortly" if starting else "Package Center") in error["suggestion"]
     assert _sent(fake, "set_schedule") == [] and _sent(fake, "get_schedule") == []
 
 

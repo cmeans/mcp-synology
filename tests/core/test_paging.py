@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.downloadstation.tasks import list_downloads
+from mcp_synology.modules.packages.search import search_packages
 from mcp_synology.modules.photos.browse import list_photo_collections, list_photos
 from mcp_synology.modules.storage.disks import get_disk
 from mcp_synology.modules.storage.snapshots import list_snapshots
@@ -119,6 +120,12 @@ REFUSES: dict[str, tuple[Any, dict[str, Any], str, dict[str, tuple[str, list[int
         {},
         "List Surveillance Station logs",
         {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "search_packages": (
+        search_packages,
+        {},
+        "Search packages",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–200", [0, 201], None)},
     ),
 }
 

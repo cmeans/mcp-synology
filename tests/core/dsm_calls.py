@@ -18,6 +18,7 @@ READS = frozenset(
         "SYNO.Core.ExternalDevice.Storage.Setting/get",
         "SYNO.Core.ExternalDevice.Storage.USB/list",
         "SYNO.Core.Package/list",
+        "SYNO.Core.Package.Server/list",
         "SYNO.Core.Region.NTP/get",
         "SYNO.Core.Share/list",
         "SYNO.Core.Share.Snapshot/get_schedule",

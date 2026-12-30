@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from mcp_synology.modules import PermissionTier, filter_tools_by_permission
 from mcp_synology.modules import downloadstation as _downloadstation_mod
 from mcp_synology.modules import filestation as _filestation_mod
+from mcp_synology.modules import packages as _packages_mod
 from mcp_synology.modules import photos as _photos_mod
 from mcp_synology.modules import storage as _storage_mod
 from mcp_synology.modules import surveillance as _surveillance_mod
@@ -33,6 +34,7 @@ _MODULE_REGISTRY: dict[str, ModuleType] = {
     "downloadstation": _downloadstation_mod,
     "storage": _storage_mod,
     "surveillance": _surveillance_mod,
+    "packages": _packages_mod,
 }
 
 

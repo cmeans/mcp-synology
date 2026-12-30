@@ -43,6 +43,7 @@ PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
 - filestation is read-only here. Withheld: create_folder, rename, copy_files, move_files, delete_files, upload_file, restore_from_recycle_bin, file_task. To enable them, the user sets `permission: write` for filestation in the mcp-synology config.
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
+- The packages module (3 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for updates, the catalog and the full list).
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.
 - The storage module (14 tools) is not enabled. The user can add `storage` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The surveillance module (10 tools) is not enabled. The user can add `surveillance` under `modules:` in the mcp-synology config.

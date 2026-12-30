@@ -1062,6 +1062,7 @@ class TestWithheldToolsNotice:
                 "photos": {"enabled": True, "permission": "write"},
                 "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
+                "packages": {"enabled": True},
             }
         )
         assert "PERMISSIONS" not in text
@@ -1281,6 +1282,7 @@ ALL_MODULES: dict[str, Any] = {
     "photos": {"enabled": True, "permission": "write"},
     "storage": {"enabled": True},
     "surveillance": {"enabled": True},
+    "packages": {"enabled": True},
 }
 
 
@@ -1725,7 +1727,7 @@ class TestServedSchemas:
 
     async def test_client_sees_no_titles_or_null_unions(self) -> None:
         tools, _ = await _served(create_server(make_test_config(modules=ALL_MODULES)))
-        assert len(tools) == 68
+        assert len(tools) == 71
         for tool in tools:
             for node in _walk(tool.input_schema):
                 if isinstance(node, dict):
@@ -1807,6 +1809,9 @@ class TestIdParameters:
             ("edit_download", "task_ids"),
             ("get_volume", "volume"),
             ("get_disk", "disk"),
+            # `SynologyPhotos`; and words to look for, not an ID.
+            ("get_package", "package"),
+            ("search_packages", "query"),
         }
     )
 
@@ -2285,7 +2290,9 @@ class TestInstructionComments:
 # files the user names by a pattern or description
 # (MOVING AND ORGANIZING FILES, which Claude Desktop's chat doesn't deliver).
 # +443 by #1024: Storage's first WRITE tools, which a read-tier connection lists as withheld.
-PAYLOAD_BUDGET_CHARS = 78_519
+# +3,665 by #1035: Package Center's three READ tools and its instructions section; two of them are
+# discovery tools, so they carry the connection rule. Sent only when the module is enabled.
+PAYLOAD_BUDGET_CHARS = 82_184
 
 
 class TestPayloadBudget:
@@ -3278,7 +3285,15 @@ class TestRulesInDescriptions:
     discovery tools carry SERVER IDENTITY's connection rule, and on a connection that withholds
     a module's tools, which ones and how to enable them (PERMISSIONS)."""
 
-    MODULES = ("system", "filestation", "photos", "downloadstation", "storage", "surveillance")
+    MODULES = (
+        "system",
+        "filestation",
+        "photos",
+        "downloadstation",
+        "storage",
+        "surveillance",
+        "packages",
+    )
 
     def test_every_module_names_its_discovery_tools(self) -> None:
         from mcp_synology.server.registry import _MODULE_REGISTRY

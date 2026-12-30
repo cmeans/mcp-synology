@@ -207,6 +207,9 @@ modules:
   #       - ~/Pictures
   #     max_recording_seconds: 300   # the longest stretch download_recording saves per call
 
+  # packages:
+  #   enabled: true   # no WRITE tools; needs a DSM administrator account for updates, the catalog and the full list
+
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):
 # upload_file/download_file, upload_photos/download_photos, create_download's
@@ -277,7 +280,7 @@ logging:
 
 ### `modules` Object
 
-Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`, `surveillance`). The value is a module config object:
+Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`, `surveillance`, `packages`). The value is a module config object:
 
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
