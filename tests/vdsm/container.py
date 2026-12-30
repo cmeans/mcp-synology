@@ -103,10 +103,15 @@ def _ensure_network() -> str:
         ipam = IPAMConfig(pool_configs=[IPAMPool(subnet=VDSM_NETWORK_SUBNET)])
         try:
             networks.create(VDSM_NETWORK, driver="bridge", ipam=ipam)
-        except APIError:
+        except APIError as e:
             # A run started at the same moment may have made it first.
             if not subnets():
-                raise
+                msg = (
+                    f"Can't create the container network {VDSM_NETWORK} ({e}). If "
+                    f"{VDSM_NETWORK_SUBNET} is in use on this machine, change "
+                    "VDSM_NETWORK_SUBNET in tests/vdsm/config.py."
+                )
+                raise RuntimeError(msg) from e
         existing = subnets()
     if existing != [VDSM_NETWORK_SUBNET]:
         msg = (

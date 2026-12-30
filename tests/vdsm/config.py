@@ -140,8 +140,8 @@ CONTAINER_TEST_IMAGE_DIGEST: str = (
 # The network the virtual-dsm container runs on, outside Docker's default 172.17.0.0/16.
 # With rootful Docker (CI) the DSM guest is behind NAT and sees connections come from this
 # network. On 172.17 the Docker inside DSM takes the same range for itself, and every reply
-# is lost from then on: SSH died 153 s into the package's install (#1045). Rootless Podman
-# has no NAT, so it doesn't show there.
+# is lost from then on: SSH gave up 153 s into the package's install (#1045). Rootless
+# Podman falls back to user-mode networking, so it doesn't show there.
 VDSM_NETWORK: str = "mcp-synology-vdsm"
 VDSM_NETWORK_SUBNET: str = "10.211.0.0/24"
 
