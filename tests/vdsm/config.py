@@ -137,6 +137,14 @@ CONTAINER_TEST_IMAGE_DIGEST: str = (
     "sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
 )
 
+# The network the virtual-dsm container runs on, outside Docker's default 172.17.0.0/16.
+# With rootful Docker (CI) the DSM guest is behind NAT and sees connections come from this
+# network. On 172.17 the Docker inside DSM takes the same range for itself, and every reply
+# is lost from then on: SSH died 153 s into the package's install (#1045). Rootless Podman
+# has no NAT, so it doesn't show there.
+VDSM_NETWORK: str = "mcp-synology-vdsm"
+VDSM_NETWORK_SUBNET: str = "10.211.0.0/24"
+
 # The virtual-dsm container image, pinned so a new upstream release can't change the
 # VM a bake or a test run boots without a bake change. By digest, from the maintainer's
 # mirror on GitHub's registry: on 2026-11-10 Docker Hub stopped serving vdsm/virtual-dsm

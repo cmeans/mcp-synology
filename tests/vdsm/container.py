@@ -18,6 +18,8 @@ from tests.vdsm.config import (
     DSM_BOOT_TIMEOUT,
     DSM_VERSIONS,
     VDSM_IMAGE,
+    VDSM_NETWORK,
+    VDSM_NETWORK_SUBNET,
     DsmVersionInfo,
 )
 
@@ -81,6 +83,40 @@ def _ensure_docker_host() -> None:
     logger.warning("No Docker/Podman socket found. Set DOCKER_HOST or start Docker/Podman.")
 
 
+def _ensure_network() -> str:
+    """The name of the bridge network the container runs on, created if it isn't there.
+
+    It's left in place afterward: other test runs on this machine may be using it.
+    """
+    import docker
+    from docker.errors import APIError
+    from docker.types import IPAMConfig, IPAMPool
+
+    networks = docker.from_env().networks
+
+    def subnets() -> list[str]:
+        found = [n for n in networks.list(names=[VDSM_NETWORK]) if n.name == VDSM_NETWORK]
+        return [c["Subnet"] for n in found for c in n.attrs["IPAM"]["Config"] or []]
+
+    existing = subnets()
+    if not existing:
+        ipam = IPAMConfig(pool_configs=[IPAMPool(subnet=VDSM_NETWORK_SUBNET)])
+        try:
+            networks.create(VDSM_NETWORK, driver="bridge", ipam=ipam)
+        except APIError:
+            # A run started at the same moment may have made it first.
+            if not subnets():
+                raise
+        existing = subnets()
+    if existing != [VDSM_NETWORK_SUBNET]:
+        msg = (
+            f"The container network {VDSM_NETWORK} has {existing}, not {VDSM_NETWORK_SUBNET}. "
+            f"Remove it (`podman network rm {VDSM_NETWORK}`, or `docker network rm`) and rerun."
+        )
+        raise RuntimeError(msg)
+    return VDSM_NETWORK
+
+
 class VirtualDsmContainer:
     """Manages a virtual-dsm Docker container for integration testing.
 
@@ -123,12 +159,11 @@ class VirtualDsmContainer:
         kwargs: dict[str, Any] = {
             "devices": ["/dev/kvm:/dev/kvm", "/dev/net/tun:/dev/net/tun"],
             "cap_add": ["NET_ADMIN"],
-            "network_mode": "bridge",
+            "network_mode": _ensure_network(),
         }
-        # Podman 6 removed the slirp4netns this used to ask for (#537). A bridge is what Podman's
-        # Docker-compatible API and Docker both give by default; set here so a machine's
-        # containers.conf can't change it: one run on pasta, Podman's CLI default, never became
-        # reachable through localhost (#540).
+        # Podman 6 removed the slirp4netns this used to ask for (#537). A bridge network, named
+        # here so a machine's containers.conf can't change it: one run on pasta, Podman's CLI
+        # default, never became reachable through localhost (#540).
 
         container.with_kwargs(**kwargs)
 
