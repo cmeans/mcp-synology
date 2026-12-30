@@ -88,6 +88,20 @@ def test_every_dsm_version_has_a_bake_timezone() -> None:
     assert "GMT" in DSM_TIMEZONES.values()  # one image covers UTC
 
 
+def test_every_baked_dsm_version_has_a_container_package() -> None:
+    # The bake refuses a version without one (#268), and pulls its image by digest.
+    import re
+
+    from tests.vdsm.config import (
+        CONTAINER_PACKAGES,
+        CONTAINER_TEST_IMAGE_DIGEST,
+        DSM_TIMEZONES,
+    )
+
+    assert set(CONTAINER_PACKAGES) == set(DSM_TIMEZONES)
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", CONTAINER_TEST_IMAGE_DIGEST)
+
+
 def test_every_baked_dsm_version_has_an_update() -> None:
     # Bake v9 installs each baked version's latest update; a version CI tests without
     # one would silently run the bare release. The pack URL is the build's own.

@@ -1070,9 +1070,12 @@ def _install_container_package_via_ssh(
         print(f"    Installed {package} in {elapsed}s")
 
     def docker(command: str, timeout: int = 60) -> tuple[int, str]:
-        return _ssh_exec(
-            host, ssh_port, admin_password, f"{_DOCKER} {command}", sudo=True, timeout=timeout
-        )
+        # `echo;` first: sudo's prompt would swallow a one-line error.
+        remote = f"sh -c 'echo; {_DOCKER} {command}'"
+        try:
+            return _ssh_exec(host, ssh_port, admin_password, remote, sudo=True, timeout=timeout)
+        except subprocess.TimeoutExpired:  # its text holds the ssh command, password included
+            return -1, f"timed out after {timeout}s"
 
     deadline = time.monotonic() + start_timeout_sec
     while _missing_apis(base_url, _CONTAINER_APIS) or docker("info")[0] != 0:
@@ -1086,11 +1089,16 @@ def _install_container_package_via_ssh(
 
     repository = CONTAINER_TEST_IMAGE.partition(":")[0]
     pinned = f"{repository}@{CONTAINER_TEST_IMAGE_DIGEST}"
-    for command in (f"pull {pinned}", f"tag {pinned} {CONTAINER_TEST_IMAGE}"):
-        rc, out = docker(command, timeout=300)
-        if rc != 0:
-            msg = f"docker {command} failed (rc={rc}): {out}"
-            raise RuntimeError(msg)
+    for command, attempts in ((f"pull {pinned}", 3), (f"tag {pinned} {CONTAINER_TEST_IMAGE}", 1)):
+        for attempt in range(1, attempts + 1):
+            rc, out = docker(command, timeout=300)
+            if rc == 0:
+                break
+            print(f"    docker {command} failed (attempt {attempt} of {attempts}): {out}")
+            if attempt == attempts:
+                msg = f"docker {command} failed (rc={rc}): {out}"
+                raise RuntimeError(msg)
+            time.sleep(15)
     print(f"    {package} is running, with {CONTAINER_TEST_IMAGE}.")
 
 

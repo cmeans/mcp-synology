@@ -91,7 +91,7 @@ async def test_snapshot_replication_package_is_running(admin_client: Any, dsm_ve
 
 
 async def test_container_package_is_running_with_its_image(
-    admin_client: Any, dsm_version: str
+    admin_client: Any, dsm_version: str, container_apis: None
 ) -> None:
     """Bake v11 installs Docker (7.1) or Container Manager (#268) with one image in it."""
     package = CONTAINER_PACKAGES[dsm_version]
