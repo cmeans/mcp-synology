@@ -132,16 +132,69 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 | `offset` | integer | 0 | |
 | `limit` | integer | 50 | 1–200 |
 
-## Phase 2: WRITE tools (known so far)
+## Phase 2 tools (WRITE)
 
-- **Start** a package whose dependency is stopped: **4584**, with `unstart_packages` naming the dependency (verified). The error passes that on.
-- **Stop** a package that running packages need: DSM refuses with **4582**, and `packages` names them (`Synology Photos`; verified, once the packages had settled). It stops nothing. The error passes the names on.
-- **Right after a boot,** while packages are `starting`, a stop answered success and changed nothing (verified: Synology Application Service was still `starting` right after). So every start and stop reads the state back, and reports what it found.
-- **Already there:** stopping a stopped package, or starting a running one, answers success (verified). The reply says it was already so.
-- **System packages:** DSM stopped Secure SignIn Service through the API, though its `startable` is false (verified). Package Center presumably offers no Stop button for such a package (inferred), so the tool refuses one whose `startable` is false. That has to be weighed against runtimes such as Node.js and Snapshot Replication, whose `startable` is also false.
-- **Install, update, uninstall:** see the plan's research note. Still to probe: updates, dependencies, uninstall wizards (`is_uninstall_pages`).
+All need `permission: write` and a DSM administrator account: an ordinary one gets **105** from every call below (verified). Verified on all four vdsm versions unless a line says otherwise. Free text goes quoted (`dsm_str`): DSM reads an unquoted all-digit checksum as a number and answers **120** (verified).
+
+### What DSM doesn't check, so the tools do
+
+DSM's API does much that Package Center's own pages never offer. The tools follow Package Center (read in its code on 7.4.1, `PkgManApp.js`):
+
+| The API | Package Center | The tools |
+|---|---|---|
+| Stops a system package (Secure SignIn Service, Python 2), success | Stop only when `additional.startable` is true | refuse to stop one whose `startable` isn't true |
+| Uninstalls a system package (Python 2), success | Uninstall only when `additional.ctl_uninstall` is true | refuse one whose `ctl_uninstall` isn't true |
+| `stop` and `uninstall` of an ID that isn't installed: success | can't happen | resolve the package from the list first: `not_found` |
+| `install` of an installed package reinstalls it | offers Update or Open | `install_package` says it's already installed |
+| Installs a package without the one it needs: the status says `success: true`, and nothing is installed (Note Station without PHP 8.2; 7.2.2 and later) | asks `get_queue` first | ask `get_queue` first |
+| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | refuse a package whose `silent_install` isn't true, and an update whose `silent_upgrade` isn't true: the user does it in Package Center |
+| 7.3.2 and 7.4.1 install a package whose checksum doesn't match the one sent; 7.1 and 7.2.2 don't | sends the catalog's | the link and the checksum come from the catalog the NAS just read, never from a parameter |
+
+**Success is never taken from a reply.** An install's status ends as `{"finished": true}` whether it worked, failed or never ran, so every tool reads the installed list back and reports what it finds.
+
+`feasibility_check` answered `success` to every question asked of it, even a stop that DSM then refused, so the tools don't use it.
+
+### Installing and updating
+
+1. Resolve the package in the catalog (stable packages only: betas are left to Package Center, which has its own terms for them).
+2. `Installation.get_queue` v1 with `pkgs=[{"pkg", "operation": "install", "version", "beta"}]` answers, without changing anything: `queue` (everything to install, in order, the package itself last), `non_exist_pkgs`, `conflicted_pkgs`, `broken_pkgs`, `replaced_pkgs`, and `paused_pkgs` with `cause_pausing_pkgs`. On 7.1 it left PHP 7.4 out of Note Station's queue, which that catalog doesn't say it needs either, and Note Station installed without it.
+3. Any conflicted, broken, replaced or missing package is refused, by name. Packages to install or stop besides the one asked for are refused too, by name, unless `include_others` is true.
+4. For each package in the queue, `Installation.install` v1, or `upgrade` for an installed one: `name`, `url`, `checksum`, `filesize`, `type`, `beta` from the catalog, `is_syno=true`, `blqinst=true`, `installrunpackage=true`, `volume_path`. It answers at once with the task ID, `@SYNOPKG_DOWNLOAD_<package ID>`.
+5. `Installation.status` v1 with `task_id`: first a download (`progress` 0 to 1, `installing: false`), then `installing: true` with its `stage`, then `{"finished": true}`. During an update the list shows `upgrading`.
+
+**The volume:** `Installation.check` v2 lists the volumes (`volume_list`, with free bytes). With one, the tools use it. With several, `install_package` needs `volume`, and the error lists them.
+
+**A download that outlasts the reply** goes on in DSM. The reply gives the progress. Calling the tool again picks it up: the task ID is made from the package's, so nothing is kept in the server, and `install` during a download joins it rather than starting another (verified). With dependencies, the next package starts only when a tool call starts it, so the reply says to call again. This is a handoff (`modules/filestation/CLAUDE.md`), so the task isn't stopped.
+
+`Installation.cancel` v1 (`taskid`) stops a download and removes it, and answers success when there's nothing to stop (verified). No tool offers it at first.
+
+### Stopping and uninstalling
+
+- **Needed by others:** `stop` answers **4582** and `uninstall` **4562**, `errors.packages` naming the packages that need it (`Synology Photos`), and neither changes anything. The errors pass the names on.
+- **Stopping stops everything in the package.** Container Manager's containers stop with it.
+- **What an uninstall leaves:** `uninstall` with `extra_values="{}"` (a JSON string) runs without the package's own questions (`additional.is_uninstall_pages`), and the data stays: Download Station's `@appconf`, `@appdata` and `@download` folders, and Container Manager's `@docker` (verified). Another package may differ, so the reply says that data is normally kept, not that it was.
+- **Start** with a stopped dependency: **4584**, `unstart_packages` naming it. The error passes that on.
+- **Right after a boot,** while packages are `starting`, a stop answers success and changes nothing. The read-back catches it.
+- **Already so:** stopping a stopped package or starting a running one answers success. The reply says it was already so, without a call.
+
+### 4. `control_package`
+
+Start or stop an installed package. `package` (ID or displayed name), `action` (`start`, `stop`).
+
+### 5. `install_package`
+
+Install a package from Synology's catalog. `package`, `volume` (default: the only one), `include_others` (default `false`).
+
+### 6. `update_package`
+
+Update one installed package to the catalog's version. `package`, `include_others`. One at a time: a model shouldn't update everything on one word, and each reply then says what happened to one package.
+
+### 7. `uninstall_package`
+
+Uninstall a package. `package`. Annotated destructive.
 
 ## Open items
 
-1. Which rule decides what an ordinary user sees, and which packages Package Center itself won't stop.
+1. Which rule decides what an ordinary user sees.
 2. A read-only capture on a real NAS, for a NAS with third-party packages and other states. Needs the maintainer's OK.
+3. An update that stops other packages meanwhile (`paused_pkgs`), a NAS with several volumes, and a package with license terms (`Eula.check` v1, `package`: none of the four tried had any) are uncaptured.
