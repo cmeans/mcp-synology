@@ -4,6 +4,46 @@
 
 <!-- towncrier release notes start -->
 
+## 0.15.0 (2026-12-29)
+
+**Highlights:**
+
+- **Share snapshots:** Storage can now take, edit and delete share snapshots, and set a shared folder's snapshot schedule (administrator connections with write permission).
+- **Schedules that never fire:** `list_snapshots` now says when a schedule is on but will never take a snapshot, because Snapshot Replication or SAN Manager isn't running.
+- **A next step in every error:** errors that said what went wrong but not what to do now say what to do.
+- **No more stuck proxy transfers:** an upload or download through a proxy that never opens its tunnel no longer hangs for minutes.
+- **DSM's own certificate:** its default certificate is now recognized as expected, not reported like any unknown certificate.
+
+### Added
+
+- **Storage can now take, edit and delete share snapshots, and set their schedule** (#1034): three WRITE tools, for connections with `permission: write` and a DSM administrator account. `share_snapshot` takes a snapshot of a shared folder now or changes one's description or lock, `delete_snapshots` deletes snapshots by name (a locked one only with `include_locked=true`, and nothing at all if any name isn't found), and `set_snapshot_schedule` turns a shared folder's snapshot schedule on or off or changes its days, time and repeat (turning one on needs Snapshot Replication and SAN Manager running, since without them DSM shows a schedule on but takes no snapshots: #1033) — closes #1024
+
+### Changed
+
+- **Two rules reach clients that don't deliver the server instructions** (#1021): when the user names files by a pattern or description, `copy_files` and `move_files` now say to find them with search_files, tell the user how many, and confirm first; and every reply that saved a file on this machine ends with how to quote its path in a shell, since part of the name came from the NAS. Claude Desktop's chat doesn't deliver a local server's instructions, and Claude Code cuts them, so both rules lived only where some clients never read them
+- **The GitHub Release leaves out CI, test and dependency updates** (#1011): the notes list them under a new Maintenance heading, last, and the release links the full CHANGELOG instead — closes #1005
+
+### Fixed
+
+- **`list_snapshots` says when a snapshot schedule takes no snapshots** (#1040): DSM shows a share's schedule on even when Snapshot Replication or SAN Manager isn't installed or running, but then no scheduled snapshot is ever taken; the schedule line, or a note under the list of every share, now says so and names the package. The advice when the snapshot API is missing or too old now says to restart mcp-synology after installing or updating the package, since it reads the NAS's list of APIs when it starts — part of #1033, closes #807
+- **Two stops of one file task at once no longer leave a wrong "not confirmed"** (#1030): when the first stop's answer was lost after DSM had confirmed the second, `file_task` kept saying a stop was unconfirmed and not to send another for up to 5 minutes. A task that ends after a confirmed stop now says an earlier stop may have ended it partway — closes #950
+- **Error replies that gave no next step now give one** (#1029): some errors said what went wrong but not what to do next. A camera move whose checks get no answer now advises one more try, then stopping; it was marked retryable with no advice. A camera that can't pan, tilt or go Home, an unknown photo, tag, Photos task or user, a missing torrent file, and a feature the NAS lacks each say what to do instead. A DSM error code the server doesn't know says to check the NAS in DSM (Log Center, Resource Monitor), and shows the code once, not twice — closes #1022, closes #991
+- **An upload whose local file grows or shrinks part way now says so** (#1028): the error didn't mention the file, and in `upload_photos` it also lost the results of the files already uploaded. The reply now says the file didn't match its size, and to try again once nothing is writing to it or upload a copy; `upload_photos` goes on with the other files — closes #947
+- **A proxy that never opens its tunnel no longer holds a transfer for minutes** (#1027): to an HTTPS NAS, an upload or download now stops waiting for the proxy's answer at `connection.timeout` (30 s by default), not the transfer timeout — closes #928
+- **A hung uv or pipx no longer hangs `--revert` or the automatic upgrade** (#1026): uv or pipx is stopped after 10 minutes, with a note that it may have been cut off partway, what to check, and the command to finish by hand; its errors are also read as UTF-8 whatever the locale — closes #934
+- **download_recording offers one more try once** (#1023): after the export started, a DSM error or no answer said one more try was reasonable, with `retryable: true`, every time it repeated, so a client going by the flag could loop. Now the next failure of the same camera and an overlapping stretch within 10 minutes isn't retryable: it says one more try will likely fail the same way, keeping the cause's own advice (or, with none, to check the NAS). A dropped connection or broken reply on a progress read or the fetch is also no longer called "no answer". In every tool, the keyring's no-password advice now says to store the password — closes #902
+- **setup, check and the server recognize DSM's default certificate** (#1019): DSM signs it with a CA the NAS makes for itself and doesn't send, so it fails as "unable to get local issuer certificate", which was worded like any unknown certificate; it's now called expected for DSM's own certificate (setup adds that DSM replaces it every year), noting that a certificate from any CA this machine doesn't trust, or one sent without its intermediate, fails the same way; for a certificate from your own CA it points to docs/https.md for connection.tls_ca_file, not to "the CA that signed it"; and the docs no longer call DSM's certificate self-signed — closes #895
+- **A camera's stream path no longer shows the rest of a quoted password after a space** (#1017): a credential in a Surveillance Station path or query whose value opened with a quote and held a space was masked only up to the space (curly quotes, backticks, guillemets and fullwidth quotes in a reply, straight quotes too in a stream path field); it's now masked to the end of its line, and such a field is hidden whole. The docs now say that masking is best effort and that a log record over 16,384 characters gets a simpler reading — closes #911
+- **`photo_share_link` says to ask before making an album public** (#1013): a password or an expiry needs public access, and the tool now says to ask the user before turning it on, instead of suggesting it — closes #1009
+- **`list_recycle_bin` on `homes` says where a user's deleted files are** (#1012): a user's own deletes go to their home folder's bin, `/homes/<user>/#recycle`, so its replies now say so and how to reach it — closes #1008
+
+### Maintenance
+
+- **vdsm bake v10** (#1036): the images get Snapshot Replication (`SnapshotReplication`), which a share's snapshot schedule needs to take snapshots; bake v8 installed only Replication Service. Photos' dependencies on 7.2.2 and later now use `Node.js_v26` — part of #1033
+- **Bump python group: mcp 2.4.0→2.4.1, regex 2026.12.10→2026.12.23, types-pyyaml 6.0.12.20261217→6.0.12.20261223, types-regex 2026.12.10.20261216→2026.12.23.20261224, testcontainers 4.15.0→4.16.0, playwright 1.66.0→1.66.1** (#1032)
+- **Bump github-actions group: codecov/codecov-action 7.1.1→7.2.0, actions/create-github-app-token 3.4.0→3.5.0** (#1031)
+- **Bump python group: pyyaml 6.0.3→6.0.5, ruff 0.17.7→0.17.8, mypy 2.4.1→2.5.0, types-pyyaml 6.0.12.20261206→6.0.12.20261217, types-regex 2026.12.8.20261209→2026.12.10.20261216, import-linter 2.17→2.18** (#1018)
+
 ## 0.14.0 (2026-12-20)
 
 **Security release:** some credentials in quotes showed partly in tool replies, errors and logs. The redaction stopped a quoted value too soon in some shapes (JSON-escaped quotes, curly quotes, backticks, a cookie's quoted value, a URL's quoted value), so the rest of the value showed. 0.14.0 masks these to their closing quote in most places (#912). Its limits are in #912's entry below, and the shapes that can still show part of a value are listed in #911. Tool replies reach the model's provider, so anyone whose replies or logs can hold credentials, such as Download Station task URLs or DEBUG logs, should upgrade.
