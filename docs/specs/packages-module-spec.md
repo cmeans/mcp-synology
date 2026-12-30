@@ -73,11 +73,11 @@ The catalog's betas can share a stable package's ID (Synology Calendar, Universa
 
 ### IDs and names
 
-Tools take a package's ID (`ContainerManager`) or its exact displayed name (`Container Manager`), ignoring case. An unknown one is `not_found`, with close matches. DSM's own answer to an unknown ID is 4545 (`get`) or 4580 (`Control`), verified; the tools resolve the package from the list first, so users don't see those.
+Tools take a package's ID (`ContainerManager`) or its exact displayed name (`Container Manager`), ignoring case. An unknown one is `not_found`, with close matches; when the catalog couldn't be read, the message says it wasn't searched, and the error is retryable if the failure may pass and nothing installed is close. DSM's own answer to an unknown ID is 4545 (`get`) or 4580 (`Control`), verified; the tools resolve the package from the list first, so users don't see those.
 
 ### Text from the catalog
 
-Change logs are HTML written by publishers (verified: Synology Photos' `changelog`); descriptions had none. Both are untrusted text like any other from the NAS. Tags are removed, and since a character reference (`&#8238;`) can hold a character every reply escapes, the text is escaped again after it's decoded. What's new is cut at 3,000 characters and a description at 2,000, with a note. The parser gets the text only up to the last `>`: Python 3.11's takes quadratic time on tags that never close. The catalog's other HTML (`replace_message`, the banners) isn't shown.
+Change logs are HTML written by publishers (verified: Synology Photos' `changelog`); descriptions had none. Both are untrusted text like any other from the NAS. Tags are removed, and since a character reference (`&#8238;`) can hold a character every reply escapes, the text is escaped again after it's decoded. What's new is cut at 3,000 characters and a description at 2,000, with a note. The parser gets the text only up to the last `>`: Python 3.11's takes quadratic time on tags that never close. A `<![` is shown as text, since a malformed one makes some Pythons' parser raise. The catalog's other HTML (`replace_message`, the banners) isn't shown.
 
 ### The shared package check
 
@@ -98,7 +98,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 |---|---|---|---|
 | `show` | `all`, `updates`, `not_running` | `all` | |
 
-**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error; that reply also names the installed packages that aren't in the catalog, since their updates weren't checked.
+**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error. When the catalog answers, `show="updates"` also names the installed packages that aren't in it, since their updates weren't checked.
 
 ### 2. `get_package`
 

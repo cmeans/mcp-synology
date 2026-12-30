@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from mcp_synology.modules.packages.details import get_package
@@ -44,6 +45,15 @@ async def test_a_package_that_isnt_installed() -> None:
     assert "visible" not in text
 
 
+async def test_a_long_description_is_cut_with_a_note() -> None:
+    nas = Nas("7.4.1")
+    nas.offer("Calendar")["desc"] = "word " * 300 + "end"
+    assert "word end" in await nas.run(get_package, package="Calendar")
+    nas.offer("Calendar")["desc"] = "word " * 500
+    text = await nas.run(get_package, package="Calendar")
+    assert text.endswith(f"…\n  {CUT}") and text.count("word") == 400
+
+
 async def test_only_a_beta() -> None:
     nas = Nas("7.4.1")
     packages = nas.catalog["data"]["packages"]
@@ -76,12 +86,27 @@ async def test_unknown_names_get_close_ones() -> None:
     assert error["valid"][0] == "SnapshotReplication"
 
 
-async def test_not_found_says_when_the_catalog_wasnt_searched() -> None:
+@pytest.mark.parametrize(
+    ("failure", "why", "advice"),
+    [
+        (err(117), "the NAS couldn't get", "internet connection"),
+        (502, "couldn't be read (HTTP 502)", "Try again shortly."),
+        (httpx.ReadTimeout("x"), "got no answer (ReadTimeout)", "Try again shortly."),
+        (err(103), "couldn't be read (DSM error 103)", ""),
+    ],
+)
+async def test_not_found_says_when_the_catalog_wasnt_searched(
+    failure: object, why: str, advice: str
+) -> None:
     nas = Nas()
-    nas.catalog = err(117)
+    nas.catalog = failure
     error = await nas.error(get_package, package="Calendar")
-    assert "the catalog wasn't searched: the NAS couldn't get" in error["message"]
-    assert error["retryable"] is True and "internet connection" in error["suggestion"]
+    assert "the catalog wasn't searched: " in error["message"] and why in error["message"]
+    assert error["retryable"] is bool(advice)
+    assert advice in error["suggestion"] and "from list_packages" in error["suggestion"]
+    # A typo of an installed package's name stays one, however often it's sent.
+    error = await nas.error(get_package, package="Contaner Manager")
+    assert error["valid"][0] == "ContainerManager" and error["retryable"] is False
 
 
 async def test_a_shared_name_lists_the_ids() -> None:
@@ -118,12 +143,15 @@ def test_html_lines_are_cut() -> None:
     assert html_lines("<p>12345</p><p>67890</p>", 10) == ["12345", "67890"]
     assert html_lines("<p>12345</p><p>678901</p>", 10) == ["12345", "67890…", CUT]
     assert html_lines("<p>12345</p><p>6</p>", 5) == ["12345", CUT]
+    assert html_lines("<p>a <![foo]> b</p><![ >c", 100) == ["a <![foo]> b", "<![ >c"]
     assert html_lines("a < b &amp; c", 100) == ["a < b & c"]
     assert html_lines("<p>a > b</p>c &lt;d", 100) == ["a > b", "c <d"]
     assert html_lines("<p>x</p>" + " " * 50_000, 100) == ["x", CUT]
 
 
-@pytest.mark.parametrize("piece", ["<a ", "<a b='", "<!--", "</a ", "&#", "<title>", "a>"])
+@pytest.mark.parametrize(
+    "piece", ["<a ", "<a b='", "<!--", "</a ", "&#", "<title>", "a>", "<a <![>"]
+)
 def test_html_takes_linear_time(piece: str) -> None:
     """Python 3.11's parser took 20 s for 48,000 characters of ``<a ``."""
 

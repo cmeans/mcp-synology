@@ -49,15 +49,21 @@ def _refuse_unknown(package: str, names: dict[str, str], answer: CatalogAnswer) 
             "no installed package this account sees has that ID or name, and the catalog "
             f"wasn't searched: {answer.problem}"
         )
+    advice = "Use the ID or the exact name from list_packages or search_packages."
+    if answer.advice:
+        advice = (
+            "If it's installed, use its ID or exact name from list_packages. To look in the "
+            f"catalog: {answer.advice}"
+        )
     error_response(
         ErrorCode.NOT_FOUND,
         f"{OPERATION} failed: {why}.",
-        retryable=bool(answer.advice),
+        # The same name can work once the catalog answers, unless it's an installed one's typo.
+        retryable=bool(answer.advice) and not valid,
         param="package",
         value=package,
         valid=valid or None,
-        suggestion=answer.advice
-        or "Use the ID or the exact name from list_packages or search_packages.",
+        suggestion=advice,
     )
 
 

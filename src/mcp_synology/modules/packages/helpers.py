@@ -200,7 +200,7 @@ async def try_catalog(client: DsmClient, operation: str) -> CatalogAnswer:
             # Captured as an administrator only: an ordinary user may get it too.
             return CatalogAnswer(None, None, _OFFLINE, _OFFLINE_SUGGESTION)
         problem = f"the catalog couldn't be read ({failure(e)})"
-        return CatalogAnswer(None, None, problem, _TRY_AGAIN)
+        return CatalogAnswer(None, None, problem, _TRY_AGAIN if e.retryable else "")
     except httpx.TransportError as e:
         # The installed packages are still worth showing. The error's type only, never its text.
         logger.debug("%s: the catalog got no answer: %r", operation, e)
@@ -276,9 +276,10 @@ class _Text(HTMLParser):
 def _parsed(html: str) -> list[str]:
     """``html``'s text, a line per block. The parser gets it only up to the last ``>``: on
     Python 3.11 a run of tags that never close (``<a <a …``) takes it quadratic time, 20 s for
-    48,000 characters. No tag is left after that, so the rest is text."""
+    48,000 characters. No tag is left after that, so the rest is text. A ``<![`` is text too: a
+    malformed one (``<![foo]>``) raises AssertionError on some Pythons (3.11.11, 3.13.3)."""
     parser = _Text()
-    head, end, tail = html.rpartition(">")
+    head, end, tail = html.replace("<![", "&lt;![").rpartition(">")
     parser.feed(head + end)
     parser.close()
     parser.handle_data(unescape(tail))

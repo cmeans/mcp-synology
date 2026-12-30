@@ -287,6 +287,10 @@ Common causes:
   `valid` field lists the ones that are (`get_disk` takes `sda`, `/dev/sda` or `Drive 1`;
   `get_volume` takes `/volume1` or `volume_1`; `list_snapshots` takes a shared folder's
   name, in any case).
+- For Package Center's `get_package`: no installed package and none in Synology's catalog
+  has that ID or name; `valid` lists close ones. An account that isn't an administrator sees
+  only some of the installed packages and no catalog. When the message says the catalog
+  wasn't searched, the package may exist: fix the reason it gives first.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
