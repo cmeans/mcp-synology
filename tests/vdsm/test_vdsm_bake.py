@@ -12,7 +12,12 @@ from typing import Any
 
 import pytest
 
-from tests.vdsm.config import DSM_TIMEZONES, DSM_VERSIONS
+from tests.vdsm.config import (
+    CONTAINER_PACKAGES,
+    CONTAINER_TEST_IMAGE,
+    DSM_TIMEZONES,
+    DSM_VERSIONS,
+)
 from tests.vdsm.golden_image import load_golden_meta
 
 pytestmark = pytest.mark.vdsm
@@ -83,3 +88,25 @@ async def test_snapshot_replication_package_is_running(admin_client: Any, dsm_ve
     status = {p.get("id"): p.get("additional", {}).get("status") for p in reply["packages"]}
     assert status.get("SnapshotReplication") == "running", status
     assert status.get("ReplicationService") == "running", status
+
+
+async def test_container_package_is_running_with_its_image(
+    admin_client: Any, dsm_version: str
+) -> None:
+    """Bake v11 installs Docker (7.1) or Container Manager (#268) with one image in it."""
+    package = CONTAINER_PACKAGES[dsm_version]
+    assert package in load_golden_meta(dsm_version).get("dsm_packages", [])
+    client = admin_client[0]
+    reply = await client.request(
+        "SYNO.Core.Package", "list", version=2, params={"additional": '["status"]'}
+    )
+    status = {p.get("id"): p.get("additional", {}).get("status") for p in reply["packages"]}
+    assert status.get(package) == "running", status
+    images = await client.request(
+        "SYNO.Docker.Image",
+        "list",
+        version=1,
+        params={"limit": -1, "offset": 0, "show_dsm": "false"},
+    )
+    names = [f"{i['repository']}:{tag}" for i in images["images"] for tag in i["tags"] or []]
+    assert names == [CONTAINER_TEST_IMAGE], images
