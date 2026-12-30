@@ -4,7 +4,7 @@
 
 <!-- towncrier release notes start -->
 
-## 0.15.0 (2026-12-29)
+## 0.15.0 (2026-12-30)
 
 **Highlights:**
 
