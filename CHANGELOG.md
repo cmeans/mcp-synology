@@ -12,7 +12,7 @@
 - **Schedules that never fire:** `list_snapshots` now says when a schedule is on but will never take a snapshot, because Snapshot Replication or SAN Manager isn't running.
 - **A next step in every error:** errors that said what went wrong but not what to do now say what to do.
 - **No more stuck proxy transfers:** an upload or download through a proxy that never opens its tunnel no longer hangs for minutes.
-- **DSM's own certificate:** its default certificate is now recognized as expected, not reported like any unknown certificate.
+- **DSM's own certificate:** a certificate failure now says it's expected for DSM's default certificate, instead of reading like any unknown certificate.
 
 ### Added
 
