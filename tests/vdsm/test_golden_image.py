@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from tests.vdsm.config import BAKE_VERSION, ds_start_fallback_allowed
 from tests.vdsm.golden_image import (
     download_station_skip_reason,
@@ -90,8 +92,6 @@ def test_every_dsm_version_has_a_bake_timezone() -> None:
 
 def test_every_baked_dsm_version_has_a_container_package() -> None:
     # The bake refuses a version without one (#268), and pulls its image by digest.
-    import re
-
     from tests.vdsm.config import (
         CONTAINER_PACKAGES,
         CONTAINER_TEST_IMAGE_DIGEST,
@@ -135,3 +135,22 @@ def test_container_boots_the_pinned_image() -> None:
     source = inspect.getsource(container)
     assert "DockerContainer(VDSM_IMAGE)" in source
     assert source.count("DockerContainer(") == 1
+
+
+def test_an_ssh_timeout_never_shows_the_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    # subprocess's own exception holds the whole command, `echo <password> | sudo -S` included.
+    import subprocess
+    import traceback
+
+    from tests.vdsm.ssh import ssh_exec
+
+    def hang(command: str, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(command, 5)
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    password = "hunter2"
+    with pytest.raises(subprocess.TimeoutExpired) as caught:
+        ssh_exec("host", 22, password, "docker info", timeout=5)
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "docker info" in shown
+    assert password not in shown

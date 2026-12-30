@@ -6,6 +6,7 @@ fixture that matches the shape of the real-NAS fixture in test_integration.py.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import shlex
@@ -519,14 +520,17 @@ def containers_ready(vdsm_container: VirtualDsmContainer, dsm_version: str) -> N
                     method="list",
                     additional='["status"]',
                 )
-                status = {p["id"]: p["additional"]["status"] for p in listed["packages"]}
+                status = {
+                    p.get("id"): p.get("additional", {}).get("status") for p in listed["packages"]
+                }
                 if status.get(package) != "running":
                     return f"status {status.get(package)}"
                 images = {"limit": "-1", "offset": "0", "show_dsm": "false"}
                 call(cookies, api="SYNO.Docker.Image", version="1", method="list", **images)
             finally:
-                call(cookies, **auth, method="logout")
-        except (httpx.HTTPError, ValueError, KeyError) as e:
+                with contextlib.suppress(httpx.HTTPError, ValueError):
+                    call(cookies, **auth, method="logout")
+        except (httpx.HTTPError, ValueError, KeyError, AttributeError) as e:
             return f"{type(e).__name__}: {e}"
         return None
 

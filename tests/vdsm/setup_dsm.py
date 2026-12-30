@@ -1074,14 +1074,20 @@ def _install_container_package_via_ssh(
         remote = f"sh -c 'echo; {_DOCKER} {command}'"
         try:
             return _ssh_exec(host, ssh_port, admin_password, remote, sudo=True, timeout=timeout)
-        except subprocess.TimeoutExpired:  # its text holds the ssh command, password included
+        except subprocess.TimeoutExpired:
             return -1, f"timed out after {timeout}s"
 
+    def problem() -> str | None:
+        if missing := _missing_apis(base_url, _CONTAINER_APIS):
+            return f"not registered: {', '.join(missing)}"
+        rc, out = docker("info")
+        return None if rc == 0 else f"docker info (rc={rc}): {out}"
+
     deadline = time.monotonic() + start_timeout_sec
-    while _missing_apis(base_url, _CONTAINER_APIS) or docker("info")[0] != 0:
+    while (last := problem()) is not None:
         if time.monotonic() > deadline:
             msg = (
-                f"{package} doesn't answer {start_timeout_sec}s after its install. "
+                f"{package} doesn't answer {start_timeout_sec}s after its install ({last}). "
                 "Check /var/log/synopkg.log on the NAS."
             )
             raise RuntimeError(msg)
