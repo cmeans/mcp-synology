@@ -6,6 +6,7 @@ fixture that matches the shape of the real-NAS fixture in test_integration.py.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import shlex
@@ -24,6 +25,7 @@ from mcp_synology.core.client import DsmClient
 from mcp_synology.core.config.models import AppConfig
 from tests.personas import Persona
 from tests.vdsm.config import (
+    CONTAINER_PACKAGES,
     DEFAULT_DSM_VERSION,
     DEFAULT_FRESH_USER,
     DEFAULT_TEST_USER,
@@ -376,6 +378,8 @@ def _ds_diagnostics(container: VirtualDsmContainer, password: str) -> str:
 
 # Synology Photos registers its APIs a while after DSM's boot is done.
 _PHOTOS_READY_WAIT = 300
+# So does Docker or Container Manager.
+_CONTAINERS_READY_WAIT = 300
 
 
 def _photos_problem(base_url: str, user: str, password: str) -> str | None:
@@ -478,6 +482,70 @@ def photos_ready(vdsm_container: VirtualDsmContainer, dsm_version: str) -> None:
 async def photos_apis(photos_ready: None, live_clients: set[DsmClient]) -> None:
     """``photos_ready``, then refresh the API cache of clients that logged in before
     Photos registered its APIs (each fixture client queries SYNO.API.Info at login)."""
+    for client in list(live_clients):
+        await client.query_api_info()
+
+
+@pytest.fixture(scope="session")
+def containers_ready(vdsm_container: VirtualDsmContainer, dsm_version: str) -> None:
+    """Wait once per session for Docker or Container Manager after the golden image boots.
+
+    Its status is `starting` for a while after DSM's own boot is done (a test that read it
+    then failed on three of the four versions), and SYNO.Docker.* registers with it.
+    """
+    package = CONTAINER_PACKAGES[dsm_version]
+    meta = load_golden_meta(dsm_version)
+    user, password = str(meta.get("admin_user", "")), str(meta.get("admin_password", ""))
+    url = f"{vdsm_container.base_url}/webapi/entry.cgi"
+
+    def call(cookies: dict[str, str], **data: str) -> dict[str, Any]:
+        reply = httpx.post(url, data=data, cookies=cookies, timeout=15).json()
+        if not reply.get("success"):
+            raise ValueError(f"{data['api']} {data['method']}: {reply.get('error')}")
+        found: dict[str, Any] = reply.get("data") or {}
+        return found
+
+    def problem() -> str | None:
+        try:
+            auth = {"api": "SYNO.API.Auth", "version": "6"}
+            sid = call({}, **auth, method="login", account=user, passwd=password, format="sid")[
+                "sid"
+            ]
+            cookies = {"id": sid}
+            try:
+                listed = call(
+                    cookies,
+                    api="SYNO.Core.Package",
+                    version="2",
+                    method="list",
+                    additional='["status"]',
+                )
+                status = {
+                    p.get("id"): p.get("additional", {}).get("status") for p in listed["packages"]
+                }
+                if status.get(package) != "running":
+                    return f"status {status.get(package)}"
+                images = {"limit": "-1", "offset": "0", "show_dsm": "false"}
+                call(cookies, api="SYNO.Docker.Image", version="1", method="list", **images)
+            finally:
+                with contextlib.suppress(httpx.HTTPError, ValueError):
+                    call(cookies, **auth, method="logout")
+        except (httpx.HTTPError, ValueError, KeyError, AttributeError) as e:
+            return f"{type(e).__name__}: {e}"
+        return None
+
+    last = _poll(problem, _CONTAINERS_READY_WAIT)
+    if last is not None:
+        pytest.fail(
+            f"{package} didn't come up within {_CONTAINERS_READY_WAIT}s of DSM boot done ({last}).",
+            pytrace=False,
+        )
+
+
+@pytest.fixture
+async def container_apis(containers_ready: None, live_clients: set[DsmClient]) -> None:
+    """``containers_ready``, then refresh the API cache of clients that logged in before
+    the package registered its APIs, as ``photos_apis`` does."""
     for client in list(live_clients):
         await client.query_api_info()
 

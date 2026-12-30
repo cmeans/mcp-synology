@@ -41,14 +41,18 @@ def ssh_exec(
     env["SSHPASS"] = password
     quoted_pw = shlex.quote(password)
     remote_cmd = f"echo {quoted_pw} | sudo -S {cmd} 2>&1" if sudo else f"{cmd} 2>&1"
-    result = subprocess.run(
-        f'sshpass -e ssh {SSH_OPTS} -p {port} mcpadmin@{host} "{remote_cmd}"',
-        shell=True,  # noqa: S602
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=env,
-    )
+    try:
+        result = subprocess.run(
+            f'sshpass -e ssh {SSH_OPTS} -p {port} mcpadmin@{host} "{remote_cmd}"',
+            shell=True,  # noqa: S602
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        # Its own text would print the whole command, the password included.
+        raise subprocess.TimeoutExpired(cmd, timeout) from None
     # Strip sudo lecture and password prompt from output.
     lines = result.stdout.strip().split("\n")
     filtered = [

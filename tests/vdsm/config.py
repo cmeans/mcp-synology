@@ -120,7 +120,30 @@ DEFAULT_DSM_VERSION: str = "7.2.2"
 #       took for it: a share's snapshot schedule takes snapshots only with it (#1033).
 #       And Photos' dependencies on 7.2.2 and later: Node.js_v26, not v22, for
 #       SynologyApplicationService 1.9.2.
-BAKE_VERSION: int = 10
+#   v11: Docker (7.1) or Container Manager (7.2 and later) (CONTAINER_PACKAGES, #268),
+#       with one small image (CONTAINER_TEST_IMAGE). The package adds a "docker" share.
+BAKE_VERSION: int = 11
+
+# Synology's container package (#268), and the image the bake pulls into it, pinned by
+# digest (a multi-platform index).
+CONTAINER_PACKAGES: dict[str, str] = {
+    "7.1": "Docker",
+    "7.2.2": "ContainerManager",
+    "7.3.2": "ContainerManager",
+    "7.4.1": "ContainerManager",
+}
+CONTAINER_TEST_IMAGE: str = "busybox:1.37.0"
+CONTAINER_TEST_IMAGE_DIGEST: str = (
+    "sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
+)
+
+# The network the virtual-dsm container runs on, outside Docker's default 172.17.0.0/16.
+# With rootful Docker (CI) the DSM guest is behind NAT and sees connections come from this
+# network. On 172.17 the Docker inside DSM takes the same range for itself, and every reply
+# is lost from then on: SSH gave up 153 s into the package's install (#1045). Rootless
+# Podman falls back to user-mode networking, so it doesn't show there.
+VDSM_NETWORK: str = "mcp-synology-vdsm"
+VDSM_NETWORK_SUBNET: str = "10.211.0.0/24"
 
 # The virtual-dsm container image, pinned so a new upstream release can't change the
 # VM a bake or a test run boots without a bake change. By digest, from the maintainer's

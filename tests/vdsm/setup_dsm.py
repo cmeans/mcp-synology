@@ -28,6 +28,9 @@ import httpx
 
 from tests.vdsm.config import (
     BAKE_VERSION,
+    CONTAINER_PACKAGES,
+    CONTAINER_TEST_IMAGE,
+    CONTAINER_TEST_IMAGE_DIGEST,
     DEFAULT_ADMIN_USER,
     DEFAULT_FRESH_PASSWORD,
     DEFAULT_FRESH_USER,
@@ -66,6 +69,9 @@ _PHOTOS_NODE_20_26 = ("Node.js_v20", "Node.js_v26", "SynologyApplicationService"
 SNAPSHOT_PACKAGE = "ReplicationService"
 SCHEDULE_PACKAGE = "SnapshotReplication"
 _SNAPSHOT_APIS = ("SYNO.Btrfs.Replica.Core",)
+# Docker (DSM 7.1) or Container Manager (7.2 and later) (#268).
+_CONTAINER_APIS = ("SYNO.Docker.Container",)
+_DOCKER = "/usr/local/bin/docker"
 
 PHOTOS_PACKAGES: dict[str, tuple[str, ...]] = {
     "7.1": ("Node.js_v18", "SynologyApplicationService", "SynologyPhotos"),
@@ -1031,6 +1037,77 @@ def _install_replication_service(
     print("    Replication Service installed and API-verified.")
 
 
+def _install_container_package_via_ssh(
+    host: str,
+    ssh_port: int,
+    admin_password: str,
+    base_url: str,
+    package: str,
+    *,
+    start_timeout_sec: int = 300,
+) -> None:
+    """Docker or Container Manager (#268), with one small image in it, so no test pulls one.
+
+    Gated on its API registering and its daemon answering. The image is pulled by digest
+    and then tagged: a tag can move.
+    """
+    start = time.monotonic()
+    if not _missing_apis(base_url, _CONTAINER_APIS):
+        print(f"    {package} already installed (its APIs are in the cache)")
+    else:
+        rc, out = _ssh_exec(
+            host,
+            ssh_port,
+            admin_password,
+            f"sh -c 'echo; env {_SYNO_PATH} /usr/syno/bin/synopkg install_from_server {package}'",
+            sudo=True,
+            timeout=900,
+        )
+        elapsed = int(time.monotonic() - start)
+        if rc != 0:
+            msg = f"synopkg install_from_server {package} failed after {elapsed}s (rc={rc}): {out}"
+            raise RuntimeError(msg)
+        print(f"    Installed {package} in {elapsed}s")
+
+    def docker(command: str, timeout: int = 60) -> tuple[int, str]:
+        # `echo;` first: sudo's prompt would swallow a one-line error.
+        remote = f"sh -c 'echo; {_DOCKER} {command}'"
+        try:
+            return _ssh_exec(host, ssh_port, admin_password, remote, sudo=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return -1, f"timed out after {timeout}s"
+
+    def problem() -> str | None:
+        if missing := _missing_apis(base_url, _CONTAINER_APIS):
+            return f"not registered: {', '.join(missing)}"
+        rc, out = docker("info")
+        return None if rc == 0 else f"docker info (rc={rc}): {out}"
+
+    deadline = time.monotonic() + start_timeout_sec
+    while (last := problem()) is not None:
+        if time.monotonic() > deadline:
+            msg = (
+                f"{package} doesn't answer {start_timeout_sec}s after its install ({last}). "
+                "Check /var/log/synopkg.log on the NAS."
+            )
+            raise RuntimeError(msg)
+        time.sleep(3)
+
+    repository = CONTAINER_TEST_IMAGE.partition(":")[0]
+    pinned = f"{repository}@{CONTAINER_TEST_IMAGE_DIGEST}"
+    for command, attempts in ((f"pull {pinned}", 3), (f"tag {pinned} {CONTAINER_TEST_IMAGE}", 1)):
+        for attempt in range(1, attempts + 1):
+            rc, out = docker(command, timeout=300)
+            if rc == 0:
+                break
+            print(f"    docker {command} failed (attempt {attempt} of {attempts}): {out}")
+            if attempt == attempts:
+                msg = f"docker {command} failed (rc={rc}): {out}"
+                raise RuntimeError(msg)
+            time.sleep(15)
+    print(f"    {package} is running, with {CONTAINER_TEST_IMAGE}.")
+
+
 _SYNOUPGRADE = "/usr/syno/sbin/synoupgrade"
 _SYNOBOOTSEQ = "/usr/syno/bin/synobootseq"
 _UPDATE_PAT = "/volume1/dsm-update.pat"
@@ -1351,8 +1428,8 @@ def setup_dsm_for_testing(
     Sets the timezone (DSM_TIMEZONES) and enables SSH via the DSM API, then
     SSHes into the DSM guest VM (via QEMU) to install the DSM update
     (DsmVersionInfo.update, then a reboot), create the test user (synouser),
-    install Download Station, Synology Photos, Replication Service and Snapshot
-    Replication (synopkg), and
+    install Download Station, Synology Photos, Replication Service, Snapshot
+    Replication and Docker or Container Manager (synopkg), and
     create shared folders, test data, and permissions (synoshare).
 
     Returns metadata dict for the golden image sidecar.
@@ -1375,40 +1452,49 @@ def setup_dsm_for_testing(
     if photos_packages is None:
         msg = f"No Synology Photos package list for DSM {dsm_version} (PHOTOS_PACKAGES)."
         raise RuntimeError(msg)
+    container_package = CONTAINER_PACKAGES.get(dsm_version)
+    if container_package is None:
+        msg = f"No container package for DSM {dsm_version} (CONTAINER_PACKAGES)."
+        raise RuntimeError(msg)
     timezone = DSM_TIMEZONES.get(dsm_version)
     if timezone is None:
         msg = f"No timezone for DSM {dsm_version} (DSM_TIMEZONES)."
         raise RuntimeError(msg)
 
     # First, so every file and Photos item the bake creates gets times in this zone.
-    print(f"\n  [1/10] Setting the timezone to {timezone}...")
+    print(f"\n  [1/11] Setting the timezone to {timezone}...")
     _set_timezone_via_api(base_url, admin_user, admin_password, timezone)
 
-    print("\n  [2/10] Enabling SSH...")
+    print("\n  [2/11] Enabling SSH...")
     _enable_ssh(base_url, admin_user, admin_password)
 
     # Before the packages, so they install on the updated system, as on a real NAS.
-    print("\n  [3/10] Installing the DSM update (SSH)...")
+    print("\n  [3/11] Installing the DSM update (SSH)...")
     _install_dsm_update_via_ssh(ssh_host, ssh_port, admin_password, base_url, dsm_version)
 
     test_users = (
         (DEFAULT_TEST_USER, DEFAULT_TEST_PASSWORD),
         (DEFAULT_FRESH_USER, DEFAULT_FRESH_PASSWORD),
     )
-    print("\n  [4/10] Creating test users via synouser (SSH)...")
+    print("\n  [4/11] Creating test users via synouser (SSH)...")
     for user, password in test_users:
         _create_user_via_ssh(ssh_host, ssh_port, admin_password, user, password)
 
-    print("\n  [5/10] Installing Download Station via synopkg (SSH)...")
+    print("\n  [5/11] Installing Download Station via synopkg (SSH)...")
     _install_download_station_via_ssh(ssh_host, ssh_port, admin_password, base_url)
 
-    print("\n  [6/10] Installing Synology Photos via synopkg (SSH)...")
+    print("\n  [6/11] Installing Synology Photos via synopkg (SSH)...")
     _install_photos_via_ssh(ssh_host, ssh_port, admin_password, base_url, photos_packages)
 
-    print("\n  [7/10] Installing Replication Service and Snapshot Replication via synopkg (SSH)...")
+    print("\n  [7/11] Installing Replication Service and Snapshot Replication via synopkg (SSH)...")
     _install_snapshot_replication_via_ssh(ssh_host, ssh_port, admin_password, base_url)
 
-    print("\n  [8/10] Creating shared folders and test data via SSH...")
+    print(f"\n  [8/11] Installing {container_package} via synopkg (SSH)...")
+    _install_container_package_via_ssh(
+        ssh_host, ssh_port, admin_password, base_url, container_package
+    )
+
+    print("\n  [9/11] Creating shared folders and test data via SSH...")
     _create_shared_folders_via_ssh(
         ssh_host,
         ssh_port,
@@ -1416,7 +1502,7 @@ def setup_dsm_for_testing(
         tuple(user for user, _ in test_users),
     )
 
-    print("\n  [9/10] Configuring Download Station...")
+    print("\n  [10/11] Configuring Download Station...")
     _configure_download_station_via_api(
         base_url=base_url,
         admin_user=admin_user,
@@ -1427,7 +1513,7 @@ def setup_dsm_for_testing(
     _set_own_ds_default_destination(base_url, DEFAULT_TEST_USER, DEFAULT_TEST_PASSWORD, "writable")
     _verify_no_ds_default_destination(base_url, DEFAULT_FRESH_USER, DEFAULT_FRESH_PASSWORD)
 
-    print("\n  [10/10] Configuring Synology Photos...")
+    print("\n  [11/11] Configuring Synology Photos...")
     _configure_photos_via_api(base_url, admin_user, admin_password, DEFAULT_TEST_USER)
     _verify_photos_access(
         base_url,
@@ -1456,7 +1542,9 @@ def setup_dsm_for_testing(
             *photos_packages,
             SNAPSHOT_PACKAGE,
             SCHEDULE_PACKAGE,
+            container_package,
         ],
+        "container_image": CONTAINER_TEST_IMAGE,
         "bake_version": BAKE_VERSION,
         "dsm_build": DSM_VERSIONS[dsm_version].build,
         "dsm_update": DSM_VERSIONS[dsm_version].update,
