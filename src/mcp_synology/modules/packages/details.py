@@ -52,11 +52,12 @@ def _refuse_unknown(package: str, names: dict[str, str], answer: CatalogAnswer) 
     error_response(
         ErrorCode.NOT_FOUND,
         f"{OPERATION} failed: {why}.",
-        retryable=False,
+        retryable=bool(answer.advice),
         param="package",
         value=package,
         valid=valid or None,
-        suggestion="Use the ID or the exact name from list_packages or search_packages.",
+        suggestion=answer.advice
+        or "Use the ID or the exact name from list_packages or search_packages.",
     )
 
 
@@ -136,10 +137,8 @@ def _install_rows(mine: Installed) -> list[tuple[str, str]]:
 
 
 def _whats_new(update: dict[str, Any]) -> tuple[str, list[str]]:
-    news, cut = html_lines(update.get("changelog"), _NEWS_LIMIT)
+    news = html_lines(update.get("changelog"), _NEWS_LIMIT)
     news = news or ["Synology gives no change log for it."]
-    if cut:
-        news.append("(cut here: Package Center shows the rest)")
     return f"What's new in {update.get('version')}", news
 
 
@@ -175,7 +174,7 @@ def _installed_reply(
         [
             ("Needs", _related(mine.more.get("dependent_packages"), names, states, unseen)),
             ("Needed by", [f"{p.name} ({p.state})" for p in needed_by]),
-            ("Description", html_lines(mine.more.get("description"), _DESCRIPTION_LIMIT)[0]),
+            ("Description", html_lines(mine.more.get("description"), _DESCRIPTION_LIMIT)),
             *([_whats_new(update)] if update else []),
         ],
     )
@@ -202,7 +201,7 @@ def _offered_reply(
         [
             ("Needs", _related(offer.get("deppkgs"), names, states, "not installed")),
             ("Conflicts with", _related(offer.get("conflictpkgs"), names)),
-            ("Description", html_lines(offer.get("desc"), _DESCRIPTION_LIMIT)[0]),
+            ("Description", html_lines(offer.get("desc"), _DESCRIPTION_LIMIT)),
         ],
     )
 
@@ -225,9 +224,9 @@ async def get_package(client: DsmClient, package: str) -> str:
     if mine is None:
         return _offered_reply(found, installed, names, catalog)
     text = _installed_reply(mine, installed, names, answer)
-    if answer.admin is False:
+    if not answer.admin:
         text += (
-            "\n\nThis account isn't an administrator, so DSM shows it only some of the installed "
-            "packages: others that need this one may be missing here."
+            "\n\nUnless this connection's account is a DSM administrator, DSM shows only some of "
+            "the installed packages: others that need this one may be missing here."
         )
     return text

@@ -159,6 +159,8 @@ def test_section_settings(module: str) -> None:
     schema = _MODULE_REGISTRY[module].MODULE_INFO.settings_schema
     blocks = [yaml.safe_load(b) for b in _YAML_BLOCK.findall(section)]
     config: dict[str, Any] = next(b for b in blocks if module in (b or {}).get("modules", {}))
+    # Another module's lines put in the middle would take this one's settings (#1035).
+    assert list(config["modules"]) == [module]
     module_config = config["modules"][module]
     if schema is None:
         assert "**Settings:** none." in section

@@ -435,8 +435,6 @@ modules:
   surveillance:
     enabled: true
     permission: write       # or read (the default): write adds move_camera
-  packages:
-    enabled: true          # read-only; needs a DSM administrator account for updates, the catalog and the full list
     settings:               # optional
       # allowed_local_paths:  # default: your Downloads folder
       #   - ~/Downloads
@@ -542,6 +540,8 @@ modules:
     enabled: true          # read-only here (permission: write adds the snapshot tools); needs a DSM administrator account
   surveillance:
     enabled: true          # read by default (permission: write adds move_camera); most need a Surveillance Station privilege profile
+  packages:
+    enabled: true          # read-only; needs a DSM administrator account for updates, the catalog and the full list
 ```
 
 ### Connection and HTTPS

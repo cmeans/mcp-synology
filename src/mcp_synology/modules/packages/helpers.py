@@ -11,6 +11,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from html import unescape
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -57,10 +58,11 @@ ADMIN_SUGGESTION = (
 )
 _OFFLINE = "the NAS couldn't get the catalog from Synology (DSM error 117)"
 _OFFLINE_SUGGESTION = "Check the NAS's internet connection and DNS settings, then try again."
+_TRY_AGAIN = "Try again shortly."
 
 INCOMPLETE = (
-    "This list may be incomplete: DSM shows an account that isn't an administrator only some of "
-    "the installed packages, so one that's missing here may still be installed."
+    "This list may be incomplete: unless this connection's account is a DSM administrator, DSM "
+    "shows only some of the installed packages, so one that's missing here may still be installed."
 )
 
 
@@ -125,12 +127,14 @@ class Catalog:
 
 @dataclass
 class CatalogAnswer:
-    """The catalog, or why there's none. ``admin`` is whether the account is an administrator,
-    as far as the answer says; None when it doesn't."""
+    """The catalog, or why there's none (``problem``), with what to do about a failure that may
+    pass (``advice``). ``admin`` is whether the account is an administrator, as far as the
+    answer says; None when it doesn't."""
 
     catalog: Catalog | None
     admin: bool | None
     problem: str = ""
+    advice: str = ""
 
 
 def version_key(version: object) -> list[tuple[int, int, str]]:
@@ -193,12 +197,15 @@ async def try_catalog(client: DsmClient, operation: str) -> CatalogAnswer:
             )
         logger.debug("%s: the catalog failed: %s", operation, e)
         if e.code == _NO_CATALOG:
-            return CatalogAnswer(None, True, _OFFLINE)
-        return CatalogAnswer(None, None, f"the catalog couldn't be read ({failure(e)})")
+            # Captured as an administrator only: an ordinary user may get it too.
+            return CatalogAnswer(None, None, _OFFLINE, _OFFLINE_SUGGESTION)
+        problem = f"the catalog couldn't be read ({failure(e)})"
+        return CatalogAnswer(None, None, problem, _TRY_AGAIN)
     except httpx.TransportError as e:
         # The installed packages are still worth showing. The error's type only, never its text.
         logger.debug("%s: the catalog got no answer: %r", operation, e)
-        return CatalogAnswer(None, None, f"the catalog got no answer ({type(e).__name__})")
+        problem = f"the catalog got no answer ({type(e).__name__})"
+        return CatalogAnswer(None, None, problem, _TRY_AGAIN)
 
 
 def refuse_non_admin(operation: str) -> NoReturn:
@@ -238,9 +245,9 @@ async def need_catalog(client: DsmClient, operation: str) -> Catalog:
 
 # The longest change log captured is 10,423 characters.
 _HTML_LIMIT = 50_000
-_LINE_LIMIT = 500
 _BREAKS = frozenset({"p", "br", "li", "ol", "ul", "div", "tr", "h1", "h2", "h3", "h4", "h5", "h6"})
 _UNSEEN = frozenset({"script", "style"})
+CUT = "(cut here: Package Center shows the rest)"
 
 
 class _Text(HTMLParser):
@@ -266,30 +273,35 @@ class _Text(HTMLParser):
             self.lines[-1] += data
 
 
-def html_lines(html: object, limit: int) -> tuple[list[str], bool]:
-    """A publisher's HTML as lines of text, up to ``limit`` characters, and whether any were
-    left out. A character reference (``&#8238;``) can hold what replies escape, so the text is
-    escaped again after it's decoded."""
-    source = str(html or "")
+def _parsed(html: str) -> list[str]:
+    """``html``'s text, a line per block. The parser gets it only up to the last ``>``: on
+    Python 3.11 a run of tags that never close (``<a <a …``) takes it quadratic time, 20 s for
+    48,000 characters. No tag is left after that, so the rest is text."""
     parser = _Text()
-    parser.feed(source[:_HTML_LIMIT])
+    head, end, tail = html.rpartition(">")
+    parser.feed(head + end)
     parser.close()
+    parser.handle_data(unescape(tail))
+    return parser.lines
+
+
+def html_lines(html: object, limit: int) -> list[str]:
+    """A publisher's HTML as lines of text, up to ``limit`` characters; ``CUT`` is the last
+    line when there was more. A character reference (``&#8238;``) can hold what replies escape,
+    so the text is escaped again after it's decoded."""
+    source = str(html or "")
     lines: list[str] = []
-    cut = len(source) > _HTML_LIMIT
-    used = 0
-    for raw in parser.lines:
+    left = limit
+    for raw in _parsed(source[:_HTML_LIMIT]):
         text = escape_controls(" ".join(raw.split()))
         if text in ("", "-"):
             continue
-        short = cut_escaped(text, _LINE_LIMIT)
-        if used + len(short) > limit:
-            return lines, True
+        short = cut_escaped(text, left)
         if short != text:
-            cut = True
-            short += "…"
-        lines.append(short)
-        used += len(short)
-    return lines, cut
+            return [*lines, *([short + "…"] if short else []), CUT]
+        lines.append(text)
+        left -= len(text)
+    return [*lines, CUT] if len(source) > _HTML_LIMIT else lines
 
 
 def constraint(rule: object) -> str:

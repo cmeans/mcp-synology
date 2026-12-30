@@ -37,12 +37,14 @@ class PackageProblem:
 
 
 def package_problem(reply: Any, needed: Iterable[tuple[str, str]]) -> PackageProblem | None:
-    """The first of ``needed`` (each a package's ID and the name Package Center shows) that
-    isn't installed and running, or None.
+    """Why something that needs the packages in ``needed`` (each an ID and the name Package
+    Center shows) can't work, or None: one that isn't installed or running, before one that's
+    still starting, which only takes waiting.
 
     ``reply`` is an administrator's: DSM leaves packages out of an ordinary user's without
     saying so, and one left out would read as not installed."""
     installed = {str(p.get("id")): p for p in dicts(as_dict(reply).get("packages"))}
+    starting: PackageProblem | None = None
     for package_id, name in needed:
         package = installed.get(package_id)
         if package is None:
@@ -52,14 +54,14 @@ def package_problem(reply: Any, needed: Iterable[tuple[str, str]]) -> PackagePro
             )
         state = package_state(package)
         if state == STARTING:
-            return PackageProblem(
+            starting = starting or PackageProblem(
                 f"{name} is still starting",
                 "Packages can take a few minutes to start after the NAS boots: try again shortly.",
                 retryable=True,
             )
-        if state != RUNNING:
+        elif state != RUNNING:
             return PackageProblem(
                 f"{name} isn't running",
                 "Ask the user to start it in Package Center, then try again.",
             )
-    return None
+    return starting

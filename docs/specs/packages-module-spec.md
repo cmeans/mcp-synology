@@ -49,7 +49,7 @@ don't tell the user a package isn't installed when the reply says the list may b
 
 DSM leaves the rest out without saying so. Those shown to the test user were the ones with an app on the DSM desktop it can open; Container Manager, SAN Manager and the runtimes were missing (which rule DSM applies is inferred). So with an ordinary account, a package that isn't in the list may still be installed: nothing may say "not installed" then, only "this account can't see it, or it isn't installed".
 
-How the tools tell the accounts apart: `Core.Package.Server list` answers 105 to an ordinary user.
+How the tools tell the accounts apart: `Core.Package.Server list` answers 105 to an ordinary user. Any other failure (117 included, captured as an administrator only) leaves it open, and the replies then hedge as for an ordinary account.
 
 So `list_packages` works for any account. With an ordinary one it says that the list may be incomplete, leaves out updates and says why; `search_packages` returns `permission_denied` and says it needs an administrator.
 
@@ -77,7 +77,7 @@ Tools take a package's ID (`ContainerManager`) or its exact displayed name (`Con
 
 ### Text from the catalog
 
-Change logs are HTML written by publishers (verified: Synology Photos' `changelog`); descriptions had none. Both are untrusted text like any other from the NAS. Tags are removed, and since a character reference (`&#8238;`) can hold a character every reply escapes, the text is escaped again after it's decoded. What's new is cut at 3,000 characters, with a note. The catalog's other HTML (`replace_message`, the banners) isn't shown.
+Change logs are HTML written by publishers (verified: Synology Photos' `changelog`); descriptions had none. Both are untrusted text like any other from the NAS. Tags are removed, and since a character reference (`&#8238;`) can hold a character every reply escapes, the text is escaped again after it's decoded. What's new is cut at 3,000 characters and a description at 2,000, with a note. The parser gets the text only up to the last `>`: Python 3.11's takes quadratic time on tags that never close. The catalog's other HTML (`replace_message`, the banners) isn't shown.
 
 ### The shared package check
 
@@ -98,7 +98,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 |---|---|---|---|
 | `show` | `all`, `updates`, `not_running` | `all` | |
 
-**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error.
+**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error; that reply also names the installed packages that aren't in the catalog, since their updates weren't checked.
 
 ### 2. `get_package`
 

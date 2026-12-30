@@ -46,7 +46,7 @@ async def test_only_updates() -> None:
     text = await Nas("7.2.2").run(list_packages, show="updates")
     assert "ScsiTarget" in text and "SynologyPhotos" not in text
     text = await Nas("7.4.1").run(list_packages, show="updates")
-    assert "No updates in Synology's catalog." in text
+    assert "has no newer version" in text and "Not in Synology's catalog" in text
 
 
 async def test_only_those_not_running() -> None:
@@ -126,7 +126,25 @@ async def test_the_list_survives_a_catalog_failure(failure: object, says: str) -
     text = await nas.run(list_packages)
     assert "SynologyPhotos" in text and says in text
     assert "secret text" not in text
-    assert "incomplete" not in text
+    # Whether the account is an administrator isn't known, so the list may be partial.
+    assert text.startswith("17 installed that this account can see, 15 running.")
+    assert "This list may be incomplete" in text
+
+
+async def test_only_updates_names_what_wasnt_checked() -> None:
+    nas = Nas("7.4.1")
+    packages = nas.installed["data"]["packages"]
+    packages[:] = [p for p in packages if p["id"] in ("Python2", "DownloadStation")]
+    assert "not checked" not in await nas.run(list_packages, show="updates")
+    nas.package("Python2").update(id="homemade", name="My package")
+    text = await nas.run(list_packages, show="updates")
+    assert text.endswith("Not in Synology's catalog, so not checked: My package.")
+
+
+async def test_sorted_by_name() -> None:
+    nas = Nas("7.4.1")
+    nas.package("ContainerManager")["name"] = "zebra"
+    assert "zebra" in (await nas.run(list_packages)).splitlines()[-1]
 
 
 async def test_no_catalog_api() -> None:

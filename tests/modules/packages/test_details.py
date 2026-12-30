@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from mcp_synology.modules.packages.details import get_package
-from mcp_synology.modules.packages.helpers import constraint, html_lines
+from mcp_synology.modules.packages.helpers import CUT, constraint, html_lines
+from tests.linear_time import assert_linear
 from tests.modules.packages.dsm import VERSIONS, Nas, err
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def flat(text: str) -> str:
@@ -75,6 +81,7 @@ async def test_not_found_says_when_the_catalog_wasnt_searched() -> None:
     nas.catalog = err(117)
     error = await nas.error(get_package, package="Calendar")
     assert "the catalog wasn't searched: the NAS couldn't get" in error["message"]
+    assert error["retryable"] is True and "internet connection" in error["suggestion"]
 
 
 async def test_a_shared_name_lists_the_ids() -> None:
@@ -107,11 +114,64 @@ async def test_a_change_log_cant_forge_a_line() -> None:
 
 
 def test_html_lines_are_cut() -> None:
-    assert html_lines(None, 10) == ([], False)
-    assert html_lines("<p>12345</p><p>678901</p>", 10) == (["12345"], True)
-    lines, cut = html_lines("<p>" + "y" * 900, 3000)
-    assert (len(lines[0]), cut) == (501, True)
-    assert html_lines("a < b &amp; c", 100) == (["a < b & c"], False)
+    assert html_lines(None, 10) == []
+    assert html_lines("<p>12345</p><p>67890</p>", 10) == ["12345", "67890"]
+    assert html_lines("<p>12345</p><p>678901</p>", 10) == ["12345", "67890…", CUT]
+    assert html_lines("<p>12345</p><p>6</p>", 5) == ["12345", CUT]
+    assert html_lines("a < b &amp; c", 100) == ["a < b & c"]
+    assert html_lines("<p>a > b</p>c &lt;d", 100) == ["a > b", "c <d"]
+    assert html_lines("<p>x</p>" + " " * 50_000, 100) == ["x", CUT]
+
+
+@pytest.mark.parametrize("piece", ["<a ", "<a b='", "<!--", "</a ", "&#", "<title>", "a>"])
+def test_html_takes_linear_time(piece: str) -> None:
+    """Python 3.11's parser took 20 s for 48,000 characters of ``<a ``."""
+
+    def read(size: int) -> Callable[[], object]:
+        return lambda: [html_lines(piece * (size // len(piece)), 3000) for _ in range(10)]
+
+    assert_linear(read(3_000), read(12_000))
+
+
+async def test_a_long_description_is_whole() -> None:
+    """Download Station's is 737 characters, in one paragraph."""
+    nas = Nas("7.4.1")
+    text = await nas.run(get_package, package="DownloadStation")
+    whole = nas.package("DownloadStation")["additional"]["description"]
+    assert len(whole) > 700 and " ".join(whole.split()) in text and CUT not in text
+
+
+@pytest.mark.parametrize("name", ["SynologyPhotos", "homemade"])
+async def test_the_update_row_says_what_wasnt_checked(name: str) -> None:
+    nas = Nas("7.4.1")
+    nas.package("DownloadStation")["id"] = "homemade"
+    text = flat(await nas.run(get_package, package="homemade"))
+    assert "Update: unknown: it isn't in Synology's catalog" in text
+    nas.catalog = err(117)
+    text = flat(await nas.run(get_package, package=name))
+    assert "Update: not checked: the NAS couldn't get the catalog" in text
+
+
+async def test_offline_never_says_not_installed() -> None:
+    """117 as an ordinary user isn't captured, so it doesn't make the account an administrator."""
+    nas = Nas("7.4.1", user=True)
+    nas.catalog = err(117)
+    text = await nas.run(get_package, package="SynologyPhotos")
+    assert "Node.js_v20 (not installed, or not visible to this account)" in text
+    assert "others that need this one may be missing here" in text
+
+
+async def test_the_other_rows() -> None:
+    nas = Nas("7.2.2")
+    more = nas.package("ScsiTarget")["additional"]
+    more.update(beta=True, maintainer="Someone", distributor="Else")
+    nas.offer("ScsiTarget")["is_security_version"] = True
+    beta = dict(nas.offer("ScsiTarget"), version="1.0.11-0001")
+    nas.catalog["data"]["beta_packages"].append(beta)
+    text = flat(await nas.run(get_package, package="ScsiTarget"))
+    assert "Installed: version 1.0.10-0314 (beta)" in text
+    assert "Update: version 1.0.12-0338 is available Beta version: 1.0.11-0001" in text
+    assert "Publisher: Someone Distributor: Else Download size: 4.7 MiB Security: Synology" in text
 
 
 def test_constraints() -> None:

@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 OPERATION = "Search packages"
 MAX_LIMIT = 200
 
+# How well it matches (`_rank`), its displayed name, whether it's a beta, and DSM's own entry.
+_Found = tuple[int, str, bool, dict[str, Any]]
+
 
 def _category(catalog: Catalog, category: str) -> str:
     wanted = category.strip().casefold()
@@ -46,6 +49,25 @@ def _rank(package: dict[str, Any], words: list[str]) -> int | None:
     return 1 if all(w in text for w in words) else None
 
 
+def _table(page: list[_Found], installed: dict[str, str], include_beta: bool) -> str:
+    headers = ["Name", "ID", "Version", "Publisher", "Size", "Installed"]
+    if include_beta:
+        headers.append("Beta")
+    rows = []
+    for _, name, beta, package in page:
+        size = package.get("size")
+        row = [
+            name,
+            package_id(package),
+            str(package.get("version") or "—"),
+            str(package.get("maintainer") or "—"),
+            format_size(size) if isinstance(size, int) else "—",
+            installed.get(package_id(package), "—"),
+        ]
+        rows.append([*row, "yes" if beta else "—"] if include_beta else row)
+    return format_table(headers, rows)
+
+
 async def search_packages(
     client: DsmClient,
     query: str | None = None,
@@ -65,7 +87,7 @@ async def search_packages(
     offers = [(p, False) for p in catalog.stable.values()]
     if include_beta:
         offers += [(p, True) for p in catalog.beta.values()]
-    found = []
+    found: list[_Found] = []
     for package, beta in offers:
         categories = package.get("category")
         if key and not (isinstance(categories, list) and key in categories):
@@ -84,21 +106,8 @@ async def search_packages(
     page = found[offset : offset + limit]
     if not page:
         return f"{what} match, and offset {offset} is past the last one."
-    rows = []
-    for _, name, beta, package in page:
-        size = package.get("size")
-        rows.append(
-            [
-                name + (" (beta)" if beta else ""),
-                package_id(package),
-                str(package.get("version") or "—"),
-                str(package.get("maintainer") or "—"),
-                format_size(size) if isinstance(size, int) else "—",
-                installed.get(package_id(package), "—"),
-            ]
-        )
     lines = [f"{what} match." if words or key else f"{len(found)} packages in Synology's catalog."]
-    lines += ["", format_table(["Name", "ID", "Version", "Publisher", "Size", "Installed"], rows)]
+    lines += ["", _table(page, installed, include_beta)]
     end = offset + len(page)
     if offset or end < len(found):
         more = f"; offset={end} shows more" if end < len(found) else ""

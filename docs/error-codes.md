@@ -141,6 +141,8 @@ Common causes:
 - Storage: Storage Manager answers only a DSM administrator, so every storage tool
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
+- Package Center: `search_packages`, and `list_packages` with `show="updates"`, read
+  Synology's catalog, which DSM gives an administrator account only.
 - Surveillance Station: the account has no Surveillance Station application privilege
   (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
   privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
@@ -848,6 +850,11 @@ Otherwise:
 **mcp-synology couldn't connect to the NAS, or it called DSM successfully but
 DSM returned an empty payload where data was expected, or DSM answered with an
 HTTP error status, or the answer wasn't a DSM reply at all.**
+
+`search_packages`, and `list_packages` with `show="updates"`, report `unavailable` when the
+NAS couldn't get the package catalog from Synology (DSM error 117): check the NAS's internet
+connection and DNS settings, then try again. `list_packages` alone still lists what's
+installed.
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure (or an empty file)

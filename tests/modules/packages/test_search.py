@@ -46,10 +46,12 @@ async def test_an_unknown_category_lists_the_real_ones() -> None:
 
 async def test_betas_only_when_asked() -> None:
     text = await Nas().run(search_packages, query="calendar")
-    assert "(beta)" not in text
+    assert "Beta" not in text.splitlines()[2]
     assert "3 beta packages weren't searched (include_beta)." in text
     text = await Nas().run(search_packages, query="calendar", include_beta=True)
-    assert "Synology Calendar (beta)" in text and "weren't searched" not in text
+    betas = [x.split()[-1] for x in text.splitlines() if x.startswith("  Synology Calendar ")]
+    assert betas == ["—", "yes"]
+    assert "weren't searched" not in text
 
 
 async def test_pages() -> None:
@@ -79,3 +81,18 @@ async def test_offline() -> None:
     nas = Nas()
     nas.catalog = err(117)
     assert (await nas.error(search_packages))["code"] == "unavailable"
+
+
+async def test_the_columns_and_the_order() -> None:
+    lines = (await Nas("7.4.1").run(search_packages, category="multimedia")).splitlines()
+    names = [x.strip().split("  ")[0] for x in lines[4:] if x.startswith("  ")]
+    assert len(names) > 1 and names == sorted(names, key=str.casefold)
+    row = next(x for x in lines if "SynologyPhotos" in x)
+    assert "Synology Inc." in row and "149.8 MiB" in row
+
+
+async def test_a_compilation_isnt_a_category() -> None:
+    nas = Nas()
+    nas.catalog["data"]["categories"][0]["isCompilation"] = True
+    error = await nas.error(search_packages, category="backup")
+    assert "Backup" not in error["valid"]

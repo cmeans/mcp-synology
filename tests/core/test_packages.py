@@ -25,6 +25,8 @@ def test_all_running_is_no_problem() -> None:
         (reply(B="running"), "Alpha isn't installed", False, "install it"),
         (reply(A="running", B="stop"), "Beta isn't running", False, "start it"),
         (reply(A="running", B="starting"), "Beta is still starting", True, "try again shortly"),
+        (reply(A="starting", B="stop"), "Beta isn't running", False, "start it"),
+        (reply(A="starting"), "Beta isn't installed", False, "install it"),
         (reply(A="upgrading", B="running"), "Alpha isn't running", False, "start it"),
         (reply(A=None, B="running"), "Alpha isn't running", False, "start it"),
     ],

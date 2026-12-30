@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from mcp_synology.core.formatting import format_table
+from mcp_synology.core.formatting import format_table, path_list
 from mcp_synology.modules.packages.helpers import (
     INCOMPLETE,
     Catalog,
@@ -60,7 +60,7 @@ def _summary(packages: list[Installed], answer: CatalogAnswer, updates: dict[str
 
 _NONE = {
     "all": "None.",
-    "updates": "No updates in Synology's catalog.",
+    "updates": "Synology's catalog has no newer version of any package it lists.",
     "not_running": "Every one of them is running.",
 }
 
@@ -80,6 +80,10 @@ async def list_packages(client: DsmClient, show: Show = "all") -> str:
     lines.append(_table(chosen, catalog, updates) if chosen else _NONE[show])
     if answer.problem:
         lines += ["", f"Updates weren't checked: {answer.problem}."]
-    if answer.admin is False:
+    if show == "updates" and catalog:
+        unknown = [p.name for p in packages if catalog.get(p.id) is None]
+        if unknown:
+            lines += ["", path_list("Not in Synology's catalog, so not checked", unknown)]
+    if not answer.admin:
         lines += ["", INCOMPLETE]
     return "\n".join(lines)
