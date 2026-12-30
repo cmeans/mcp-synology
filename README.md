@@ -726,6 +726,8 @@ The moved keyring entries don't say which host they're for. Unless the config is
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for build commands, testing, integration test setup, and design docs.
 
+**About the issue list.** Most [issues](https://github.com/cmeans/mcp-synology/issues) here are filed by the project's own development and QA agents as they review each change, so the list includes small findings and ideas, not only reported bugs. Issues labeled P1 or P2 are the ones picked for work. Reports from users are read first.
+
 ## Acknowledgements
 
 This project was built using a **Spec-First Coding** approach — a human-AI collaboration model where design precedes implementation and specs are the contract between the two.
