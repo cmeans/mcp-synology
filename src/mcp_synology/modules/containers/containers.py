@@ -100,7 +100,8 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
         return "the NAS's own: any port the container opens is open on the NAS"
     # What's really open: none on a network that can't publish, whatever the settings say.
     published = as_dict(as_dict(details.get("NetworkSettings")).get("Ports"))
-    if not published and not is_running(details) and host.get("NetworkMode") != "none":
+    up = docker_state(details).split(",")[0] in ("running", "paused")
+    if not published and not up and host.get("NetworkMode") != "none":
         # Stopped or between restarts, so from its settings. With `-P`, every port it exposes.
         exposed = as_dict(as_dict(details.get("Config")).get("ExposedPorts"))
         every: dict[str, Any] = {p: [{}] for p in exposed} if host.get("PublishAllPorts") else {}

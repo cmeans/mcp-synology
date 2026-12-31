@@ -177,6 +177,7 @@ async def test_a_start_error_without_arguments_is_shown_whole(path: str) -> None
 _PICKED = "a port Docker picks at each start, to the container's 80/tcp"
 _LIVE = [{"HostIp": "0.0.0.0", "HostPort": "32768"}, {"HostIp": "::", "HostPort": "32768"}]
 _OPEN = "32768 to the container's 80/tcp"
+_BOTH = f"{_PICKED}; 18099 to the container's 81/tcp"
 _BOUND = [{"HostIp": "", "HostPort": "18099"}]
 
 
@@ -194,6 +195,8 @@ _BOUND = [{"HostIp": "", "HostPort": "18099"}]
         ("exited", False, {"80/tcp": [{"HostPort": "0"}]}, {}, "", _PICKED),
         ("exited", True, {}, {}, "", _PICKED),
         ("restarting", True, {"80/tcp": _BOUND}, {}, "", "18099 to the container's 80/tcp"),
+        ("restarting", True, {"81/tcp": _BOUND}, {}, "", _BOTH),
+        ("paused", True, {}, {}, "lan", "none open on the NAS"),
         ("paused", True, {}, {"80/tcp": _LIVE}, "", _OPEN),
     ],
 )  # fmt: skip
