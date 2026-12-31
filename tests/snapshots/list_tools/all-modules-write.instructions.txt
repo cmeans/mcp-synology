@@ -90,6 +90,11 @@ and time. Recording times ending in UTC are exact; log times are the NAS's own c
 images and recorded video are written to this machine's allowed local folders, never shown in
 the reply.
 
+PACKAGE CENTER:
+The package tools only read: they install, update, start, stop and remove nothing. Unless the
+account is a DSM administrator, DSM lists only some of the installed packages and doesn't say so:
+don't tell the user a package isn't installed when the reply says the list may be incomplete.
+
 LOCAL MACHINE:
 This MCP server runs on the user's Linux machine.
 Home directory: /home/snapshot

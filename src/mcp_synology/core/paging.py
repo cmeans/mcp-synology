@@ -1,7 +1,7 @@
 """The one check of `offset`, `limit` and `history_limit` (#910), for every module that refuses
-a value out of range: Photos, Download Station, Storage and Surveillance Station, each before
-the tool sends a request of its own. File Station refuses none: it reads a negative offset as 0
-(#389) and ``limit=0`` as all."""
+a value out of range: Photos, Download Station, Storage, Surveillance Station and Package Center,
+each before the tool sends a request of its own. File Station refuses none: it reads a negative
+offset as 0 (#389) and ``limit=0`` as all."""
 
 from __future__ import annotations
 

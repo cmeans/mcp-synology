@@ -123,7 +123,9 @@ def test_photos_scan_sees_the_calls() -> None:
     assert calls["Browse.Item"][0] is True
 
 
-@pytest.mark.parametrize("module", ["system", "filestation", "downloadstation", "storage"])
+@pytest.mark.parametrize(
+    "module", ["system", "filestation", "downloadstation", "storage", "packages"]
+)
 def test_the_list_is_what_the_code_calls(module: str) -> None:
     called = _literal_apis(module)
     declared = set(_declared(module))

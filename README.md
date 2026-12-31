@@ -61,6 +61,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Download Station](#download-station) | `downloadstation` | 5 · Most | 7 · Partial | Any, with the Download Station privilege (other accounts see only their own tasks) | 7.1 – 7.4.1 |
 | [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
+| [Package Center](#package-center) | `packages` | 3 · Partial | — | Any; the full list, updates and the catalog need an administrator | 7.1 – 7.4.1 |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -70,6 +71,7 @@ What's not covered, in short (each module's section has the full list):
 - **Download Station:** BT search, RSS feeds, choosing files inside a torrent, editing a torrent's trackers, settings other than speed limits and the default destination.
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
+- **Package Center:** no WRITE tools (nothing is installed, updated, started, stopped or removed); no packages from other sources, and no settings.
 
 ## Quick start
 
@@ -456,6 +458,31 @@ modules:
 
 Spec: [`docs/specs/surveillance-module-spec.md`](docs/specs/surveillance-module-spec.md).
 
+### Package Center
+
+See which packages are installed on the NAS, whether each is running, which have an update waiting, and what Synology's catalog offers.
+
+- **READ:** `list_packages`, `get_package`, `search_packages`
+- **WRITE:** none
+
+```yaml
+modules:
+  packages:
+    enabled: true
+```
+
+**Settings:** none.
+
+**Tools.** Start with `list_packages`: every installed package with its version, its state and any update; `show` narrows it to those with an update, or those not running. `get_package` gives one package in full, installed or not: what it needs, what needs it, and what's new in its update. `search_packages` searches Synology's catalog by words or category, betas too if asked.
+
+**Accounts.** Use an administrator account. DSM shows any other account only some of the installed packages, and neither updates nor the catalog: `list_packages` then says that its list may be incomplete, and `search_packages` returns `permission_denied`.
+
+**DSM versions:** 7.1 – 7.4.1, the same tools on each. DSM gets the catalog from Synology. When the NAS can't reach it, the tools use the copy DSM saved, if it has one, and say that newer versions and packages may be missing; the installed packages are listed either way.
+
+**Not covered:** installing, updating, starting, stopping or uninstalling a package; packages from other sources added to Package Center; Package Center's settings. Updates of DSM itself aren't packages.
+
+Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md).
+
 ## Features
 
 - **Interactive setup**: guided configuration that creates your config, stores credentials, handles 2FA, and prints the JSON for your MCP client
@@ -513,6 +540,8 @@ modules:
     enabled: true          # read-only here (permission: write adds the snapshot tools); needs a DSM administrator account
   surveillance:
     enabled: true          # read by default (permission: write adds move_camera); most need a Surveillance Station privilege profile
+  packages:
+    enabled: true          # read-only; needs a DSM administrator account for updates, the catalog and the full list
 ```
 
 ### Connection and HTTPS

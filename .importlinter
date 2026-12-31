@@ -18,6 +18,7 @@ type = independence
 modules =
     mcp_synology.modules.downloadstation
     mcp_synology.modules.filestation
+    mcp_synology.modules.packages
     mcp_synology.modules.photos
     mcp_synology.modules.storage
     mcp_synology.modules.surveillance

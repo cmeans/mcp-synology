@@ -32,6 +32,7 @@ Some mcp-synology tools aren't available on this connection. If the user asks fo
 - storage is read-only here. Withheld: share_snapshot, delete_snapshots, set_snapshot_schedule. To enable them, the user sets `permission: write` for storage in the mcp-synology config.
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
+- The packages module (3 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for updates, the catalog and the full list).
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.
 - The surveillance module (10 tools) is not enabled. The user can add `surveillance` under `modules:` in the mcp-synology config.
 - The system module (2 tools) is not enabled. The user can add `system` under `modules:` in the mcp-synology config.

@@ -32,6 +32,7 @@ PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
+- The packages module (3 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for updates, the catalog and the full list).
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.
 - The storage module (14 tools) is not enabled. The user can add `storage` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The system module (2 tools) is not enabled. The user can add `system` under `modules:` in the mcp-synology config.

@@ -75,6 +75,8 @@ modules:
     enabled: true  # read-only here (permission: write adds the snapshot tools); needs a DSM administrator account
   surveillance:
     enabled: true  # read-only here (permission: write adds move_camera); the account needs a Surveillance Station privilege profile
+  packages:
+    enabled: true  # read-only; needs a DSM administrator account for updates, the catalog and the full list
 
 logging:
   level: debug

@@ -1,0 +1,1249 @@
+{
+ "installed": {
+  "data": {
+   "packages": [
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": null,
+      "description": "Container Manager is a lightweight virtualization application that gives you the ability to run thousands of containers created by developers from all over the world on DSM. The hugely popular built-in image repository, Docker Hub, allows you to find shared applications from other talented developers.",
+      "distributor": "Synology Inc.",
+      "dsm_apps": "SYNO.SDS.ContainerManager.Application ",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/ContainerManager"
+      },
+      "maintainer": "Docker Inc.",
+      "startable": true,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "ContainerManager",
+     "name": "Container Manager",
+     "timestamp": 1798660958274,
+     "version": "24.0.2-1606"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": {
+       "Python2": ""
+      },
+      "description": "Download Station is a web-based download application which allows you to download files from the Internet through BT, FTP, HTTP, NZB, and eMule, and subscribe to RSS feeds to keep you updated on the hottest or latest BT. It offers the auto unzip service to help you extract compressed files to your Synology NAS whenever files are downloaded. With Download Station, you can download files from multiple file hosting sites, and search for torrent files via system default search engines as well as self-added engines with the BT search function. To respect the creators' and distributors' intellectual property rights and avoid legal issues, make sure to have the right authorization before uploading or downloading copyrighted materials.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.DownloadStation.Application SYNO.SDS.DownloadStation.MainWindow",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/DownloadStation"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": true,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "DownloadStation",
+     "name": "Download Station",
+     "timestamp": 1798660958300,
+     "version": "4.1.2-5012"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "File Station is the centralized file management tool for your Synology storage system. Through File Station, you can manage and search files/folders, view files of various types, share private files with external users, and do much more.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.App.FileStation3.Instance SYNO.FileStation.CloudDownloader.Application SYNO.SDS.AccessFolder.FBExt SYNO.SDS.App.FileStation3 SYNO.SDS.App.FileTaskMonitor SYNO.SDS.App.FileTaskMonitor.Instance SYNO.SDS.App.SharingUpload.Application SYNO.SDS.App.SharingUpload.MainWindow SYNO.SDS.FileTaskMonitor.DownloadTray.TrayItem SYNO.SDS.FileTaskMonitor.MailTaskTray.TrayItem SYNO.SDS.FileTaskMonitor.UploadTray.TrayItem SYNO.SDS.GoogleDocsViewer.FBExt SYNO.SDS.GoogleDriveEditor.FBExt SYNO.SDS.OfficeViewer.FBExt SYNO.SDS.RecycleBin.Cleaner.FBExt SYNO.SDS.RecycleBin.Restore.FBExt",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/FileStation"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "FileStation",
+     "name": "File Station",
+     "timestamp": 1798660958319,
+     "version": "1.4.3-1610"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": null,
+      "description": "Built on Chrome's JavaScript runtime, Node.js has become a widely popular platform for users to easily build fast, scalable network applications.",
+      "distributor": "Synology Inc.",
+      "dsm_apps": "",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/Node.js_v20"
+      },
+      "maintainer": "nodejs.org",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "Node.js_v20",
+     "name": "Node.js v20",
+     "timestamp": 1798660958342,
+     "version": "20.20.2-1018"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": null,
+      "description": "Built on Chrome's JavaScript runtime, Node.js has become a widely popular platform for users to easily build fast, scalable network applications.",
+      "distributor": "Synology Inc.",
+      "dsm_apps": "",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/Node.js_v26"
+      },
+      "maintainer": "nodejs.org",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "Node.js_v26",
+     "name": "Node.js v26",
+     "timestamp": 1798660958365,
+     "version": "26.13.1-2010"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": null,
+      "description": "OAuth Service is an open standard protocol for account authorization and authentication. It allows resource owners to authorize third-party access to their server resources without sharing their credentials. The package adopts OAuth 2.0 standard.",
+      "distributor": "Synology Inc.",
+      "dsm_apps": "SYNO.SDS.OAuthService.Instance ",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/OAuthService"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": true,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "OAuthService",
+     "name": "OAuth Service",
+     "timestamp": 1798660958387,
+     "version": "2.0.0-0317"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "Python is an interpreted, interactive, and object-oriented programming language suitable for distributed application development, scripting, numeric computing and system testing. With Python, you can develop or integrate your systems more quickly and effectively.",
+      "distributor": "Synology Inc.",
+      "dsm_apps": "",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/Python2"
+      },
+      "maintainer": "Python Software Foundation",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "Python2",
+     "name": "Python2",
+     "timestamp": 1798660958402,
+     "version": "2.7.18-1004"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "QuickConnect allows client applications to connect to your Synology NAS via the Internet without setting up port forwarding rules. It can also work with Synology-developed packages, such as File Station, Surveillance Station, Synology Drive, Synology Photos, and mobile applications.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.QuickConnect.Instance SYNO.SDS.AdminCenter.QuickConnect.AdminTab",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/QuickConnect"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "QuickConnect",
+     "name": "QuickConnect",
+     "timestamp": 1798660958422,
+     "version": "1.0.10-0187"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": null,
+      "description": "Replication Service is a core service that offers the ability to replicate taken snapshots from the source to the destination. This package cannot run alone and depends on core packages that offer snapshot features.",
+      "distributor": "",
+      "dsm_apps": "",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/ReplicationService"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "ReplicationService",
+     "name": "Replication Service",
+     "timestamp": 1798660958440,
+     "version": "1.3.0-0600"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "SMB Service is an easy-to-use file service management tool, allowing you to manage general settings related to the SMB/CIFS file sharing service. Through SMB Service, Windows, macOS, and Linux users can access your Synology NAS from the network once you have enabled the SMB service option in Control Panel.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.SMBService.Instance SYNO.SDS.SMBService.Domain.DirectoryAdminDialog SYNO.SDS.SMBService.Domain.OptionsDialog SYNO.SDS.SMBService.Performance.SMB.Main SYNO.SDS.SMBService.SMB.AdvancedSettingsDialog SYNO.SDS.SMBService.SMB.GeneralTab SYNO.SDS.SMBService.SMB.MacTab SYNO.SDS.SMBService.SMB.MsdfsRulesDialog SYNO.SDS.SMBService.SMB.OthersTab SYNO.SDS.SMBService.SMB.SmbLogSettingDialog SYNO.SDS.SMBService.SMB.WinTab SYNO.SDS.SMBService.Vue.SMB.KerberosSettingsDialog",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/SMBService"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "SMBService",
+     "name": "SMB Service",
+     "timestamp": 1798660958463,
+     "version": "4.15.13-4251"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "SAN Manager helps you to manage and monitor your iSCSI and Fibre Channel services easily. Both iSCSI and Fibre Channel are storage area network (SAN) services that provide access to consolidated and block-level data storage. Clients can access storage space over storage network as if the space were local disks.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.iSCSI.Application SYNO.SDS.iSCSI.MainWindow",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/ScsiTarget"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/30"
+     },
+     "id": "ScsiTarget",
+     "name": "SAN Manager",
+     "timestamp": 1798660958482,
+     "version": "1.0.12-0338"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "Secure SignIn Service provides enhanced account security for your DSM. It allows passwordless logins and offers sign-in options in addition to basic 2-factor authentication methods.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.SecureSignIn.Instance ",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/SecureSignIn"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "SecureSignIn",
+     "name": "Secure SignIn Service",
+     "timestamp": 1798660958499,
+     "version": "1.1.7-0455"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": {
+       "ReplicationService": {
+        ">=": "0501"
+       },
+       "ScsiTarget": ""
+      },
+      "description": "Snapshot Replication is an expert of data backup and recovery with the point-in-time copy mechanism. Businesses need data protection to prevent data loss from accidental deletion, application crashes, data corruption, and viruses.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.DisasterRecovery.Application SYNO.SDS.DisasterRecovery.MainWindow",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/SnapshotReplication"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "SnapshotReplication",
+     "name": "Snapshot Replication",
+     "timestamp": 1798660958525,
+     "version": "7.4.7-1859"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "Storage Manager is a built-in application for managing storage on your Synology NAS. It offers a centralized interface to allocate storage capacity, monitor usage, check your drives' health, and use advanced features such as hot spare drives and SSD cache.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.StorageManager.Instance SYNO.SDS.StorageManager.MainWindow SYNO.SDS.StorageManager.Notify.FirmwareUpgrade.AutoLaunchSummary.Instance SYNO.SDS.StorageManager.Notify.FirmwareUpgrade.NotificationSummary.Instance SYNO.SDS.StorageManager.QuickWizard.AppWindow SYNO.SDS.StorageManager.QuickWizard.Instance SYNO.SDS.StorageManager.SMQuickStart",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/StorageManager"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "StorageManager",
+     "name": "Storage Manager",
+     "timestamp": 1798660958538,
+     "version": "1.0.1-1120"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": false,
+      "dependent_packages": null,
+      "description": "Universal Search is a powerful tool that helps you quickly find files across your Synology storage system. With a single search, you can locate everything from photos to notes. By indexing folders, you can get fast and accurate results by file name or file content, so everything you need is just a few clicks away.",
+      "distributor": "",
+      "dsm_apps": "SYNO.Finder.Application SYNO.Finder.MainWindow SYNO.Finder.Spotlight.Application SYNO.Finder.Spotlight.MainWindow SYNO.Finder.TaskCard.FileIndex",
+      "install_type": "system",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/usr/local/packages/@appstore/SynoFinder"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": false,
+      "status": "running",
+      "status_code": 0,
+      "status_description": "retrieve from status script",
+      "status_origin": "running",
+      "updated_at": "2026/12/31"
+     },
+     "id": "SynoFinder",
+     "name": "Universal Search",
+     "timestamp": 1798660958578,
+     "version": "1.9.1-0901"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": {
+       "Node.js_v26": ""
+      },
+      "description": "Synology Application Service provides a framework to enrich features and services of Synology packages, including push notifications and profile settings. With Synology Application Service, coherent configurations can be shared across different packages.",
+      "distributor": "",
+      "dsm_apps": "SYNO.SDS.SynologyApplicationService SYNO.Application.Service.Instance SYNO.Personal.Mail.MailDialog.Application SYNO.Personal.Mail.MailDialog.MainWindow SYNO.Personal.Mail.MailForm",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/SynologyApplicationService"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": true,
+      "status": "starting",
+      "status_code": 311,
+      "status_description": "translate from systemd status",
+      "status_origin": "starting",
+      "updated_at": "2026/12/30"
+     },
+     "id": "SynologyApplicationService",
+     "name": "Synology Application Service",
+     "timestamp": 1798660958592,
+     "version": "1.9.2-20816"
+    },
+    {
+     "additional": {
+      "beta": false,
+      "ctl_uninstall": true,
+      "dependent_packages": {
+       "Node.js_v20": "",
+       "SynologyApplicationService": {
+        ">=": "1.7.0-10453"
+       }
+      },
+      "description": "Synology Photos provides a series of smart and flexible features, allowing both photography lovers and home users to manage photos with ease.",
+      "distributor": "",
+      "dsm_apps": "SYNO.Foto.AppInstance SYNO.Foto.FileStationExtension.getIconFn SYNO.Foto.Sharing.AppInstance",
+      "install_type": "",
+      "installed_info": {
+       "is_brick": false,
+       "is_broken": false,
+       "path": "/volume1/@appstore/SynologyPhotos"
+      },
+      "maintainer": "Synology Inc.",
+      "startable": true,
+      "status": "starting",
+      "status_code": 273,
+      "status_description": "retrieve from activating target with enabled unit",
+      "status_origin": "stop",
+      "updated_at": "2026/12/31"
+     },
+     "id": "SynologyPhotos",
+     "name": "Synology Photos",
+     "timestamp": 1798660958608,
+     "version": "1.9.1-10928"
+    }
+   ],
+   "total": 17
+  },
+  "success": true
+ },
+ "catalog": {
+  "data": {
+   "beta_packages": [
+    {
+     "beta": true,
+     "breakpkgs": {
+      "AIRuntimeLibrary": {
+       "<": "1.0.0-0063"
+      }
+     },
+     "category": [
+      "business",
+      "productivity"
+     ],
+     "changelog": "<h4>Important Notes</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Synology AI Console plans to discontinue support for Amazon Bedrock, Azure OpenAI, Baidu AI Cloud, Google Vertex AI, and models that do not support the Response Format parameter. For details, see <a target=\"_new\" href=\"https://sy.to/aiapifaq\">this page</a>.</li></ol><h4>What's New</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Added support for downloading and managing local models to run AI features on-premises.</li><li>Added support for activating AI integrations offline in environments without internet access.</li><li>Added more predefined sensitive information types for de-identification.</li></ol><h4>Fixed Issues</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where long API keys could be truncated, causing integration verification to fail.</li><li>Fixed an issue that could prevent Anthropic models from working correctly when used with an OpenAI-compatible AI integration.</li><li>Fixed a security vulnerability (CVE-2026-97310).</li></ol>",
+     "cluster_mode": "ap",
+     "conflictpkgs": null,
+     "deppkgs": null,
+     "desc": "Synology AI Console is a management tool that allows admins to integrate AI with Synology NAS, boosting productivity in supported Synology packages. The package allows admins to monitor and manage AI integrations, including access, de-identification features, and usage.",
+     "dname": "Synology AI Console",
+     "id": "AIConsole",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "AIConsole",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_upgrade": true,
+     "size": 181596677,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "2.1.0-0938"
+    },
+    {
+     "beta": true,
+     "breakpkgs": null,
+     "category": [
+      "productivity"
+     ],
+     "changelog": "<p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Synology Calendar 3.1.0 requires DSM 7.2 or above.</li><li>Synology Calendar 3.1.0 requires Node.js v26.</li><li>Synology Calendar 3.1.0 requires PHP 8.4.</li></ol><p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Supports meeting room and equipment booking. Administrators can manage rooms, equipment, and buildings, import them from CSV files, configure booking rules, and assign approvers. Users can book rooms and equipment when creating events and subscribe to their calendars.</li><li>Added the \"Find a time\" feature, allowing users to check the availability of guests and meeting rooms in one view and get suggested meeting times when creating an event.</li><li>Supports setting multiple working time ranges per day. These hours are used by \"Find a time\" and displayed to event organizers when inviting users.</li><li>Supports subscribing to other users' My Calendar.</li><li>Supports inviting guests to specific occurrences of a recurring event.</li><li>Improved CalDAV sync performance.</li><li>Improved the user interface with a new side panel layout, new RSVP status icons, updated icons and wallpaper, and better display of overlapping events in Day, Week, and Workday views. Users can also enter dates manually, set personal colors for shared calendars, and hide calendars from the calendar list.</li><li>Added event time zone information to notifications and reminder pop-ups and improved the presentation of recurring event details in invitation emails.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where guests might receive unnecessary notifications when other guests responded to invitations or when an event with guests was copied.</li><li>Fixed an issue where guests might see duplicate events after the organizer changed the event date.</li><li>Fixed an issue where guests without an email address in Synology Contacts didn't receive event update or cancellation notifications.</li><li>Fixed an issue where invitation emails didn't display the sender's email address in the message body when a custom SMTP server was used.</li><li>Fixed an issue where reply buttons in invitation emails stopped working after the emails were forwarded in MailPlus.</li><li>Fixed an issue where organizers might not be able to edit events with guests.</li><li>Fixed an issue where a guest could delete the organizer's event.</li><li>Fixed an issue where duplicate contact cards appeared in the guest list.</li><li>Fixed an issue where events might not appear or might be displayed incorrectly around daylight saving time transitions in certain time zones.</li><li>Fixed an issue where the repeat rule in the event preview didn't match the actual event dates when the event's time zone differed from the Calendar time zone.</li><li>Fixed an issue where all-day events and tasks might display incorrect dates or times in certain time zones.</li><li>Fixed an issue where the end date of an all-day event could be set earlier than the start date.</li><li>Fixed an issue where occurrences of a recurring event might be displayed incorrectly or couldn't be deleted after the event was edited.</li><li>Fixed an issue where attachments from other events might be deleted when an event was edited or deleted.</li><li>Fixed an issue where errors might occur when importing ICS files containing external guests.</li><li>Fixed an issue where ICS files exported while connected via QuickConnect couldn't be imported correctly.</li><li>Fixed an issue where some events imported from external sources couldn't be edited and saved.</li><li>Fixed an issue where events and reminders didn't sync correctly with CalDAV clients.</li><li>Fixed an issue where Auto Block records didn't show Synology Calendar as the source service when the block was triggered by failed CalDAV sign-ins.</li><li>Fixed an issue where tasks might be created in the wrong list.</li><li>Fixed an issue where a task might still appear on its original date after being rescheduled in the task panel.</li><li>Fixed an issue where users couldn't open the email associated with a task added from Synology MailPlus when accessing Synology Calendar via a custom domain name (FQDN) or port.</li><li>Fixed an issue where the event title was replaced by the first suggestion when users pressed Enter while typing the title with an input method editor (IME).</li><li>Fixed an issue where an event's color wasn't displayed when it matched the calendar's color.</li><li>Fixed an issue where saving an event when the network connection was slow or unavailable might create duplicate events or display a success message without actually saving the event.</li><li>Fixed an issue where the event creation window might freeze in Agenda view.</li><li>Fixed an issue where keyboard shortcuts might unexpectedly switch views on macOS.</li><li>Fixed an issue where access permissions weren't granted to all users by default after installing Synology Calendar.</li><li>Fixed an issue where Calendar data wasn't handled correctly after a DSM user was renamed.</li><li>Fixed an issue where updating from earlier versions of Calendar might fail.</li><li>Fixed a security vulnerability (CVE-2026-125677).</li></ol><p><strong>Limitation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>To keep events in sync with external servers, invitation emails are always sent to external guests, even if you choose not to send them.</li><li>When importing events from ICS files or Google Calendar, guests, meeting room and equipment bookings, and attachments are not imported. Event locations are retained as text.</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": {
+      "Contacts": {
+       ">=": "1.0.7-20507"
+      },
+      "Node.js_v26": "",
+      "PHP8.4": {
+       ">=": "8.4.28-0052"
+      },
+      "SynologyApplicationService": {
+       ">=": "1.8.1-20706"
+      }
+     },
+     "desc": "Synology Calendar is a web-based application for organizing and planning out daily events. You can create events in your own personal calendar or share a calendar within a group of people. CalDAV is also supported and is compatible with mobile devices.",
+     "dname": "Synology Calendar",
+     "id": "Calendar",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "Calendar",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 22775617,
+     "source": "syno",
+     "start": true,
+     "support_conf_folder": true,
+     "type": 0,
+     "version": "3.1.0-21543"
+    },
+    {
+     "beta": true,
+     "breakpkgs": {
+      "SynologyDrive": {
+       "<": "3.4.0"
+      }
+     },
+     "category": [
+      "utilities"
+     ],
+     "changelog": "<h4>What's New</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Added support for previewing the following file formats on the Synology Drive web portal:<ul style=\"list-style: disc; padding-left: 30px;\"><li>Text: markdown, md, mdown, mkdn</li><li>Office: dot, doc, docm, dotm, dotx, rtf, xla, xlam, xls, xlsb, xlsm, xlt, xltm, xltx, pot, potm, potx, pps, ppsm, ppsx, ppt, pptm, otp, ott</li></ul></li></ol><h4>Fixed Issues</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where text in text boxes might overlap when previewing PDF files.</li></ol>",
+     "conflictpkgs": {
+      "SynologyDrive": {
+       "<": "3.4.0"
+      }
+     },
+     "deppkgs": null,
+     "desc": "Universal Viewer allows you to view different file formats directly on the Synology Drive without having to open each application. Certain packages require Universal Viewer to function fully.",
+     "dname": "Universal Viewer",
+     "id": "UniversalViewer",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "UniversalViewer",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 16707950,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.5.0-0854"
+    }
+   ],
+   "categories": [
+    {
+     "descr": "Safeguard against unexpected data loss with powerful backup packages. You can back up data, take snapshots, or restore files for physical and virtual environments.",
+     "dname": "Backup",
+     "id": "backup",
+     "isCompilation": false
+    },
+    {
+     "descr": "Find entertainment with multimedia packages. You can organize, share, as well as enjoy all your photos, videos, and music on the go.",
+     "dname": "Multimedia",
+     "id": "multimedia",
+     "isCompilation": false
+    },
+    {
+     "descr": "Upgrade your workplace with a wide array of business packages, including virtualization, mail solutions, and file transfer services.",
+     "dname": "Business",
+     "id": "business",
+     "isCompilation": false
+    },
+    {
+     "descr": "Secure your assets and personnel with security packages. You can protect your system against malware as well as set up surveillance solutions for your home and businesses.",
+     "dname": "Security",
+     "id": "security",
+     "isCompilation": false
+    },
+    {
+     "descr": "Get more done with productivity packages. You can share calendars, collaborate on files, and message anywhere to stay up-to-date on tasks.",
+     "dname": "Productivity",
+     "id": "productivity",
+     "isCompilation": false
+    },
+    {
+     "descr": "Provide developers with essential scripting and programming tools.",
+     "dname": "Development Tools",
+     "id": "devtools",
+     "isCompilation": false
+    },
+    {
+     "descr": "Manage your Synology NAS with reliable tools to configure account privileges, set up servers, monitor logs, and more.",
+     "dname": "Management",
+     "id": "management_tools",
+     "isCompilation": false
+    },
+    {
+     "descr": "Expand the functionality of your Synology NAS with the utilities that suit your needs. You can create dynamic websites, manage databases, or try other open-source packages.",
+     "dname": "Utilities",
+     "id": "utilities",
+     "isCompilation": false
+    }
+   ],
+   "packages": [
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "business",
+      "productivity"
+     ],
+     "changelog": "<h4>Fixed Issues</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed a security vulnerability.</li><li>Minor bug fixes and overall stability enhancement.</li></ol>",
+     "cluster_mode": "ap",
+     "conflictpkgs": null,
+     "deppkgs": null,
+     "desc": "Synology AI Console is a management tool that allows admins to integrate third-party AI with Synology NAS, boosting productivity in supported Synology packages. The package allows admins to monitor and manage AI API integrations, including access, de-identification features, and usage.",
+     "dname": "Synology AI Console",
+     "id": "AIConsole",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "AIConsole",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_upgrade": true,
+     "size": 157284748,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.2.1-0483"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "security"
+     ],
+     "changelog": "<p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed security vulnerabilities.</li></ol>",
+     "conflictpkgs": {
+      "AntiVirus-McAfee": ""
+     },
+     "deppkgs": null,
+     "desc": "Antivirus Essential is a free and easy-to-use package that protects your Synology NAS and your files from viruses. Before starting scanning operations, ensure the system has a minimum of 1 GB RAM for successful scanning and optimal performance.",
+     "dname": "Antivirus Essential",
+     "id": "AntiVirus",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "AntiVirus",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 257966753,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.6.1-4007"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "productivity"
+     ],
+     "changelog": "<p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Synology Calendar 3.0.5 requires DSM 7.2 or above.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed security vulnerabilities. (CVE-2026-97154, CVE-2026-103767, CVE-2026-113457, CVE-2026-117080, CVE-2026-118427, CVE-2026-118428, CVE-2026-118945, CVE-2026-118948)</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": {
+      "Contacts": {
+       ">=": "1.0.7-20507"
+      },
+      "Node.js_v22": "",
+      "PHP8.2": {
+       ">=": "8.2.35-0171"
+      },
+      "SynologyApplicationService": {
+       ">=": "1.8.1-20706"
+      }
+     },
+     "desc": "Synology Calendar is a web-based application for organizing and planning out daily events. You can create events in your own personal calendar or share a calendar within a group of people. CalDAV is also supported and is compatible with mobile devices.",
+     "dname": "Synology Calendar",
+     "id": "Calendar",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "Calendar",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 12891735,
+     "source": "syno",
+     "start": true,
+     "support_conf_folder": true,
+     "type": 0,
+     "version": "3.0.5-21436"
+    },
+    {
+     "beta": false,
+     "breakpkgs": {
+      "Docker-Discourse": {
+       "<": "1.2.1-0010"
+      },
+      "Docker-GitLab": {
+       "<": "9.4.4-0050"
+      },
+      "Docker-LXQt": {
+       "<": "0.10.0-0011"
+      },
+      "Docker-Redmine": {
+       "<": "3.3.1-0050"
+      },
+      "Docker-Spree": {
+       "<": "2.6.1-0012"
+      },
+      "DocumentViewer": {
+       "<": "1.2.1-0093"
+      }
+     },
+     "category": [
+      "utilities"
+     ],
+     "changelog": "<p><strong>Important Note</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>After the update, go to the Containers page and restart your containers to ensure proper operation.</li></ol><p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>This version requires DSM 7.3 and above.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where Container Manager might fail to run after an update.</li></ol>",
+     "conflictpkgs": {
+      "SiteRecovery": ""
+     },
+     "deppkgs": null,
+     "desc": "Container Manager is a lightweight virtualization application that gives you the ability to run thousands of containers created by developers from all over the world on DSM. The hugely popular built-in image repository, Docker Hub, allows you to find shared applications from other talented developers.",
+     "distributor": "Synology Inc.",
+     "dname": "Container Manager",
+     "id": "ContainerManager",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Docker Inc.",
+     "package": "ContainerManager",
+     "price": null,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": {
+      "Docker": ""
+     },
+     "replacepkgs": {
+      "Docker": ""
+     },
+     "silent_install": true,
+     "silent_upgrade": true,
+     "size": 101076516,
+     "source": "syno",
+     "start": true,
+     "thirdparty": true,
+     "type": 0,
+     "version": "24.0.2-1606"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "productivity"
+     ],
+     "changelog": "<h4>Compatibility &amp; Installation</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Download Station 4.1.2 requires DSM 7.2 and above.</li></ol><h4>Fixed Issues</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where filenames were displayed incorrectly after downloading, which prevented the files from being opened properly.</li><li>Fixed multiple security vulnerabilities.</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": {
+      "Python2": ""
+     },
+     "desc": "Download Station is a web-based download application which allows you to download files from the Internet through BT, FTP, HTTP, NZB, and eMule, and subscribe to RSS feeds to keep you updated on the hottest or latest BT. It offers the auto unzip service to help you extract compressed files to your Synology NAS whenever files are downloaded. With Download Station, you can download files from multiple file hosting sites, and search for torrent files via system default search engines as well as self-added engines with the BT search function. To respect the creators' and distributors' intellectual property rights and avoid legal issues, make sure to have the right authorization before uploading or downloading copyrighted materials.",
+     "dname": "Download Station",
+     "id": "DownloadStation",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "DownloadStation",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 10863904,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "4.1.2-5012"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "backup",
+      "business"
+     ],
+     "changelog": "<p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Hyper Backup 4.3.0 requires DSM 7.3 and above.</li></ol><p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Supports backing up folders and packages to remote Synology storage systems running DSM Enterprise (GS).</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where backup tasks with a large amount of data might remain in the preparation stage for an extended period.</li><li>Fixed an issue where some files and folders in Hybrid Share folders might be skipped during backup even though the task was reported as successful.</li><li>Fixed an issue where restoring an entire system from Synology C2 Storage might fail.</li><li>Fixed an issue where browsing an entire system backup data in Backup Explorer might cause version rotation to fail, leading to subsequent backup and integrity check failures.</li><li>Fixed an issue where Backup Explorer might fail to display the contents of an entire system backup version.</li><li>Fixed an issue where Backup Explorer might stop responding when users repeatedly switched between versions or folders while content was still loading.</li><li>Fixed an issue where Hyper Backup might take a long time to open on systems with a large number of shared folders.</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": null,
+     "desc": "Hyper Backup helps you protect shared folder data, packages, and LUNs on your Synology storage system, providing diverse backup destinations and multiple backup versions. Restoration is available with a straightforward version-browsing interface.",
+     "dname": "Hyper Backup",
+     "id": "HyperBackup",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "HyperBackup",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 53208008,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "4.3.0-4324"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "devtools"
+     ],
+     "changelog": "<p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Updated to version 18.20.8.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed multiple security vulnerabilities (CVE-2025-59465, CVE-2025-23085, CVE-2024-27983, CVE-2024-27982, CVE-2024-24750, CVE-2024-22025, CVE-2024-22020, CVE-2024-22019, CVE-2024-21892, CVE-2023-46809).</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": null,
+     "desc": "Built on Chrome's JavaScript runtime, Node.js has become a widely popular platform for users to easily build fast, scalable network applications.",
+     "distributor": "Synology Inc.",
+     "dname": "Node.js v18",
+     "id": "Node.js_v18",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "nodejs.org",
+     "package": "Node.js_v18",
+     "price": null,
+     "qinst": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 15359424,
+     "source": "syno",
+     "startable": "no",
+     "thirdparty": true,
+     "type": 0,
+     "version": "18.20.8-1016"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "devtools"
+     ],
+     "changelog": "<p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Updated to version 20.20.2.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed multiple security vulnerabilities (CVE-2026-21717, CVE-2026-21716, CVE-2026-21715, CVE-2026-21714, CVE-2026-21713, CVE-2026-21710, CVE-2026-21637, CVE-2025-59466, CVE-2025-59465, CVE-2025-55132, CVE-2025-55131, CVE-2025-55130).</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": null,
+     "desc": "Built on Chrome's JavaScript runtime, Node.js has become a widely popular platform for users to easily build fast, scalable network applications.",
+     "distributor": "Synology Inc.",
+     "dname": "Node.js v20",
+     "id": "Node.js_v20",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "nodejs.org",
+     "package": "Node.js_v20",
+     "price": null,
+     "qinst": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 16560936,
+     "source": "syno",
+     "startable": "no",
+     "thirdparty": true,
+     "type": 0,
+     "version": "20.20.2-1018"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "multimedia"
+     ],
+     "changelog": "",
+     "conflictpkgs": {
+      "Plex Media Server": ""
+     },
+     "deppkgs": null,
+     "desc": "Plex organizes all of your personal media so you can easily access and enjoy it.",
+     "dname": "Plex Media Server",
+     "id": "PlexMediaServer",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Plex Inc",
+     "package": "PlexMediaServer",
+     "price": null,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": {
+      "Plex Media Server": ""
+     },
+     "replacepkgs": {
+      "Plex Media Server": ""
+     },
+     "size": 102899460,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.43.6.11212-720011212"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "devtools"
+     ],
+     "changelog": "<h4>What's New</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>This is the initial version of Python 2.</li></ol>",
+     "conflictpkgs": null,
+     "ctl_stop": "no",
+     "ctl_uninstall": "no",
+     "deppkgs": null,
+     "desc": "Python is an interpreted, interactive, and object-oriented programming language suitable for distributed application development, scripting, numeric computing and system testing. With Python, you can develop or integrate your systems more quickly and effectively.",
+     "distributor": "Synology Inc.",
+     "dname": "Python2",
+     "id": "Python2",
+     "ignore_rolling": false,
+     "install_type": "system",
+     "is_security_version": false,
+     "maintainer": "Python Software Foundation",
+     "package": "Python2",
+     "price": null,
+     "qinst": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_upgrade": true,
+     "size": 5488059,
+     "source": "syno",
+     "thirdparty": true,
+     "type": 0,
+     "version": "2.7.18-1004"
+    },
+    {
+     "beta": false,
+     "breakpkgs": {
+      "SnapshotReplication": {
+       "<": "7.4.3-1692"
+      }
+     },
+     "category": [
+      "backup"
+     ],
+     "changelog": "<p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Replication Service 1.3.0-0600 requires DSM 7.3 and above.</li><li>Available for upgrading to DSM 7.3 from Replication Service 1.3.0-0505 running on DSM 7.2 to 7.2.2.</li></ol>",
+     "conflictpkgs": {
+      "SnapshotReplication": {
+       "<=": "7.0.0-0254"
+      }
+     },
+     "ctl_stop": "no",
+     "deppkgs": null,
+     "desc": "Replication Service is a core service that offers the ability to replicate taken snapshots from the source to the destination. This package cannot run alone and depends on core packages that offer snapshot features.",
+     "dname": "Replication Service",
+     "id": "ReplicationService",
+     "ignore_rolling": false,
+     "install_type": "system",
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "ReplicationService",
+     "price": null,
+     "qinst": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 424636,
+     "source": "syno",
+     "type": 0,
+     "version": "1.3.0-0600"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "business"
+     ],
+     "changelog": "<p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where LUNs restored by Hyper Backup could not take snapshots.</li><li>Fixed an issue where the system continued replicating snapshots for a LUN in a replication task after the snapshot limit was reached, causing the volume to become full.</li></ol>",
+     "conflictpkgs": null,
+     "ctl_stop": "no",
+     "ctl_uninstall": "no",
+     "deppkgs": null,
+     "desc": "SAN Manager helps you to manage and monitor your iSCSI and Fibre Channel services easily. Both iSCSI and Fibre Channel are storage area network (SAN) services that provide access to consolidated and block-level data storage. Clients can access storage space over storage network as if the space were local disks.",
+     "dname": "SAN Manager",
+     "id": "ScsiTarget",
+     "ignore_rolling": false,
+     "install_type": "system",
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "ScsiTarget",
+     "price": null,
+     "qinst": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "size": 4924714,
+     "source": "syno",
+     "type": 0,
+     "version": "1.0.12-0338"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "backup",
+      "business"
+     ],
+     "changelog": "<p><strong>Important Notes</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Snapshots of newly created shared folders or LUNs now default to the Smart Retention policy (previously called Advanced Retention). Existing retention settings remain unchanged.</li></ol><p><strong>Compatibility &amp; Installation</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Snapshot Replication 7.4.7-1859 requires DSM 7.3 and above.</li><li>Snapshot Replication 7.4.7-1859 requires Replication Service 1.3.0-0503 and above.</li></ol><p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Added support for snapshots of shared folders included in a Synology Tiering plan.</li><li>Added support for specifying IP addresses for data transfer and designating priority network interfaces in remote replication.</li><li>Enhanced usability in schedule settings for snapshot and replication tasks, as well as in network settings for remote replication.</li></ol>",
+     "conflictpkgs": null,
+     "ctl_stop": "no",
+     "deppkgs": {
+      "ReplicationService": {
+       ">=": "0501"
+      },
+      "ScsiTarget": ""
+     },
+     "desc": "Snapshot Replication is an expert of data backup and recovery with the point-in-time copy mechanism. Businesses need data protection to prevent data loss from accidental deletion, application crashes, data corruption, and viruses.",
+     "dname": "Snapshot Replication",
+     "id": "SnapshotReplication",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "SnapshotReplication",
+     "price": null,
+     "qinst": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 3435271,
+     "source": "syno",
+     "type": 0,
+     "version": "7.4.7-1859"
+    },
+    {
+     "beta": false,
+     "breakpkgs": {
+      "Calendar": {
+       "<": "2.5.0"
+      }
+     },
+     "category": [
+      "utilities"
+     ],
+     "changelog": "<h4>Compatibility &amp; Installation</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Synology Application Service 1.9.2-20816 requires DSM 7.2 and above.</li></ol><h4>Fixed Issues</h4><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed multiple security vulnerabilities.</li></ol>",
+     "conflictpkgs": null,
+     "deppkgs": {
+      "Node.js_v26": ""
+     },
+     "desc": "Synology Application Service provides a framework to enrich features and services of Synology packages, including push notifications and profile settings. With Synology Application Service, coherent configurations can be shared across different packages.",
+     "dname": "Synology Application Service",
+     "id": "SynologyApplicationService",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": true,
+     "maintainer": "Synology Inc.",
+     "package": "SynologyApplicationService",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 3116953,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.9.2-20816"
+    },
+    {
+     "beta": false,
+     "breakpkgs": null,
+     "category": [
+      "multimedia"
+     ],
+     "changelog": "<p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where photos in shared albums might not display correctly in the lightbox.</li><li>Fixed an issue where changes to shared album expiration dates might not be applied correctly.</li><li>Fixed an issue where filter options on the timeline might not display correctly.</li><li>Fixed an issue where photo descriptions might not be searchable or available as criteria in conditional albums.</li><li>Fixed security vulnerabilities.</li></ol>",
+     "conflictpkgs": {
+      "PhotoStation": "",
+      "SynologyMoments": ""
+     },
+     "deppkgs": {
+      "Node.js_v20": "",
+      "SynologyApplicationService": {
+       ">=": "1.7.0-10453"
+      }
+     },
+     "desc": "Synology Photos provides a series of smart and flexible features, allowing both photography lovers and home users to manage photos with ease.",
+     "dname": "Synology Photos",
+     "id": "SynologyPhotos",
+     "ignore_rolling": false,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "SynologyPhotos",
+     "price": null,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": {
+      "PhotoStation": "",
+      "SynologyMoments": ""
+     },
+     "replacepkgs": {
+      "PhotoStation": "",
+      "SynologyMoments": ""
+     },
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 157102285,
+     "source": "syno",
+     "start": true,
+     "support_conf_folder": true,
+     "type": 0,
+     "version": "1.9.1-10928"
+    },
+    {
+     "beta": false,
+     "breakpkgs": {
+      "SynologyDrive": {
+       "<": "3.4.0"
+      }
+     },
+     "category": [
+      "utilities"
+     ],
+     "changelog": "<p><strong>Important Notes</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>This update is expected to be available in all regions within the next few days. The actual time of release may vary slightly depending on the regions.</li></ol><p><strong>What's New</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Supports larger previews: images up to 200 MB, PDFs up to 500 MB, and PSDs up to 1 GB.</li><li>Added support for previewing WebP and JFIF image formats.</li><li>Supports displaying comments when previewing PDF files.</li><li>Supports previewing files inside compressed archives.</li><li>Supports previewing encrypted OpenOffice files.</li><li>Supports zooming with Ctrl + scroll wheel or two-finger pinch when viewing text files.</li><li>Supports gesture-based zooming when viewing PDFs.</li><li>Supports clickable hyperlinks in PDF previews.</li><li>Supports dragging the floating toolbar during file previews.</li></ol><p><strong>Fixed Issues</strong></p><ol style=\"list-style: decimal; padding-left: 30px;\"><li>Fixed an issue where some PDF files might display garbled text.</li><li>Fixed an issue where fonts and layouts might not display correctly when previewing PDFs.</li><li>Fixed an issue where hotkeys might not work when previewing videos.</li><li>Minor bug fixes and overall stability enhancement.</li></ol>",
+     "conflictpkgs": {
+      "SynologyDrive": {
+       "<": "3.4.0"
+      }
+     },
+     "deppkgs": null,
+     "desc": "Universal Viewer allows you to view different file formats directly on the Synology Drive without having to open each application. Certain packages require Universal Viewer to function fully.",
+     "dname": "Universal Viewer",
+     "id": "UniversalViewer",
+     "ignore_rolling": false,
+     "install_on_cold_storage": true,
+     "is_security_version": false,
+     "maintainer": "Synology Inc.",
+     "package": "UniversalViewer",
+     "price": null,
+     "qinst": true,
+     "qstart": true,
+     "qupgrade": true,
+     "replaceforcepkgs": null,
+     "replacepkgs": null,
+     "silent_install": true,
+     "silent_uninstall": true,
+     "silent_upgrade": true,
+     "size": 16069888,
+     "source": "syno",
+     "start": true,
+     "type": 0,
+     "version": "1.4.0-0712"
+    }
+   ]
+  },
+  "success": true
+ }
+}

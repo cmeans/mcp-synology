@@ -91,7 +91,8 @@ connection:
 
   # Connection timeout in seconds for individual API requests. It's per chunk, so a reply that
   # trickles can take longer.
-  # A few calls set their own read timeout: the reads pause_download adds wait 5 s for data, and
+  # A few calls set their own read timeout: Package Center's catalog waits 10 s, then 10 s more
+  # for the NAS's saved copy; the reads pause_download adds wait 5 s for data, and
   # connect at most 5 s, so the reply normally beats an MCP client's limit; `file_task`'s
   # stop waits 15 s (cut off at 15.5 s, connecting and logging in again included), then reads
   # the task's status (the cleanup stop after an error just waits 15 s), and a status check
@@ -207,6 +208,9 @@ modules:
   #       - ~/Pictures
   #     max_recording_seconds: 300   # the longest stretch download_recording saves per call
 
+  # packages:
+  #   enabled: true   # no WRITE tools; needs a DSM administrator account for updates, the catalog and the full list
+
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):
 # upload_file/download_file, upload_photos/download_photos, create_download's
@@ -251,7 +255,7 @@ logging:
 | `logging` | `object` | No | See defaults | Logging configuration. |
 | `allowed_local_paths` | `list[str]` | No | — | Local folders that every module's local-path tools may use (#257): File Station's `upload_file`/`download_file`, Synology Photos' `upload_photos`/`download_photos`, Download Station's `create_download` torrent files, Surveillance Station's `get_camera_image` and `download_recording`. A module's own `allowed_local_paths` adds to this list. While it's unset, each module keeps the rule from before #257: its own list replaces the default, the user's Downloads folder. When it's set, the Downloads default is not added implicitly. Same entry rules and checks as File Station's setting below (absolute or `~`; empty or relative is a config error). |
 
-**Built-in instructions (#169).** The server sends only the enabled modules' guidance, in this order: `custom_instructions` if set; `instructions/server.md` (server identity, size units and how times are shown, on every connection); each enabled module's own file (`filestation.md` when File Station is enabled, at any permission, then `filestation-write.md` when its WRITE tools are registered); the Synology Photos section when Photos is enabled (its paragraph on deletes and handed-off tasks only when the Photos WRITE tools are registered); the DOWNLOAD STATION section when Download Station's WRITE tools are registered, and the STORAGE and SURVEILLANCE STATION sections when those modules are enabled (each module's `instructions.py`, which its `ModuleInfo.instructions` names; the sections come in `server/registry.py`'s order, whatever the config's); the PERMISSIONS section below; and, when a tool that reads or writes local files is registered, `local.md` (LOCAL MACHINE: the local OS and home folder) followed by the LOCAL PATHS section naming the allowed local folders. A module's WRITE-tool guidance is sent only when those tools are registered (`permission: write` or `admin`); at `permission: read` only the PERMISSIONS section names them, and LOCAL PATHS names only the registered tools (#318). HTML comments are removed separately from `custom_instructions`, `server.md`, each module's section and `local.md`. `instructions_file` replaces all of it; if that file can't be read, the error is logged and the server sends the built-in instructions as if it weren't set.
+**Built-in instructions (#169).** The server sends only the enabled modules' guidance, in this order: `custom_instructions` if set; `instructions/server.md` (server identity, size units and how times are shown, on every connection); each enabled module's own file (`filestation.md` when File Station is enabled, at any permission, then `filestation-write.md` when its WRITE tools are registered); the Synology Photos section when Photos is enabled (its paragraph on deletes and handed-off tasks only when the Photos WRITE tools are registered); the DOWNLOAD STATION section when Download Station's WRITE tools are registered, and the STORAGE, SURVEILLANCE STATION and PACKAGE CENTER sections when those modules are enabled (each module's `instructions.py`, which its `ModuleInfo.instructions` names; the sections come in `server/registry.py`'s order, whatever the config's); the PERMISSIONS section below; and, when a tool that reads or writes local files is registered, `local.md` (LOCAL MACHINE: the local OS and home folder) followed by the LOCAL PATHS section naming the allowed local folders. A module's WRITE-tool guidance is sent only when those tools are registered (`permission: write` or `admin`); at `permission: read` only the PERMISSIONS section names them, and LOCAL PATHS names only the registered tools (#318). HTML comments are removed separately from `custom_instructions`, `server.md`, each module's section and `local.md`. `instructions_file` replaces all of it; if that file can't be read, the error is logged and the server sends the built-in instructions as if it weren't set.
 
 **Generated PERMISSIONS section.** Unless `instructions_file` replaces them, the server instructions include a PERMISSIONS section when the connection withholds tools. It lists each enabled module's tools above its `permission` tier (e.g. File Station's 8 WRITE tools at `permission: read`) and each registered module that isn't enabled (absent from `modules:`, or listed with `enabled: false`), with the config change that enables it (`permission: write`, adding the module, or `enabled: true`), and tells the model to say such a tool exists but isn't enabled. Registration is unaffected.
 
@@ -277,7 +281,7 @@ logging:
 
 ### `modules` Object
 
-Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`, `surveillance`). The value is a module config object:
+Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`, `storage`, `surveillance`, `packages`). The value is a module config object:
 
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
