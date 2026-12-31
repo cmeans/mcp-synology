@@ -164,6 +164,12 @@ WRITES = frozenset(
         "SYNO.Core.Package.Installation/install",
         "SYNO.Core.Package.Installation/upgrade",
         "SYNO.Core.Package.Uninstallation/uninstall",
+        "SYNO.Docker.Container/delete",
+        "SYNO.Docker.Container/restart",
+        "SYNO.Docker.Container/start",
+        "SYNO.Docker.Container/stop",
+        "SYNO.Docker.Image/pull_start",
+        "SYNO.Docker.Image/pull_status",  # the end of a task can be read only once
         "SYNO.Core.Share.Snapshot/create",
         "SYNO.Core.Share.Snapshot/delete",
         "SYNO.Core.Share.Snapshot/set",

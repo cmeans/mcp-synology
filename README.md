@@ -62,7 +62,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 | [Package Center](#package-center) | `packages` | 3 · Partial | 4 · Partial | Any; changes, the full list, updates and the catalog need an administrator | 7.1 – 7.4.1 |
-| [Container Manager](#container-manager) | `containers` | 11 · Most | — | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
+| [Container Manager](#container-manager) | `containers` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -73,7 +73,7 @@ What's not covered, in short (each module's section has the full list):
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 - **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
-- **Container Manager:** no WRITE tools (nothing is started, stopped, created, downloaded or deleted); the values of environment variables and the text of compose files aren't shown.
+- **Container Manager:** nothing that creates or changes a container, project or network, or deletes an image; the values of environment variables and the text of compose files aren't shown.
 
 ## Quick start
 
@@ -490,20 +490,23 @@ Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md)
 
 ### Container Manager
 
-See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, and search the image registry. On DSM 7.1 it works with the Docker package.
+See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, and download images. On DSM 7.1 it works with the Docker package.
 
 - **READ:** `list_containers`, `get_container`, `get_container_log`, `list_container_events`, `list_container_images`, `get_container_image`, `search_image_registry`, `list_image_tags`, `list_container_networks`, `list_container_projects`, `get_container_project`
-- **WRITE:** none
+- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`
 
 ```yaml
 modules:
   containers:
     enabled: true
+    permission: write   # leave out for the READ tools only
 ```
 
 **Settings:** none.
 
 **Tools.** Start with `list_containers`: every container with its image, state, exit code, CPU and memory. `get_container` gives one in full: its ports, the NAS folders it can read or change, its networks, limits, privileges and processes. `get_container_log` shows what it printed, and `list_container_events` what was done in Container Manager, and by whom. `list_container_images` and `get_container_image` cover the images on the NAS; `search_image_registry` and `list_image_tags` the registry the NAS gets them from, Docker Hub unless you chose another. `list_container_projects` and `get_container_project` cover projects (Docker Compose).
+
+**Changes.** `control_container` says how the container is a moment later, so one that stops again at once shows. It won't stop a container set up to be removed once it stops (`--rm`), since that deletes it. `delete_container` deletes a stopped container only; if it keeps data in volumes without a name, which go with it, it names them first and deletes nothing until you agree. `pull_container_image` downloads an image, or the newest build of a tag; containers made from the older one keep using it until they're made again. A download can't be stopped from here.
 
 **Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, a failed mount without its options, and a project's compose file by its location only. A container's log, Container Manager's events and a project's build output are otherwise shown as they are, so they can hold passwords.
 
@@ -511,7 +514,7 @@ modules:
 
 **DSM versions:** 7.1 – 7.4.1. DSM 7.1's Docker package has no projects, no filters for a container's log, and doesn't say which images have an update.
 
-**Not covered:** starting, stopping, creating, changing or deleting anything; downloading, importing or exporting images; registry settings. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
+**Not covered:** creating or changing containers, projects and networks; deleting, importing or exporting images; registry settings; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
 
 Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec.md).
 

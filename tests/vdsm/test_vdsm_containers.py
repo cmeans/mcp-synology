@@ -1,7 +1,7 @@
 """The container module (#268) on virtual-dsm, every DSM version.
 
-The container is made from the image the bake puts there; only the registry's test needs the NAS
-to reach the internet.
+The containers are made from the image the bake puts there; only the registry's and the downloads'
+tests need the NAS to reach the internet.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_containers.py --dsm-version 7.2.2
 """
@@ -15,6 +15,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.containers.containers import get_container, list_containers
+from mcp_synology.modules.containers.control import control_container, delete_container
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -27,11 +28,12 @@ from mcp_synology.modules.containers.projects import (
     get_container_project,
     list_container_projects,
 )
+from mcp_synology.modules.containers.pulling import pull_container_image
 from tests.vdsm.golden_image import load_golden_meta
 from tests.vdsm.ssh import ssh_exec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from tests.vdsm.container import VirtualDsmContainer
 
@@ -42,13 +44,13 @@ _DOCKER = "/usr/local/bin/docker"
 
 
 @pytest.fixture(scope="module")
-def vdsm_containers(
+def docker(
     vdsm_container: VirtualDsmContainer, dsm_version: str, containers_ready: None
-) -> Iterator[str]:
-    """A container that prints three lines and stops with code 3: its name."""
+) -> Callable[[str], tuple[int, str]]:
+    """Runs a docker command on the NAS: its exit code and output."""
     password = str(load_golden_meta(dsm_version).get("admin_password", ""))
 
-    def docker(command: str) -> tuple[int, str]:
+    def run(command: str) -> tuple[int, str]:
         return ssh_exec(
             vdsm_container.host,
             vdsm_container.ssh_port,
@@ -58,6 +60,12 @@ def vdsm_containers(
             timeout=60,
         )
 
+    return run
+
+
+@pytest.fixture(scope="module")
+def vdsm_containers(docker: Callable[[str], tuple[int, str]]) -> Iterator[str]:
+    """A container that prints three lines and stops with code 3: its name."""
     code, text = docker(
         f"run --name {_NAME} -e SECRET=hunter2 -p 127.0.0.1:18099:80 busybox:1.37.0 "
         "sh -c 'echo one; sleep 1; echo oops >&2; sleep 1; echo two; exit 3'"
@@ -138,3 +146,106 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
     with pytest.raises(ToolError) as exc:
         await get_container_project(client, "nosuch")
     assert _error(exc)["code"] == "not_found"
+
+
+async def test_a_container_is_changed(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-writes"
+    code, text = docker(f"run -d --name {name} -v /data -v kept:/kept busybox:1.37.0 sleep 9999")
+    assert code == 0, text
+    try:
+        assert "already started" in await control_container(client, name, "start")
+        with pytest.raises(ToolError) as exc:
+            await delete_container(client, name, True)
+        assert "isn't stopped" in _error(exc)["message"]
+        assert docker(f"pause {name}")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "start")
+        assert _error(exc)["code"] == "not_supported"
+        assert f"Restarted {name}: running" in await control_container(client, name, "restart")
+        assert f"Stopped {name}: exited" in await control_container(client, name, "stop")
+        assert "already stopped" in await control_container(client, name, "stop")
+        assert f"Started {name}: running" in await control_container(client, name, "start")
+        await control_container(client, name, "stop")
+        with pytest.raises(ToolError) as exc:
+            await delete_container(client, name)
+        assert _error(exc)["param"] == "delete_volumes" and "/data." in _error(exc)["message"]
+        assert "/data" in await delete_container(client, name, True)
+        assert docker(f"inspect {name}")[0] != 0
+        # The spec's claim: the volume with a name stays, the one without is gone.
+        volumes = docker("volume ls -q")[1].split()
+        assert "kept" in volumes and not [v for v in volumes if len(v) == 64], volumes
+    finally:
+        docker(f"rm -f -v {name}")
+        docker("volume rm kept")
+
+
+async def test_a_container_that_removes_itself(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-rm"
+    assert docker(f"run -d --rm --name {name} -v /data busybox:1.37.0 sleep 9999")[0] == 0
+    try:
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "stop")
+        assert _error(exc)["code"] == "not_supported" and "(/data)" in _error(exc)["message"]
+        # The spec's claims: a restart keeps it, and a stop takes the volume too.
+        assert f"Restarted {name}: running" in await control_container(client, name, "restart")
+        assert docker(f"stop -t 1 {name}")[0] == 0
+        volumes = docker("volume ls -q")[1].split()
+        assert not [v for v in volumes if len(v) == 64], volumes
+    finally:
+        docker(f"rm -f -v {name}")
+
+
+async def test_a_missing_network(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-net"
+    assert docker("network create mcp-gone")[0] == 0
+    try:
+        assert docker(f"create --name {name} --network mcp-gone busybox:1.37.0 true")[0] == 0
+        assert docker("network rm mcp-gone")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "start")
+        assert "not found" in _error(exc)["message"], exc.value
+        assert "isn't there" not in _error(exc)["message"], exc.value
+    finally:
+        docker(f"rm -f {name}")
+
+
+async def test_a_start_that_fails(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-broken"
+    assert docker(f"create --name {name} busybox:1.37.0 nosuch --password hunter2")[0] == 0
+    try:
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "start")
+        message = _error(exc)["message"]
+        assert "executable file not found" in message and "hunter2" not in message
+        assert f"Deleted {name}." in await delete_container(client, name)
+    finally:
+        docker(f"rm -f {name}")
+
+
+async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, str]]) -> None:
+    """From GitHub's registry: Docker Hub limits how much is downloaded without an account."""
+    client, image = admin_client[0], "ghcr.io/linuxcontainers/alpine"
+    try:
+        text = await pull_container_image(client, image)
+        assert f"Downloaded {image}:latest." in text
+        assert image in await list_container_images(client)
+        assert f"No newer {image}:latest arrived" in await pull_container_image(client, image)
+        with pytest.raises(ToolError) as exc:
+            await pull_container_image(client, image, "nosuch-tag")
+        assert "wasn't downloaded" in _error(exc)["message"], exc.value
+        # DSM says finished of this one, with an older image of that name there.
+        windows = "mcr.microsoft.com/windows/nanoserver"
+        assert docker(f"tag busybox:1.37.0 {windows}:ltsc2022")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await pull_container_image(client, windows, "ltsc2022")
+        assert "no matching manifest" in _error(exc)["message"], exc.value
+    finally:
+        docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")

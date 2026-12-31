@@ -1,10 +1,13 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-11 READ tools: containers, their logs, images, the registry, networks and projects
+11 READ tools: containers, their logs, images, the registry, networks and projects. 3 WRITE tools:
+start, stop, restart and delete a container, and download an image
 (docs/specs/containers-module-spec.md).
 """
 
 from typing import TYPE_CHECKING
+
+from mcp.types import ToolAnnotations
 
 from mcp_synology.modules import ApiRequirement, ModuleInfo, PermissionTier, ToolInfo
 from mcp_synology.modules.containers import instructions
@@ -14,6 +17,12 @@ if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
 
 _READ = PermissionTier.READ
+_WRITE = PermissionTier.WRITE
+# Clients may auto-approve tools that don't claim destructiveHint: a stop takes a service away.
+_ANNO_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+_ANNO_ADDS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
 
 MODULE_INFO = ModuleInfo(
     name="containers",
@@ -147,6 +156,47 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=_READ,
         ),
+        ToolInfo(
+            name="control_container",
+            description=(
+                "Start, stop or restart one container. Stopping or restarting one interrupts "
+                "everyone who uses what it runs: ask the user first. A stop lets the program "
+                "finish, up to the container's own limit (10 seconds unless it sets another), "
+                "then ends it. The reply says how it is a moment later, so one that ends at "
+                "once shows. A paused container can only be stopped or restarted. Refuses to "
+                "stop one set up to be removed once it stops. For a whole DSM package, such "
+                "as Container Manager itself, use control_package. Needs a DSM administrator "
+                "account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="delete_container",
+            description=(
+                "Delete one stopped container, with what it wrote inside itself; this can't "
+                "be undone. Refuses one that isn't stopped. Its image, named volumes and the "
+                "NAS folders it used stay. Volumes without a name go with it: if it has any, "
+                "a first call names them and deletes nothing. Ask the user before deleting. "
+                "Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="pull_container_image",
+            description=(
+                "Download a container image to the NAS, or the newest build of a tag it "
+                "already has. It makes no container, and containers made from the older build "
+                "keep using it. Find names with search_image_registry and tags with "
+                "list_image_tags. Without a host in the name it comes from the registry "
+                "chosen in Container Manager, usually Docker Hub. A long download goes on "
+                "after the reply and can't be stopped from here: list_container_images shows "
+                "the image once it's done. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_ADDS,
+        ),
     ],
     discovery_tools=("list_containers", "search_image_registry"),
 )
@@ -154,11 +204,18 @@ MODULE_INFO = ModuleInfo(
 
 def register(ctx: "RegisterContext") -> None:
     """Register the container tools allowed for this connection."""
-    from mcp_synology.modules.containers.tools import containers, images, logs, networks, projects
+    from mcp_synology.modules.containers.tools import (
+        containers,
+        images,
+        logs,
+        networks,
+        projects,
+        writes,
+    )
     from mcp_synology.modules.runtime import ModuleRuntime
 
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     rt = ModuleRuntime(ctx, None)
-    for area in (containers, logs, images, networks, projects):
+    for area in (containers, logs, images, networks, projects, writes):
         area.register(rt, registrar)
     registrar.serve()
