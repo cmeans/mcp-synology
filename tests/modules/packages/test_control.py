@@ -105,6 +105,45 @@ async def test_a_refusal_without_names(details: dict[str, object]) -> None:
         assert other in error["message"]
 
 
+async def test_without_names_a_stopped_one_isnt_in_the_way_of_a_stop() -> None:
+    nas = Center()
+    for name, status in (("One", "running"), ("Two", "stop")):
+        nas.add(name, dependent_packages={"DownloadStation": ""}, status=status)
+    nas.replies = {"stop": refused(4582), "uninstall": refused(4562)}
+    error = await nas.error(control_package, package="DownloadStation", action="stop")
+    assert "is needed by One. " in error["message"]
+    error = await nas.error(uninstall_package, package="DownloadStation")
+    assert "is needed by One, Two. " in error["message"]
+
+
+async def test_two_more_of_dsms_refusals() -> None:
+    nas = Center()
+    nas.replies = {"uninstall": refused(4530), "start": refused(4580)}
+    error = await nas.error(uninstall_package, package="DownloadStation")
+    assert "already uninstalling Download Station" in error["message"] and error["retryable"]
+    nas.package("DownloadStation")["additional"]["status"] = "stop"
+    error = await nas.error(control_package, package="DownloadStation", action="start")
+    assert "doesn't run Download Station" in error["message"]
+    assert "update_package" in error["suggestion"] and error["retryable"] is False
+
+
+@pytest.mark.parametrize("value", [None, "no", 0])
+async def test_only_true_lets_a_package_be_stopped_or_uninstalled(value: object) -> None:
+    nas = Center()
+    nas.package("DownloadStation")["additional"] |= {"startable": value, "ctl_uninstall": value}
+    error = await nas.error(control_package, package="DownloadStation", action="stop")
+    assert error["code"] == "not_supported"
+    error = await nas.error(uninstall_package, package="DownloadStation")
+    assert error["code"] == "not_supported" and not nas.sent("uninstall")
+
+
+async def test_dsm_refuses_the_account_at_the_change() -> None:
+    nas = Center()
+    nas.replies = {"stop": err(105)}
+    error = await nas.error(control_package, package="DownloadStation", action="stop")
+    assert "changing packages needs a DSM administrator account" in error["message"]
+
+
 async def test_a_start_without_what_it_needs() -> None:
     nas = Center()
     for package in ("SynologyPhotos", "SynologyApplicationService"):

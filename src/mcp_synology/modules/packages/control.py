@@ -26,6 +26,8 @@ _UNINSTALL = "SYNO.Core.Package.Uninstallation"
 _STOP_NEEDED = 4582
 _UNINSTALL_NEEDED = 4562
 _START_NEEDS = 4584
+_UNINSTALLING = 4530  # by another call
+_VERSION_LIMIT = 4580  # a start of a version this DSM doesn't accept any more
 # How often, and how far apart, a start or stop is read back until the state has settled.
 _READS = 5
 _READ_GAP = 1.0
@@ -85,6 +87,19 @@ def _refused(
         call.refuse(
             f"{package.name} needs {off or 'another package'} running first.",
             "Start what it needs first, then this one.",
+            code=ErrorCode.UNAVAILABLE,
+        )
+    if error.code == _UNINSTALLING:
+        call.refuse(
+            f"DSM is already uninstalling {package.name}.",
+            "Look shortly with list_packages whether it's gone.",
+            code=ErrorCode.UNAVAILABLE,
+            retryable=True,
+        )
+    if error.code == _VERSION_LIMIT:
+        call.refuse(
+            f"this DSM version doesn't run {package.name} {package.version}.",
+            "Ask the user whether to update it with update_package, then start it.",
             code=ErrorCode.UNAVAILABLE,
         )
     call.fail(error)

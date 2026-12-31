@@ -154,7 +154,6 @@ class _Installer:
         ids = [str(q.get("pkg")) for q in dicts(plan.get("queue"))]
         others = [i for i in ids if i != package]
         paused = plan.get("paused_pkgs") or []
-        self._refuse_others(offer, others, paused, include_others)
         self.stopping = self.names(paused)
         if package not in ids or any(i not in self.catalog.stable for i in others):
             self.call.refuse(
@@ -168,6 +167,8 @@ class _Installer:
         for each in offers:
             if each["id"] not in self.arriving:
                 self._refuse_questions(each)
+        # Last: nobody should be asked to agree to what is then refused.
+        self._refuse_others(offer, others, paused, include_others)
         return offers
 
     def _refuse_others(
