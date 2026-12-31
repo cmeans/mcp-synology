@@ -58,6 +58,13 @@ def _busy(package: Installed | None) -> bool:
     return package is not None and _state(package) in BUSY
 
 
+def _at_least(package: Installed | None, offer: dict[str, Any]) -> bool:
+    """Whether ``package`` is installed, at ``offer``'s version or a later one."""
+    return package is not None and version_key(package.raw.get("version")) >= version_key(
+        offer.get("version")
+    )
+
+
 def _done(lines: list[str]) -> str:
     return f" Done before that: {' '.join(lines)}" if lines else ""
 
@@ -282,12 +289,17 @@ class _Installer:
                 await asyncio.sleep(_POLL)
         return True
 
+    async def _there(self, offer: dict[str, Any]) -> bool:
+        return _at_least(await self.call.again(str(offer["id"])), offer)
+
     async def install(self, offer: dict[str, Any], volume: str) -> _Outcome:
         """Start ``offer``, or join it if DSM is already at it, and follow it to its end or to
         the call's."""
         package = str(offer["id"])
         status = await self._status(package)
-        if not _going(status) and package not in self.arriving:
+        # Read after the status: an install followed from an earlier call may have ended since
+        # this one read the list, and starting it again would install it over itself.
+        if not (_going(status) or package in self.arriving or await self._there(offer)):
             if not await self._needs_ready(offer):
                 return _Outcome(None, _NOT_STARTED)
             await self._start(offer, volume)
@@ -311,10 +323,7 @@ class _Installer:
             if not self.call.deadline.has(_RESERVE):
                 return _Outcome(None, f"{_state(now)}, says DSM" if now else "")
             await asyncio.sleep(_POLL)
-        done = now is not None and version_key(now.raw.get("version")) >= version_key(
-            offer.get("version")
-        )
-        return _Outcome(now if done else None)
+        return _Outcome(now if _at_least(now, offer) else None)
 
     async def run(self, offers: list[dict[str, Any]], volume: str) -> str:
         lines: list[str] = []

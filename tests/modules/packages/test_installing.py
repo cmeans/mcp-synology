@@ -389,3 +389,19 @@ async def test_the_saved_catalog_isnt_enough() -> None:
         assert (error["code"], error["retryable"]) == ("unavailable", True)
         assert "Nothing was changed" in error["message"]
     assert changed(nas) == []
+
+
+async def test_an_install_that_ends_meanwhile_isnt_started_again() -> None:
+    """It ends between this call's read of the list and its start (vdsm 7.3.2, 2026-12-30)."""
+    nas = Center()
+    nas.sell("X")
+    real = nas._status
+
+    def status(query: dict[str, str]) -> Any:
+        if not nas.has("X"):
+            nas.add("X", "2.0-1")
+        return real(query)
+
+    nas._status = status  # type: ignore[method-assign]
+    text = await nas.run(install_package, package="X")
+    assert text == "Installed X (X), version 2.0-1: running." and changed(nas) == []
