@@ -103,7 +103,7 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
     if not published and not is_running(details) and host.get("NetworkMode") != "none":
         # Stopped or between restarts, so from its settings. With `-P`, every port it exposes.
         exposed = as_dict(as_dict(details.get("Config")).get("ExposedPorts"))
-        every = {p: [{}] for p in exposed} if host.get("PublishAllPorts") else {}
+        every: dict[str, Any] = {p: [{}] for p in exposed} if host.get("PublishAllPorts") else {}
         published = {**every, **as_dict(host.get("PortBindings"))}
     shown = []
     for inside, bindings in published.items():
