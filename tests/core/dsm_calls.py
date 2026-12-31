@@ -18,6 +18,9 @@ READS = frozenset(
         "SYNO.Core.ExternalDevice.Storage.Setting/get",
         "SYNO.Core.ExternalDevice.Storage.USB/list",
         "SYNO.Core.Package/list",
+        "SYNO.Core.Package.Installation/check",
+        "SYNO.Core.Package.Installation/get_queue",
+        "SYNO.Core.Package.Installation/status",
         "SYNO.Core.Package.Server/list",
         "SYNO.Core.Region.NTP/get",
         "SYNO.Core.Share/list",
@@ -141,6 +144,11 @@ READS = frozenset(
 
 WRITES = frozenset(
     {
+        "SYNO.Core.Package.Control/start",
+        "SYNO.Core.Package.Control/stop",
+        "SYNO.Core.Package.Installation/install",
+        "SYNO.Core.Package.Installation/upgrade",
+        "SYNO.Core.Package.Uninstallation/uninstall",
         "SYNO.Core.Share.Snapshot/create",
         "SYNO.Core.Share.Snapshot/delete",
         "SYNO.Core.Share.Snapshot/set",

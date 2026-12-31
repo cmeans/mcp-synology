@@ -142,7 +142,8 @@ Common causes:
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
 - Package Center: `search_packages`, and `list_packages` with `show="updates"`, read
-  Synology's catalog, which DSM gives an administrator account only.
+  Synology's catalog, which DSM gives an administrator account only. So do all of its WRITE
+  tools: DSM lets only an administrator change packages.
 - Surveillance Station: the account has no Surveillance Station application privilege
   (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
   privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
@@ -245,6 +246,11 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
+Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do
+or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
+needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's catalog doesn't
+have. The user can do the last three in Package Center.
+
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
 600; DSM 7.1 to 7.4.1 on vdsm answer 0 results for a bin holding what was searched for).
@@ -295,7 +301,8 @@ Common causes:
 - For Package Center's `get_package`: no installed package and none in Synology's catalog
   has that ID or name; `valid` lists close ones. An account that isn't an administrator sees
   only some of the installed packages and no catalog. When the message says the catalog
-  wasn't searched, the package may exist: fix the reason it gives first.
+  wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
+  `update_package` and `uninstall_package` look at the installed packages only.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -604,6 +611,12 @@ for a `file_task` or `photo_task` that DSM doesn't answer.
 have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
+Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
+and then doesn't answer when asked how it went. Neither is retryable: look at the package with
+`get_package` first. When `install_package` or `update_package` had already installed a package
+that the other one needs, and DSM stopped answering before the next was started, the error says
+so and is retryable: the same call goes on from there.
+
 ### The client's own timeout
 
 The MCP client can give up on a call before mcp-synology does. Claude Code
@@ -865,6 +878,17 @@ NAS couldn't get the package catalog from Synology (DSM error 117), or took too 
 has no saved copy of it: check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
+
+Package Center's WRITE tools report `unavailable` when nothing was changed because other
+packages need the one named (stop or uninstall those first), a package it needs isn't running,
+the NAS has no volume for it, this DSM version doesn't run the package's version (an update may
+help), or DSM's plan conflicts with, breaks or replaces another package
+or needs one the catalog doesn't have. Also, and then it's retryable, when DSM is still at work
+on the package, when its plan doesn't match the catalog, or when the NAS has only its saved copy
+of the catalog. And when DSM accepted a change, but the installed list doesn't show it
+afterward or couldn't be read ([`timeout`](#timeout) when DSM didn't answer): look before
+trying again. DSM often doesn't say why: Package
+Center may.
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure (or an empty file)

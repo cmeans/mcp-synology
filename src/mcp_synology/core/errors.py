@@ -121,6 +121,9 @@ class SynologyError(Exception):
     # The File Station code DSM gave as the cause of a wrapper code (1100 for a 414, #749):
     # see `filestation_cause`.
     cause: int | None = None
+    # DSM's `error.errors` as it came, for a module whose codes put more in it than a
+    # parameter's name (Package Center's: the packages in the way).
+    details: object = None
 
     def __init__(
         self,

@@ -50,9 +50,9 @@ modules:
   system: {enabled: true}
   downloadstation: {enabled: true, permission: write}
   photos: {enabled: true, permission: write}
-  storage: {enabled: true}
-  surveillance: {enabled: true}
-  packages: {enabled: true}
+  storage: {enabled: true, permission: write}
+  surveillance: {enabled: true, permission: write}
+  packages: {enabled: true, permission: write}
 """
 
 

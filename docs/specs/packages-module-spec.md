@@ -6,11 +6,11 @@
 
 ## Scope
 
-Package Center (#1035): what is installed and whether it runs, what the catalog offers, and (phase 2) starting, stopping, installing, updating and uninstalling.
+Package Center (#1035): what is installed and whether it runs, what the catalog offers, and starting, stopping, installing, updating and uninstalling.
 
 - **Synology's catalog only** (maintainer, 2026-12-30): installing from a third-party source is left out at first.
-- **Phase 1:** the 3 READ tools below. **Phase 2:** the WRITE tools, with their own revision of this spec before their code.
-- **Not covered:** Package Center's settings (update policy, e-mail, default volume), package sources, manual `.spk` installs, licenses and purchases.
+- **Phase 1:** the 3 READ tools below. **Phase 2:** the 4 WRITE tools.
+- **Not covered:** Package Center's settings (update policy, e-mail, default volume), package sources, manual `.spk` installs, betas, packages that need their setup pages, moving a package to another volume, licenses and purchases.
 
 ## Module Metadata
 
@@ -18,24 +18,31 @@ Package Center (#1035): what is installed and whether it runs, what the catalog 
 MODULE_INFO = ModuleInfo(
     name="packages",
     description="Package Center: installed packages, their state and updates, Synology's catalog",
-    needs="a DSM administrator account for updates, the catalog and the full list",
+    needs="a DSM administrator account for changes, updates, the catalog and the full list",
     instructions=instructions.section,
     required_apis=[
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2),
         ApiRequirement(api_name="SYNO.Core.Package.Server", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Package.Control", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Package.Installation", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Package.Uninstallation", min_version=1, optional=True),
     ],
-    tools=[...],  # the 3 READ tools below
+    tools=[...],  # the 3 READ and 4 WRITE tools below
     discovery_tools=("list_packages", "search_packages"),
 )
 ```
 
-No settings in phase 1. The module's section of the server instructions:
+No settings. The module's section of the server instructions; the second paragraph is sent only when the WRITE tools are on:
 
 ```
 PACKAGE CENTER:
-The package tools only read: they install, update, start, stop and remove nothing. Unless the
-account is a DSM administrator, DSM lists only some of the installed packages and doesn't say so:
-don't tell the user a package isn't installed when the reply says the list may be incomplete.
+Unless the account is a DSM administrator, DSM lists only some of the installed packages and
+doesn't say so: don't tell the user a package isn't installed when the reply says the list may be
+incomplete.
+Stopping, updating or uninstalling a package stops what it does for everyone who uses the NAS,
+such as Container Manager's containers: say so and get the user's yes first. An install or update
+that outlasts one reply carries on in DSM: say so, and call the tool again only when the user
+asks.
 ```
 
 ## Design Conventions
@@ -74,7 +81,7 @@ The catalog's betas can share a stable package's ID (Synology Calendar, Universa
 
 ### IDs and names
 
-Tools take a package's ID (`ContainerManager`) or its exact displayed name (`Container Manager`), ignoring case. An unknown one is `not_found`, with close matches; when the catalog couldn't be read, the message says it wasn't searched, and the error is retryable if the failure may pass and nothing installed is close. DSM's own answer to an unknown ID is 4545 (`get`) or 4580 (`Control`), verified; the tools resolve the package from the list first, so users don't see those.
+Tools take a package's ID (`ContainerManager`) or its exact displayed name (`Container Manager`), ignoring case. An unknown one is `not_found`, with close matches; when the catalog couldn't be read, the message says it wasn't searched, and the error is retryable if the failure may pass and nothing installed is close. DSM's own answer to an unknown ID is 4545 (`get`) or 4580 (`Control`), verified; the tools resolve the package from the list first, so users don't see those for an unknown ID. 4580 also means a version DSM doesn't accept ("Stopping and uninstalling").
 
 ### Text from the catalog
 
@@ -133,16 +140,122 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 | `offset` | integer | 0 | |
 | `limit` | integer | 50 | 1–200 |
 
-## Phase 2: WRITE tools (known so far)
+## Phase 2 tools (WRITE)
 
-- **Start** a package whose dependency is stopped: **4584**, with `unstart_packages` naming the dependency (verified). The error passes that on.
-- **Stop** a package that running packages need: DSM refuses with **4582**, and `packages` names them (`Synology Photos`; verified, once the packages had settled). It stops nothing. The error passes the names on.
-- **Right after a boot,** while packages are `starting`, a stop answered success and changed nothing (verified: Synology Application Service was still `starting` right after). So every start and stop reads the state back, and reports what it found.
-- **Already there:** stopping a stopped package, or starting a running one, answers success (verified). The reply says it was already so.
-- **System packages:** DSM stopped Secure SignIn Service through the API, though its `startable` is false (verified). Package Center presumably offers no Stop button for such a package (inferred), so the tool refuses one whose `startable` is false. That has to be weighed against runtimes such as Node.js and Snapshot Replication, whose `startable` is also false.
-- **Install, update, uninstall:** see the plan's research note. Still to probe: updates, dependencies, uninstall wizards (`is_uninstall_pages`).
+All need `permission: write` and a DSM administrator account: an ordinary one gets **105** from every call below, and its installed list has neither `startable` nor `ctl_uninstall` (verified), so the tools say then that they need an administrator. Verified on all four vdsm versions unless a line says otherwise. Free text goes quoted (`dsm_str`): DSM reads an unquoted all-digit checksum as a number and answers **120** (verified).
+
+### What DSM doesn't check, so the tools do
+
+DSM's API does much that Package Center's own pages never offer. The tools follow Package Center (read in its code on 7.4.1, `PkgManApp.js`):
+
+| The API | Package Center | The tools |
+|---|---|---|
+| Stops a system package (Secure SignIn Service, Python 2), success | Stop only when `additional.startable` is true | refuse to stop one whose `startable` isn't true |
+| Uninstalls a system package (Python 2), success | Uninstall only when `additional.ctl_uninstall` is true | refuse one whose `ctl_uninstall` isn't true |
+| `stop` and `uninstall` of an ID that isn't installed: success | can't happen | resolve the package from the list first: `not_found` |
+| `install` of an installed package reinstalls it | offers Update or Open | `install_package` says it's already installed |
+| Installs a package without the one it needs: the status says `success: true`, and nothing is installed (Note Station without PHP 8.2; 7.2.2 and later) | asks `get_queue` first | ask `get_queue` first |
+| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | Package Center shows the pages unless `qinst` (for an update, `qupgrade`) is true. Without that, the tools refuse the package, unless its `silent_install` (`silent_upgrade`) is true: the publisher's word, going by the name, that it works without them (Synology Photos, Container Manager). The reply then says that the pages were skipped |
+| 7.3.2 and 7.4.1 install a package whose checksum doesn't match the one sent (7.1 and 7.2.2 don't), though they refuse a link that isn't their catalog's (4501) | sends the catalog's | the link and the checksum come from the NAS's catalog, never from a parameter |
+
+**Success is never taken from a reply.** An install's status ends as `{"finished": true}` whether it worked, failed or never ran, so every tool reads the installed list back and reports what it finds.
+
+`feasibility_check` answered `success` to every question asked of it, even a stop that DSM then refused, so the tools don't use it.
+
+### Installing and updating
+
+1. Read the catalog anew. The NAS's saved copy (above) isn't enough: it can't say what's up to date, and nothing can be downloaded, so `install_package` and `update_package` refuse, retryable. Resolve the package in it (stable packages only: betas are left to Package Center, which has its own terms for them).
+2. `Installation.get_queue` v1 with `pkgs=[{"pkg", "operation": "install", "version", "beta"}]` answers, without changing anything: `queue` (everything to install, in order, the package itself last), `non_exist_pkgs`, `conflicted_pkgs`, `broken_pkgs`, `replaced_pkgs`, and `paused_pkgs` with `cause_pausing_pkgs`. **A package leaves the queue once it's unpacked,** up to 2 s before it's installed and listed (verified on all four), so before a start the tools wait until nothing the package needs (`deppkgs`) is still being installed. On 7.1 it left PHP 7.4 out of Note Station's queue, which that catalog doesn't say it needs either, and Note Station installed without it.
+3. Any conflicted, broken, replaced or missing package is refused, by name. Packages to install or stop besides the one asked for are refused too, by name, unless `include_others` is true. The reply then names the ones DSM said would stop. `include_others` agrees to what DSM plans at that call, which could have changed since the refusal. A package in the queue that can't be installed from here (setup pages) is refused first, so the user isn't asked to agree to a package that is then refused.
+4. For each package in the queue, `Installation.install` v1, or `upgrade` for an installed one: `name`, `url`, `checksum`, `filesize`, `type`, `beta` from the catalog, `is_syno=true`, `blqinst=true`, `installrunpackage` (`false` for an update of a stopped package, else `true`), `volume_path`. It answers at once with the task ID, `@SYNOPKG_DOWNLOAD_<package ID>`.
+5. `Installation.status` v1 with `task_id`: first a download (`progress` 0 to 1, `installing: false`), then `installing: true` with its `stage`, then `{"finished": true}`. During an update the list shows `upgrading`, and near the end of an install `installing`, for up to a second or so after the task has finished. A call that ends while the list still shows either says it's still going. So before a start the tools read the status, then the list: a package shown as `installing` or `upgrading`, or already at the version wanted, is followed, not started again. On 7.2.2 and later a package is listed 0.25 to 0.4 s after its task has ended (verified, 9 installs timed on each; none on 7.1), and in that gap it looks like one that failed or was never started. So the tools read twice, a second apart, before a start, and for up to 3 s before they say that an install failed.
+6. A change DSM accepted isn't reported as failed because a later read failed: a stop, start or uninstall says that DSM accepted it and that the list couldn't be read (not retryable), an install or update that it may still be going. A failure partway names what was done before it.
+
+**The volume:** `Installation.check` v2 lists the volumes (`volume_list`, with free bytes), and gives an installed package's own (`volume_path`), which an update keeps. With one, `install_package` uses it. With several, it needs `volume`, and the error lists them.
+
+**A stopped package stays stopped** after its update (`installrunpackage=false`; captured for a new install on 7.2.2, where it was left stopped).
+
+**A download that outlasts the reply** goes on in DSM. The reply gives the progress. Calling the tool again picks it up: the task ID is made from the package's, so nothing is kept in the server, and `install` during a download joins it rather than starting another (verified). With dependencies, the next package starts only when a tool call starts it, so the reply says to call again. The task isn't stopped when a call ends or is canceled, unlike File Station's (`core/task_start.py`): it ends by itself, and stopping an update halfway could leave the package broken.
+
+`Installation.cancel` v1 (`taskid`) stops a download and removes it, and answers success when there's nothing to stop (verified). No tool offers it at first.
+
+### Stopping and uninstalling
+
+- **Needed by others:** `stop` answers **4582** and `uninstall` **4562**, `errors.packages` naming the packages that need it, in one string (`Synology Photos`), and neither changes anything. The errors pass the names on.
+- **Stopping stops everything in the package.** Container Manager's containers stop with it.
+- **What an uninstall leaves:** `uninstall` with `extra_values="{}"` (a JSON string) runs without the package's own questions (`additional.is_uninstall_pages`), and the data stays: Download Station's `@appconf`, `@appdata` and `@download` folders, and Container Manager's `@docker` (verified). Another package may differ, so the reply says that data is normally kept, not that it was.
+- **Already being uninstalled:** a second `uninstall` of the same package answers **4530** (#1047, QA round 1). The error says so, and is retryable.
+- **Start** of a version this DSM no longer accepts: **4580** (#1047, QA round 1, from a package whose version was edited by hand). The error points to `update_package`.
+- **Start** with a stopped dependency: **4584**, `unstart_packages` naming it. The error passes that on.
+- **Right after a boot,** while packages are `starting`, a stop answers success and changes nothing. The read-back catches it.
+- **Already so:** stopping a stopped package or starting a running one answers success. The reply says it was already so, without a call.
+
+### 4. `control_package`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+> Start or stop an installed package. Stopping one stops everything it does, for everyone using the NAS (Container Manager's containers, Synology Photos' app): ask the user first. Refuses to stop a package that belongs to DSM, or one that running packages need, and names them. Replies once DSM shows the new state. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Default | Notes |
+|---|---|---|---|
+| `package` | string | required | ID or displayed name of an installed package |
+| `action` | `start`, `stop` | required |  |
+
+**DSM API:** `Core.Package.Control start` / `stop` v1, then the installed list until it shows the new state, for up to 5 more reads a second apart.
+
+### 5. `install_package`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+> Install a package from Synology's catalog and start it. If it needs other packages installed, updated or stopped, it names them and does nothing until called with include_others. Refuses betas, and packages that need their setup pages (MariaDB 10): the user installs those in Package Center. A long download carries on after the reply; the same call again follows it. For a package that's already installed, use update_package. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Default | Notes |
+|---|---|---|---|
+| `package` | string | required | ID or displayed name, in the catalog |
+| `volume` | string | none | `volume1`; needed when there are several |
+| `include_others` | boolean | `false` | also install, update or stop what `get_queue` names |
+
+**DSM API:** `Core.Package.Server list` v2, `Core.Package.Installation get_queue` v1, `check` v2, then `status` and `install` v1 for each package. Annotated destructive: with `include_others` it can update or stop other packages, and an annotation can't depend on an argument.
+
+### 6. `update_package`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+> Update one installed package to the version in Synology's catalog. The package stops while it's updated, and the old version can't be put back: ask the user first. get_package shows what's new. If other packages would be updated or stopped too, it names them and does nothing until called with include_others. A long download carries on after the reply; the same call again follows it. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Default | Notes |
+|---|---|---|---|
+| `package` | string | required | ID or displayed name of an installed package |
+| `include_others` | boolean | `false` | as above |
+
+**DSM API:** as `install_package`, with `upgrade` v1. One package a call: each reply then says what happened to one, and a model doesn't update everything on one word. Annotated destructive: the package stops meanwhile, and there's no way back to the old version.
+
+### 7. `uninstall_package`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+> Uninstall a package. Ask the user first, naming the package. Refuses one that belongs to DSM, or that other packages need, and names them. Package Center's own questions, such as whether to delete the package's data, aren't asked; the data is normally kept. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Default | Notes |
+|---|---|---|---|
+| `package` | string | required | ID or displayed name of an installed package |
+
+**DSM API:** `Core.Package.Uninstallation uninstall` v1, then the installed list. Annotated destructive.
 
 ## Open items
 
-1. Which rule decides what an ordinary user sees, and which packages Package Center itself won't stop.
+1. Which rule decides what an ordinary user sees.
 2. A read-only capture on a real NAS, for a NAS with third-party packages and other states. Needs the maintainer's OK.
+3. An update that stops other packages meanwhile (`paused_pkgs`), a NAS with several volumes, and a package with license terms (`Eula.check` v1, `package`: none of the four tried had any) are uncaptured.

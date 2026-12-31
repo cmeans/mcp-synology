@@ -77,7 +77,8 @@ def test_every_replaced_photos_parameter_is_named() -> None:
 def test_a_spec_quotes_the_section_as_sent(module: str) -> None:
     instructions = importlib.import_module(f"mcp_synology.modules.{module}.instructions")
     spec = Path(__file__).parents[2] / f"docs/specs/{module}-module-spec.md"
-    assert instructions.TEXT in spec.read_text(encoding="utf-8")
+    text = instructions.section(writes=True)
+    assert text in spec.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("module", ["photos", "filestation"])

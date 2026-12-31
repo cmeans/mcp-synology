@@ -1062,7 +1062,7 @@ class TestWithheldToolsNotice:
                 "photos": {"enabled": True, "permission": "write"},
                 "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
-                "packages": {"enabled": True},
+                "packages": {"enabled": True, "permission": "write"},
             }
         )
         assert "PERMISSIONS" not in text
@@ -2292,7 +2292,9 @@ class TestInstructionComments:
 # +443 by #1024: Storage's first WRITE tools, which a read-tier connection lists as withheld.
 # +3,665 by #1035: Package Center's three READ tools and its instructions section; two of them are
 # discovery tools, so they carry the connection rule. Sent only when the module is enabled.
-PAYLOAD_BUDGET_CHARS = 82_184
+# +661 by #1035's WRITE tools: a read-tier connection lists the four as withheld, and is told
+# what they need.
+PAYLOAD_BUDGET_CHARS = 82_845
 
 
 class TestPayloadBudget:

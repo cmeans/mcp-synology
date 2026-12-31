@@ -628,7 +628,9 @@ class Transport:
                 _is_retry=True,
             )
 
-        raise error_from_code(code, api, error.get("errors"))
+        refused = error_from_code(code, api, error.get("errors"))
+        refused.details = error.get("errors")
+        raise refused
 
     async def request_form_post(
         self,
