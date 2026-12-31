@@ -181,6 +181,24 @@ async def test_a_container_is_changed(
         docker("volume rm kept")
 
 
+async def test_a_container_that_removes_itself(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-rm"
+    assert docker(f"run -d --rm --name {name} -v /data busybox:1.37.0 sleep 9999")[0] == 0
+    try:
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "stop")
+        assert _error(exc)["code"] == "not_supported" and "(/data)" in _error(exc)["message"]
+        # The spec's claims: a restart keeps it, and a stop takes the volume too.
+        assert f"Restarted {name}: running" in await control_container(client, name, "restart")
+        assert docker(f"stop -t 1 {name}")[0] == 0
+        volumes = docker("volume ls -q")[1].split()
+        assert not [v for v in volumes if len(v) == 64], volumes
+    finally:
+        docker(f"rm -f -v {name}")
+
+
 async def test_a_start_that_fails(
     admin_client: Any, docker: Callable[[str], tuple[int, str]]
 ) -> None:

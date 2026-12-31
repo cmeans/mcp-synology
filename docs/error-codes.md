@@ -250,7 +250,8 @@ Home position, no presets), as its PTZ capability says, before anything is sent 
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
 Containers: `control_container` reports it for starting a paused container, which DSM can't resume
-(a restart starts its program again from the beginning), and it and `delete_container` for a
+(a restart starts its program again from the beginning), or stopping one that Docker removes once it
+stops (`--rm`), and it and `delete_container` for a
 container that belongs to a DSM package, which is looked after in Package Center.
 
 Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do

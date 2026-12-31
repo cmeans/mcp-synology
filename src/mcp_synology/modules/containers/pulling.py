@@ -29,7 +29,13 @@ from mcp_synology.modules.containers.helpers import (
     refuse_empty,
     why,
 )
-from mcp_synology.modules.containers.images import CHECK_ONLINE, read_images, tags_of, users_of
+from mcp_synology.modules.containers.images import (
+    CHECK_ONLINE,
+    read_images,
+    short_id,
+    tags_of,
+    users_of,
+)
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -38,6 +44,7 @@ _OPERATION = "Pull container image"
 _POLL = 1.0
 _RESERVE = 6.0  # kept back for the last reads
 _NO_TASK = 117
+_PULL_FAILED = 1202
 _BAD_REGISTRY = 1050
 _FAILED = "Failed to pull image"
 _HUB = ("docker.io", "index.docker.io", "registry-1.docker.io")
@@ -111,7 +118,7 @@ async def _last_failure(client: DsmClient) -> tuple[str, str] | None:
     }
     try:
         reply = as_dict(await raw_ask(client, _OPERATION, EVENT_LOG, "list", params))
-    except (SynologyError, httpx.TransportError):
+    except (SynologyError, httpx.TransportError, ToolError):
         return None
     for event in dicts(reply.get("logs")):
         text = str(event.get("event") or "")
@@ -134,13 +141,21 @@ def _failed(what: str, reason: str) -> NoReturn:
             "and try again in a few hours."
         )
         retryable = False
-    elif any(x in low for x in ("denied", "manifest unknown", "not found", "not exist")):
+    elif any(x in low for x in ("denied", "unauthorized", "manifest unknown", "not found")):
         text = reason
         advice = (
             "Check the name and tag with search_image_registry and list_image_tags. An image that "
             "needs a login can only be downloaded in Container Manager."
         )
         code, retryable = ErrorCode.NOT_FOUND, False
+    elif "no matching manifest" in low:
+        text = reason
+        advice = "This tag has no build for the NAS's processor. Look for another tag or image."
+        code, retryable = ErrorCode.NOT_SUPPORTED, False
+    elif "no space left" in low:
+        text = reason
+        advice = "The NAS's volume is full. Tell the user: space has to be freed first."
+        retryable = False
     else:
         text, advice = reason, CHECK_ONLINE
     error_response(
@@ -151,17 +166,20 @@ def _failed(what: str, reason: str) -> NoReturn:
     )
 
 
-def _going(what: str, progress: str) -> str:
+def _look(before: dict[str, Any] | None) -> str:
+    """How to learn later what became of a download."""
+    shows = "shows the image once it's done"
+    if before:
+        shows = f"shows a new ID for it once a newer one is there (now {short_id(before)})"
     return (
-        f"The NAS is still downloading {what}{progress}. It goes on without this call, and can't "
-        "be stopped from here. list_container_images shows the image once it's done: look there "
-        "when the user asks, and don't start the download again."
+        f"list_container_images {shows}, and list_container_events may show why it failed. Look "
+        "there when the user asks, before starting it again."
     )
 
 
-async def _follow(client: DsmClient, task: str, deadline: CallDeadline) -> str | None:
-    """How far the task got when time ran out, or None once it has ended well, or is gone. DSM's
-    errors are raised."""
+async def _follow(client: DsmClient, task: str, deadline: CallDeadline) -> tuple[str, str]:
+    """How the download stands when it ends or time runs out: ``finished``, ``failed``,
+    ``gone`` (someone else read its end), ``unanswered``, or ``running`` with its progress."""
     progress = ""
     params = {"task_id": dsm_str(task)}
     while deadline.has(_RESERVE + _POLL):
@@ -170,17 +188,16 @@ async def _follow(client: DsmClient, task: str, deadline: CallDeadline) -> str |
                 await deadline.cut(raw_ask(client, _OPERATION, IMAGE, "pull_status", params))
             )
         except SynologyError as e:
-            if e.code == _NO_TASK:
-                return None
-            raise
-        except httpx.TransportError:
-            return progress
+            ends = {_NO_TASK: "gone", _PULL_FAILED: "failed", _BAD_REGISTRY: "no registry"}
+            return ends.get(e.code or 0, "unanswered"), ""
+        except (httpx.TransportError, ToolError):
+            return "unanswered", ""
         if status.get("finished"):
-            return None
+            return "finished", ""
         done = status.get("downloaded")
         progress = f" ({done}% so far)" if isinstance(done, int) and done else progress
         await asyncio.sleep(_POLL)
-    return progress
+    return "running", progress
 
 
 async def _start(client: DsmClient, deadline: CallDeadline, host: str, name: str, tag: str) -> str:
@@ -207,50 +224,95 @@ async def _start(client: DsmClient, deadline: CallDeadline, host: str, name: str
     return str(started.get("task_id") or "")
 
 
+class _Pull:
+    """One image's download: what the NAS had before, and what to say of what it has after."""
+
+    def __init__(self, client: DsmClient, repository: str, tag: str) -> None:
+        self.client = client
+        self.repository, self.tag = repository, tag
+        self.what = f"{repository}:{tag}"
+        self.deadline = CallDeadline()
+        self.before: dict[str, Any] | None = None
+        self.users: list[str] = []
+        self.earlier: tuple[str, str] | None = None
+
+    async def _image(self) -> dict[str, Any] | None:
+        images = await self.deadline.cut(read_images(self.client, _OPERATION))
+        return _found(images, self.repository, self.tag)
+
+    async def prepare(self) -> None:
+        self.before = await self._image()
+        if self.before:
+            # Asked now: DSM 7.1 only tells by the tag, which moves.
+            listed = await self.deadline.cut(read_containers(self.client, _OPERATION))
+            self.users = users_of(self.before, listed)
+        self.earlier = await self.deadline.cut(_last_failure(self.client))
+
+    async def _new_failure(self) -> str:
+        """Why it failed, empty when no failure was recorded since the start."""
+        latest = await self.deadline.cut(_last_failure(self.client))
+        return latest[1] if latest and latest != self.earlier else ""
+
+    def _unknown(self) -> str:
+        return (
+            f"The NAS was told to download {self.what}, but how that ended isn't known. "
+            f"{_look(self.before)}"
+        )
+
+    async def ended(self, how: str, progress: str) -> str:
+        if how == "running":
+            return (
+                f"The NAS is still downloading {self.what}{progress}. It goes on without this "
+                f"call, and can't be stopped from here. {_look(self.before)}"
+            )
+        if how == "failed":
+            _failed(self.what, await self._new_failure())
+        if how == "unanswered":
+            return self._unknown()
+        try:
+            now = await self._image()
+        except (ToolError, httpx.TransportError):
+            # The download's own end isn't the read's failure (#788).
+            return self._unknown()
+        if now and (self.before is None or self.before.get("id") != now.get("id")):
+            return self._downloaded()
+        if how == "gone":
+            if reason := await self._new_failure():
+                _failed(self.what, reason)
+            return self._unknown()
+        if now is None:
+            return (
+                f"DSM says the download of {self.what} is done, but lists no image by that name. "
+                "Look with list_container_images: it may have another registry's name in front."
+            )
+        return f"{self.what} was already the newest there is. Nothing changed."
+
+    def _downloaded(self) -> str:
+        if self.before is None:
+            return f"Downloaded {self.what}. No container was made from it."
+        old = (
+            f" Still on the old one until they're made again: {', '.join(self.users)}."
+            if self.users
+            else ""
+        )
+        return f"Downloaded a newer {self.what}.{old}"
+
+
 async def pull_container_image(client: DsmClient, image: str, tag: str = "latest") -> str:
-    deadline = CallDeadline()
     host, name = _split(image)
     if not _TAG.fullmatch(tag):
         # DSM downloads every tag there is when it's given an empty one.
         _refuse("tag", tag, "that isn't a tag.", "list_image_tags shows the tags an image has.")
     # As DSM lists it: Docker Hub's own images without `library/`, another registry's with its host.
-    repository = f"{host}/{name}" if host else name.removeprefix("library/")
-    what = f"{repository}:{tag}"
-    before = _found(await deadline.cut(read_images(client, _OPERATION)), repository, tag)
-    # Which containers have the old one is asked now: DSM 7.1 only tells by the tag, which moves.
-    users = (
-        users_of(before, await deadline.cut(read_containers(client, _OPERATION))) if before else []
-    )
-    earlier = await deadline.cut(_last_failure(client))
-    task = await _start(client, deadline, host, name, tag)
-    try:
-        progress = await _follow(client, task, deadline)
-    except SynologyError as e:
-        if e.code == _BAD_REGISTRY:
-            _refuse(
-                "image",
-                image,
-                f"DSM couldn't use {host or 'the registry'} as a registry.",
-                "Check the registry's name with the user.",
-            )
-        latest = await deadline.cut(_last_failure(client))
-        _failed(what, latest[1] if latest and latest != earlier else "")
-    if progress is not None:
-        return _going(what, progress)
-    try:
-        images = await deadline.cut(read_images(client, _OPERATION))
-    except (ToolError, httpx.TransportError):
-        # The download's own end was fine, or unknown: never reported as its failure (#788).
-        return (
-            f"The download of {what} has ended, but the images on the NAS couldn't be read "
-            "afterward, so how it ended isn't known. Look with list_container_images."
+    pull = _Pull(client, f"{host}/{name}" if host else name.removeprefix("library/"), tag)
+    await pull.prepare()
+    task = await _start(client, pull.deadline, host, name, tag)
+    how, progress = await _follow(client, task, pull.deadline)
+    if how == "no registry":
+        _refuse(
+            "image",
+            image,
+            f"DSM couldn't use {host or 'the registry'} as a registry.",
+            "Check the registry's name with the user.",
         )
-    now = _found(images, repository, tag)
-    if now is None:
-        _failed(what, "")
-    if before is None:
-        return f"Downloaded {what}. No container was made from it."
-    if before.get("id") == now.get("id"):
-        return f"{what} was already the newest there is. Nothing changed."
-    old = f" Still on the old one until they're made again: {', '.join(users)}." if users else ""
-    return f"Downloaded a newer {what}.{old}"
+    return await pull.ended(how, progress)

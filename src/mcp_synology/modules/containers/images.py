@@ -55,7 +55,7 @@ def tags_of(image: dict[str, Any]) -> list[str]:
     return [str(t) for t in tags] if isinstance(tags, list) else []
 
 
-def _short(image: dict[str, Any]) -> str:
+def short_id(image: dict[str, Any]) -> str:
     return str(image.get("id") or "").removeprefix("sha256:")[:12]
 
 
@@ -91,7 +91,7 @@ async def list_container_images(client: DsmClient) -> str:
         row = [
             str(image.get("repository") or _UNTAGGED),
             ", ".join(tags_of(image)) or "—",
-            _short(image),
+            short_id(image),
             _size(image),
             _created(image),
             ", ".join(users_of(image, containers)) or "—",
@@ -157,7 +157,7 @@ async def get_container_image(client: DsmClient, image: str) -> str:
     users = users_of(found, await read_containers(client, operation))
     pairs = [
         ("Tags", ", ".join(tags_of(found)) or "—"),
-        ("ID", _short(found)),
+        ("ID", short_id(found)),
         ("Size", _size(found)),
         ("Built", _created(found)),
         ("Used by", ", ".join(users) or "no container"),

@@ -87,7 +87,7 @@ Logs, labels, events and registry descriptions are written by whoever made or ru
 
 ### Calls
 
-All JSON format, all v1, all GET: reads with short, non-secret parameters. Free text is quoted with `dsm_str()`.
+All JSON format, all v1, all GET: short, non-secret parameters, the changes too. Free text is quoted with `dsm_str()`.
 
 | Call | Parameters | Notes (verified) |
 |---|---|---|
@@ -112,6 +112,8 @@ All JSON format, all v1, all GET: reads with short, non-secret parameters. Free 
 
 **Tags.** DSM lists them for `mariadb` (991), `nginx/nginx-ingress` (886), `alpine` (236) and `busybox` (219), and fails with 1052 after about 2 s for `nginx`, `postgres`, `redis`, `linuxserver/plex`, `homeassistant/home-assistant` and `portainer/portainer-ce` (verified on 7.1 and 7.4.1). That the limit is about 1,000 tags is inferred. Container Manager's own page makes the same call.
 
+**A NAS cut off from the internet,** for a search or a list of tags: 1052 at once when the network refuses the connection, after 35 s when a firewall drops it (verified), which is past the client's usual 30 s wait. Both are `unavailable`.
+
 ### What DSM doesn't say
 
 Verified on all four versions, 2026-12-31, unless it says otherwise.
@@ -120,8 +122,8 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A paused container:** a start answers success on 7.1 and changes nothing; 7.2 and later refuse it (**1004**). No version has a call that resumes one. A stop works, and a restart starts it again from the beginning.
 - **A stop takes as long as the program does,** up to the container's `StopTimeout` (45 s in the test; 7.1 uses 10 s whatever it says, for a stop). A stop or restart whose caller has gone is still carried out.
 - **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. **1307**: the container uses the network of another that isn't running, or is gone.
-- **A delete takes the volumes that have no name,** and their data. Docker names those with 64 hexadecimal digits. A volume with a name stays. DSM refuses a container that runs, is paused or is restarting (**1202**).
-- **A container set to be removed when it stops** (`--rm`) is gone after a stop.
+- **A delete takes the volumes that have no name,** and their data. Docker names those with 64 hexadecimal digits. A volume with a name stays, and by Docker's source (not tried) one that another container uses. DSM refuses a container that runs, is paused or is restarting (**1202**).
+- **A container set to be removed when it stops** (`--rm`, `HostConfig.AutoRemove`) is gone after a stop, and its unnamed volumes too. The tool refuses to stop one. A restart keeps it.
 - **An already stopped or running container:** success, nothing done. The tools say so without a call.
 
 ### Downloading an image
@@ -130,12 +132,10 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 - **An empty tag downloads every tag the image has.** The tool refuses one.
 - **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for on Docker Hub. The host goes in `registry`, and the name DSM then lists has it in front. A `registry` DSM can't use is **1050**.
-- **A failure is only 1202.** The reason is in Container Manager's events (`Failed to pull image [...]`), and on 7.1 only sometimes: the newest one is read before and after, so an older reason isn't taken for this one.
+- **A failure is only 1202.** The reason is in Container Manager's events (`Failed to pull image [...]`), and on 7.1 only sometimes: the newest one is read before and after, so an older reason isn't taken for this one. Any other error of a status read says nothing about the download, and neither does a task that's gone: the image's ID and a new failure event decide, or the reply says it isn't known. Off the internet a download fails with 1202 too.
 - **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.
-
-**A NAS cut off from the internet:** 1052 at once when the network refuses the connection, after 35 s when a firewall drops it (verified), which is past the client's usual 30 s wait. Both are `unavailable`.
 
 ## Tools
 
@@ -358,8 +358,9 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 > Start, stop or restart one container. Stopping or restarting one interrupts everyone who uses what
 > it runs: ask the user first. A stop lets the program finish, up to the container's own limit (10
 > seconds unless it sets another), then ends it. The reply says how it is a moment later, so one that
-> ends at once shows. A paused container can only be stopped or restarted. For a whole DSM package,
-> such as Container Manager itself, use control_package. Needs a DSM administrator account.
+> ends at once shows. A paused container can only be stopped or restarted. Refuses to stop one set up
+> to be removed once it stops. For a whole DSM package, such as Container Manager itself, use
+> control_package. Needs a DSM administrator account.
 
 **Parameters:**
 

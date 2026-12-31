@@ -163,9 +163,10 @@ MODULE_INFO = ModuleInfo(
                 "everyone who uses what it runs: ask the user first. A stop lets the program "
                 "finish, up to the container's own limit (10 seconds unless it sets another), "
                 "then ends it. The reply says how it is a moment later, so one that ends at "
-                "once shows. A paused container can only be stopped or restarted. For a whole "
-                "DSM package, such as Container Manager itself, use control_package. Needs a "
-                "DSM administrator account."
+                "once shows. A paused container can only be stopped or restarted. Refuses to "
+                "stop one set up to be removed once it stops. For a whole DSM package, such "
+                "as Container Manager itself, use control_package. Needs a DSM administrator "
+                "account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

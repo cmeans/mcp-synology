@@ -130,6 +130,9 @@ async def test_what_isnt_an_image(image: str, tag: str, param: str) -> None:
     [
         ("pull access denied for x, repository does not exist", "not_found", False, "denied"),
         ("manifest for x:y not found: manifest unknown", "not_found", False, "manifest"),
+        ("unauthorized: authentication required", "not_found", False, "unauthorized"),
+        ("no matching manifest for linux/arm64/v8", "not_supported", False, "matching"),
+        ("write /x: no space left on device", "unavailable", False, "no space"),
         ("toomanyrequests: You have reached your limit.", "unavailable", False, "toomany"),
         ('Get "https://r/v2/": connection refused', "unavailable", True, "connection refused"),
         ("", "unavailable", True, "DSM gave no reason"),
@@ -142,12 +145,10 @@ async def test_a_failed_download(reason: str, code: str, retryable: bool, text: 
 
 
 async def test_no_events_to_read_the_reason_from() -> None:
-    nas = Hub(err(1202))
-    nas.instead["Log list"] = err(105)
-    assert (await nas.error(pull_container_image, "mariadb"))["code"] == "permission_denied"
-    nas = Hub(err(1202))
-    nas.instead["Log list"] = httpx.ReadTimeout("")
-    assert "no reason" in (await nas.error(pull_container_image, "mariadb"))["message"]
+    for broken in (err(105), err(1202), httpx.ReadTimeout("")):
+        nas = Hub(err(1202))
+        nas.instead["Log list"] = broken
+        assert "no reason" in (await nas.error(pull_container_image, "mariadb"))["message"]
     nas = Hub(err(1202))
     del nas.apis["SYNO.Docker.Log"]
     assert "no reason" in (await nas.error(pull_container_image, "mariadb"))["message"]
@@ -158,7 +159,6 @@ async def test_no_events_to_read_the_reason_from() -> None:
     [
         (ok({"downloaded": 40, "finished": False}), "mariadb:latest (40% so far)."),
         ({"success": True}, "mariadb:latest."),
-        (httpx.ReadTimeout(""), "mariadb:latest."),
     ],
 )
 async def test_a_long_download_goes_on(status: Any, text: str) -> None:
@@ -166,9 +166,34 @@ async def test_a_long_download_goes_on(status: Any, text: str) -> None:
     assert f"still downloading {text} It goes on" in said
 
 
+async def test_what_to_look_for_when_an_update_goes_on() -> None:
+    old = next(i for i in Nas().reply("Image list")["images"] if "1.37.0" in i["tags"])
+    nas = Hub(ok({"downloaded": 40, "finished": False}))
+    text = await nas.run(pull_container_image, "busybox", "1.37.0")
+    assert old["id"].removeprefix("sha256:")[:12] in text and "list_container_events" in text
+
+
+@pytest.mark.parametrize("broken", [502, 504, err(102), err(105), err(100), httpx.ReadTimeout("")])
+async def test_a_status_that_cant_be_read_isnt_a_failure(broken: Any) -> None:
+    nas = Hub(broken)
+    nas.packages(ContainerManager="stop")  # asked after a 102
+    text = await nas.run(pull_container_image, "mariadb")
+    assert "how that ended isn't known" in text and "before starting it again" in text
+
+
 async def test_a_task_someone_else_read_the_end_of() -> None:
-    error = await Hub(err(117)).error(pull_container_image, "mariadb")
-    assert "wasn't downloaded" in error["message"]
+    """DSM forgets a task once its end was read: only the image or a new failure tell."""
+    for image, tag in (("mariadb", "latest"), ("busybox", "1.37.0")):
+        text = await Hub(err(117)).run(pull_container_image, image, tag)
+        assert "how that ended isn't known" in text
+        nas = Hub(err(117), reason="toomanyrequests: slow down")
+        assert "toomany" in (await nas.error(pull_container_image, image, tag))["message"]
+
+
+async def test_an_image_listed_by_another_name() -> None:
+    nas = Hub(repository="quay.io/a/b")
+    text = await nas.run(pull_container_image, "a/b")
+    assert "is done, but lists no image by that name" in text
 
 
 async def test_the_images_cant_be_read_afterward() -> None:
@@ -176,7 +201,7 @@ async def test_the_images_cant_be_read_afterward() -> None:
         nas = Hub()
         first = [ok(nas.reply("Image list"))]
         nas.instead["Image list"] = lambda q, first=first, b=broken: first.pop() if first else b
-        assert "how it ended isn't known" in await nas.run(pull_container_image, "mariadb")
+        assert "how that ended isn't known" in await nas.run(pull_container_image, "mariadb")
 
 
 async def test_a_start_without_an_answer() -> None:

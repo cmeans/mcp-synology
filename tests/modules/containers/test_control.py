@@ -3,6 +3,7 @@ versions (probes c14 and c15, 2026-12-31)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -48,7 +49,7 @@ class Box(Nas):
         def act(query: dict[str, str]) -> Any:
             self.sent.append(query)
             if after is None:
-                self.instead["Container get"] = err(117)
+                self.instead["Container get"] = err(1301)
             else:
                 self.details["State"] |= after
             return ok({}) if answer is None else answer
@@ -72,7 +73,8 @@ LOOPING = {"Status": "restarting", "ExitCode": 7}
         ("stop", RUNNING, EXITED, "Stopped web: exited (code 137)."),
         ("stop", PAUSED, EXITED, "Stopped web: exited (code 137)."),
         ("stop", LOOPING, {"Status": "exited"}, "Stopped web: exited (code 7)."),
-        ("stop", RUNNING, None, "Stopped web. It's gone now"),
+        ("stop", RUNNING, None, "Stopped web. It's gone now."),
+        ("start", EXITED, None, "Started web. It's gone now."),
         ("start", EXITED, RUNNING, "Started web: running."),
         ("start", {"Status": "created"}, RUNNING, "Started web: running."),
         ("start", EXITED, {"Status": "exited", "ExitCode": 0}, "ended without an error"),
@@ -159,6 +161,45 @@ async def test_a_stop_that_outlasts_the_call() -> None:
     error = await nas.error(control_container, "web", "stop")
     assert error["code"] == "timeout" and error["retryable"] is False
     assert "goes on without this call" in error["message"] and "120 s" in error["message"]
+    nas = Box("start", EXITED, RUNNING, answer=httpx.ReadTimeout(""))
+    nas.details["Config"]["StopTimeout"] = 120
+    assert "120 s" not in (await nas.error(control_container, "web", "start"))["message"]
+
+
+async def test_a_program_that_ends_a_moment_later() -> None:
+    """DSM's own answer comes while it still runs: the state is read after a wait."""
+    nas = Box("start", EXITED, RUNNING)
+    loop = asyncio.get_running_loop()
+
+    def get(query: dict[str, str]) -> Any:
+        if nas.sent and loop.time() >= began + 1:
+            nas.details["State"] |= {"Status": "exited", "ExitCode": 3}
+        return ok(nas.whole)
+
+    began = loop.time()
+    nas.instead["Container get"] = get
+    assert "doesn't keep running" in await nas.run(control_container, "web", "start")
+
+
+async def test_a_container_that_removes_itself_isnt_stopped() -> None:
+    nas = Box("stop", RUNNING)
+    nas.details["HostConfig"]["AutoRemove"] = True
+    nas.details["Mounts"] = [{"Type": "volume", "Name": "a" * 64, "Destination": "/data"}]
+    error = await nas.error(control_container, "web", "stop")
+    assert error["code"] == "not_supported" and "(/data)" in error["message"] and nas.sent == []
+    nas = Box("restart", RUNNING, RUNNING)
+    nas.details["HostConfig"]["AutoRemove"] = True
+    assert "Restarted web" in await nas.run(control_container, "web", "restart")
+    nas = Box("start", EXITED)
+    nas.details["HostConfig"]["AutoRemove"] = True
+    assert "set up to be removed" in await nas.run(control_container, "web", "start")
+
+
+@pytest.mark.parametrize("answer", [504, refused(1202), refused(114)])
+async def test_an_earlier_starts_error_isnt_this_ones(answer: Any) -> None:
+    nas = Box("delete", {**EXITED, "Error": "port is already allocated"}, {}, answer=answer)
+    message = (await nas.error(delete_container, "web"))["message"]
+    assert "Docker refused" not in message and "port" not in message
 
 
 async def test_a_change_that_never_reached_the_nas() -> None:
@@ -168,13 +209,14 @@ async def test_a_change_that_never_reached_the_nas() -> None:
         )
 
 
-@pytest.mark.parametrize("broken", [err(1202), httpx.ReadTimeout("")])
+@pytest.mark.parametrize("broken", [err(1202), err(102), err(105), httpx.ReadTimeout("")])
 async def test_a_failed_look_afterward_isnt_the_changes_failure(broken: Any) -> None:
     for method, tool, more in (
         ("stop", control_container, ("stop",)),
         ("delete", delete_container, ()),
     ):
         nas = Box(method, RUNNING if method == "stop" else EXITED, EXITED)
+        nas.packages(ContainerManager="stop")  # asked after a 102
         reads = [ok(nas.whole)]
         nas.instead["Container get"] = lambda query, reads=reads: reads.pop() if reads else broken
         error = await nas.error(tool, "web", *more)
@@ -213,7 +255,7 @@ async def test_unnamed_volumes_are_asked_about() -> None:
     assert error["param"] == "delete_volumes" and "/data." in error["message"]
     assert "/kept" not in error["message"] and nas.sent == []
     text = await nas.run(delete_container, "web", True)
-    assert "Its unnamed volumes went with it: /data." in text and "project shop" in text
+    assert "its unnamed volumes with it (/data)" in text and "project shop" in text
 
 
 async def test_a_delete_that_didnt_hold() -> None:
