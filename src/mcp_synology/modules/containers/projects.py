@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, format_key_value, format_table
@@ -16,6 +18,7 @@ from mcp_synology.modules.containers.helpers import (
     pick,
     plain,
     raw_ask,
+    why,
 )
 
 if TYPE_CHECKING:
@@ -99,13 +102,14 @@ async def get_container_project(client: DsmClient, project: str) -> str:
         lines += ["", "It has no containers."]
     try:
         log = str(await raw_ask(client, operation, PROJECT, "log", params) or "")
-        # Core writes a line break in a reply as the two characters `\n` (#604).
+        # Core writes a line break in a reply as the two characters `\n` (#604), as a
+        # program can: both split the line here.
         output = [text for x in log.split("\\n") if (text := plain(x, _LINE).strip())]
         if output:
             cut = f", the last {_LOG_LINES} lines" if len(output) > _LOG_LINES else ""
             lines += ["", f"Output of its last build, start or stop{cut}:"]
             lines += [f"  {x}" for x in output[-_LOG_LINES:]]
-    except SynologyError as e:
-        lines += ["", f"The output of its last build couldn't be read ({e})."]
+    except (SynologyError, httpx.TransportError) as e:
+        lines += ["", f"The output of its last build couldn't be read ({why(e)})."]
     lines += ["", "The compose file's text isn't shown: it can hold passwords."]
     return "\n".join(lines)

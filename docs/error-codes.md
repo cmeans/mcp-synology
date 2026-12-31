@@ -206,6 +206,7 @@ Common causes:
   API is missing doesn't fail its tool: it's listed under "Not shown" instead.
 - Surveillance Station: the package isn't installed or isn't running (install it from
   Package Center). It can't run on a virtual DSM.
+- The container tools: neither Container Manager nor DSM 7.1's Docker package is installed.
 
 Fix:
 
@@ -252,6 +253,11 @@ Package Center: a WRITE tool reports `not_supported` for what Package Center its
 or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
 needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's catalog doesn't
 have. The user can do the last three in Package Center.
+
+The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
+`get_container_log`, and for an image that has no tag. `list_image_tags` does on any version when
+the image has more tags than DSM can list, as nginx and postgres do: the registry's own page
+shows them.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -883,6 +889,10 @@ NAS couldn't get the package catalog from Synology (DSM error 117), or took too 
 has no saved copy of it: check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
+
+The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
+or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
+from the registry: check its internet connection and DNS settings, then try again.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

@@ -137,6 +137,15 @@ async def get_container_image(client: DsmClient, image: str) -> str:
     found, tag = _pick_image(operation, wanted, images)
     repository = str(found.get("repository"))
     if is_71(client):
+        if tag == _UNTAGGED:
+            error_response(
+                ErrorCode.NOT_SUPPORTED,
+                f"{operation} failed: DSM 7.1's Docker can't show an image that has no tag.",
+                retryable=False,
+                param="image",
+                value=image,
+                suggestion="list_container_images shows its size, date and containers.",
+            )
         params = {"image": dsm_str(repository), "tag": dsm_str(tag)}
     else:
         params = {"identity": dsm_str(str(found.get("id")))}

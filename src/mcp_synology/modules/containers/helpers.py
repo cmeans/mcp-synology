@@ -157,7 +157,8 @@ def is_id(wanted: str, full: object) -> bool:
     """Whether ``wanted`` is a Docker ID or the start of one, at least the 12 characters
     Docker shows."""
     text = str(full or "").removeprefix("sha256:")
-    return len(wanted) >= 12 and text.startswith(wanted.removeprefix("sha256:").lower())
+    start = wanted.removeprefix("sha256:").lower()
+    return len(start) >= 12 and text.startswith(start)
 
 
 def pick(
@@ -204,6 +205,20 @@ def program(command: object) -> str:
     """A command line's program: its arguments can hold passwords in forms no pattern finds."""
     words = str(command or "").split()
     return words[0] if words else "—"
+
+
+def docker_error(details: dict[str, Any]) -> str:
+    """Why Docker couldn't start it. Docker quotes the program it ran, which is the whole command
+    when that was given as one string, arguments and passwords with it."""
+    text, path = str(as_dict(details.get("State")).get("Error") or ""), str(details.get("Path"))
+    for written in (json.dumps(path, ensure_ascii=False)[1:-1], path):
+        text = text.replace(written, program(path))
+    return text
+
+
+def why(e: Exception) -> str:
+    """A failed read's reason for a note: httpx gives a timeout no text."""
+    return str(e) or type(e).__name__
 
 
 def names_of(env: object) -> list[str]:

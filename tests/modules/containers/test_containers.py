@@ -131,7 +131,82 @@ async def test_what_docker_says_of_a_container() -> None:
     assert field(text, "Privileges").endswith("the NAS's processes")
     assert field(text, "Made by a DSM package") == "yes"
     details["State"] |= {"Status": "exited", "ExitCode": 137, "OOMKilled": True}
-    assert field(await nas.run(get_container, "web"), "Why it stopped") == "out of memory"
+    assert "Docker stopped a program" in field(
+        await nas.run(get_container, "web"), "Ran out of memory"
+    )
+
+
+# The values below, up to "how a container is named", are Docker's on all four vdsm versions.
+
+
+@pytest.mark.parametrize("path", ["myapp --password hunter9", 'my"app --password hunter9'])
+async def test_a_start_error_doesnt_show_the_command(path: str) -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="job")["details"]
+    error = f"exec: {json.dumps(path)}: stat {path}: no such file or directory: unknown"
+    details |= {"Path": path, "State": {"Status": "created", "ExitCode": 127, "Error": error}}
+    text = await nas.run(get_container, "job")
+    assert "no such file" in field(text, "Docker's error") and field(text, "State") == "created"
+    assert "hunter9" not in text
+
+
+async def test_every_port_published() -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="web")["details"]
+    details["HostConfig"] |= {"PublishAllPorts": True, "PortBindings": {}}
+    both = [{"HostIp": "0.0.0.0", "HostPort": "32768"}, {"HostIp": "::", "HostPort": "32768"}]
+    details["NetworkSettings"]["Ports"] = {"80/tcp": both, "81/tcp": None}
+    text = await nas.run(get_container, "web")
+    assert field(text, "Ports") == "32768 to the container's 80/tcp"
+    details["NetworkSettings"]["Ports"] = {}
+    assert "picks when it starts" in field(await nas.run(get_container, "web"), "Ports")
+    details["HostConfig"]["PublishAllPorts"] = False
+    assert field(await nas.run(get_container, "web"), "Ports") == "none open on the NAS"
+
+
+async def test_another_containers_network() -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="job")["details"]
+    details["NetworkSettings"] |= {"Ports": {}, "Networks": {}}
+    details["HostConfig"]["NetworkMode"] = f"container:{nas.container('web')['id']}"
+    text = await nas.run(get_container, "job")
+    assert field(text, "Ports") == field(text, "Networks")
+    assert field(text, "Ports") == "web's: it shares that container's network"
+    details["HostConfig"]["NetworkMode"] = "container:" + "9" * 64  # it's been removed
+    assert field(await nas.run(get_container, "job"), "Ports").startswith("9" * 12 + "'s")
+
+
+async def test_confinement_turned_off() -> None:
+    nas = Nas()
+    host = nas.reply("Container get", name="job")["details"]["HostConfig"]
+    host["SecurityOpt"] = ["no-new-privileges"]
+    assert field(await nas.run(get_container, "job"), "Privileges") == "none added"
+    host["SecurityOpt"] += ["seccomp=unconfined", "apparmor=unconfined"]
+    text = field(await nas.run(get_container, "job"), "Privileges")
+    assert text.endswith("(seccomp=unconfined, apparmor=unconfined)")
+
+
+async def test_a_paused_container_and_a_socket() -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="idle")["details"]
+    sock = "/var/run/docker.sock"
+    details["Mounts"] = [{"Type": "bind", "Source": sock, "Destination": sock, "RW": True}]
+    text = await nas.run(get_container, "idle")
+    assert field(text, "State") == "paused" and "0001" not in text and "Last stopped" not in text
+    assert row(text, sock) == [sock, sock, "read and write"]
+
+
+# --- reads that may fail -----------------------------------------------------------
+
+
+async def test_a_timeout_leaves_a_note() -> None:
+    nas = Nas()
+    for call in ("Container.Resource get", "Container get_process", "Project log"):
+        nas.instead[call] = httpx.ReadTimeout("")
+    text = await nas.run(list_containers)
+    assert "couldn't be read (ReadTimeout)" in text and row(text, "web")
+    assert "processes couldn't be read (ReadTimeout)" in await nas.run(get_container, "web")
+    assert "couldn't be read (ReadTimeout)" in await nas.run(get_container_project, "shop")
 
 
 async def test_a_container_whose_processes_cant_be_read() -> None:
@@ -144,8 +219,9 @@ async def test_a_container_whose_processes_cant_be_read() -> None:
 async def test_how_a_container_is_named() -> None:
     nas = Nas()
     full = nas.container("web")["id"]
-    for name in ("web", " web ", "WEB", full, full[:12]):
+    for name in ("web", " web ", "WEB", full, full[:12], full[:12].upper()):
         assert (await nas.run(get_container, name)).startswith("web\n")
+    assert (await nas.error(get_container, f"sha256:{full[:11]}"))["code"] == "not_found"
     error = await nas.error(get_container, full[:11])
     assert error["code"] == "not_found" and "web" in error["valid"]
     # A name in another case that two containers have names neither.

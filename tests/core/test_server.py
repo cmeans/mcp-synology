@@ -2300,9 +2300,9 @@ class TestInstructionComments:
 # discovery tools, so they carry the connection rule. Sent only when the module is enabled.
 # +661 by #1035's WRITE tools: a read-tier connection lists the four as withheld, and is told
 # what they need.
-# +6,959 by #268: Container Manager's eleven READ tools and its instructions section; two of
+# +7,043 by #268: Container Manager's eleven READ tools and its instructions section; two of
 # them are discovery tools. Sent only when the module is enabled.
-PAYLOAD_BUDGET_CHARS = 89_804
+PAYLOAD_BUDGET_CHARS = 89_888
 
 
 class TestPayloadBudget:

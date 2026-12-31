@@ -18,7 +18,8 @@ def lines(text: str) -> list[str]:
 
 @pytest.mark.parametrize("version", VERSIONS)
 async def test_the_log(version: str) -> None:
-    text = await Nas(version).run(get_container_log, "web")
+    # On 7.1 the tool asks for one more line than shown: the capture's 100.
+    text = await Nas(version).run(get_container_log, "web", limit=99 if version == "7.1" else 100)
     got = lines(text)
     assert "43" in text.splitlines()[0] and len(got) == 43
     assert text.index("line 0\n") < text.index("line 39")  # the newest last
@@ -53,7 +54,7 @@ async def test_a_long_log_keeps_the_newest() -> None:
         {"created": "2026-12-31T01:00:00Z", "stream": "stdout", "text": f"{n} " + "b" * 480}
         for n in range(500)
     ]
-    nas.instead["Container.Log get"] = ok({"logs": logs, "total": 900})
+    nas.instead["Container.Log get"] = ok({"logs": logs, "total": 500})
     text = await nas.run(get_container_log, "web", limit=500)
     got = lines(text)
     assert len(text) < 41_000 and " 0 bbb" in got[-1]
@@ -81,8 +82,9 @@ async def test_dsm_71_reads_a_day_at_a_time() -> None:
     text = await nas.run(get_container_log, "web", limit=2)
     assert [x[20:] for x in lines(text)] == ["2026-12-30 0", "2026-12-31 0"]
     assert text.endswith("Older lines: offset=2.")
-    text = await nas.run(get_container_log, "web", limit=50)
-    assert len(lines(text)) == 12 and "Older" not in text
+    for limit in (12, 50):  # 12: exactly all there are
+        text = await nas.run(get_container_log, "web", limit=limit)
+        assert len(lines(text)) == 12 and "Older" not in text
     text = await nas.run(get_container_log, "web", offset=2, limit=2)
     assert [x[20:] for x in lines(text)] == ["2026-12-29 0", "2026-12-30 1"]
     assert "no lines past offset 40" in await nas.run(get_container_log, "web", offset=40)

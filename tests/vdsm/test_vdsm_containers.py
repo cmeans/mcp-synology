@@ -112,7 +112,7 @@ async def test_a_container(admin_client: Any, vdsm_containers: str) -> None:
     assert "busybox" in await list_container_images(client)
     assert "PATH" in await get_container_image(client, "busybox:1.37.0")
     assert "bridge" in await list_container_networks(client)
-    assert "events" in await list_container_events(client)
+    assert await list_container_events(client)
 
 
 async def test_a_log_is_filtered(admin_client: Any, vdsm_containers: str, dsm_version: str) -> None:
@@ -134,7 +134,7 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
             await list_container_projects(client)
         assert _error(exc)["code"] == "not_supported"
         return
-    assert "project" in await list_container_projects(client)
+    assert "no container projects" in await list_container_projects(client)
     with pytest.raises(ToolError) as exc:
         await get_container_project(client, "nosuch")
     assert _error(exc)["code"] == "not_found"

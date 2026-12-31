@@ -71,11 +71,21 @@ async def test_how_an_image_is_named() -> None:
     assert error["valid"] == ["busybox:1.36.0", "busybox:1.37.0"]
 
 
+async def test_dsm_71_cant_show_an_image_without_a_tag() -> None:
+    nas = Nas("7.1")
+    image = nas.reply("Image list")["images"][0]
+    image |= {"repository": "<none>", "tags": ["<none>"]}
+    error = await nas.error(get_container_image, image["id"])
+    assert error["code"] == "not_supported" and "no tag" in error["message"]
+
+
 async def test_searching_the_registry() -> None:
     text = await Nas().run(search_image_registry, "nginx", limit=50)
     assert text.startswith("The first 6 of 298,267 images")
     assert row(text, "nginx")[1] == "yes" and row(text, "linuxserver/nginx")[1] == "—"
     nas = Nas()
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    assert "linuxserver/nginx" not in await nas.run(search_image_registry, "nginx", limit=1)
     nas.instead["Registry search"] = ok({"data": [], "total": 0})
     assert "no image that matches" in await nas.run(search_image_registry, "zz")
     assert (await nas.error(search_image_registry, " "))["code"] == "invalid_parameter"

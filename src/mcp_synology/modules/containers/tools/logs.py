@@ -21,8 +21,8 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
             NumberIsText | None,
             Field(
                 description=(
-                    "Only lines that hold this text, in any case; `%` in it stands for any "
-                    "text. Not on DSM 7.1."
+                    "Only lines that hold this text, in any case; in it `%` stands for any "
+                    "text and `_` for any one character. Not on DSM 7.1."
                 )
             ),
         ] = None,

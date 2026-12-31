@@ -639,7 +639,7 @@ custom_instructions: |
   Never delete files from /Backups without explicit confirmation.
 ```
 
-**Full control:** `instructions_file` replaces the built-in prompt entirely. Start from the [built-in files](src/mcp_synology/instructions/): `server.md` is sent on every connection, `filestation.md` only when File Station is enabled, `filestation-write.md` after it only when File Station's WRITE tools are enabled (`permission: write` or `admin`), and `local.md` before the generated LOCAL PATHS section. The sections for Synology Photos, Download Station, Storage and Surveillance Station aren't files: copy the ones you use from the instructions a connection with those modules sends. A replacement file is used as written, apart from HTML comments, so it doesn't get the generated PERMISSIONS section, which tells the model which tools this connection withholds and how to enable them (`custom_instructions` keeps it):
+**Full control:** `instructions_file` replaces the built-in prompt entirely. Start from the [built-in files](src/mcp_synology/instructions/): `server.md` is sent on every connection, `filestation.md` only when File Station is enabled, `filestation-write.md` after it only when File Station's WRITE tools are enabled (`permission: write` or `admin`), and `local.md` before the generated LOCAL PATHS section. The sections for Synology Photos, Download Station, Storage, Surveillance Station, Package Center and Container Manager aren't files: copy the ones you use from the instructions a connection with those modules sends. A replacement file is used as written, apart from HTML comments, so it doesn't get the generated PERMISSIONS section, which tells the model which tools this connection withholds and how to enable them (`custom_instructions` keeps it):
 
 ```yaml
 # ~/.config/mcp-synology/config.yaml
@@ -719,7 +719,7 @@ mcp-synology --revert 0.10.0                # Roll back to a specific version
 | 7.4.1-90080 Update 1 | Virtual DSM, in CI | The same |
 | 7.1.1-42962 Update 9 | A real NAS | Each release candidate's live test: AI clients driving the tools, as administrator, regular, read-only and restricted users ([how](docs/live-testing.md)) |
 
-A virtual DSM ([virtual-dsm](https://github.com/vdsm/virtual-dsm)) has the DSM packages the modules use (Synology Photos, Download Station, Snapshot Replication), but no physical disks or storage pools. The Storage module's disk and pool replies were written from captures of the real NAS. Surveillance Station can't be installed on a virtual DSM, so its module's tests run against captures of the real NAS.
+A virtual DSM ([virtual-dsm](https://github.com/vdsm/virtual-dsm)) has the DSM packages the modules use (Synology Photos, Download Station, Snapshot Replication, Docker or Container Manager), but no physical disks or storage pools. The Storage module's disk and pool replies were written from captures of the real NAS. Surveillance Station can't be installed on a virtual DSM, so its module's tests run against captures of the real NAS.
 
 ### Tested clients
 

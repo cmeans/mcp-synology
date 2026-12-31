@@ -42,7 +42,7 @@ async def _by_day(
     lines: list[dict[str, Any]] = []
     read = 0
     for day in days:
-        if len(lines) >= offset + limit or read == _DAYS:
+        if len(lines) > offset + limit or read == _DAYS:
             return lines[offset : offset + limit], True
         # Days that only hold skipped lines don't count, or an offset past them would show none.
         read += len(lines) >= offset
@@ -50,12 +50,13 @@ async def _by_day(
             **params,
             "date": dsm_str(day),
             "sort_dir": json.dumps("DESC"),
-            "limit": str(offset + limit - len(lines)),
+            # One more than shown, to know whether there are older ones.
+            "limit": str(offset + limit + 1 - len(lines)),
             "offset": "0",
         }
         reply = as_dict(await ask(client, operation, CONTAINER_LOG, "get", page))
         lines += dicts(reply.get("logs"))
-    return lines[offset : offset + limit], len(lines) >= offset + limit
+    return lines[offset : offset + limit], len(lines) > offset + limit
 
 
 async def get_container_log(

@@ -25,7 +25,7 @@ MODULE_INFO = ModuleInfo(
     required_apis=[
         ApiRequirement(api_name="SYNO.Docker.Container", min_version=1),
         ApiRequirement(api_name="SYNO.Docker.Container.Log", min_version=1),
-        ApiRequirement(api_name="SYNO.Docker.Container.Resource", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Docker.Container.Resource", min_version=1),
         ApiRequirement(api_name="SYNO.Docker.Image", min_version=1),
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
