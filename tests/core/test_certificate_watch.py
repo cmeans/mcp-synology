@@ -91,6 +91,17 @@ CALLS: dict[str, dict[str, Any]] = {
     "install_package": {"package": "a"},
     "update_package": {"package": "a"},
     "uninstall_package": {"package": "a"},
+    "list_containers": {},
+    "get_container": {"container": "c"},
+    "get_container_log": {"container": "c"},
+    "list_container_events": {},
+    "list_container_images": {},
+    "get_container_image": {"image": "i"},
+    "search_image_registry": {"query": "q"},
+    "list_image_tags": {"image": "i"},
+    "list_container_networks": {},
+    "list_container_projects": {},
+    "get_container_project": {"project": "p"},
     "share_snapshot": {"action": "create", "share": "s"},
     "delete_snapshots": {"share": "s", "snapshots": ["GMT+00-2026.10.28-15.04.00"]},
     "set_snapshot_schedule": {"share": "s", "enabled": False},
@@ -123,6 +134,8 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> DsmClient:
         for m in _MODULE_REGISTRY.values()
         for r in m.MODULE_INFO.required_apis
     }
+    # Not required of any NAS: DSM 7.1 doesn't have it.
+    others["SYNO.Docker.Project"] = others["SYNO.Docker.Container"]
     dsm.apis = ApiCatalog({**others, **make_api_cache(), **api_cache()})
 
     async def get_client(_: object) -> DsmClient:

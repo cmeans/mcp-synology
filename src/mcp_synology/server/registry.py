@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from mcp_synology.modules import PermissionTier, filter_tools_by_permission
+from mcp_synology.modules import containers as _containers_mod
 from mcp_synology.modules import downloadstation as _downloadstation_mod
 from mcp_synology.modules import filestation as _filestation_mod
 from mcp_synology.modules import packages as _packages_mod
@@ -35,6 +36,7 @@ _MODULE_REGISTRY: dict[str, ModuleType] = {
     "storage": _storage_mod,
     "surveillance": _surveillance_mod,
     "packages": _packages_mod,
+    "containers": _containers_mod,
 }
 
 

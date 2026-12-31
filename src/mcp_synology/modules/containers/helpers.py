@@ -1,0 +1,215 @@
+"""What the container tools share: the calls, a missing or stopped package, and finding a
+container by its name (docs/specs/containers-module-spec.md)."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING, Any, NoReturn
+
+from mcp_synology.core.dsm_values import as_dict, dicts
+from mcp_synology.core.errors import ErrorCode, SynologyError
+from mcp_synology.core.formatting import cut_escaped, error_response, synology_error_response
+from mcp_synology.core.packages import package_problem
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+CONTAINER = "SYNO.Docker.Container"
+RESOURCE = "SYNO.Docker.Container.Resource"
+CONTAINER_LOG = "SYNO.Docker.Container.Log"
+EVENT_LOG = "SYNO.Docker.Log"
+IMAGE = "SYNO.Docker.Image"
+NETWORK = "SYNO.Docker.Network"
+PROJECT = "SYNO.Docker.Project"
+REGISTRY = "SYNO.Docker.Registry"
+_PACKAGES = "SYNO.Core.Package"
+
+# DSM 7.1 has the Docker package, 7.2 and later Container Manager (all four vdsm versions).
+_DOCKER = ("Docker", "Docker")
+_CONTAINER_MANAGER = ("ContainerManager", "Container Manager")
+
+# Docker's color and cursor codes, as core writes the escape character of a reply (#604).
+_TERMINAL_CODES = re.compile(r"\\x1b\[[0-?]*[ -/]*[@-~]")
+
+HIDDEN = "Values can hold passwords, so they aren't shown: Container Manager shows them."
+
+
+def is_71(client: DsmClient) -> bool:
+    """DSM 7.1's Docker package, whose calls differ: it's the one without projects."""
+    return PROJECT not in client.apis
+
+
+async def refuse_package(client: DsmClient, operation: str) -> NoReturn:
+    """The calls aren't there, or answer 102: say what the package's state is."""
+    try:
+        reply = await client.request(
+            _PACKAGES, "list", version=2, params={"additional": json.dumps(["status"])}
+        )
+    except SynologyError as e:
+        synology_error_response(operation, e)
+    ids = {p.get("id") for p in dicts(as_dict(reply).get("packages"))}
+    needed = _DOCKER if _DOCKER[0] in ids else _CONTAINER_MANAGER
+    if needed[0] not in ids:
+        error_response(
+            ErrorCode.API_NOT_FOUND,
+            f"{operation} failed: Container Manager (Docker on DSM 7.1) isn't installed on this "
+            "NAS, or this account isn't a DSM administrator and can't see it.",
+            retryable=False,
+            suggestion=(
+                "Ask the user to install it in Package Center, or to use an administrator "
+                "account, then to restart mcp-synology: it reads the NAS's list of APIs when it "
+                "starts."
+            ),
+        )
+    if problem := package_problem(reply, [needed]):
+        error_response(
+            ErrorCode.UNAVAILABLE,
+            f"{operation} failed: {problem.text} on this NAS.",
+            retryable=problem.retryable,
+            suggestion=problem.suggestion,
+        )
+    error_response(
+        ErrorCode.UNAVAILABLE,
+        f"{operation} failed: {needed[1]} is running, but didn't offer what this needs.",
+        retryable=False,
+        suggestion=(
+            "If it was just installed, updated or started, ask the user to restart mcp-synology: "
+            "it reads the NAS's list of APIs when it starts."
+        ),
+    )
+
+
+async def raw_ask(
+    client: DsmClient,
+    operation: str,
+    api: str,
+    method: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """One read. DSM's own errors are raised, but for the package's state and the account's."""
+    if api not in client.apis:
+        await refuse_package(client, operation)
+    try:
+        return await client.request(api, method, version=1, params=params or {})
+    except SynologyError as e:
+        if e.code == 102:
+            await refuse_package(client, operation)
+        if e.code == 105:
+            error_response(
+                ErrorCode.PERMISSION_DENIED,
+                f"{operation} failed: DSM lets only administrators see containers.",
+                retryable=False,
+                suggestion="Configure this connection with a DSM administrator account.",
+            )
+        raise
+
+
+async def ask(
+    client: DsmClient,
+    operation: str,
+    api: str,
+    method: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """``raw_ask``, any failure being the tool's."""
+    try:
+        return await raw_ask(client, operation, api, method, params)
+    except SynologyError as e:
+        synology_error_response(operation, e)
+
+
+async def read_containers(client: DsmClient, operation: str) -> list[dict[str, Any]]:
+    """Every container, by name."""
+    # `type` "running" and "stopped" go by DSM's own state, which calls a paused one stopped.
+    params = {"limit": "-1", "offset": "0", "type": json.dumps("all")}
+    reply = as_dict(await ask(client, operation, CONTAINER, "list", params))
+    return sorted(dicts(reply.get("containers")), key=lambda c: str(c.get("name")).casefold())
+
+
+def not_found(operation: str, what: str, param: str, value: str, names: list[str]) -> NoReturn:
+    error_response(
+        ErrorCode.NOT_FOUND,
+        f"{operation} failed: no {what} is named {value!r}.",
+        retryable=False,
+        param=param,
+        value=value,
+        valid=names[:50],
+        suggestion=f"Use one of the valid {what}s." if names else f"The NAS has no {what}s.",
+    )
+
+
+def refuse_empty(operation: str, param: str, value: str) -> str:
+    """``value`` without the spaces around it, or a refusal when that leaves nothing."""
+    if text := value.strip():
+        return text
+    error_response(
+        ErrorCode.INVALID_PARAMETER,
+        f"{operation} failed: {param} is empty.",
+        retryable=False,
+        param=param,
+        value=value,
+        suggestion=f"Give {param} a value.",
+    )
+
+
+def is_id(wanted: str, full: object) -> bool:
+    """Whether ``wanted`` is a Docker ID or the start of one, at least the 12 characters
+    Docker shows."""
+    text = str(full or "").removeprefix("sha256:")
+    return len(wanted) >= 12 and text.startswith(wanted.removeprefix("sha256:").lower())
+
+
+def pick(
+    operation: str, what: str, param: str, value: str, found: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The one of ``found`` that ``value`` names: its exact name, its ID, or its name in another
+    case when only one has it."""
+    wanted = refuse_empty(operation, param, value)
+    exact = [f for f in found if f.get("name") == wanted or is_id(wanted, f.get("id"))]
+    loose = [f for f in found if str(f.get("name")).casefold() == wanted.casefold()]
+    if exact or len(loose) == 1:
+        return (exact or loose)[0]
+    not_found(operation, what, param, value, [str(f.get("name")) for f in found])
+
+
+def docker_state(details: dict[str, Any]) -> str:
+    """Docker's own state, with the exit code: DSM's ``status`` calls a paused one stopped."""
+    state = as_dict(details.get("State"))
+    text = str(state.get("Status") or details.get("status") or "unknown")
+    code = state.get("ExitCode")
+    if text == "exited":
+        return f"exited (code {code})"
+    if text == "restarting":
+        return f"restarting (last exit code {code})"
+    health = as_dict(state.get("Health")).get("Status")
+    return f"{text}, {health}" if health and health != "none" else text
+
+
+def is_running(container: dict[str, Any]) -> bool:
+    return docker_state(container).split(",")[0] == "running"
+
+
+def plain(text: object, limit: int) -> str:
+    """A program's output without terminal codes and the line break at its end, cut at
+    ``limit`` characters."""
+    line = _TERMINAL_CODES.sub("", str(text or ""))
+    while line.endswith(("\\n", "\\r")):
+        line = line[:-2]
+    short = cut_escaped(line, limit)
+    return short if short == line else f"{short}… (cut)"
+
+
+def program(command: object) -> str:
+    """A command line's program: its arguments can hold passwords in forms no pattern finds."""
+    words = str(command or "").split()
+    return words[0] if words else "—"
+
+
+def names_of(env: object) -> list[str]:
+    """The names of ``NAME=value`` settings, or of DSM's ``{"key", "value"}`` ones."""
+    if not isinstance(env, list):
+        return []
+    return [
+        str(e.get("key")) if isinstance(e, dict) else str(e).partition("=")[0] for e in env if e
+    ]

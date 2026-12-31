@@ -53,6 +53,7 @@ modules:
   storage: {enabled: true, permission: write}
   surveillance: {enabled: true, permission: write}
   packages: {enabled: true, permission: write}
+  containers: {enabled: true}
 """
 
 

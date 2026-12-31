@@ -42,6 +42,9 @@ _REPEATABLE_PREFIXES = ("get", "list", "count", "load", "is_")
 
 _REPEATABLE_METHODS = frozenset(
     {
+        "log",  # these three: SYNO.Docker's Project log, Registry search and tags
+        "search",
+        "tags",
         "info",
         "me",
         "query",

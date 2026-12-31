@@ -144,6 +144,8 @@ Common causes:
 - Package Center: `search_packages`, and `list_packages` with `show="updates"`, read
   Synology's catalog, which DSM gives an administrator account only. So do all of its WRITE
   tools: DSM lets only an administrator change packages.
+- Container Manager: DSM lets only administrators use it, so every container tool refuses any
+  other account (DSM's 105).
 - Surveillance Station: the account has no Surveillance Station application privilege
   (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
   privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
@@ -303,6 +305,9 @@ Common causes:
   only some of the installed packages and no catalog. When the message says the catalog
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
+- For container tools: no container, image or project on the NAS has that name; `valid` lists
+  the ones there are. `list_image_tags` gives it when the registry's search doesn't show an image
+  of that name either.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or

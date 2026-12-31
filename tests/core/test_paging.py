@@ -12,6 +12,8 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.paging import check_range
+from mcp_synology.modules.containers.images import list_image_tags, search_image_registry
+from mcp_synology.modules.containers.logs import get_container_log, list_container_events
 from mcp_synology.modules.downloadstation.tasks import list_downloads
 from mcp_synology.modules.packages.search import search_packages
 from mcp_synology.modules.photos.browse import list_photo_collections, list_photos
@@ -126,6 +128,30 @@ REFUSES: dict[str, tuple[Any, dict[str, Any], str, dict[str, tuple[str, list[int
         {},
         "Search packages",
         {"offset": ("0 or more", [-1], None), "limit": ("1–200", [0, 201], None)},
+    ),
+    "get_container_log": (
+        get_container_log,
+        {"container": "c"},
+        "Get container log",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "list_container_events": (
+        list_container_events,
+        {},
+        "List container events",
+        {"offset": ("0 or more", [-1], None), "limit": ("1–500", [0, 501], None)},
+    ),
+    "search_image_registry": (
+        search_image_registry,
+        {"query": "q"},
+        "Search image registry",
+        {"limit": ("1–50", [0, 51], None)},
+    ),
+    "list_image_tags": (
+        list_image_tags,
+        {"image": "i"},
+        "List image tags",
+        {"limit": ("1–500", [0, 501], None)},
     ),
 }
 
