@@ -65,8 +65,8 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Search Synology's package catalog (Package Center) by name, ID or description, "
                 "or list a category. Shows each package's name, ID, version, publisher, size and "
-                "the version installed, if any. Needs a DSM administrator account and a NAS that "
-                "can reach the internet. This only looks: it installs nothing. Packages from "
+                "the version installed, if any. Needs a DSM administrator account. This only "
+                "looks: it installs nothing. Packages from "
                 "other sources added to Package Center aren't searched. For a package's "
                 "description and what it needs, use get_package."
             ),
@@ -91,8 +91,8 @@ MODULE_INFO = ModuleInfo(
                 "packages installed, updated or stopped, it names them and does nothing until "
                 "called with include_others. Refuses betas, and packages that need their setup "
                 "pages (MariaDB 10): the user installs those in Package Center. A long download "
-                "carries on after the reply; the same call again follows it. For a package that's already "
-                "installed, use update_package. Needs a DSM administrator account."
+                "carries on after the reply; the same call again follows it. For a package that's "
+                "already installed, use update_package. Needs a DSM administrator account."
             ),
             permission_tier=PermissionTier.WRITE,
             annotations=_ANNO_DESTRUCTIVE_IDEMPOTENT,

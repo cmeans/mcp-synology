@@ -13,11 +13,13 @@ from mcp_synology.core.formatting import error_response, synology_error_response
 from mcp_synology.modules.packages.helpers import (
     Installed,
     installed_packages,
+    need_catalog,
 )
 from mcp_synology.modules.packages.names import refuse_empty, resolve
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
+    from mcp_synology.modules.packages.helpers import Catalog
 
 _NOT_ADMIN = 105
 # Raised before anything reached DSM (as Storage's `NOT_SENT`; #442 tracks one for every module).
@@ -63,6 +65,20 @@ class PackageCall:
 
     async def installed(self) -> list[Installed]:
         return await self.deadline.cut(installed_packages(self.client, self.operation))
+
+    async def catalog(self) -> Catalog:
+        """Synology's catalog as it is now. The NAS's saved copy isn't enough to change anything
+        by: it can't say what's up to date, and nothing can be downloaded."""
+        catalog = await self.deadline.cut(need_catalog(self.client, self.operation))
+        if catalog.saved:
+            self.refuse(
+                "the NAS couldn't get the current catalog from Synology, or took too long. "
+                "Nothing was changed.",
+                "Check the NAS's internet connection and DNS settings, then try again.",
+                code=ErrorCode.UNAVAILABLE,
+                retryable=True,
+            )
+        return catalog
 
     async def find(self, package: str) -> tuple[Installed, list[Installed]]:
         """The installed package the caller means, and every installed one."""

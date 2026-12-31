@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_synology.core.dsm_values import as_dict
 from mcp_synology.core.formatting import format_key_value, format_size
 from mcp_synology.modules.packages.helpers import (
+    SAVED,
     Catalog,
     CatalogAnswer,
     Installed,
@@ -157,8 +158,11 @@ async def get_package(client: DsmClient, package: str) -> str:
     found = resolve(OPERATION, package, names, answer)
     mine = next((p for p in installed if p.id == found), None)
     if mine is None:
-        return _offered_reply(found, installed, names, catalog)
-    text = _installed_reply(mine, installed, names, answer)
+        text = _offered_reply(found, installed, names, catalog)
+    else:
+        text = _installed_reply(mine, installed, names, answer)
+    if catalog.saved:
+        text += f"\n\n{SAVED}"
     if not answer.admin:
         text += (
             "\n\nUnless this connection's account is a DSM administrator, DSM shows only some of "

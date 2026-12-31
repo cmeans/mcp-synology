@@ -91,7 +91,7 @@ async def test_unknown_names_get_close_ones() -> None:
     [
         (err(117), "the NAS couldn't get", "internet connection"),
         (502, "couldn't be read (HTTP 502)", "Try again shortly."),
-        (httpx.ReadTimeout("x"), "got no answer (ReadTimeout)", "Try again shortly."),
+        (httpx.ConnectError("x"), "got no answer (ConnectError)", "Try again shortly."),
         (err(103), "couldn't be read (DSM error 103)", ""),
     ],
 )

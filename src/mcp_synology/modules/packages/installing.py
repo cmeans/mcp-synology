@@ -22,7 +22,6 @@ from mcp_synology.core.formatting import format_size
 from mcp_synology.modules.packages.helpers import (
     CatalogAnswer,
     Installed,
-    need_catalog,
     version_key,
 )
 from mcp_synology.modules.packages.names import package_names, refuse_empty, resolve
@@ -382,7 +381,7 @@ async def install_package(
     call = PackageCall(client, "Install package")
     refuse_empty(call.operation, package)
     installed = await call.installed()
-    catalog = await call.deadline.cut(need_catalog(client, call.operation))
+    catalog = await call.catalog()
     names = package_names(installed, catalog)
     found = resolve(call.operation, package, names, CatalogAnswer(catalog, True))
     mine = next((p for p in installed if p.id == found), None)
@@ -407,7 +406,7 @@ async def install_package(
 async def update_package(client: DsmClient, package: str, include_others: bool = False) -> str:
     call = PackageCall(client, "Update package")
     mine, installed = await call.find(package)
-    catalog = await call.deadline.cut(need_catalog(client, call.operation))
+    catalog = await call.catalog()
     offer = catalog.stable.get(mine.id)
     if catalog.get(mine.id) is None:
         call.refuse(

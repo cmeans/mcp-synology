@@ -378,3 +378,14 @@ async def test_an_odd_reply_from_the_volume_check() -> None:
     nas.sell("X")
     nas.replies = {"check": ok({"volume_list": None})}
     assert "no volume" in (await nas.error(install_package, package="X"))["message"]
+
+
+async def test_the_saved_catalog_isnt_enough() -> None:
+    """Cut off from Synology, "up to date" can't be known."""
+    nas = Center("7.2.2")
+    nas.cut_off()
+    for tool, package in ((update_package, "DownloadStation"), (install_package, "Calendar")):
+        error = await nas.error(tool, package=package)
+        assert (error["code"], error["retryable"]) == ("unavailable", True)
+        assert "Nothing was changed" in error["message"]
+    assert changed(nas) == []

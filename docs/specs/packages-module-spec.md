@@ -65,8 +65,9 @@ So `list_packages` works for any account. With an ordinary one it says that the 
 All JSON format (verified). GET, pinned to the versions above: reads with short, non-secret parameters.
 
 - **Installed:** `Core.Package list` v2 with `additional` as a JSON list. The reply can hold more than was asked for (7.1 through 7.4.1 return most fields to a plain call, verified). `status_code`, `status_origin`, `status_description` and `volume_path` can't be asked for: **120** (`additional`, `condition`). The first three come with `status` anyway.
-- **Catalog:** `Core.Package.Server list` v2, `blforcereload=false`, `blloadothers=false`: 98 to 106 packages, plus `beta_packages` (0 on 7.1, 3 on the others). `blloadothers=true` lists the third-party sources' packages instead (empty here: none are set up).
-- **The catalog comes from Synology each time.** With the NAS cut off from Synology, the call fails with **117**, `blforcereload` false or true (verified). The error says that the NAS couldn't get the catalog, and to check its internet connection and DNS; 117's usual text would mislead.
+- **Catalog:** `Core.Package.Server list` v2, `blforcereload=true`, `blloadothers=false`: 98 to 106 packages, plus `beta_packages` (0 on 7.1, 3 on the others). `blloadothers=true` lists the third-party sources' packages instead (empty here: none are set up).
+- **DSM saves its own copy of the catalog.** `blforcereload=false`, which is what Package Center sends, answers from that copy when there is one, even when the NAS is cut off from Synology, and doesn't say so (verified on all four versions, 2026-12-30). How long DSM keeps the copy is unverified. So the tools send `blforcereload=true`, which asks Synology each time.
+- **A NAS cut off from Synology:** `blforcereload=true` fails with **117**, at once when the network refuses the connection, after 31 s when a firewall drops it (verified on all four). The tools wait 10 s, then ask with `blforcereload=false`, and a reply made from the saved copy says so. Without a saved copy that call fails with 117 too (verified), or takes as long: the error says that the NAS couldn't get the catalog, and to check its internet connection and DNS; 117's usual text would mislead.
 
 ### Status
 
@@ -105,7 +106,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 |---|---|---|---|
 | `show` | `all`, `updates`, `not_running` | `all` | |
 
-**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error. When the catalog answers, `show="updates"` also names the installed packages that aren't in it, since their updates weren't checked.
+**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. Without a catalog, new or saved (105, 117, no answer), the tool doesn't fail: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error. When the catalog answers, `show="updates"` also names the installed packages that aren't in it, since their updates weren't checked.
 
 ### 2. `get_package`
 
@@ -127,7 +128,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 **Permission tier:** READ
 
 **Tool description (LLM-facing):**
-> Search Synology's package catalog (Package Center) by name, ID or description, or list a category. Shows each package's name, ID, version, publisher, size and the version installed, if any. Needs a DSM administrator account and a NAS that can reach the internet. This only looks: it installs nothing. Packages from other sources added to Package Center aren't searched. For a package's description and what it needs, use get_package.
+> Search Synology's package catalog (Package Center) by name, ID or description, or list a category. Shows each package's name, ID, version, publisher, size and the version installed, if any. Needs a DSM administrator account. This only looks: it installs nothing. Packages from other sources added to Package Center aren't searched. For a package's description and what it needs, use get_package.
 
 **Parameters:**
 
@@ -163,7 +164,7 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 
 ### Installing and updating
 
-1. Resolve the package in the catalog (stable packages only: betas are left to Package Center, which has its own terms for them).
+1. Read the catalog anew. The NAS's saved copy (above) isn't enough: it can't say what's up to date, and nothing can be downloaded, so `install_package` and `update_package` refuse, retryable. Resolve the package in it (stable packages only: betas are left to Package Center, which has its own terms for them).
 2. `Installation.get_queue` v1 with `pkgs=[{"pkg", "operation": "install", "version", "beta"}]` answers, without changing anything: `queue` (everything to install, in order, the package itself last), `non_exist_pkgs`, `conflicted_pkgs`, `broken_pkgs`, `replaced_pkgs`, and `paused_pkgs` with `cause_pausing_pkgs`. **A package leaves the queue once it's unpacked,** up to 2 s before it's installed and listed (verified on all four), so before a start the tools wait until nothing the package needs (`deppkgs`) is still being installed. On 7.1 it left PHP 7.4 out of Note Station's queue, which that catalog doesn't say it needs either, and Note Station installed without it.
 3. Any conflicted, broken, replaced or missing package is refused, by name. Packages to install or stop besides the one asked for are refused too, by name, unless `include_others` is true. The reply then names the ones DSM said would stop. `include_others` agrees to what DSM plans at that call, which could have changed since the refusal.
 4. For each package in the queue, `Installation.install` v1, or `upgrade` for an installed one: `name`, `url`, `checksum`, `filesize`, `type`, `beta` from the catalog, `is_syno=true`, `blqinst=true`, `installrunpackage=true`, `volume_path`. It answers at once with the task ID, `@SYNOPKG_DOWNLOAD_<package ID>`.

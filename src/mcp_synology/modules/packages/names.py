@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response
+from mcp_synology.modules.packages.helpers import SAVED
 
 if TYPE_CHECKING:
     from mcp_synology.modules.packages.helpers import Catalog, CatalogAnswer, Installed
@@ -51,6 +52,8 @@ def _refuse_unknown(
             f"wasn't searched: {answer.problem}"
         )
     advice = "Use the ID or the exact name from list_packages or search_packages."
+    if answer and answer.catalog and answer.catalog.saved:
+        advice += f" {SAVED}"
     if answer is None:
         advice = (
             "Use the ID or the exact name from list_packages, which shows an account that isn't a "

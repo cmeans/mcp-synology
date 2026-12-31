@@ -8,6 +8,7 @@ from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, format_size, format_table
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.packages.helpers import (
+    SAVED,
     Catalog,
     installed_packages,
     need_catalog,
@@ -36,7 +37,8 @@ def _category(catalog: Catalog, category: str) -> str:
         param="category",
         value=category,
         valid=list(catalog.categories.values()),
-        suggestion="Use one of the valid categories, or leave category out.",
+        suggestion="Use one of the valid categories, or leave category out."
+        + (f" {SAVED}" if catalog.saved else ""),
     )
 
 
@@ -99,19 +101,22 @@ async def search_packages(
 
     what = f"{len(found)} of the {len(offers)} packages in Synology's catalog"
     hidden = len(catalog.beta) if not include_beta else 0
-    beta_note = f"{hidden} beta packages weren't searched (include_beta)." if hidden else ""
+    notes = [f"{hidden} beta packages weren't searched (include_beta)."] if hidden else []
+    if catalog.saved:
+        notes.append(SAVED)
     if not found:
         lines = [f"No package in Synology's catalog matches ({len(offers)} searched)."]
-        return "\n".join([*lines, *([beta_note] if beta_note else [])])
+        return "\n".join([*lines, *notes])
     page = found[offset : offset + limit]
     if not page:
-        return f"{what} match, and offset {offset} is past the last one."
+        past = f"{what} match, and offset {offset} is past the last one."
+        return "\n".join([past, *notes])
     lines = [f"{what} match." if words or key else f"{len(found)} packages in Synology's catalog."]
     lines += ["", _table(page, installed, include_beta)]
     end = offset + len(page)
     if offset or end < len(found):
         more = f"; offset={end} shows more" if end < len(found) else ""
         lines += ["", f"Showing {offset + 1}–{end} of {len(found)}{more}."]
-    if beta_note:
-        lines += ["", beta_note]
+    for note in notes:
+        lines += ["", note]
     return "\n".join(lines)

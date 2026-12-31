@@ -236,6 +236,11 @@ not an error; only a required call (`load_info`, `Core.Share list`, the snapshot
 fails with `not_supported`. `list_snapshots` also reports `not_supported` when Snapshot
 Replication doesn't offer the version-2 snapshot list (version 1 lists no snapshots).
 
+`set_snapshot_schedule` also reports `not_supported` when a package that takes the snapshots
+(Snapshot Replication, SAN Manager) isn't installed or running: install or start it in
+Package Center. One that's still starting after the NAS boots only takes waiting, and the
+error is then retryable.
+
 Surveillance Station: `move_camera` reports `not_supported` when the camera can't do what
 was asked (no pan or tilt for a step, no pan for left or right, no tilt for up or down, no
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
@@ -863,7 +868,8 @@ DSM returned an empty payload where data was expected, or DSM answered with an
 HTTP error status, or the answer wasn't a DSM reply at all.**
 
 `search_packages`, and `list_packages` with `show="updates"`, report `unavailable` when the
-NAS couldn't get the package catalog from Synology (DSM error 117): check the NAS's internet
+NAS couldn't get the package catalog from Synology (DSM error 117), or took too long, and
+has no saved copy of it: check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
 
