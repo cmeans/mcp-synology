@@ -534,3 +534,25 @@ async def test_updating_one_that_isnt_installed() -> None:
     error = await Center().error(update_package, package="nosuch")
     assert "no installed package this account sees" in error["message"]
     assert "install_package installs one" in error["suggestion"]
+
+
+@pytest.mark.parametrize("version", ["1.9-1", "2.0-1"])
+async def test_one_that_was_arriving_is_reported_as_installed(version: str) -> None:
+    """At the version the catalog has by now, or at the one before."""
+    nas = Center()
+    nas.sell("X")
+    nas.add("X", version, status="installing")
+    real = nas._status
+    calls = 0
+
+    def status(query: dict[str, str]) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            nas.package("X")["version"] = "2.0-1"
+            nas.package("X")["additional"]["status"] = "running"
+        return real(query)
+
+    nas._status = status  # type: ignore[method-assign]
+    text = await nas.run(install_package, package="X")
+    assert text == "Installed X (X), version 2.0-1: running." and changed(nas) == []
