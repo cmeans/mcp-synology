@@ -8,6 +8,7 @@
   sends unconditionally (Photos and Surveillance Station; a version used only where the NAS
   offers it, such as ``Browse.Item`` v7, isn't literal).
 - **Captured:** on DSM's own API lists (``fixtures/api_info``: the four vdsm images, bake v9,
+  with Docker's or Container Manager's APIs from its own definition files, 2026-12-30;
   and the maintainer's NAS, DSM 7.1.1), the check reports only what's really missing.
 - **Specs:** each module spec's ``required_apis`` block matches the code.
 """
@@ -44,6 +45,8 @@ _PHOTOS_API_VERSIONS = {"Download": 1, "Thumbnail": 2, "Upload.Item": 1}
 # refusing the request as not supported otherwise, so they aren't listed: the check would warn
 # on every DSM 7.1 NAS, which can't get Photos 1.9.
 _FEATURE_DETECTED = {"Browse.Concept"}
+# The same for DSM 7.1 and Container Manager's projects (`is_71`).
+_ONLY_WHERE_PRESENT = {"SYNO.Docker.Project"}
 
 
 def _declared(module: str) -> dict[str, tuple[int, bool]]:
@@ -124,10 +127,10 @@ def test_photos_scan_sees_the_calls() -> None:
 
 
 @pytest.mark.parametrize(
-    "module", ["system", "filestation", "downloadstation", "storage", "packages"]
+    "module", ["system", "filestation", "downloadstation", "storage", "packages", "containers"]
 )
 def test_the_list_is_what_the_code_calls(module: str) -> None:
-    called = _literal_apis(module)
+    called = _literal_apis(module) - _ONLY_WHERE_PRESENT
     declared = set(_declared(module))
     assert not called - declared, f"{module} calls APIs its required_apis leaves out"
     assert not declared - called, f"{module}'s required_apis lists APIs it never calls"
@@ -197,6 +200,8 @@ def test_check_reports_only_what_the_nas_lacks(path: Path) -> None:
     for name, module in _MODULE_REGISTRY.items():
         if name == "surveillance" and path.stem.endswith("-vdsm"):
             continue
+        if name == "containers" and path.stem.endswith("-realnas"):
+            continue  # it has no Docker package
         found |= set(validate_api_requirements(module.MODULE_INFO.required_apis, api_cache))
     assert found == set()
 
@@ -233,6 +238,12 @@ def _without(prefix: str, capture: str = "dsm-7.4.1-vdsm") -> dict[str, ApiInfoE
         ("photos", "SYNO.Foto", "dsm-7.4.1-vdsm", "Synology Photos"),
         ("downloadstation", "SYNO.DownloadStation", "dsm-7.4.1-vdsm", "Download Station"),
         ("surveillance", "SYNO.SurveillanceStation", "dsm-7.1.1-realnas", "Surveillance Station"),
+        (
+            "containers",
+            "SYNO.Docker",
+            "dsm-7.4.1-vdsm",
+            "Container Manager (Docker on DSM 7.1)",
+        ),
     ],
 )
 def test_a_package_not_installed_is_one_line(

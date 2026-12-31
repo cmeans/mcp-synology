@@ -47,6 +47,7 @@ SECTIONS = {
     "storage": "Storage",
     "surveillance": "Surveillance Station",
     "packages": "Package Center",
+    "containers": "Container Manager",
 }
 
 _TABLE_ROW = re.compile(r"^\| \[[^\]]+\]\(#[^)]+\) \| `([a-z]+)` \| ([^|]+) \| ([^|]+) \|", re.M)

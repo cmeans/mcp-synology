@@ -1063,6 +1063,7 @@ class TestWithheldToolsNotice:
                 "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
                 "packages": {"enabled": True, "permission": "write"},
+                "containers": {"enabled": True},
             }
         )
         assert "PERMISSIONS" not in text
@@ -1283,6 +1284,7 @@ ALL_MODULES: dict[str, Any] = {
     "storage": {"enabled": True},
     "surveillance": {"enabled": True},
     "packages": {"enabled": True},
+    "containers": {"enabled": True},
 }
 
 
@@ -1727,7 +1729,7 @@ class TestServedSchemas:
 
     async def test_client_sees_no_titles_or_null_unions(self) -> None:
         tools, _ = await _served(create_server(make_test_config(modules=ALL_MODULES)))
-        assert len(tools) == 71
+        assert len(tools) == 82
         for tool in tools:
             for node in _walk(tool.input_schema):
                 if isinstance(node, dict):
@@ -1812,6 +1814,10 @@ class TestIdParameters:
             # `SynologyPhotos`; and words to look for, not an ID.
             ("get_package", "package"),
             ("search_packages", "query"),
+            # Names, where a number is that name (`NumberIsText`).
+            ("get_container", "container"),
+            ("get_container_log", "container"),
+            ("get_container_image", "image"),
         }
     )
 
@@ -2294,7 +2300,9 @@ class TestInstructionComments:
 # discovery tools, so they carry the connection rule. Sent only when the module is enabled.
 # +661 by #1035's WRITE tools: a read-tier connection lists the four as withheld, and is told
 # what they need.
-PAYLOAD_BUDGET_CHARS = 82_845
+# +7,097 by #268: Container Manager's eleven READ tools and its instructions section; two of
+# them are discovery tools. Sent only when the module is enabled.
+PAYLOAD_BUDGET_CHARS = 89_942
 
 
 class TestPayloadBudget:
@@ -3295,6 +3303,7 @@ class TestRulesInDescriptions:
         "storage",
         "surveillance",
         "packages",
+        "containers",
     )
 
     def test_every_module_names_its_discovery_tools(self) -> None:

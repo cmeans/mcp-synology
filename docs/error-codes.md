@@ -144,6 +144,8 @@ Common causes:
 - Package Center: `search_packages`, and `list_packages` with `show="updates"`, read
   Synology's catalog, which DSM gives an administrator account only. So do all of its WRITE
   tools: DSM lets only an administrator change packages.
+- Container Manager: DSM lets only administrators use it, so every container tool refuses any
+  other account (DSM's 105).
 - Surveillance Station: the account has no Surveillance Station application privilege
   (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
   privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
@@ -204,6 +206,7 @@ Common causes:
   API is missing doesn't fail its tool: it's listed under "Not shown" instead.
 - Surveillance Station: the package isn't installed or isn't running (install it from
   Package Center). It can't run on a virtual DSM.
+- The container tools: neither Container Manager nor DSM 7.1's Docker package is installed.
 
 Fix:
 
@@ -250,6 +253,11 @@ Package Center: a WRITE tool reports `not_supported` for what Package Center its
 or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
 needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's catalog doesn't
 have. The user can do the last three in Package Center.
+
+The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
+`get_container_log`, and for an image that has no tag. `list_image_tags` does on any version when
+the image has more tags than DSM can list, as nginx and postgres do: the registry's own page
+shows them.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -303,6 +311,9 @@ Common causes:
   only some of the installed packages and no catalog. When the message says the catalog
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
+- For container tools: no container, image or project on the NAS has that name; `valid` lists
+  the ones there are. `list_image_tags` gives it when the registry's search doesn't show an image
+  of that name either.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -878,6 +889,10 @@ NAS couldn't get the package catalog from Synology (DSM error 117), or took too 
 has no saved copy of it: check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
+
+The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
+or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
+from the registry: check its internet connection and DNS settings, then try again.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

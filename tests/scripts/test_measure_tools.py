@@ -36,6 +36,7 @@ def test_offline_config_uses_test_net_and_all_modules(mt: ModuleType, tmp_path: 
         "storage",
         "surveillance",
         "packages",
+        "containers",
     ):
         assert module in text
     assert "password" not in text
@@ -43,7 +44,7 @@ def test_offline_config_uses_test_net_and_all_modules(mt: ModuleType, tmp_path: 
 
 def test_measure_size_counts_every_tool(mt: ModuleType, tmp_path: Path) -> None:
     size = mt.measure_size(mt.write_offline_config(tmp_path))
-    assert size["tools"] == 79
+    assert size["tools"] == 90
     assert size["total"] == size["schemas"] + size["descriptions"] + size["instructions"]
     assert size["schema_titles"] == 0
 

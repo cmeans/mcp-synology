@@ -1,0 +1,141 @@
+"""The images on the NAS, and the registry, against the vdsm captures."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from mcp_synology.modules.containers.images import (
+    get_container_image,
+    list_container_images,
+    list_image_tags,
+    search_image_registry,
+)
+from tests.modules.containers.dsm import VERSIONS, Nas, err, ok
+from tests.modules.containers.test_containers import field, row
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_the_images(version: str) -> None:
+    nas = Nas(version)
+    text = await nas.run(list_container_images)
+    assert text.startswith("4 images.")
+    tool = row(text, "example/tool")
+    assert tool[1] == "2.0" and tool[3] == "4.2 MiB" and tool[5] == "tool"
+    assert row(text, "busybox")[1] == "1.36.0, latest"
+    used = next(x for x in text.splitlines() if "1.37.0" in x)
+    assert "idle, job, loop" in used
+    assert ("Update" in text) == (version != "7.1")
+
+
+async def test_an_update_and_a_shared_id() -> None:
+    nas = Nas()
+    images = nas.reply("Image list")["images"]
+    images[0]["upgradable"] = True
+    images.append({**images[0], "repository": "again", "upgradable": False})
+    text = await nas.run(list_container_images)
+    assert row(text, "alpine")[-1] == "yes" and row(text, "again")[-1] == "—"
+    assert text.startswith("4 images.")
+    images.clear()
+    assert "no container images" in await nas.run(list_container_images)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_one_image(version: str) -> None:
+    nas = Nas(version)
+    assert "hunter1" in json.dumps(nas.calls)
+    text = await nas.run(get_container_image, "example/tool:2.0")
+    assert field(text, "Program") == "sh"
+    assert field(text, "Ports it uses") == "53/udp, 80/tcp"
+    assert field(text, "Volumes it uses") == "/cache"
+    assert field(text, "Used by") == "tool"
+    assert "API_KEY" in text and "hunter" not in text and "9999" not in text
+
+
+async def test_how_an_image_is_named() -> None:
+    nas = Nas()
+    full = next(
+        i["id"] for i in nas.reply("Image list")["images"] if i["repository"] == "example/tool"
+    )
+    for name in ("example/tool", full, full.removeprefix("sha256:")[:12]):
+        assert (await nas.run(get_container_image, name)).startswith("example/tool\n")
+    # Of a repository's several tags, `latest`.
+    assert field(await nas.run(get_container_image, "busybox"), "Tags") == "1.36.0, latest"
+    error = await nas.error(get_container_image, "busybox:9")
+    assert error["code"] == "not_found" and "busybox:1.37.0" in error["valid"]
+    for image in nas.reply("Image list")["images"]:
+        image["tags"] = [t for t in image["tags"] if t != "latest"]
+    error = await nas.error(get_container_image, "busybox")
+    assert error["valid"] == ["busybox:1.36.0", "busybox:1.37.0"]
+
+
+async def test_dsm_71_cant_show_an_image_without_a_tag() -> None:
+    nas = Nas("7.1")
+    image = nas.reply("Image list")["images"][0]
+    image |= {"repository": "<none>", "tags": ["<none>"]}
+    error = await nas.error(get_container_image, image["id"])
+    assert error["code"] == "not_supported" and "no tag" in error["message"]
+
+
+async def test_searching_the_registry() -> None:
+    text = await Nas().run(search_image_registry, "nginx", limit=50)
+    assert text.startswith("The first 6 of 298,267 images")
+    assert row(text, "nginx")[1] == "yes" and row(text, "linuxserver/nginx")[1] == "—"
+    nas = Nas()
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    assert "linuxserver/nginx" not in await nas.run(search_image_registry, "nginx", limit=1)
+    nas.instead["Registry search"] = ok({"data": [], "total": 0})
+    assert "no image that matches" in await nas.run(search_image_registry, "zz")
+    assert (await nas.error(search_image_registry, " "))["code"] == "invalid_parameter"
+
+
+@pytest.mark.parametrize("failure", [err(1052), httpx.ReadTimeout("x")])
+async def test_no_answer_from_the_registry(failure: object) -> None:
+    nas = Nas()
+    nas.instead = {"Registry search": failure, "Registry tags": failure}
+    for tool in (search_image_registry, list_image_tags):
+        error = await nas.error(tool, "nginx")
+        assert error["code"] == "unavailable" and error["retryable"] is True
+        assert "internet connection" in error["suggestion"]
+
+
+async def test_tags() -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = ok([{"tag": t} for t in ("latest", "11", "11-Alpine")])
+    text = await nas.run(list_image_tags, "mariadb")
+    assert text == "mariadb has 3 tags: latest, 11, 11-Alpine"
+    text = await nas.run(list_image_tags, "mariadb", contains="alpine")
+    assert text == "mariadb has 1 tag that hold 'alpine': 11-Alpine"
+    text = await nas.run(list_image_tags, "mariadb", limit=2)
+    assert text == "mariadb has 3 tags; the first 2: latest, 11"
+    text = await nas.run(list_image_tags, "mariadb", contains="zz")
+    assert text == "None of mariadb's 3 tags holds 'zz'."
+    nas.instead["Registry tags"] = ok([])
+    assert "no tags for mariadb" in await nas.run(list_image_tags, "mariadb")
+
+
+@pytest.mark.parametrize("name", ["nginx", "library/nginx"])
+async def test_an_image_with_too_many_tags_for_dsm(name: str) -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = err(1052)
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    error = await nas.error(list_image_tags, name)
+    assert error["code"] == "not_supported" and "1,000" in error["message"]
+
+
+async def test_an_image_the_registry_doesnt_show() -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = err(1052)
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    error = await nas.error(list_image_tags, "nosuch/zzzq")
+    assert error["code"] == "not_found" and "search_image_registry" in error["suggestion"]
+    error = await nas.error(list_image_tags, "nginx:1.27")
+    assert error["code"] == "invalid_parameter"
+
+
+async def test_another_registry_error_is_dsms_own() -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = err(101)
+    assert (await nas.error(list_image_tags, "ghcr.io/a/b"))["code"] != "not_found"
