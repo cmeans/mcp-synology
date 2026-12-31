@@ -58,8 +58,9 @@ So `list_packages` works for any account. With an ordinary one it says that the 
 All JSON format (verified). GET, pinned to the versions above: reads with short, non-secret parameters.
 
 - **Installed:** `Core.Package list` v2 with `additional` as a JSON list. The reply can hold more than was asked for (7.1 through 7.4.1 return most fields to a plain call, verified). `status_code`, `status_origin`, `status_description` and `volume_path` can't be asked for: **120** (`additional`, `condition`). The first three come with `status` anyway.
-- **Catalog:** `Core.Package.Server list` v2, `blforcereload=false`, `blloadothers=false`: 98 to 106 packages, plus `beta_packages` (0 on 7.1, 3 on the others). `blloadothers=true` lists the third-party sources' packages instead (empty here: none are set up).
-- **The catalog comes from Synology each time.** With the NAS cut off from Synology, the call fails with **117**, `blforcereload` false or true (verified). The error says that the NAS couldn't get the catalog, and to check its internet connection and DNS; 117's usual text would mislead.
+- **Catalog:** `Core.Package.Server list` v2, `blforcereload=true`, `blloadothers=false`: 98 to 106 packages, plus `beta_packages` (0 on 7.1, 3 on the others). `blloadothers=true` lists the third-party sources' packages instead (empty here: none are set up).
+- **DSM saves its own copy of the catalog.** `blforcereload=false`, which is what Package Center sends, answers from that copy when there is one, even when the NAS is cut off from Synology, and doesn't say so (verified on all four versions, 2026-12-30). How long DSM keeps the copy is unverified. So the tools send `blforcereload=true`, which asks Synology each time.
+- **A NAS cut off from Synology:** `blforcereload=true` fails with **117**, at once when the network refuses the connection, after 31 s when a firewall drops it (verified on all four). The tools wait 10 s, then ask with `blforcereload=false`, and a reply made from the saved copy says so. Without a saved copy that call fails with 117 too (verified), or takes as long: the error says that the NAS couldn't get the catalog, and to check its internet connection and DNS; 117's usual text would mislead.
 
 ### Status
 
@@ -98,7 +99,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 |---|---|---|---|
 | `show` | `all`, `updates`, `not_running` | `all` | |
 
-**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. A catalog call that fails (105, 117, no answer) doesn't fail the tool: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error. When the catalog answers, `show="updates"` also names the installed packages that aren't in it, since their updates weren't checked.
+**DSM API:** `Core.Package list` v2, then `Core.Package.Server list` v2. Without a catalog, new or saved (105, 117, no answer), the tool doesn't fail: the list is shown and a note says updates couldn't be checked and why. With `show="updates"` there is nothing else to show, so it's the error. When the catalog answers, `show="updates"` also names the installed packages that aren't in it, since their updates weren't checked.
 
 ### 2. `get_package`
 

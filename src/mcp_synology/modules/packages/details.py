@@ -9,6 +9,7 @@ from mcp_synology.core.dsm_values import as_dict
 from mcp_synology.core.errors import ErrorCode
 from mcp_synology.core.formatting import error_response, format_key_value, format_size
 from mcp_synology.modules.packages.helpers import (
+    SAVED,
     Catalog,
     CatalogAnswer,
     Installed,
@@ -50,6 +51,8 @@ def _refuse_unknown(package: str, names: dict[str, str], answer: CatalogAnswer) 
             f"wasn't searched: {answer.problem}"
         )
     advice = "Use the ID or the exact name from list_packages or search_packages."
+    if answer.catalog and answer.catalog.saved:
+        advice += f" {SAVED}"
     if answer.advice:
         advice = (
             "If it's installed, use its ID or exact name from list_packages. To look in the "
@@ -228,8 +231,11 @@ async def get_package(client: DsmClient, package: str) -> str:
     found = _resolve(package, names, answer)
     mine = next((p for p in installed if p.id == found), None)
     if mine is None:
-        return _offered_reply(found, installed, names, catalog)
-    text = _installed_reply(mine, installed, names, answer)
+        text = _offered_reply(found, installed, names, catalog)
+    else:
+        text = _installed_reply(mine, installed, names, answer)
+    if catalog.saved:
+        text += f"\n\n{SAVED}"
     if not answer.admin:
         text += (
             "\n\nUnless this connection's account is a DSM administrator, DSM shows only some of "

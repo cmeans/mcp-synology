@@ -48,15 +48,24 @@ _ADDITIONAL = [
     "updated_at",
 ]
 
-# DSM's answers to the catalog call (verified): an ordinary user, and a NAS that can't reach
-# Synology, with or without a forced reload. 117's usual text would mislead.
+# DSM's answers to the catalog call (verified): an ordinary user, and a NAS that can't get it
+# from Synology. 117's usual text would mislead.
 _NOT_ADMIN = 105
 _NO_CATALOG = 117
 
 ADMIN_SUGGESTION = (
     "Configure this connection with a DSM administrator account to use Synology's package catalog."
 )
-_OFFLINE = "the NAS couldn't get the catalog from Synology (DSM error 117)"
+# DSM asks Synology only when told to (`blforcereload`); otherwise it may answer from a copy it
+# saved, however long the NAS has been cut off, and doesn't say so. It takes 31 s to give up when
+# a firewall drops the connection (all four vdsm versions, 2026-12-30), and under a second online.
+_RELOAD_TIMEOUT = 10.0
+SAVED = (
+    "The NAS couldn't reach Synology just now, so what's said here about the catalog comes from "
+    "the NAS's saved copy: newer versions and packages may be missing. Check the NAS's internet "
+    "connection and DNS settings."
+)
+_OFFLINE = "the NAS couldn't get the catalog from Synology"
 _OFFLINE_SUGGESTION = "Check the NAS's internet connection and DNS settings, then try again."
 _TRY_AGAIN = "Try again shortly."
 
@@ -102,11 +111,13 @@ class Installed:
 @dataclass
 class Catalog:
     """Synology's catalog: the stable packages, and the betas, which can share a stable
-    package's ID (Synology Calendar has both)."""
+    package's ID (Synology Calendar has both). ``saved``: from DSM's own copy, since the NAS
+    couldn't reach Synology, so a reply that uses it adds ``SAVED``."""
 
     stable: dict[str, dict[str, Any]] = field(default_factory=dict)
     beta: dict[str, dict[str, Any]] = field(default_factory=dict)
     categories: dict[str, str] = field(default_factory=dict)
+    saved: bool = False
 
     def get(self, package: str) -> dict[str, Any] | None:
         return self.stable.get(package) or self.beta.get(package)
@@ -163,16 +174,33 @@ async def installed_packages(client: DsmClient, operation: str) -> list[Installe
     return sorted(found, key=lambda p: (p.name.casefold(), p.id))
 
 
-async def _fetch_catalog(client: DsmClient) -> Catalog:
-    reply = as_dict(
-        await client.request(
-            SERVER,
-            "list",
-            version=2,
-            # Another source's packages come with `blloadothers`: Synology's only for now.
-            params={"blforcereload": "false", "blloadothers": "false"},
-        )
+async def _ask_catalog(client: DsmClient, *, reload: bool) -> dict[str, Any]:
+    reply = await client.request(
+        SERVER,
+        "list",
+        version=2,
+        # Another source's packages come with `blloadothers`: Synology's only for now.
+        params={"blforcereload": json.dumps(reload), "blloadothers": "false"},
+        read_timeout=_RELOAD_TIMEOUT,
     )
+    return as_dict(reply)
+
+
+async def _fetch_catalog(client: DsmClient) -> Catalog:
+    """Synology's catalog as it is now, or else the NAS's saved copy."""
+    saved = False
+    try:
+        reply = await _ask_catalog(client, reload=True)
+    except (SynologyError, httpx.ReadTimeout) as e:
+        if isinstance(e, SynologyError) and e.code != _NO_CATALOG:
+            raise
+        logger.debug("The NAS couldn't reload the catalog (%r): asking for its saved copy", e)
+        saved = True
+        try:
+            reply = await _ask_catalog(client, reload=False)
+        except httpx.ReadTimeout as slow:
+            # No saved copy, so DSM is asking Synology again.
+            raise SynologyError(_OFFLINE, code=_NO_CATALOG) from slow
     return Catalog(
         stable={package_id(p): p for p in dicts(reply.get("packages")) if package_id(p)},
         beta={package_id(p): p for p in dicts(reply.get("beta_packages")) if package_id(p)},
@@ -181,6 +209,7 @@ async def _fetch_catalog(client: DsmClient) -> Catalog:
             for c in dicts(reply.get("categories"))
             if c.get("id") and not c.get("isCompilation")
         },
+        saved=saved,
     )
 
 

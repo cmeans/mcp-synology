@@ -29,7 +29,7 @@ async def test_every_version(version: str) -> None:
     assert "status" in json.loads(nas.seen[0]["additional"])
     assert {k: nas.seen[1][k] for k in ("api", "blforcereload", "blloadothers")} == {
         "api": SERVER,
-        "blforcereload": "false",
+        "blforcereload": "true",
         "blloadothers": "false",
     }
 

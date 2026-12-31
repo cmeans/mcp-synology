@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from mcp_synology.core.formatting import format_table, path_list
 from mcp_synology.modules.packages.helpers import (
     INCOMPLETE,
+    SAVED,
     Catalog,
     CatalogAnswer,
     Installed,
@@ -84,6 +85,8 @@ async def list_packages(client: DsmClient, show: Show = "all") -> str:
         unknown = [p.name for p in packages if catalog.get(p.id) is None]
         if unknown:
             lines += ["", path_list("Not in Synology's catalog, so not checked", unknown)]
+    if catalog and catalog.saved:
+        lines += ["", SAVED]
     if not answer.admin:
         lines += ["", INCOMPLETE]
     return "\n".join(lines)

@@ -31,12 +31,14 @@ def err(code: int) -> dict[str, Any]:
 
 class Nas:
     """A NAS's two lists. A test edits ``installed`` and ``catalog``, or puts an error reply, an
-    HTTP status or an exception in the place of either."""
+    HTTP status or an exception in the place of either. ``saved`` is DSM's own copy of the
+    catalog, what a call that doesn't force a reload gets; None answers as ``catalog``."""
 
     def __init__(self, version: str = "7.2.2", *, user: bool = False) -> None:
         data = json.loads((FIXTURES / f"dsm-{version}-vdsm.json").read_text(encoding="utf-8"))
         self.installed: Any = data["installed_user" if user else "installed"]
         self.catalog: Any = data["catalog_user" if user else "catalog"]
+        self.saved: Any = None
         # Max version 3, above anything captured: a call that drops its pin goes out as v3.
         self.apis = {
             api: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3, request_format="JSON")
@@ -51,6 +53,10 @@ class Nas:
         offers = self.catalog["data"]["beta_packages" if beta else "packages"]
         return next(p for p in offers if p["id"] == package)
 
+    def cut_off(self, failure: Any = None) -> None:
+        """The NAS can't reach Synology, and has a saved copy of the catalog."""
+        self.saved, self.catalog = self.catalog, failure or err(117)
+
     def remove(self, package: str) -> None:
         packages = self.installed["data"]["packages"]
         packages[:] = [p for p in packages if p["id"] != package]
@@ -59,7 +65,10 @@ class Nas:
         query = dict(request.url.params)
         self.seen.append(query)
         assert (query["method"], query["version"]) == ("list", "2")
-        reply = copy.deepcopy(self.installed if query["api"] == PACKAGE else self.catalog)
+        catalog = self.catalog
+        if query.get("blforcereload") == "false" and self.saved is not None:
+            catalog = self.saved
+        reply = copy.deepcopy(self.installed if query["api"] == PACKAGE else catalog)
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, int):

@@ -477,7 +477,7 @@ modules:
 
 **Accounts.** Use an administrator account. DSM shows any other account only some of the installed packages, and neither updates nor the catalog: `list_packages` then says that its list may be incomplete, and `search_packages` returns `permission_denied`.
 
-**DSM versions:** 7.1 – 7.4.1, the same tools on each. DSM gets the catalog from Synology, so updates and searches need a NAS that can reach the internet; the installed packages are listed without it.
+**DSM versions:** 7.1 – 7.4.1, the same tools on each. DSM gets the catalog from Synology. When the NAS can't reach it, the tools use the copy DSM saved, if it has one, and say that newer versions and packages may be missing; the installed packages are listed either way.
 
 **Not covered:** installing, updating, starting, stopping or uninstalling a package; packages from other sources added to Package Center; Package Center's settings. Updates of DSM itself aren't packages.
 
