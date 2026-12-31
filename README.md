@@ -505,7 +505,7 @@ modules:
 
 **Tools.** Start with `list_containers`: every container with its image, state, exit code, CPU and memory. `get_container` gives one in full: its ports, the NAS folders it can read or change, its networks, limits, privileges and processes. `get_container_log` shows what it printed, and `list_container_events` what was done in Container Manager, and by whom. `list_container_images` and `get_container_image` cover the images on the NAS; `search_image_registry` and `list_image_tags` the registry the NAS gets them from, Docker Hub unless you chose another. `list_container_projects` and `get_container_project` cover projects (Docker Compose).
 
-**Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, and a project's compose file by its location only. A container's log is shown as it is, so it can hold whatever the container printed.
+**Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, and a project's compose file by its location only. A container's log, Container Manager's events and a project's build output are shown as they are, so they can hold passwords.
 
 **Accounts.** An administrator account: DSM refuses any other, and the tools return `permission_denied`.
 

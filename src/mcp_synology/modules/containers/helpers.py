@@ -32,6 +32,10 @@ _CONTAINER_MANAGER = ("ContainerManager", "Container Manager")
 # Docker's color and cursor codes, as core writes the escape character of a reply (#604).
 _TERMINAL_CODES = re.compile(r"\\x1b\[[0-?]*[ -/]*[@-~]")
 
+_QUOTED_PROGRAM = re.compile(r'exec: "(?:\\.|[^"\\])*"')
+# Spaces, and what core writes for a line break or an invisible character (#604).
+_BETWEEN_WORDS = re.compile(r"\s|\\[nrtux]")
+
 HIDDEN = "Values can hold passwords, so they aren't shown: Container Manager shows them."
 
 
@@ -203,17 +207,20 @@ def plain(text: object, limit: int) -> str:
 
 def program(command: object) -> str:
     """A command line's program: its arguments can hold passwords in forms no pattern finds."""
-    words = str(command or "").split()
+    words = [w for w in _BETWEEN_WORDS.split(str(command or "")) if w]
     return words[0] if words else "—"
 
 
 def docker_error(details: dict[str, Any]) -> str:
     """Why Docker couldn't start it. Docker quotes the program it ran, which is the whole command
     when that was given as one string, arguments and passwords with it."""
-    text, path = str(as_dict(details.get("State")).get("Error") or ""), str(details.get("Path"))
-    for written in (json.dumps(path, ensure_ascii=False)[1:-1], path):
-        text = text.replace(written, program(path))
-    return text
+    text = str(as_dict(details.get("State")).get("Error") or "")
+    path = str(details.get("Path") or "")
+    name = program(path)
+    if not path.strip() or name == path:
+        return text
+    # Quoted, with Docker's own escapes, and then plain for a path (`stat <path>: no such file`).
+    return _QUOTED_PROGRAM.sub(lambda _: f'exec: "{name}"', text).replace(path, name)
 
 
 def why(e: Exception) -> str:

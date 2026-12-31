@@ -144,7 +144,7 @@ async def get_container_image(client: DsmClient, image: str) -> str:
                 retryable=False,
                 param="image",
                 value=image,
-                suggestion="list_container_images shows its size, date and containers.",
+                suggestion="list_container_images shows its size and date.",
             )
         params = {"image": dsm_str(repository), "tag": dsm_str(tag)}
     else:

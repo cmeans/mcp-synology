@@ -72,10 +72,9 @@ DSM's own codes mislead: an unknown container is **117** from `Container get` an
 
 - Variables, a container's and an image's: **names only**, and the reply says that values are hidden.
 - Labels: names only, but for the project's name and service. Compose's own are left out.
-- A command line can hold a password in forms no pattern finds (`--password x`, `sh -c '...'`): the program's name only, for processes too. Docker's own start error quotes that program, which is the whole command when it was given as one string (verified): it's cut to the name there as well.
+- A command line can hold a password in forms no pattern finds (`--password x`, `sh -c '...'`): the program's name only, for processes too. Docker's own start error quotes that program, which is the whole command when it was given as one string (verified, with quotes, line breaks and no-break spaces in it): it's cut to the name there as well.
 - Not hidden: a container's log, Container Manager's events and a project's build output, beyond what `core/redaction.py` finds. The instructions say they can hold passwords.
 - The compose file: its path, never its text.
-- A container's log is shown as it is, through core's redaction like any reply. The description and the instructions say what it can hold.
 
 Core never logs a reply's body.
 
@@ -148,10 +147,10 @@ All JSON format, all v1, all GET: reads with short, non-secret parameters. Free 
 
 `Container list` to find it, `Container get`, and `Container get_process` when it runs. A failure of the last, a timeout included, leaves a note.
 
-- **Ports** come from `details.HostConfig.PortBindings`, since `profile.port_bindings` has no address and `127.0.0.1` matters. A port Docker chose, and all of those `docker run -P` publishes, are only in `NetworkSettings.Ports`, which is empty while the container is stopped (verified). One that shares another container's network (`NetworkMode` `container:<ID>`) has no ports or networks of its own: the reply names the other (verified).
+- **Ports** come from `details.HostConfig.PortBindings`, since `profile.port_bindings` has no address and `127.0.0.1` matters. A port Docker chose, and all of those `docker run -P` publishes, are only in `NetworkSettings.Ports`, which is empty while the container is stopped (verified): the reply then says that Docker picks them when it starts. One that shares another container's network (`NetworkMode` `container:<ID>`) has no ports or networks of its own: the reply names the other (verified).
 - **Folders:** a shared folder is shown as `/share/path`, which the File Station tools take.
 - **Restart policy** from `details.HostConfig.RestartPolicy`: `profile.enable_restart_policy` was false for `unless-stopped`.
-- **Privileges:** privileged, `CapAdd`, `Devices`, a `SecurityOpt` that turns seccomp, AppArmor or labels off, and the NAS's own processes or shared memory (`PidMode`, `IpcMode`).
+- **Privileges:** privileged, `CapAdd`, `Devices`, a `SecurityOpt` that turns seccomp or AppArmor off, and the NAS's own processes or shared memory (`PidMode`, `IpcMode`).
 - **Ran out of memory:** `State.OOMKilled`, which stays on a container that still runs when only a program in it was stopped (verified on 7.2.2 and later; 7.1 sets it only when the container itself stops).
 
 ### 3. `get_container_log`
@@ -231,7 +230,7 @@ All JSON format, all v1, all GET: reads with short, non-secret parameters. Free 
 |---|---|---|---|---|
 | `image` | string | Yes | — | `repository:tag`, a repository with one tag or a `latest` one, or an ID |
 
-`Image list` to find it, `Image get`, and `Container list`. 7.1 takes `image` and `tag`, later versions `identity`. 7.1 lists an image with no tag as `<none>` and refuses to show it (1202, verified), so the tool returns `not_supported`; later versions don't list one.
+`Image list` to find it, `Image get`, and `Container list`. 7.1 takes `image` and `tag`, later versions `identity`. 7.1 lists an image with no tag as `<none>` and refuses to show it (1202, verified), so the tool returns `not_supported`; later versions don't list one. On 7.1, Used by goes by name, so after a tag moves to a newer image the container still counts as that one's.
 
 ### 7. `search_image_registry`
 

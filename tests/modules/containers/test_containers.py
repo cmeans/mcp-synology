@@ -136,18 +136,39 @@ async def test_what_docker_says_of_a_container() -> None:
     )
 
 
-# The values below, up to "how a container is named", are Docker's on all four vdsm versions.
+# The edited fields below, up to "reads that may fail", are as Docker gave them on all four vdsm
+# versions (probes c8 and c9, 2026-12-30), but for the one text a comment names.
 
 
-@pytest.mark.parametrize("path", ["myapp --password hunter9", 'my"app --password hunter9'])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "myapp --password hunter9",
+        'my"app --password hunter9',
+        'sh "a"\n--password hunter9',
+        "myapp\n--password=hunter9",
+        "myapp\t--password hunter9",
+        "myapp\u00a0--password\u200bhunter9",
+    ],
+)
 async def test_a_start_error_doesnt_show_the_command(path: str) -> None:
     nas = Nas()
     details = nas.reply("Container get", name="job")["details"]
+    # Docker gives `executable file not found` for a name and `stat` for a path; both at once here.
     error = f"exec: {json.dumps(path)}: stat {path}: no such file or directory: unknown"
     details |= {"Path": path, "State": {"Status": "created", "ExitCode": 127, "Error": error}}
     text = await nas.run(get_container, "job")
     assert "no such file" in field(text, "Docker's error") and field(text, "State") == "created"
     assert "hunter9" not in text
+
+
+@pytest.mark.parametrize("path", ["", " ", "nosuch"])
+async def test_a_start_error_without_arguments_is_shown_whole(path: str) -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="job")["details"]
+    error = f'exec: "{path}": executable file not found in $PATH: unknown'
+    details |= {"Path": path, "State": {"Status": "created", "ExitCode": 127, "Error": error}}
+    assert field(await nas.run(get_container, "job"), "Docker's error") == error
 
 
 async def test_every_port_published() -> None:
@@ -158,10 +179,15 @@ async def test_every_port_published() -> None:
     details["NetworkSettings"]["Ports"] = {"80/tcp": both, "81/tcp": None}
     text = await nas.run(get_container, "web")
     assert field(text, "Ports") == "32768 to the container's 80/tcp"
+    # An image that uses no port, or no network.
     details["NetworkSettings"]["Ports"] = {}
-    assert "picks when it starts" in field(await nas.run(get_container, "web"), "Ports")
-    details["HostConfig"]["PublishAllPorts"] = False
     assert field(await nas.run(get_container, "web"), "Ports") == "none open on the NAS"
+    details["State"] |= {"Status": "exited", "Running": False}
+    one = {"53/udp": [{"HostIp": "127.0.0.1", "HostPort": "18053"}]}
+    details["HostConfig"]["PortBindings"] = one
+    fixed, _, others = field(await nas.run(get_container, "web"), "Ports").partition("; ")
+    assert fixed == "127.0.0.1:18053 to the container's 53/udp (from the NAS itself only)"
+    assert "picks when it starts" in others
 
 
 async def test_another_containers_network() -> None:
@@ -179,7 +205,7 @@ async def test_another_containers_network() -> None:
 async def test_confinement_turned_off() -> None:
     nas = Nas()
     host = nas.reply("Container get", name="job")["details"]["HostConfig"]
-    host["SecurityOpt"] = ["no-new-privileges"]
+    host["SecurityOpt"] = ["no-new-privileges", "label=disable"]
     assert field(await nas.run(get_container, "job"), "Privileges") == "none added"
     host["SecurityOpt"] += ["seccomp=unconfined", "apparmor=unconfined"]
     text = field(await nas.run(get_container, "job"), "Privileges")

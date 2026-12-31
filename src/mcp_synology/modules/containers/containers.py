@@ -98,8 +98,6 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
     if host.get("NetworkMode") == "host":
         return "the NAS's own: any port the container opens is open on the NAS"
     live = as_dict(as_dict(details.get("NetworkSettings")).get("Ports"))
-    if host.get("PublishAllPorts") and not live:
-        return "every port its image uses, each on one Docker picks when it starts"
     shown = []
     # Ports published with `-P` are only in the live ones.
     for inside, bindings in {**live, **as_dict(host.get("PortBindings"))}.items():
@@ -112,6 +110,8 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
             where = f"{address}:" if address not in ("", "0.0.0.0", "::") else ""
             only = " (from the NAS itself only)" if address in ("127.0.0.1", "::1") else ""
             shown.append(f"{where}{port} to the container's {inside}{only}")
+    if host.get("PublishAllPorts") and not as_dict(details.get("State")).get("Running"):
+        shown.append("each other port its image uses, on one Docker picks when it starts")
     # Docker lists a port once for IPv4 and once for IPv6.
     return "; ".join(dict.fromkeys(shown)) or "none open on the NAS"
 
@@ -132,9 +132,10 @@ def _privileges(host: dict[str, Any]) -> str:
         more.append(f"added capabilities {', '.join(map(str, added))}")
     if devices := dicts(host.get("Devices")):
         more.append(f"devices {', '.join(str(d.get('PathOnHost')) for d in devices)}")
-    # Others only take more away (`no-new-privileges`); Docker adds its own to a privileged one.
-    options = [] if host.get("Privileged") else host.get("SecurityOpt") or []
-    if off := [str(o) for o in options if str(o).endswith(("unconfined", "disable"))]:
+    # Not `no-new-privileges`, which takes more away, nor `label=disable`, which Docker sets itself
+    # for a privileged container or `--pid host`, and which is for SELinux: DSM has AppArmor.
+    options = host.get("SecurityOpt") or []
+    if off := [str(o) for o in options if str(o).endswith("unconfined")]:
         more.append(f"without Docker's usual confinement ({', '.join(off)})")
     for mode, what in (("PidMode", "processes"), ("IpcMode", "shared memory")):
         if host.get(mode) == "host":
