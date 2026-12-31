@@ -1,0 +1,126 @@
+"""What the write tools share: the installed package they act on, and a call's failure."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, NoReturn
+
+import httpx
+
+from mcp_synology.core.deadline import CallDeadline, during_relogin
+from mcp_synology.core.dsm_values import as_dict
+from mcp_synology.core.errors import ErrorCode, SynologyError
+from mcp_synology.core.formatting import error_response, synology_error_response
+from mcp_synology.modules.packages.helpers import (
+    CatalogAnswer,
+    Installed,
+    installed_packages,
+)
+from mcp_synology.modules.packages.names import refuse_empty, resolve
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+_NOT_ADMIN = 105
+# Raised before anything reached DSM (as Storage's `NOT_SENT`; #442 tracks one for every module).
+_NOT_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+# A stop or an uninstall answers only once it's done (up to 13 s with one container; DSM's own
+# page waits an hour), so it gets nearly the whole call.
+_SLOW = 40.0
+# States in which DSM is already at work on the package.
+BUSY = frozenset({"starting", "stopping", "installing", "upgrading", "uninstalling"})
+
+
+class PackageCall:
+    """One write tool's call: its name in replies, the client and its time budget."""
+
+    def __init__(self, client: DsmClient, operation: str) -> None:
+        self.client = client
+        self.operation = operation
+        self.deadline = CallDeadline()
+
+    def refuse(
+        self,
+        why: str,
+        suggestion: str,
+        *,
+        code: ErrorCode = ErrorCode.INVALID_PARAMETER,
+        retryable: bool = False,
+        **details: Any,
+    ) -> NoReturn:
+        error_response(
+            code,
+            f"{self.operation} failed: {why}",
+            retryable=retryable,
+            suggestion=suggestion,
+            **details,
+        )
+
+    async def installed(self) -> list[Installed]:
+        return await self.deadline.cut(installed_packages(self.client, self.operation))
+
+    async def find(self, package: str) -> tuple[Installed, list[Installed]]:
+        """The installed package the caller means, and every installed one."""
+        refuse_empty(self.operation, package)
+        installed = await self.installed()
+        names = {p.id: p.name for p in installed}
+        # Resolved before anything is sent: DSM answers success for a package that isn't there.
+        answer = CatalogAnswer(None, None, "only an installed package can be changed")
+        found = resolve(self.operation, package, names, answer)
+        return next(p for p in installed if p.id == found), installed
+
+    async def again(self, package: str) -> Installed | None:
+        """The package as it's now installed, or None."""
+        return next((p for p in await self.installed() if p.id == package), None)
+
+    def refuse_busy(self, package: Installed) -> None:
+        state = package.state.partition(",")[0]
+        if state in BUSY:
+            self.refuse(
+                f"{package.name} is {state}. DSM is still at work on it, and nothing was sent.",
+                "Try again shortly: get_package shows when it's done.",
+                code=ErrorCode.UNAVAILABLE,
+                retryable=True,
+            )
+
+    async def send(
+        self, api: str, method: str, params: dict[str, str], *, version: int = 1
+    ) -> dict[str, Any]:
+        """One call, its DSM errors raised as they are."""
+        if api not in self.client.apis:
+            self.refuse(
+                f"{api} isn't available on this NAS.",
+                "These tools need DSM 7.1 or later.",
+                code=ErrorCode.API_NOT_FOUND,
+            )
+        return as_dict(
+            await self.deadline.cut(
+                self.client.request(api, method, version=version, params=params, read_timeout=_SLOW)
+            )
+        )
+
+    def fail(self, error: SynologyError) -> NoReturn:
+        if error.code == _NOT_ADMIN:
+            self.refuse(
+                "changing packages needs a DSM administrator account.",
+                "Configure this connection with a DSM administrator account.",
+                code=ErrorCode.PERMISSION_DENIED,
+            )
+        synology_error_response(self.operation, error)
+
+    def unanswered(self, error: httpx.TransportError, package: str) -> NoReturn:
+        """No answer to a stop, start or uninstall that DSM may have got."""
+        if isinstance(error, _NOT_SENT) or during_relogin(error):
+            raise error  # never reached DSM: the server's own "unavailable"
+        self.refuse(
+            f"DSM hasn't answered ({type(error).__name__}). It may still be at work on "
+            f"{package}, or be done.",
+            "Look at the package with get_package before trying again.",
+            code=ErrorCode.TIMEOUT,
+        )

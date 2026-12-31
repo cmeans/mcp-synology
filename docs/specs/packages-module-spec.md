@@ -147,7 +147,7 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 | `stop` and `uninstall` of an ID that isn't installed: success | can't happen | resolve the package from the list first: `not_found` |
 | `install` of an installed package reinstalls it | offers Update or Open | `install_package` says it's already installed |
 | Installs a package without the one it needs: the status says `success: true`, and nothing is installed (Note Station without PHP 8.2; 7.2.2 and later) | asks `get_queue` first | ask `get_queue` first |
-| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | refuse a package whose `silent_install` isn't true, and an update whose `silent_upgrade` isn't true: the user does it in Package Center |
+| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | refuse a package with neither `qinst` nor `silent_install` true, and an update with neither `qupgrade` nor `silent_upgrade`: the user does it in Package Center, which shows its pages unless `qinst` (`qupgrade`) is true |
 | 7.3.2 and 7.4.1 install a package whose checksum doesn't match the one sent; 7.1 and 7.2.2 don't | sends the catalog's | the link and the checksum come from the catalog the NAS just read, never from a parameter |
 
 **Success is never taken from a reply.** An install's status ends as `{"finished": true}` whether it worked, failed or never ran, so every tool reads the installed list back and reports what it finds.

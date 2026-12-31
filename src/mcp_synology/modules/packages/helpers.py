@@ -45,6 +45,8 @@ _ADDITIONAL = [
     "maintainer",
     "distributor",
     "ctl_uninstall",
+    "startable",
+    "is_uninstall_pages",
     "updated_at",
 ]
 
