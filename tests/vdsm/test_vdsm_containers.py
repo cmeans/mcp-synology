@@ -253,7 +253,7 @@ async def test_a_container_is_made(
         command=["sh", "-c", """echo "a  b" 'c' $GREETING > /new/said; sleep 9999"""],
         environment=["GREETING=héllo wörld=1", "EMPTY="],
         ports=["18210:80", "18211:80/udp"],
-        volumes=["/writable:/data:ro", "/Writable/:/new", "mcp-kept:/kept"],
+        volumes=["/writable:/data:ro", "/Writable/:/x//../new/", "mcp-kept:/kept"],
         memory_limit="64MiB",
         cpu_priority="low",
         auto_restart=True,
@@ -288,7 +288,13 @@ async def test_a_container_that_isnt_made(
     admin_client: Any, docker: Callable[[str], tuple[int, str]]
 ) -> None:
     client, name = admin_client[0], "mcp-refused"
-    folders = ["/writable/nosuch:/d", "/var/run/docker.sock:/s", "/etc:/e", "/volume1/writable:/v"]
+    folders = [
+        "/home:/h",
+        "/writable/nosuch:/d",
+        "/var/run/docker.sock:/s",
+        "/etc:/e",
+        "/volume1/writable:/v",
+    ]
     try:
         for volume in folders:
             wanted = Wanted(image="busybox:1.37.0", name=name, volumes=[volume])

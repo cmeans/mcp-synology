@@ -7,9 +7,12 @@ starts without it. So a container is made without starting it, read back, and on
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
+
+import httpx
 
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
@@ -32,6 +35,7 @@ from mcp_synology.modules.containers.helpers import (
     not_found,
     refuse_empty,
     state_word,
+    why,
 )
 from mcp_synology.modules.containers.images import UNTAGGED, pick_image, read_images
 
@@ -49,7 +53,8 @@ _FILES = "SYNO.FileStation.List"
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 _PORT = re.compile(r"(\d{1,5}):(\d{1,5})(?:/(tcp|udp))?")
 _VARIABLE = re.compile(r"[^\s=\x00]+")
-_ON_A_VOLUME = re.compile(r"/volume\w+(/.+)")
+_ON_A_VOLUME = re.compile(r"/volume(?:USB|SATA)?\d+(/.+)")
+_HOME = re.compile(r"/home(?:/|$)", re.IGNORECASE)
 _LEAST_MEMORY = 6 * 1024**2  # Docker's; DSM 7.2 and later raise a lower one without saying so
 _NO_RESTART = (None, "", "no")
 _WORDS = {
@@ -135,11 +140,22 @@ class _Volume:
         key = "host_volume_file" if self.source.startswith("/") else "host_absolute_path"
         return {key: self.source, "mount_point": self.inside, "type": self.mode}
 
+    def is_in(self, mount: dict[str, Any]) -> bool:
+        """Not a volume of the image's own, which Docker puts there when DSM leaves this out."""
+        right = (
+            mount.get("Type") == "bind"
+            if self.source.startswith("/")
+            else mount.get("Name") == self.source
+        )
+        return right and bool(mount.get("RW")) == (self.mode == "rw")
+
 
 def _volume(entry: str) -> _Volume:
     source, _, rest = entry.partition(":")
     inside, colon, mode = rest.partition(":")
-    if not inside.startswith("/") or inside.strip("/") == "" or (colon and mode not in _MODES):
+    # As Docker writes it, for the comparison with what it mounted.
+    where = "/" + posixpath.normpath(inside).lstrip("/")
+    if not inside.startswith("/") or where == "/" or (colon and mode not in _MODES):
         _refuse(
             "volumes",
             entry,
@@ -158,6 +174,15 @@ def _volume(entry: str) -> _Volume:
                 "other.",
                 f"Start it with the shared folder, probably {on_volume[1]}.",
             )
+        if _HOME.match(path):
+            _refuse(
+                "volumes",
+                entry,
+                "DSM leaves /home out of a container: each user sees their own folder under "
+                "that name.",
+                "Use the folder's place in the homes share, /homes/<user name>/... (ask the user "
+                "for the name).",
+            )
         source = path
     elif not _NAME.fullmatch(source):
         _refuse(
@@ -166,7 +191,7 @@ def _volume(entry: str) -> _Volume:
             "that is neither a NAS folder nor a volume's name.",
             "A NAS folder starts with a slash and its shared folder, such as /docker/app.",
         )
-    return _Volume(source, inside.rstrip("/"), mode or "rw")
+    return _Volume(source, where, mode or "rw")
 
 
 _MODES = ("ro", "rw")
@@ -182,7 +207,8 @@ def _memory(text: str, operation: str) -> int:
         return size
     error_response(
         ErrorCode.INVALID_PARAMETER,
-        f"{operation} failed: that isn't a memory limit Docker takes. Nothing was changed.",
+        f"{operation} failed: that isn't a memory limit Docker takes. Nothing was "
+        f"{_DONE[operation]}.",
         retryable=False,
         param="memory_limit",
         value=text,
@@ -350,7 +376,7 @@ class _Making:
         missing = [
             f"{v.source} at {v.inside}"
             for v in self.volumes
-            if v.inside not in mounts or bool(mounts[v.inside].get("RW")) != (v.mode == "rw")
+            if not v.is_in(mounts.get(v.inside, {}))
         ]
         opened = as_dict(host.get("PortBindings"))
         for p in self.profile["port_bindings"]:
@@ -390,6 +416,11 @@ async def create_container(client: DsmClient, wanted: Wanted) -> str:
         await call.send("start", {"name": dsm_str(call.name)})
     except SynologyError as e:
         await refused(call, e, starts=True)
+    except httpx.TransportError as e:  # never sent: `send` answers for the rest
+        call.refuse(
+            f"the NAS couldn't be reached ({why(e)}). It isn't started.",
+            "Don't create it again: start it with control_container.",
+        )
     return await started_reply(call, f"{made} and started it")
 
 
@@ -485,7 +516,7 @@ async def edit_container(client: DsmClient, container: str, edit: Edit) -> str:
             )
         # With nothing but the name, DSM 7.1 fails: "EOF".
         memory = as_dict(call.details.get("HostConfig")).get("Memory") or 0
-        changes = {"memory_limit": memory, **changes}
+        changes = changes or {"memory_limit": memory}
     params = {
         "name": dsm_str(old),
         "edit_name": dsm_str(new),

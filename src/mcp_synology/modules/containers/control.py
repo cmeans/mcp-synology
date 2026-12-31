@@ -110,7 +110,7 @@ class ContainerCall:
         if as_dict(reply.get("profile")).get("is_package"):
             self.refuse(
                 f"{self.name} belongs to a DSM package, which looks after it. Nothing was changed.",
-                "Ask the user to start, stop or remove that package in Package Center instead.",
+                "Ask the user to manage that package in Package Center instead.",
                 ErrorCode.NOT_SUPPORTED,
             )
 

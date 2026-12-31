@@ -358,14 +358,14 @@
             "type": "string"
           },
           "type": "array",
-          "description": "Environment variables, each as `NAME=value`. Which ones an image takes is in its documentation."
+          "description": "Environment variables, each as `NAME=value`, with no line breaks. Which ones an image takes is in its documentation."
         },
         "command": {
           "items": {
             "type": "string"
           },
           "type": "array",
-          "description": "What to run instead of the image's own command, one item for each argument: `[\"sh\", \"-c\", \"echo $HOME\"]`. Usually left out."
+          "description": "What to run instead of the image's own command, one item for each argument: `[\"sh\", \"-c\", \"echo $HOME\"]`, with no line breaks. Usually left out."
         },
         "network": {
           "default": "bridge",

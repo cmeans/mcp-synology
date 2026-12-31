@@ -62,8 +62,8 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
             list[str] | None,
             Field(
                 description=(
-                    "Environment variables, each as `NAME=value`. Which ones an image takes is "
-                    "in its documentation."
+                    "Environment variables, each as `NAME=value`, with no line breaks. Which ones "
+                    "an image takes is in its documentation."
                 )
             ),
         ] = None,
@@ -72,7 +72,7 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
             Field(
                 description=(
                     "What to run instead of the image's own command, one item for each "
-                    'argument: `["sh", "-c", "echo $HOME"]`. Usually left out.'
+                    'argument: `["sh", "-c", "echo $HOME"]`, with no line breaks. Usually left out.'
                 )
             ),
         ] = None,

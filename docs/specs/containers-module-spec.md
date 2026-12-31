@@ -149,7 +149,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 Verified on all four versions, 2026-12-31, unless it says otherwise.
 
-- **DSM says success of folders it left out.** A folder in a share it doesn't know, by its volume (`/volume1/...`), with `..` in it, or outside the shares (`/var/run/docker.sock`) is dropped, and the container starts without it. So the tool refuses such paths, asks File Station for each folder, creates without starting, and reads the container back: folders and their mode, ports, variables' names and the command. If one is missing, it isn't started, and the reply names what's missing.
+- **DSM says success of folders it left out.** A folder in a share it doesn't know, by its volume (`/volume1/...`), with `..` in it, or outside the shares (`/var/run/docker.sock`) is dropped, and the container starts without it. So is `/home/...`, which File Station does find: the tool points to `/homes/<user>/...`. When the image declares a volume at that path, Docker puts an unnamed one there, so the tool looks at what kind of mount it is. So the tool refuses such paths, asks File Station for each folder, creates without starting, and reads the container back: folders and their mode, ports, variables' names and the command. If one is missing, it isn't started, and the reply names what's missing.
 - A folder that isn't there: the container is created and its start fails (**1004**).
 - `host_volume_file` is a shared folder's path (case doesn't matter; a single file works too), `host_absolute_path` with a bare name a named volume. A colon in the folder's name gives **1004**.
 - **Codes:** the name is taken, **1000**; no such image, or none given a tag, **1401**; the NAS's port is in use, by DSM or a container, **1303** with the port in `errors.errors`, even when not starting.
@@ -166,7 +166,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - A profile with only what changes keeps the rest: the restart policy (`unless-stopped`, `on-failure:3`), user, capabilities, limits, log settings, folders, ports and variables. A full profile doesn't: it sets the CPU priority, and with a new name 7.2 and later take the container's own ports for another's (**1303**).
 - `enable_restart_policy` makes the policy `always` or `no`.
 - **A memory limit** of 0 takes it off on 7.1. On 7.2 and later DSM says success and keeps the old one: the tool refuses it. DSM sets the swap limit to twice the memory limit.
-- On 7.1 a new name alone fails (**1202**, "EOF"): the tool sends the memory limit along with it.
+- On 7.1 a new name alone fails (**1202**, "EOF"): the tool sends the memory limit along with it, and that alone sets the swap limit too.
 - A name another container has gives **1306**.
 
 Container Manager's own page makes any other change by creating a second container from the first one's settings.
@@ -476,7 +476,7 @@ Container Manager's own page makes any other change by creating a second contain
 | `auto_restart` | boolean | No | false | Start it again whenever it stops |
 | `start` | boolean | No | true | Start it once it's made |
 
-`Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice.
+`Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice.
 
 ### 16. `edit_container`
 

@@ -6,12 +6,14 @@ from __future__ import annotations
 import json
 import logging
 import shlex
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from mcp_synology.core import deadline
+from mcp_synology.modules.containers import ContainersSettings
 from mcp_synology.modules.containers.making import (
     Edit,
     Wanted,
@@ -21,6 +23,9 @@ from mcp_synology.modules.containers.making import (
 from tests.modules.containers.dsm import FILES, VERSIONS, Nas, err, ok
 from tests.modules.containers.test_control import refused
 from tests.virtual_clock import VirtualClock
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 IMAGE = "busybox:1.37.0"
 MIB = 1024**2
@@ -47,6 +52,7 @@ class Maker(Nas):
         self.instant = ""
         self.drop: tuple[str, ...] = ()
         self.words: int | None = None  # how much of the command it keeps
+        self.spoil: Callable[[dict[str, Any]], object] = lambda made: None
         self.folders = ["/docker/app", "/docker/two"]
         self.instead |= {
             "Container create": self.create,
@@ -67,7 +73,12 @@ class Maker(Nas):
         p = self.profile
         words = shlex.split(p["cmd"])[: self.words] or ["sh"]
         mounts = [
-            {"Type": "bind", "Destination": v["mount_point"], "RW": v["type"] == "rw"}
+            {
+                "Type": "bind" if "host_volume_file" in v else "volume",
+                "Name": v.get("host_absolute_path"),
+                "Destination": v["mount_point"],
+                "RW": v["type"] == "rw",
+            }
             for v in p["volume_bindings"]
             if v["mount_point"] not in self.drop
         ]
@@ -82,6 +93,7 @@ class Maker(Nas):
             "Mounts": mounts,
             "State": {"Status": "created", "ExitCode": 0},
         }
+        self.spoil(self.made)
         return ok({"services": None})
 
     def start(self, _: dict[str, str]) -> Any:
@@ -136,6 +148,7 @@ async def test_a_container_is_made_then_read_then_started(version: str) -> None:
     assert (p["privileged"], p["CapAdd"]) == (False, [])
     assert p["network"] == [{"driver": "bridge", "name": "bridge"}]
     assert p["network_mode"] == "default"
+    assert (p["use_host_network"], p["enable_publish_all_ports"]) == (False, False)
 
 
 async def test_a_password_is_neither_logged_nor_shown(caplog: pytest.LogCaptureFixture) -> None:
@@ -202,6 +215,7 @@ async def test_a_network_of_the_users() -> None:
         ({"volumes": ["/docker/app"]}, "volumes"),
         ({"volumes": ["/docker/app:config"]}, "volumes"),
         ({"volumes": ["/docker/app:/"]}, "volumes"),
+        ({"volumes": ["/docker/app:/a/.."]}, "volumes"),
         ({"volumes": ["/docker/app:/c:rx"]}, "volumes"),
         ({"volumes": ["/docker/../etc:/c"]}, "volumes"),
         ({"volumes": ["./app:/c"]}, "volumes"),
@@ -233,6 +247,25 @@ async def test_a_path_on_a_volume_names_the_shared_folder() -> None:
     assert error["suggestion"].endswith("probably /docker/app.")
 
 
+@pytest.mark.parametrize("folder", ["/home", "/home/app", "/Home/app"])
+async def test_the_users_own_home_folder(folder: str) -> None:
+    """File Station finds it, and DSM leaves it out of the container."""
+    nas = Maker()
+    nas.folders.append(folder)
+    error = await nas.error(create_container, wanted(volumes=[f"{folder}:/c"]))
+    assert "/homes/<user name>/" in error["suggestion"]
+    assert "create" not in nas.methods
+    nas.folders.append("/homes/ann/app")
+    await nas.run(create_container, wanted(volumes=["/homes/ann/app:/c"]))
+
+
+@pytest.mark.parametrize("inside", ["/a//b", "//a/b/", "/a/./b", "/x/../a/b"])
+async def test_a_path_in_the_container_is_written_as_docker_does(inside: str) -> None:
+    nas = Maker()
+    await nas.run(create_container, wanted(volumes=[f"/docker/app:{inside}"]))
+    assert nas.profile["volume_bindings"][0]["mount_point"] == "/a/b"
+
+
 async def test_a_folder_dsm_doesnt_find() -> None:
     nas = Maker()
     error = await nas.error(create_container, wanted(volumes=["/docker/gone:/c"]))
@@ -253,6 +286,58 @@ async def test_a_folder_dsm_left_out_keeps_it_from_starting() -> None:
     error = await nas.error(create_container, wanted(volumes=["/docker/app:/a", "/docker/two:/b"]))
     assert "created but not started, since DSM left out /docker/two at /b" in error["message"]
     assert "start" not in nas.methods
+
+
+def _mounts(**change: Any) -> Callable[[dict[str, Any]], object]:
+    return lambda made: made["Mounts"][0].update(change)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "words"),
+    [
+        (_mounts(RW=False), "/docker/app at /config"),
+        # The image's own volume at that path, when DSM leaves the folder out.
+        (_mounts(Type="volume", Name="a" * 64), "/docker/app at /config"),
+        (lambda made: made["Mounts"][1].update(Name="a" * 64), "appdata at /data"),
+        (lambda made: made["HostConfig"].update(PortBindings={}), "port 18080"),
+        (lambda made: made["Config"].update(Env=["PATH=/bin"]), "variable PASSWORD"),
+    ],
+)
+async def test_what_dsm_left_out_is_named(
+    spoil: Callable[[dict[str, Any]], object], words: str
+) -> None:
+    nas = Maker()
+    nas.spoil = spoil
+    settings = wanted(
+        ports=["18080:80"],
+        volumes=["/docker/app:/config", "appdata:/data"],
+        environment=["PASSWORD=hunter2"],
+    )
+    error = await nas.error(create_container, settings)
+    assert f"created but not started, since DSM left out {words}." in error["message"]
+    assert "start" not in nas.methods
+
+
+@pytest.mark.parametrize("value", ["true", 1, None])
+def test_only_true_allows_it(value: Any) -> None:
+    with pytest.raises(ValidationError):
+        ContainersSettings(allow_create=value)
+
+
+async def test_a_share_named_like_a_volume() -> None:
+    nas = Maker()
+    nas.folders = ["/volumes/app", "/volume_backup"]
+    volumes = ["/volumes/app:/a", "/volume_backup:/b"]
+    assert "started it" in await nas.run(create_container, wanted(volumes=volumes))
+
+
+async def test_a_start_never_sent_says_it_was_created() -> None:
+    nas = Maker()
+    nas.instead["Container start"] = httpx.ConnectError("refused")
+    error = await nas.error(create_container, wanted())
+    assert "new was created, but its start failed: the NAS couldn't be reached" in error["message"]
+    assert error["retryable"] is False
+    assert "Don't create it again" in error["suggestion"]
 
 
 async def test_a_command_cut_short_keeps_it_from_starting() -> None:
@@ -371,6 +456,9 @@ async def test_a_new_name_alone() -> None:
     nas = Editor("7.1", Memory=64 * MIB)  # which fails with a name and nothing else
     await nas.run(edit_container, "web", Edit("site"))
     assert nas.profile == {"name": "site", "memory_limit": 64 * MIB}
+    nas = Editor("7.1", Memory=64 * MIB)  # not otherwise: it sets the swap limit too
+    await nas.run(edit_container, "web", Edit(cpu_priority="low"))
+    assert nas.profile == {"name": "web", "cpu_priority": 10}
 
 
 async def test_a_running_container_on_7_1_has_to_be_stopped() -> None:
