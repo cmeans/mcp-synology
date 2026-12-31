@@ -9,7 +9,11 @@ import httpx
 from mcp_synology.core.deadline import CallDeadline, during_relogin
 from mcp_synology.core.dsm_values import as_dict
 from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, synology_error_response
+from mcp_synology.core.formatting import (
+    check_first,
+    error_response,
+    synology_error_response,
+)
 from mcp_synology.modules.packages.helpers import (
     Installed,
     installed_packages,
@@ -102,7 +106,8 @@ class PackageCall:
         late = isinstance(error, httpx.TransportError)
         self.refuse(
             f"DSM accepted it, but the installed packages couldn't be read afterward "
-            f"({type(error).__name__ if late else error}), so it isn't known whether {question}.",
+            f"({type(error).__name__ if late else str(error).rstrip('.')}), "
+            f"so it isn't known whether {question}.",
             "Look with list_packages before trying again.",
             code=ErrorCode.TIMEOUT if late else ErrorCode.UNAVAILABLE,
         )
@@ -152,9 +157,11 @@ class PackageCall:
         if error.code == _NOT_ADMIN and not done:
             self.refuse_non_admin()
         if done:
+            advice = error.suggestion
             self.refuse(
-                f"{error}.{done}",
-                error.suggestion or "Look at the packages with list_packages before trying again.",
+                f"{str(error).rstrip('.')}.{done}",
+                (check_first(advice) if error.may_have_applied else advice)
+                or "Look at the packages with list_packages before trying again.",
                 code=error.error_code,
             )
         synology_error_response(self.operation, error)

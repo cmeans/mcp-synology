@@ -156,6 +156,7 @@ async def test_accepted_but_the_list_cant_be_read(
         **({} if method == "uninstall" else {"action": method}),
     )
     assert "DSM accepted it, but the installed packages couldn't be read" in error["message"]
+    assert ".)" not in error["message"]
     assert why in error["message"] and "isn't known whether Download Station" in error["message"]
     assert (error["code"], error["retryable"]) == (code, False)
 

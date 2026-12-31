@@ -611,6 +611,12 @@ for a `file_task` or `photo_task` that DSM doesn't answer.
 have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
+Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
+and then doesn't answer when asked how it went. Neither is retryable: look at the package with
+`get_package` first. When `install_package` or `update_package` had already installed a package
+that the other one needs, and DSM stopped answering before the next was started, the error says
+so and is retryable: the same call goes on from there.
+
 ### The client's own timeout
 
 The MCP client can give up on a call before mcp-synology does. Claude Code
@@ -879,7 +885,8 @@ the NAS has no volume for it, or DSM's plan conflicts with, breaks or replaces a
 or needs one the catalog doesn't have. Also, and then it's retryable, when DSM is still at work
 on the package, when its plan doesn't match the catalog, or when the NAS has only its saved copy
 of the catalog. And when DSM accepted a change, but the installed list doesn't show it
-afterward or couldn't be read: look before trying again. DSM often doesn't say why: Package
+afterward or couldn't be read ([`timeout`](#timeout) when DSM didn't answer): look before
+trying again. DSM often doesn't say why: Package
 Center may.
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS

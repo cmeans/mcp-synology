@@ -595,4 +595,82 @@ async def test_a_call_that_ends_before_its_listed() -> None:
     nas.fails = {"X"}
     nas.steps = 38
     text = await nas.run(install_package, package="X")
-    assert text.startswith("Still going: X (its task has ended, and it isn't listed yet)"), text
+    assert text.startswith("Still going: X (its task has ended, and DSM doesn't list"), text
+    assert "The NAS may carry on with X" in text
+
+
+async def test_what_it_needs_is_listed_a_moment_late() -> None:
+    """A dependency whose task just ended isn't in the list yet: B alone would come to nothing."""
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    nas.plan = {"queue": [{"pkg": "B"}]}
+    nas.tasks = {"A": 1}
+    nas.seen.append({"method": "install", "installrunpackage": "true"})
+    arrive, ended = nas._arrive, False
+
+    def arrives(package: str) -> None:
+        nonlocal ended
+        if package == "A":
+            ended = True
+        else:
+            arrive(package)
+
+    def handler(request: httpx.Request, real: Any = nas._handler) -> httpx.Response:
+        nonlocal ended
+        reply: httpx.Response = real(request)
+        if ended and request.url.params["api"] == PACKAGE:
+            ended = False
+            arrive("A")
+        if request.url.params["method"] == "install":
+            assert nas.has("A")
+        return reply
+
+    nas._arrive = arrives  # type: ignore[method-assign]
+    nas._handler = handler  # type: ignore[method-assign]
+    assert (await nas.run(install_package, package="B")).startswith("Installed B")
+
+
+async def test_a_start_that_never_reached_dsm() -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.plan = {"paused_pkgs": ["SynologyPhotos"]}
+    nas.replies = {"install": httpx.ConnectError("x")}
+    with pytest.raises(httpx.ConnectError):  # nothing was sent, so nothing stops
+        await nas.run(install_package, package="X", include_others=True)
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    real = nas._install
+
+    def install(query: dict[str, str]) -> Any:
+        if json.loads(query["name"]) == "B":
+            raise httpx.ConnectError("x")
+        return real(query)
+
+    nas._install = install  # type: ignore[method-assign]
+    error = await nas.error(install_package, package="B", include_others=True)
+    assert "and B wasn't started. Done before that: Installed A" in error["message"]
+    assert error["retryable"] is True
+
+
+@pytest.mark.parametrize("first", [True, False])
+async def test_a_proxys_error_on_a_start_may_have_applied(first: bool) -> None:
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={} if first else {"A": ""})
+    nas.plan = {"paused_pkgs": ["SynologyPhotos"]}
+    real = nas._handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params
+        if query["method"] == "install" and query["name"] == '"B"':
+            return httpx.Response(502, text="<html>")
+        return real(request)
+
+    nas._handler = handler  # type: ignore[method-assign]
+    error = await nas.error(install_package, package="B", include_others=True)
+    assert "HTTP 502. " in error["message"] and ".." not in error["message"]
+    assert "would stop while it's done: Synology Photos" in error["message"]
+    assert "DSM may still have applied the request" in error["suggestion"]
+    assert error["retryable"] is False

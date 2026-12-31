@@ -53,6 +53,7 @@ class _Outcome:
 
 _NOT_STARTED = "not started"
 _UNKNOWN = "progress not known: DSM didn't say"
+_UNLISTED = "its task has ended, and DSM doesn't list that version yet"
 
 
 def _state(package: Installed) -> str:
@@ -275,8 +276,13 @@ class _Installer:
         self.sent.add(package)
         try:
             await self.call.send(_INSTALLATION, method, params)
-        except SynologyError:
-            self.sent.discard(package)
+        except SynologyError as e:
+            if not e.may_have_applied:
+                self.sent.discard(package)
+            raise
+        except httpx.TransportError as e:
+            if self.call.never_sent(e):
+                self.sent.discard(package)
             raise
 
     async def _waits_for(self, offer: dict[str, Any]) -> str:
@@ -288,11 +294,16 @@ class _Installer:
         for need in as_dict(offer.get("deppkgs")):
             if need in self.installed and _state(self.installed[need]) not in BUSY:
                 continue
+            missing = 0
             while True:
                 going = _going(await self._status(need))
                 now = await self.call.again(need)
                 if not going and not _busy(now):
-                    break
+                    # Read once more when it isn't listed (``_LISTED``). Only once: 7.1 can leave
+                    # out for good one that the catalog says is needed.
+                    missing += 1
+                    if now or missing == 2:
+                        break
                 if not self.call.deadline.has(_RESERVE + _POLL):
                     state = _state(now) if now and _busy(now) else "being installed"
                     return f"{self.name(need)}, which is {state}"
@@ -341,7 +352,7 @@ class _Installer:
             elif _at_least(now, offer):
                 return _Outcome(now)
             else:
-                progress = "its task has ended, and it isn't listed yet"
+                progress = _UNLISTED
                 reads += 1
                 if reads == _LISTED:
                     return _Outcome(None)
@@ -385,7 +396,7 @@ class _Installer:
         return done + "".join(f" {s}" for s in self._stopped() if self.sent)
 
     def _no_answer(self, error: httpx.TransportError, offer: dict[str, Any], done: str) -> NoReturn:
-        if str(offer["id"]) in self.sent and not self.call.never_sent(error):
+        if str(offer["id"]) in self.sent:
             self.call.unanswered(error, _title(offer), done)
         if not done:
             raise error  # nothing was changed: the server's own words
@@ -416,13 +427,13 @@ class _Installer:
         self, lines: list[str], left: list[dict[str, Any]], progress: str, waits: str = ""
     ) -> str:
         name = _title(left[0])
+        carries = "may carry" if progress in (_UNKNOWN, _UNLISTED) else "carries"
         more = [f"Not started yet: {', '.join(_title(o) for o in left[1:])}."] if left[1:] else []
         return "\n".join(
             [
                 *lines,
-                f"Still going: {name} ({progress}). The NAS "
-                f"{'may carry' if progress == _UNKNOWN else 'carries'} on with {name} by itself."
-                + self._skipped(left[0])
+                f"Still going: {name} ({progress}). The NAS {carries} on with {name} "
+                "by itself." + self._skipped(left[0])
                 if progress != _NOT_STARTED
                 else f"Not started yet: {name}{f' (waiting for {waits})' if waits else ''}.",
                 *more,
