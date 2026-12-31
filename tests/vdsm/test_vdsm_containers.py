@@ -97,7 +97,7 @@ async def test_the_registry(admin_client: Any) -> None:
     # DSM's own limit: if this starts to work, the description and the spec can drop it.
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nginx")
-    assert _error(exc)["code"] == "not_supported"
+    assert _error(exc)["code"] == "not_supported", exc.value
 
 
 async def test_a_container(admin_client: Any, vdsm_containers: str) -> None:
@@ -120,7 +120,7 @@ async def test_a_log_is_filtered(admin_client: Any, vdsm_containers: str, dsm_ve
     if dsm_version == "7.1":
         with pytest.raises(ToolError) as exc:
             await get_container_log(client, vdsm_containers, contains="two")
-        assert _error(exc)["code"] == "not_supported"
+        assert _error(exc)["code"] == "not_supported", exc.value
         return
     assert "one" not in await get_container_log(client, vdsm_containers, contains="TWO")
     text = await get_container_log(client, vdsm_containers, stream="stderr")
@@ -132,7 +132,7 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
     if dsm_version == "7.1":
         with pytest.raises(ToolError) as exc:
             await list_container_projects(client)
-        assert _error(exc)["code"] == "not_supported"
+        assert _error(exc)["code"] == "not_supported", exc.value
         return
     assert "no container projects" in await list_container_projects(client)
     with pytest.raises(ToolError) as exc:

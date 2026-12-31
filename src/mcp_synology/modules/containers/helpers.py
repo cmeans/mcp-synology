@@ -36,6 +36,9 @@ _QUOTED_PROGRAM = re.compile(r'exec: "(?:\\.|[^"\\])*"')
 # Spaces, and the start of what core writes for a character it escapes, such as a line break (#604).
 _BETWEEN_WORDS = re.compile(r"\s|\\[nrxuU]")
 
+# The system's reason at the end of a line of a log, whose line breaks core writes as `\\n`.
+_REASON = re.compile(r": [^:=,\\]*(?=\\n|$)")
+
 HIDDEN = "Values can hold passwords, so they aren't shown: Container Manager shows them."
 
 
@@ -231,13 +234,25 @@ def program(command: object) -> str:
 
 def without_mount_options(text: object) -> str:
     """Docker's error without the options of a mount that failed, which hold the password of a
-    share on another NAS. Docker masks ``password=`` from version 24 on, but not ``pass=``."""
+    share on another NAS. Docker masks ``password=`` from version 23 on, but not ``pass=``."""
     whole = str(text or "")
     head, found, rest = whole.partition(", data: ")
     if not found or "mount " not in head:
         return whole
     reason = rest.rpartition(": ")[2]  # the system's, unless it was cut off
     return f"{head}{found}(hidden)" + (f": {reason}" if not re.search("[=,]", reason) else "")
+
+
+def log_without_mount_options(log: str) -> str:
+    """The same for a log of many lines, before it's split: the options can hold a ``\\n`` too."""
+    first, *rest = parts = log.split(", data: ")
+    shown = [first]
+    for before, part in zip(parts, rest, strict=False):
+        if "mount " in before.rpartition("\\n")[2]:
+            reason = _REASON.search(part)
+            part = "(hidden)" + (part[reason.start() :] if reason else "")
+        shown.append(part)
+    return ", data: ".join(shown)
 
 
 def docker_error(details: dict[str, Any]) -> str:

@@ -74,7 +74,7 @@ DSM's own codes mislead: an unknown container is **117** from `Container get` an
 - Labels: names only, but for the project's name and service. Compose's own are left out.
 - A command line can hold a password in forms no pattern finds (`--password x`, `sh -c '...'`): the program's name only, for processes too. Docker's own start error quotes that program, which is the whole command when it was given as one string (verified, with quotes, line breaks and no-break spaces in it): it's cut to the name there as well.
 - A volume that mounts a share on another NAS has its password in the mount's options, and Docker's error quotes them when the mount fails: on 7.1 in full, on 7.2 and later with `password=` masked but not `pass=` or `user=name%password` (verified). The options are left out, in `get_container`, the events and a project's output.
-- Not hidden: a container's log, Container Manager's events and a project's build output, beyond what `core/redaction.py` finds. The instructions say they can hold passwords.
+- Not hidden: a container's log, Container Manager's events and a project's build output, beyond a failed mount's options and what `core/redaction.py` finds. The instructions say they can hold passwords.
 - The compose file: its path, never its text.
 
 Core never logs a reply's body.

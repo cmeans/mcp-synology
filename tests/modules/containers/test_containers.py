@@ -367,6 +367,8 @@ async def test_the_package_isnt_there_to_use(
     error = await nas.error(list_containers)
     assert error["code"] == code and text in error["message"]
     assert error["retryable"] is retryable
+    stopped = "isn't running" in text
+    assert ("just started, try again" in error["suggestion"]) is stopped
 
 
 async def test_the_package_state_cant_be_read() -> None:
@@ -434,9 +436,15 @@ async def test_a_project_never_built_and_a_long_log() -> None:
     text = await nas.run(get_container_project, "shop")
     assert "It has no containers." in text and field(text, "Status").startswith("created")
     assert "the last 40 lines" in text and "  step 10\n" in text and "step 9\n" not in text
-    nas.instead["Project log"] = ok(f"up\n{_MOUNT}pass=hunter4: permission denied\ndone")
-    text = await nas.run(get_container_project, "shop")
-    assert "hunter4" not in text and "(hidden): permission denied\n  done" in text
+    for options in ("pass=hunter4", "user=CORP\\nancy,pass=hunter4", "pass=a\nhunter4,uid=1"):
+        nas.instead["Project log"] = ok(f"up: 1\n{_MOUNT}{options}: permission denied\ndone: 2")
+        text = await nas.run(get_container_project, "shop")
+        assert "hunter4" not in text and "  up: 1\n" in text
+        assert "(hidden): permission denied\n  done: 2" in text
+    nas.instead["Project log"] = ok(f"{_MOUNT}pass=hunter4")  # cut short
+    assert "hunter4" not in await nas.run(get_container_project, "shop")
+    nas.instead["Project log"] = ok("x, data: 1\nmount y\nz, data: 2")
+    assert "  x, data: 1\n  mount y\n  z, data: 2" in await nas.run(get_container_project, "shop")
     nas.instead["Project log"] = err(2104)
     assert "couldn't be read" in await nas.run(get_container_project, "shop")
 
