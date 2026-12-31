@@ -618,12 +618,12 @@ async def test_what_it_needs_is_listed_a_moment_late() -> None:
 
     def handler(request: httpx.Request, real: Any = nas._handler) -> httpx.Response:
         nonlocal ended
-        reply: httpx.Response = real(request)
-        if ended and request.url.params["api"] == PACKAGE:
+        if ended and request.url.params["method"] == "status":  # asked again, a second later
             ended = False
             arrive("A")
         if request.url.params["method"] == "install":
             assert nas.has("A")
+        reply: httpx.Response = real(request)
         return reply
 
     nas._arrive = arrives  # type: ignore[method-assign]
