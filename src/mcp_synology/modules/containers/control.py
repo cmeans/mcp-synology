@@ -197,12 +197,9 @@ async def _refused(call: _Call, error: SynologyError) -> NoReturn:
     )
 
 
-def _already(call: _Call, action: Action) -> str:
-    """What to say when there's nothing to do. A paused container can't be started: refused."""
-    before, state = _word(call.details), docker_state(call.details)
-    if action == "stop" and before in _DOWN:
-        return f"{call.name} is already stopped: {state}. Nothing was changed."
-    if action == "stop" and call.removes_itself():
+def _keep_if_a_stop_deletes(call: _Call) -> None:
+    """Refuses the stop of a container Docker would then remove."""
+    if call.removes_itself():
         volumes = _unnamed_volumes(call.details)
         lost = f" and the data in its unnamed volumes ({', '.join(volumes)})" if volumes else ""
         call.refuse(
@@ -211,6 +208,15 @@ def _already(call: _Call, action: Action) -> str:
             "Tell the user. They can stop it in Container Manager if they agree to lose it.",
             ErrorCode.NOT_SUPPORTED,
         )
+
+
+def _already(call: _Call, action: Action) -> str:
+    """What to say when there's nothing to do. A paused container can't be started: refused."""
+    before, state = _word(call.details), docker_state(call.details)
+    if action == "stop" and before in _DOWN:
+        return f"{call.name} is already stopped: {state}. Nothing was changed."
+    if action == "stop":
+        _keep_if_a_stop_deletes(call)
     if action != "start":
         return ""
     if before in ("running", "restarting"):
@@ -284,6 +290,7 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
     await call.find(container)
     name, state = call.name, docker_state(call.details)
     if _word(call.details) not in _DOWN:
+        _keep_if_a_stop_deletes(call)  # rather than advise a stop
         call.refuse(
             f"{name} isn't stopped: {state}. Nothing was deleted.",
             "Ask the user whether to stop it with control_container, then delete it.",

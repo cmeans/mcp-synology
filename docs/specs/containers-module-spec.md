@@ -132,7 +132,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 - **An empty tag downloads every tag the image has.** The tool refuses one.
 - **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for on Docker Hub. The host goes in `registry`, and the name DSM then lists has it in front. A `registry` DSM can't use is **1050**.
-- **A failure is only 1202.** The reason is in Container Manager's events (`Failed to pull image [...]`), and on 7.1 only sometimes: the newest one is read before and after, so an older reason isn't taken for this one. Any other error of a status read says nothing about the download, and neither does a task that's gone: the image's ID and a new failure event decide, or the reply says it isn't known. Off the internet a download fails with 1202 too.
+- **A failure is only 1202.** The reason is in Container Manager's events (`Failed to pull image [...]`), and on 7.1 only sometimes: the newest one is read before and after, so an older reason isn't taken for this one. Any other error of a status read says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known (a failure event may be another image's: it doesn't always name one). Off the internet a download fails with 1202 too.
 - **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.

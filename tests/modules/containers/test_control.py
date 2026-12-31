@@ -187,6 +187,8 @@ async def test_a_container_that_removes_itself_isnt_stopped() -> None:
     nas.details["Mounts"] = [{"Type": "volume", "Name": "a" * 64, "Destination": "/data"}]
     error = await nas.error(control_container, "web", "stop")
     assert error["code"] == "not_supported" and "(/data)" in error["message"] and nas.sent == []
+    error = await nas.error(delete_container, "web")
+    assert "(/data)" in error["message"] and "control_container" not in error["suggestion"]
     nas = Box("restart", RUNNING, RUNNING)
     nas.details["HostConfig"]["AutoRemove"] = True
     assert "Restarted web" in await nas.run(control_container, "web", "restart")

@@ -250,7 +250,10 @@ class _Pull:
 
     async def _new_failure(self) -> str:
         """Why it failed, empty when no failure was recorded since the start."""
-        latest = await self.deadline.cut(_last_failure(self.client))
+        try:
+            latest = await self.deadline.cut(_last_failure(self.client))
+        except httpx.TransportError:  # no time left: the failure itself is known
+            return ""
         return latest[1] if latest and latest != self.earlier else ""
 
     def _unknown(self) -> str:
@@ -276,9 +279,7 @@ class _Pull:
             return self._unknown()
         if now and (self.before is None or self.before.get("id") != now.get("id")):
             return self._downloaded()
-        if how == "gone":
-            if reason := await self._new_failure():
-                _failed(self.what, reason)
+        if how == "gone":  # a new failure event may be another image's: it doesn't name one
             return self._unknown()
         if now is None:
             return (

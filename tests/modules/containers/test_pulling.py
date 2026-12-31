@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from mcp_synology.core import deadline
+from mcp_synology.modules.containers import pulling
 from mcp_synology.modules.containers.pulling import pull_container_image
 from tests.modules.containers.dsm import VERSIONS, Nas, err, ok
 from tests.virtual_clock import VirtualClock
@@ -182,12 +183,26 @@ async def test_a_status_that_cant_be_read_isnt_a_failure(broken: Any) -> None:
 
 
 async def test_a_task_someone_else_read_the_end_of() -> None:
-    """DSM forgets a task once its end was read: only the image or a new failure tell."""
+    """DSM forgets a task once its end was read: only the image tells. A new failure may be
+    another download's."""
     for image, tag in (("mariadb", "latest"), ("busybox", "1.37.0")):
-        text = await Hub(err(117)).run(pull_container_image, image, tag)
-        assert "how that ended isn't known" in text
-        nas = Hub(err(117), reason="toomanyrequests: slow down")
-        assert "toomany" in (await nas.error(pull_container_image, image, tag))["message"]
+        nas = Hub(err(117), reason="pull access denied for other/image")
+        text = await nas.run(pull_container_image, image, tag)
+        assert "how that ended isn't known" in text and "other/image" not in text
+
+
+async def test_a_failure_whose_reason_comes_too_late() -> None:
+    nas = Hub(err(1202))
+
+    async def hangs(client: Any) -> Any:
+        if nas.started:
+            raise httpx.ReadTimeout("no answer within 20 s")
+        return None
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pulling, "_last_failure", hangs)
+        error = await nas.error(pull_container_image, "mariadb")
+    assert "DSM gave no reason" in error["message"]
 
 
 async def test_an_image_listed_by_another_name() -> None:
