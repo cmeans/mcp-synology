@@ -861,7 +861,8 @@ DSM returned an empty payload where data was expected, or DSM answered with an
 HTTP error status, or the answer wasn't a DSM reply at all.**
 
 `search_packages`, and `list_packages` with `show="updates"`, report `unavailable` when the
-NAS couldn't get the package catalog from Synology (DSM error 117): check the NAS's internet
+NAS couldn't get the package catalog from Synology (DSM error 117), or took too long, and
+has no saved copy of it: check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
 

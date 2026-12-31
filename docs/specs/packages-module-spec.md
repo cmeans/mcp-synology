@@ -121,7 +121,7 @@ Change logs are HTML written by publishers (verified: Synology Photos' `changelo
 **Permission tier:** READ
 
 **Tool description (LLM-facing):**
-> Search Synology's package catalog (Package Center) by name, ID or description, or list a category. Shows each package's name, ID, version, publisher, size and the version installed, if any. Needs a DSM administrator account and a NAS that can reach the internet. This only looks: it installs nothing. Packages from other sources added to Package Center aren't searched. For a package's description and what it needs, use get_package.
+> Search Synology's package catalog (Package Center) by name, ID or description, or list a category. Shows each package's name, ID, version, publisher, size and the version installed, if any. Needs a DSM administrator account. This only looks: it installs nothing. Packages from other sources added to Package Center aren't searched. For a package's description and what it needs, use get_package.
 
 **Parameters:**
 

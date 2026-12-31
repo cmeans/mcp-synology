@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
+from mcp_synology.core.client.calls import trace_calls
 from mcp_synology.core.dsm_values import as_dict, dicts
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import (
@@ -57,15 +58,16 @@ ADMIN_SUGGESTION = (
     "Configure this connection with a DSM administrator account to use Synology's package catalog."
 )
 # DSM asks Synology only when told to (`blforcereload`); otherwise it may answer from a copy it
-# saved, however long the NAS has been cut off, and doesn't say so. It takes 31 s to give up when
-# a firewall drops the connection (all four vdsm versions, 2026-12-30), and under a second online.
+# saved, even when the NAS is cut off (how long it keeps the copy is unverified), and doesn't say
+# so. It takes 31 s to give up when a firewall drops the connection (all four vdsm versions,
+# 2026-12-30), and about a second online.
 _RELOAD_TIMEOUT = 10.0
 SAVED = (
-    "The NAS couldn't reach Synology just now, so what's said here about the catalog comes from "
-    "the NAS's saved copy: newer versions and packages may be missing. Check the NAS's internet "
-    "connection and DNS settings."
+    "The NAS couldn't get the current catalog from Synology in time, so what's said here about "
+    "the catalog comes from the NAS's saved copy: newer versions and packages may be missing. If "
+    "it keeps happening, check the NAS's internet connection and DNS settings."
 )
-_OFFLINE = "the NAS couldn't get the catalog from Synology"
+_OFFLINE = "the NAS couldn't get the catalog from Synology, or took too long"
 _OFFLINE_SUGGESTION = "Check the NAS's internet connection and DNS settings, then try again."
 _TRY_AGAIN = "Try again shortly."
 
@@ -190,15 +192,20 @@ async def _fetch_catalog(client: DsmClient) -> Catalog:
     """Synology's catalog as it is now, or else the NAS's saved copy."""
     saved = False
     try:
-        reply = await _ask_catalog(client, reload=True)
+        with trace_calls() as trace:
+            reply = await _ask_catalog(client, reload=True)
     except (SynologyError, httpx.ReadTimeout) as e:
-        if isinstance(e, SynologyError) and e.code != _NO_CATALOG:
+        # A login that failed or got no answer says nothing about Synology, and isn't repeated.
+        if trace.relogin or (isinstance(e, SynologyError) and e.code != _NO_CATALOG):
             raise
         logger.debug("The NAS couldn't reload the catalog (%r): asking for its saved copy", e)
         saved = True
         try:
-            reply = await _ask_catalog(client, reload=False)
+            with trace_calls() as trace:
+                reply = await _ask_catalog(client, reload=False)
         except httpx.ReadTimeout as slow:
+            if trace.relogin:
+                raise
             # No saved copy, so DSM is asking Synology again.
             raise SynologyError(_OFFLINE, code=_NO_CATALOG) from slow
     return Catalog(

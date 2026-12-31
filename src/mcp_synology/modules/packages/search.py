@@ -37,7 +37,8 @@ def _category(catalog: Catalog, category: str) -> str:
         param="category",
         value=category,
         valid=list(catalog.categories.values()),
-        suggestion="Use one of the valid categories, or leave category out.",
+        suggestion="Use one of the valid categories, or leave category out."
+        + (f" {SAVED}" if catalog.saved else ""),
     )
 
 
@@ -108,7 +109,8 @@ async def search_packages(
         return "\n".join([*lines, *notes])
     page = found[offset : offset + limit]
     if not page:
-        return f"{what} match, and offset {offset} is past the last one."
+        past = f"{what} match, and offset {offset} is past the last one."
+        return "\n".join([past, *notes])
     lines = [f"{what} match." if words or key else f"{len(found)} packages in Synology's catalog."]
     lines += ["", _table(page, installed, include_beta)]
     end = offset + len(page)

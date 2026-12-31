@@ -64,6 +64,9 @@ class Nas:
     def _handler(self, request: httpx.Request) -> httpx.Response:
         query = dict(request.url.params)
         self.seen.append(query)
+        # DSM takes 31 s to give up on Synology, longer than a call's default 30 s.
+        if query["api"] == SERVER:
+            assert request.extensions["timeout"]["read"] == 10
         assert (query["method"], query["version"]) == ("list", "2")
         catalog = self.catalog
         if query.get("blforcereload") == "false" and self.saved is not None:

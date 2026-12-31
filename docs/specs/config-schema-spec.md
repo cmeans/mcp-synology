@@ -91,7 +91,8 @@ connection:
 
   # Connection timeout in seconds for individual API requests. It's per chunk, so a reply that
   # trickles can take longer.
-  # A few calls set their own read timeout: the reads pause_download adds wait 5 s for data, and
+  # A few calls set their own read timeout: Package Center's catalog waits 10 s, then 10 s more
+  # for the NAS's saved copy; the reads pause_download adds wait 5 s for data, and
   # connect at most 5 s, so the reply normally beats an MCP client's limit; `file_task`'s
   # stop waits 15 s (cut off at 15.5 s, connecting and logging in again included), then reads
   # the task's status (the cleanup stop after an error just waits 15 s), and a status check
