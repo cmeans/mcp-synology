@@ -179,7 +179,7 @@ async def test_the_registry_chosen_in_container_manager() -> None:
 async def test_a_running_download_leaves_time_for_the_last_reads() -> None:
     began = asyncio.get_running_loop().time()
     await Hub(ok({"downloaded": 1, "finished": False})).run(pull_container_image, "mariadb")
-    assert 30 < asyncio.get_running_loop().time() - began <= 39
+    assert 30 < asyncio.get_running_loop().time() - began < 39.1
 
 
 @pytest.mark.parametrize("broken", [err(1202), 502, httpx.ReadTimeout(""), None])

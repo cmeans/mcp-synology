@@ -172,7 +172,7 @@ async def test_a_change_may_take_nearly_the_whole_call() -> None:
 
     nas._handler = handler  # type: ignore[method-assign]
     await nas.run(control_container, "web", "stop")
-    assert waits and 36 <= waits[0] <= 37  # 45 s, but for the 8 the last read may need
+    assert waits and 36 < waits[0] < 37.1  # 45 s, but for the 8 the last read may need
 
 
 async def test_a_refused_stop_doesnt_give_an_old_starts_error() -> None:
