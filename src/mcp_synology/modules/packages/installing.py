@@ -154,7 +154,6 @@ class _Installer:
         ids = [str(q.get("pkg")) for q in dicts(plan.get("queue"))]
         others = [i for i in ids if i != package]
         paused = plan.get("paused_pkgs") or []
-        self._refuse_others(offer, others, paused, include_others)
         self.stopping = self.names(paused)
         if package not in ids or any(i not in self.catalog.stable for i in others):
             self.call.refuse(
@@ -167,7 +166,9 @@ class _Installer:
         offers = [offer if i == package else self.catalog.stable[i] for i in ids]
         for each in offers:
             if each["id"] not in self.arriving:
-                self._refuse_questions(each)
+                self._refuse_questions(each, offer)
+        # Last: nobody should be asked to agree to a package that is then refused.
+        self._refuse_others(offer, others, paused, include_others)
         return offers
 
     def _refuse_others(
@@ -191,16 +192,20 @@ class _Installer:
         """Whether Package Center shows pages of the package's own first."""
         return offer.get("qupgrade" if offer["id"] in self.installed else "qinst") is not True
 
-    def _refuse_questions(self, offer: dict[str, Any]) -> None:
+    def _refuse_questions(self, offer: dict[str, Any], wanted: dict[str, Any]) -> None:
         update = str(offer["id"]) in self.installed
         # The publisher's word that the package works without the pages.
         silent = "silent_upgrade" if update else "silent_install"
         if self._has_pages(offer) and offer.get(silent) is not True:
+            name = _title(offer)
+            needs = "" if offer is wanted else f"{_title(wanted)} needs {name}, and "
             self.call.refuse(
-                f"{_title(offer)} can't be {'updated' if update else 'installed'} from here: "
+                f"{needs}{name} can't be {'updated' if update else 'installed'} from here: "
                 "Package Center shows pages of its own first, and DSM would skip them. Nothing "
                 "was changed.",
-                _IN_PACKAGE_CENTER,
+                "Ask the user to do that one in Package Center in DSM, then call this tool again."
+                if needs
+                else _IN_PACKAGE_CENTER,
                 code=ErrorCode.NOT_SUPPORTED,
             )
 

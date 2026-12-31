@@ -896,7 +896,8 @@ from the registry: check its internet connection and DNS settings, then try agai
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,
-the NAS has no volume for it, or DSM's plan conflicts with, breaks or replaces another package
+the NAS has no volume for it, this DSM version doesn't run the package's version (an update may
+help), or DSM's plan conflicts with, breaks or replaces another package
 or needs one the catalog doesn't have. Also, and then it's retryable, when DSM is still at work
 on the package, when its plan doesn't match the catalog, or when the NAS has only its saved copy
 of the catalog. And when DSM accepted a change, but the installed list doesn't show it

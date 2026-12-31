@@ -85,7 +85,7 @@ async def test_install_stop_start_and_uninstall(admin_client: Any) -> None:
     assert (await _refused(uninstall_package(client, "TextEditor")))["code"] == "not_found"
 
 
-async def test_what_the_tools_refuse(admin_client: Any) -> None:
+async def test_what_the_tools_refuse(admin_client: Any, dsm_version: str) -> None:
     """DSM itself accepts all but the second and third."""
     client = admin_client[0]
     error = await _refused(control_package(client, "FileStation", "stop"))
@@ -98,7 +98,24 @@ async def test_what_the_tools_refuse(admin_client: Any) -> None:
     error = await _refused(install_package(client, "MariaDB10"))
     assert error["code"] == "not_supported"
     error = await _refused(install_package(client, "phpMyAdmin"))
-    assert error["param"] == "include_others" and "Web Station" in error["message"]
+    if dsm_version == "7.1":  # there it needs MariaDB 10, too
+        assert "phpMyAdmin needs MariaDB 10" in error["message"]
+    else:
+        assert error["param"] == "include_others" and "Web Station" in error["message"]
+
+
+async def test_a_stopped_package_still_needs_its_own(admin_client: Any) -> None:
+    """For an uninstall; a stop then goes through."""
+    client = admin_client[0]
+    needed = "SynologyApplicationService"
+    await control_package(client, "SynologyPhotos", "stop")
+    try:
+        error = await _refused(uninstall_package(client, needed))
+        assert "Synology Photos" in error["message"]
+        assert "Stopped" in await control_package(client, needed, "stop")
+        await control_package(client, needed, "start")
+    finally:
+        await control_package(client, "SynologyPhotos", "start")
 
 
 async def test_an_ordinary_user_changes_nothing(nas_client: Any) -> None:
