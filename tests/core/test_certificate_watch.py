@@ -90,6 +90,8 @@ CALLS: dict[str, dict[str, Any]] = {
     "control_container": {"container": "a", "action": "stop"},
     "delete_container": {"container": "a"},
     "pull_container_image": {"image": "a"},
+    "create_container": {"image": "busybox:1", "name": "web"},
+    "edit_container": {"container": "web", "auto_restart": True},
     "control_package": {"package": "a", "action": "stop"},
     "install_package": {"package": "a"},
     "update_package": {"package": "a"},
@@ -164,7 +166,10 @@ def _answer_with(dsm: DsmClient, answer: Callable[[httpx.Request], httpx.Respons
 
 
 def _server(folder: Path) -> Client:
-    everything = {name: {"enabled": True, "permission": "write"} for name in _MODULE_REGISTRY}
+    everything: dict[str, Any] = {
+        name: {"enabled": True, "permission": "write"} for name in _MODULE_REGISTRY
+    }
+    everything["containers"]["settings"] = {"allow_create": True}
     config = make_test_config(
         modules=everything, check_for_updates=False, allowed_local_paths=[str(folder)]
     )

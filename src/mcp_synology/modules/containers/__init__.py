@@ -1,15 +1,22 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-11 READ tools: containers, their logs, images, the registry, networks and projects. 3 WRITE tools:
-start, stop, restart and delete a container, and download an image
-(docs/specs/containers-module-spec.md).
+11 READ tools: containers, their logs, images, the registry, networks and projects. 5 WRITE tools:
+start, stop, restart and delete a container, download an image, and, once `allow_create` is on,
+create and edit a container (docs/specs/containers-module-spec.md).
 """
 
 from typing import TYPE_CHECKING
 
 from mcp.types import ToolAnnotations
+from pydantic import StrictBool
 
-from mcp_synology.modules import ApiRequirement, ModuleInfo, PermissionTier, ToolInfo
+from mcp_synology.modules import (
+    ApiRequirement,
+    ModuleInfo,
+    ModuleSettings,
+    PermissionTier,
+    ToolInfo,
+)
 from mcp_synology.modules.containers import instructions
 from mcp_synology.modules.registrar import ToolRegistrar
 
@@ -24,11 +31,22 @@ _ANNO_ADDS = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
+
+class ContainersSettings(ModuleSettings):
+    """Container Manager module settings."""
+
+    # Serve create_container and edit_container, besides `permission: write` (maintainer,
+    # 2026-12-30): a container can be given any shared folder of the NAS, whatever File Station
+    # would allow. Strict: a security switch is only ever `true` or `false`.
+    allow_create: StrictBool = False
+
+
 MODULE_INFO = ModuleInfo(
     name="containers",
     description="Container Manager: containers, logs, images, networks, projects",
     package="Container Manager (Docker on DSM 7.1)",
     needs="a DSM administrator account",
+    settings_schema=ContainersSettings,
     instructions=instructions.section,
     # Not SYNO.Docker.Project: DSM 7.1 doesn't have it, so the check would warn on every 7.1 NAS.
     required_apis=[
@@ -40,6 +58,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
     tools=[
         ToolInfo(
@@ -197,6 +216,35 @@ MODULE_INFO = ModuleInfo(
             permission_tier=_WRITE,
             annotations=_ANNO_ADDS,
         ),
+        ToolInfo(
+            name="create_container",
+            description=(
+                "Make a container from an image already on the NAS (pull_container_image "
+                "downloads one), and start it. It can read or change every NAS folder in "
+                "volumes, whatever its program does: first show the user the image, ports, "
+                "folders and network, and get their yes. Keep an app's data in a NAS folder: "
+                "what a container writes elsewhere is lost with it. It never makes a privileged "
+                "one. To change the ports, folders or variables of a container, make another "
+                "with the new settings, and delete the old one once the user agrees. Needs a "
+                "DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+            setting="allow_create",
+        ),
+        ToolInfo(
+            name="edit_container",
+            description=(
+                "Change a container's name, memory limit, CPU priority, or whether it restarts "
+                "by itself; anything left out stays as it is. On DSM 7.1 it has to be stopped "
+                "first. A low memory limit can make its program fail. DSM can't change an "
+                "existing container's image, command, ports, folders, variables or network: see "
+                "create_container. Ask the user first. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+            setting="allow_create",
+        ),
     ],
     discovery_tools=("list_containers", "search_image_registry"),
 )
@@ -208,6 +256,7 @@ def register(ctx: "RegisterContext") -> None:
         containers,
         images,
         logs,
+        making,
         networks,
         projects,
         writes,
@@ -216,6 +265,6 @@ def register(ctx: "RegisterContext") -> None:
 
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     rt = ModuleRuntime(ctx, None)
-    for area in (containers, logs, images, networks, projects, writes):
+    for area in (containers, logs, images, networks, projects, writes, making):
         area.register(rt, registrar)
     registrar.serve()

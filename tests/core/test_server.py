@@ -1063,10 +1063,27 @@ class TestWithheldToolsNotice:
                 "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
                 "packages": {"enabled": True, "permission": "write"},
-                "containers": {"enabled": True, "permission": "write"},
+                "containers": {
+                    "enabled": True,
+                    "permission": "write",
+                    "settings": {"allow_create": True},
+                },
             }
         )
         assert "PERMISSIONS" not in text
+
+    @pytest.mark.parametrize("value", [None, False])
+    def test_a_tool_behind_a_setting_is_named_with_it(self, value: object) -> None:
+        settings = {} if value is None else {"allow_create": value}
+        text = self._instructions(
+            modules={"containers": {"permission": "write", "settings": settings}}
+        )
+        assert "containers withholds create_container, edit_container here." in text
+        assert "sets `allow_create: true` under `settings:` for containers" in text
+        text = self._instructions(modules={"containers": {"settings": settings}})
+        line = next(x for x in text.splitlines() if x.startswith("- containers is read-only"))
+        assert "`permission: write`" in line
+        assert "create_container and edit_container also need `allow_create: true`" in line
 
     def test_module_not_enabled_is_named(self) -> None:
         text = self._instructions(modules={"filestation": {"enabled": True, "permission": "write"}})
@@ -2303,7 +2320,9 @@ class TestInstructionComments:
 # +7,097 by #268: Container Manager's eleven READ tools and its instructions section; two of
 # them are discovery tools. Sent only when the module is enabled.
 # +726 by #268's first WRITE tools: a read-tier connection lists the three as withheld.
-PAYLOAD_BUDGET_CHARS = 90_668
+# +372 by create_container and edit_container (#268): a read-tier connection lists them as
+# withheld, with the setting they need.
+PAYLOAD_BUDGET_CHARS = 91_040
 
 
 class TestPayloadBudget:

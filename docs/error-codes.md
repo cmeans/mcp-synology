@@ -316,8 +316,8 @@ Common causes:
   only some of the installed packages and no catalog. When the message says the catalog
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
-- For container tools: no container, image or project on the NAS has that name; `valid` lists
-  the ones there are. `list_image_tags` gives it when the registry's search doesn't show an image
+- For container tools: no container, image, project or network on the NAS has that name; `valid`
+  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find. `list_image_tags` gives it when the registry's search doesn't show an image
   of that name either.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
@@ -627,7 +627,8 @@ for a `file_task` or `photo_task` that DSM doesn't answer.
 have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
-`control_container`, `delete_container` and `pull_container_image` report `timeout` when the NAS
+`create_container`, `edit_container`, `control_container`, `delete_container` and
+`pull_container_image` report `timeout` when the NAS
 hasn't answered yet. It finishes what it started without the call: look with `get_container` or
 `list_container_images` before trying again.
 
@@ -902,8 +903,9 @@ installed.
 The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
 or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
 from the registry: check its internet connection and DNS settings, then try again.
-`control_container` and `delete_container` report it too when Docker refused (its reason is in the
-message) or the container isn't stopped, and `pull_container_image` when a download failed, with
+`control_container`, `delete_container`, `create_container` and `edit_container` report it too when
+Docker refused (its reason is in the message), the container has to be stopped first, or DSM left
+out a setting it had accepted (the message names it), and `pull_container_image` when a download failed, with
 the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes
 a few hours to pass.
 

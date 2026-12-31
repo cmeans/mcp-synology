@@ -212,7 +212,7 @@ modules:
   #   enabled: true   # needs a DSM administrator account for changes, updates, the catalog and the full list
 
   # containers:
-  #   enabled: true   # Container Manager, or Docker on DSM 7.1: permission: write starts, stops and deletes containers and downloads images; needs a DSM administrator account
+  #   enabled: true   # Container Manager, or Docker on DSM 7.1: permission: write starts, stops and deletes containers and downloads images, and settings: allow_create: true also creates and edits them; needs a DSM administrator account
 
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):
@@ -260,7 +260,7 @@ logging:
 
 **Built-in instructions (#169).** The server sends only the enabled modules' guidance, in this order: `custom_instructions` if set; `instructions/server.md` (server identity, size units and how times are shown, on every connection); each enabled module's own file (`filestation.md` when File Station is enabled, at any permission, then `filestation-write.md` when its WRITE tools are registered); the Synology Photos section when Photos is enabled (its paragraph on deletes and handed-off tasks only when the Photos WRITE tools are registered); the DOWNLOAD STATION section when Download Station's WRITE tools are registered, and the STORAGE, SURVEILLANCE STATION, PACKAGE CENTER and CONTAINER MANAGER sections when those modules are enabled (each module's `instructions.py`, which its `ModuleInfo.instructions` names; the sections come in `server/registry.py`'s order, whatever the config's); the PERMISSIONS section below; and, when a tool that reads or writes local files is registered, `local.md` (LOCAL MACHINE: the local OS and home folder) followed by the LOCAL PATHS section naming the allowed local folders. A module's WRITE-tool guidance is sent only when those tools are registered (`permission: write` or `admin`); at `permission: read` only the PERMISSIONS section names them, and LOCAL PATHS names only the registered tools (#318). HTML comments are removed separately from `custom_instructions`, `server.md`, each module's section and `local.md`. `instructions_file` replaces all of it; if that file can't be read, the error is logged and the server sends the built-in instructions as if it weren't set.
 
-**Generated PERMISSIONS section.** Unless `instructions_file` replaces them, the server instructions include a PERMISSIONS section when the connection withholds tools. It lists each enabled module's tools above its `permission` tier (e.g. File Station's 8 WRITE tools at `permission: read`) and each registered module that isn't enabled (absent from `modules:`, or listed with `enabled: false`), with the config change that enables it (`permission: write`, adding the module, or `enabled: true`), and tells the model to say such a tool exists but isn't enabled. Registration is unaffected.
+**Generated PERMISSIONS section.** Unless `instructions_file` replaces them, the server instructions include a PERMISSIONS section when the connection withholds tools. It lists each enabled module's tools above its `permission` tier (e.g. File Station's 8 WRITE tools at `permission: read`), the tools a module's setting turns on while it's off (`create_container` and `edit_container`, `allow_create`), with that setting, and each registered module that isn't enabled (absent from `modules:`, or listed with `enabled: false`), with the config change that enables it (`permission: write`, adding the module, or `enabled: true`), and tells the model to say such a tool exists but isn't enabled. Registration is unaffected.
 
 ### `connection` Object
 
@@ -326,6 +326,12 @@ Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`,
 |-----|------|----------|---------|-------------|
 | `allowed_local_paths` | `list[str]` | No | the user's Downloads folder (unless the top-level `allowed_local_paths` is set) | Local folders `get_camera_image` and `download_recording` may write to, added to the top-level list when that's set (#257, #238, #812). Same entry rules and checks as File Station's. |
 | `max_recording_seconds` | `int` | No | `300` | The longest stretch of recorded video `download_recording` saves in one call, in seconds (1–900, #812). Its description names the configured value. A longer stretch is refused before the export is started, with one that fits suggested. |
+
+### `modules.containers.settings` Object
+
+| Key | Type | Required | Default | Description |
+|-----|------|----------|---------|-------------|
+| `allow_create` | `bool` | No | `false` | Serve `create_container` and `edit_container`, besides `permission: write` (#268). A container can be given any shared folder of the NAS, whatever File Station would allow. Only `true` or `false`: a quoted value is a config error. |
 
 ### `logging` Object
 

@@ -112,6 +112,7 @@ def _modules(module: str, tier: str) -> dict[str, Any]:
 # The module settings the served text depends on. Each module that uses local files has folders
 # of its own, so one shown for another module's tool can't pass.
 CHANGED: dict[str, dict[str, Any]] = {
+    "containers": {"allow_create": True},
     "downloadstation": {"allowed_local_paths": [f"{HOME}/torrents"]},
     "filestation": {
         "allowed_local_paths": [f"{HOME}/files", f"{HOME}/more files"],

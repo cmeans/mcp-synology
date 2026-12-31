@@ -6,10 +6,10 @@
 
 ## Scope
 
-Container Manager, or the Docker package on DSM 7.1 (#268). These are the 11 READ tools and the first 3 WRITE tools.
+Container Manager, or the Docker package on DSM 7.1 (#268). 11 READ tools and 5 WRITE tools.
 
-- **Creating or changing** containers and projects isn't built. When it is, it needs a second setting besides `permission: write`, off by default (maintainer, 2026-12-30): a container with a host folder mounted, or a privileged one, can read or change anything there.
-- **Not covered:** changing networks, registries or projects; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
+- **Creating or changing** a container needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there.
+- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders, variables or network of an existing one; projects' creation and changes; changing networks, registries or projects; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
 
 ## Module Metadata
 
@@ -19,6 +19,7 @@ MODULE_INFO = ModuleInfo(
     description="Container Manager: containers, logs, images, networks, projects",
     package="Container Manager (Docker on DSM 7.1)",
     needs="a DSM administrator account",
+    settings_schema=ContainersSettings,
     instructions=instructions.section,
     required_apis=[
         ApiRequirement(api_name="SYNO.Docker.Container", min_version=1),
@@ -29,15 +30,18 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
+        ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
-    tools=[...],  # the 11 READ and 3 WRITE tools below
+    tools=[...],  # the 11 READ and 5 WRITE tools below
     discovery_tools=("list_containers", "search_image_registry"),
 )
 ```
 
 `SYNO.Docker.Project` isn't in the list: DSM 7.1 doesn't have it, and the check would then warn on every 7.1 NAS. The project tools look for it themselves.
 
-No settings. The module's section of the server instructions; the second paragraph is sent only when the WRITE tools are on:
+One setting, `allow_create` (`true` or `false`, default `false`; anything else is a config error). `create_container` and `edit_container` are served only with it and `permission: write` (`ToolInfo.setting`), and the PERMISSIONS section of the server instructions names it when it's off.
+
+The module's section of the server instructions; the second paragraph is sent only when the WRITE tools are on:
 
 ```
 CONTAINER MANAGER (Docker on DSM 7.1):
@@ -87,7 +91,7 @@ Logs, labels, events and registry descriptions are written by whoever made or ru
 
 ### Calls
 
-All JSON format, all v1, all GET: short, non-secret parameters, the changes too. Free text is quoted with `dsm_str()`.
+All JSON format, all v1. GET, the changes too, since the parameters are short and hold no secret, except `Container create` and `set`: those are form POSTs, because a URL ends up in the NAS's web log and a profile holds the values of environment variables. The debug log masks `profile`. Free text is quoted with `dsm_str()`.
 
 | Call | Parameters | Notes (verified) |
 |---|---|---|
@@ -105,6 +109,9 @@ All JSON format, all v1, all GET: short, non-secret parameters, the changes too.
 | `Log list` | `action=load, limit, offset, sort_by, sort_dir, loglevel, filter_content, datefrom, dateto` | |
 | `Container start`, `stop`, `restart` | `name` | Answers once Docker has done it. |
 | `Container delete` | `name, force=false, preserve_profile=false` | Both flags are required (**114**), and are what Container Manager's page sends. `preserve_profile` makes the container again, empty. |
+| `Container create` | `is_run_instantly=false, profile` (JSON) | See "Making a container". |
+| `Container set` | `name, edit_name, profile` (JSON) | See "Editing a container". |
+| `FileStation.List getinfo` v2 | `path` | Whether a folder is there: an unknown one has an entry with `code` 408 and no `isdir`. |
 | `Image pull_start` | `repository, tag`; for another registry `registry` (`https://<host>`) | Gives a `task_id`. |
 | `Image pull_status` | `task_id` | `downloaded` is in MiB. `repository` has the host of the registry it comes from (`docker.io/`, `quay.io/`). Once it has said `finished` or failed, the task is gone (**117**). |
 | `Project list` | none | An object keyed by ID. |
@@ -137,6 +144,32 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.
+
+### Making a container
+
+Verified on all four versions, 2026-12-31, unless it says otherwise.
+
+- **DSM says success of folders it left out.** A folder in a share it doesn't know, by its volume (`/volume1/...`), with `..` in it, or outside the shares (`/var/run/docker.sock`) is dropped, and the container starts without it. So the tool refuses such paths, asks File Station for each folder, creates without starting, and reads the container back: folders and their mode, ports, variables' names and the command. If one is missing, it isn't started, and the reply names what's missing.
+- A folder that isn't there: the container is created and its start fails (**1004**).
+- `host_volume_file` is a shared folder's path (case doesn't matter; a single file works too), `host_absolute_path` with a bare name a named volume. A colon in the folder's name gives **1004**.
+- **Codes:** the name is taken, **1000**; no such image, or none given a tag, **1401**; the NAS's port is in use, by DSM or a container, **1303** with the port in `errors.errors`, even when not starting.
+- **Names:** Docker's rule, two characters or more of letters, digits, `_`, `.` and `-`. A space gives HTTP 502.
+- **Memory** is in bytes. Under 6 MiB, 7.1 refuses it and 7.2 and later use 6 MiB without saying so: the tool refuses it. `cpu_priority` is Container Manager's low, medium and high as Docker CPU shares, 10, 50 and 90.
+- **A command** is one string that DSM splits. `cmd` alone keeps what's quoted; with `cmd_v2`, which Container Manager's page sends too, 7.2 and later split inside quotes (`sh -c 'echo "a  b"'` runs `echo a`) or make no container of some backslashes, and say success. 7.1 refuses `$`, `;`, `>`, `=` and others outside quotes (**1304**). So the tool takes the command as a list, one item for each argument, and puts each in single quotes.
+- **Ports with the NAS's own network** are ignored: the tool refuses the two together.
+- The image is made of its name and tag, so an untagged one goes by its ID (inferred).
+
+### Editing a container
+
+`Container set` answers success on 7.2 and later whatever it's given, and changes only the name, the memory limit, the CPU priority and automatic restart, on a running container too. On 7.1 it changes everything, but only a stopped container (**1201** otherwise). So the tool offers those four, sends only the ones that change, and reads the container back. Verified on all four versions, 2026-12-31:
+
+- A profile with only what changes keeps the rest: the restart policy (`unless-stopped`, `on-failure:3`), user, capabilities, limits, log settings, folders, ports and variables. A full profile doesn't: it sets the CPU priority, and with a new name 7.2 and later take the container's own ports for another's (**1303**).
+- `enable_restart_policy` makes the policy `always` or `no`.
+- **A memory limit** of 0 takes it off on 7.1. On 7.2 and later DSM says success and keeps the old one: the tool refuses it. DSM sets the swap limit to twice the memory limit.
+- On 7.1 a new name alone fails (**1202**, "EOF"): the tool sends the memory limit along with it.
+- A name another container has gives **1306**.
+
+Container Manager's own page makes any other change by creating a second container from the first one's settings.
 
 ## Tools
 
@@ -413,6 +446,60 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 | `tag` | string | No | `latest` | The version |
 
 `Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
+
+### 15. `create_container`
+
+**Permission tier:** WRITE, and the setting `allow_create`
+
+**Tool description (LLM-facing):**
+
+> Make a container from an image already on the NAS (pull_container_image downloads one), and start
+> it. It can read or change every NAS folder in volumes, whatever its program does: first show the
+> user the image, ports, folders and network, and get their yes. Keep an app's data in a NAS folder:
+> what a container writes elsewhere is lost with it. It never makes a privileged one. To change the
+> ports, folders or variables of a container, make another with the new settings, and delete the old
+> one once the user agrees. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `image` | string | Yes | — | An image on the NAS, with its tag |
+| `name` | string | Yes | — | The new container's name |
+| `ports` | list of strings | No | none | `<NAS port>:<container port>`, `/udp` after it for UDP |
+| `volumes` | list of strings | No | none | `<folder>:<path in the container>`, `:ro` after it for read only; or a named volume |
+| `environment` | list of strings | No | none | `NAME=value` |
+| `command` | list of strings | No | the image's | What to run, one item for each argument |
+| `network` | string | No | `bridge` | One from `list_container_networks`, `host` or `none` |
+| `memory_limit` | string | No | `0` | `512MiB`; `0` for none |
+| `cpu_priority` | string | No | `medium` | `low`, `medium`, `high` |
+| `auto_restart` | boolean | No | false | Start it again whenever it stops |
+| `start` | boolean | No | true | Start it once it's made |
+
+`Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice.
+
+### 16. `edit_container`
+
+**Permission tier:** WRITE, and the setting `allow_create`
+
+**Tool description (LLM-facing):**
+
+> Change a container's name, memory limit, CPU priority, or whether it restarts by itself; anything
+> left out stays as it is. On DSM 7.1 it has to be stopped first. A low memory limit can make its
+> program fail. DSM can't change an existing container's image, command, ports, folders, variables
+> or network: see create_container. Ask the user first. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `container` | string | Yes | — | Name or ID |
+| `new_name` | string | No | as it is | Its new name |
+| `memory_limit` | string | No | as it is | `512MiB`; `0` for none, on DSM 7.1 only if it has one |
+| `cpu_priority` | string | No | as it is | `low`, `medium`, `high` |
+| `auto_restart` | boolean | No | as it is | Start it again whenever it stops |
+
+`Container get`, `Container set`, then `Container get` again. Annotated destructive. The reply gives each setting before and after, and says when the container belongs to a project, whose next build makes it again. A setting the container already has isn't sent, so `auto_restart: true` leaves an `unless-stopped` or `on-failure` policy alone.
 
 ## Open items
 

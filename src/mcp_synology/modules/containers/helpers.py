@@ -97,13 +97,20 @@ async def raw_ask(
     method: str,
     params: dict[str, Any] | None = None,
     read_timeout: float | None = None,
+    post_form: bool = False,
 ) -> Any:
-    """One call. DSM's own errors are raised, but for the package's state and the account's."""
+    """One call. DSM's own errors are raised, but for the package's state and the account's.
+    ``post_form``: for parameters that can hold a password, which a URL would put in logs."""
     if api not in client.apis:
         await refuse_package(client, operation)
     try:
         return await client.request(
-            api, method, version=1, params=params or {}, read_timeout=read_timeout
+            api,
+            method,
+            version=1,
+            params=params or {},
+            read_timeout=read_timeout,
+            post_form=post_form,
         )
     except SynologyError as e:
         if e.code == 102:
@@ -151,7 +158,9 @@ async def read_containers(client: DsmClient, operation: str) -> list[dict[str, A
     return sorted(dicts(reply.get("containers")), key=lambda c: str(c.get("name")).casefold())
 
 
-def not_found(operation: str, what: str, param: str, value: str, names: list[str]) -> NoReturn:
+def not_found(
+    operation: str, what: str, param: str, value: str, names: list[str], otherwise: str = ""
+) -> NoReturn:
     error_response(
         ErrorCode.NOT_FOUND,
         f"{operation} failed: no {what} is named {value!r}.",
@@ -159,7 +168,8 @@ def not_found(operation: str, what: str, param: str, value: str, names: list[str
         param=param,
         value=value,
         valid=names[:50],
-        suggestion=f"Use one of the valid {what}s." if names else f"The NAS has no {what}s.",
+        suggestion=(f"Use one of the valid {what}s." if names else f"The NAS has no {what}s.")
+        + otherwise,
     )
 
 
