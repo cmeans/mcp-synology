@@ -175,6 +175,11 @@ async def test_a_change_may_take_nearly_the_whole_call() -> None:
     assert waits and 36 <= waits[0] <= 37  # 45 s, but for the 8 the last read may need
 
 
+async def test_a_refused_stop_doesnt_give_an_old_starts_error() -> None:
+    nas = Box("stop", {**RUNNING, "Error": "port is already allocated"}, {}, answer=refused(1301))
+    assert "port" not in (await nas.error(control_container, "web", "stop"))["message"]
+
+
 async def test_a_stop_that_didnt_hold() -> None:
     error = await Box("stop", RUNNING, RUNNING).error(control_container, "web", "stop")
     assert "is running" in error["message"] and error["retryable"] is False
@@ -222,7 +227,7 @@ async def test_a_container_that_removes_itself_isnt_stopped() -> None:
     assert "set up to be removed" in await nas.run(control_container, "web", "start")
 
 
-@pytest.mark.parametrize("answer", [504, refused(1202), refused(114)])
+@pytest.mark.parametrize("answer", [504, refused(1202), refused(114), refused(1004)])
 async def test_an_earlier_starts_error_isnt_this_ones(answer: Any) -> None:
     nas = Box("delete", {**EXITED, "Error": "port is already allocated"}, {}, answer=answer)
     message = (await nas.error(delete_container, "web"))["message"]

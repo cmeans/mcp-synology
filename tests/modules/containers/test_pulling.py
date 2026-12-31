@@ -149,6 +149,9 @@ async def test_what_isnt_an_image(image: str, tag: str, param: str) -> None:
         ('Get "https://r/v2/": connection refused', "unavailable", True, "connection refused"),
         ("failed to register layer: archive/tar: invalid", "unavailable", False, "register"),
         ("null", "unavailable", True, "DSM gave no reason"),
+        ("received unexpected HTTP status: 503 Service", "unavailable", True, "503"),
+        ("context deadline exceeded", "unavailable", True, "deadline"),
+        ("failed to register layer: libmbedtls.so: no", "unavailable", False, "register"),
     ],
 )
 async def test_a_failed_download(reason: str, code: str, retryable: bool, text: str) -> None:
@@ -177,6 +180,44 @@ async def test_a_running_download_leaves_time_for_the_last_reads() -> None:
     began = asyncio.get_running_loop().time()
     await Hub(ok({"downloaded": 1, "finished": False})).run(pull_container_image, "mariadb")
     assert 30 < asyncio.get_running_loop().time() - began <= 39
+
+
+@pytest.mark.parametrize("broken", [err(1202), 502, httpx.ReadTimeout(""), None])
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize(("image", "tag"), [("mariadb", "latest"), ("busybox", "1.37.0")])
+async def test_events_that_cant_be_read_arent_no_failure(
+    broken: Any, when: str, image: str, tag: str
+) -> None:
+    nas = Hub(ok({"finished": True}), reason="no matching manifest")
+    usual = nas.instead["Log list"]
+    nas.instead["Log list"] = lambda q: (
+        broken if (when == "before") != bool(nas.started) else usual(q)
+    )
+    if broken is None:
+        del nas.apis["SYNO.Docker.Log"]
+    text = await nas.run(pull_container_image, image, tag)
+    assert "how that ended isn't known" in text
+
+
+async def test_the_failure_may_be_another_downloads() -> None:
+    error = await Hub(ok({"finished": True}), reason="manifest for other:x not found").error(
+        pull_container_image, "busybox", "1.37.0"
+    )
+    assert "may be that one's" in error["suggestion"]
+    error = await Hub(err(1202), reason="denied").error(pull_container_image, "mariadb")
+    assert "that one's" not in error["suggestion"]
+
+
+async def test_no_other_registrys_image_is_named() -> None:
+    """Until a status names the registry, an image of that name may be Docker Hub's."""
+    old = next(i for i in Nas().reply("Image list")["images"] if "1.37.0" in i["tags"])
+    short = old["id"].removeprefix("sha256:")[:12]
+    assert short not in await Hub(502).run(pull_container_image, "busybox", "1.37.0")
+    assert short in await Hub(502).run(pull_container_image, "docker.io/busybox", "1.37.0")
+    nas = Hub()
+    nas.instead["Image pull_start"] = httpx.ReadTimeout("")
+    error = await nas.error(pull_container_image, "ghcr.io/a/b")
+    assert "ghcr.io/a/b:latest" in error["message"]
 
 
 async def test_a_failure_recorded_a_moment_after_the_end() -> None:

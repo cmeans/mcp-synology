@@ -132,7 +132,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 - **An empty tag downloads every tag the image has.** The tool refuses one.
 - **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for in the registry chosen in Container Manager. The host goes in `registry`, `https://docker.io` for Docker Hub, and the name DSM then lists has it in front, but for Docker Hub's. An image from the chosen registry is listed with that one's host. A `registry` DSM can't use is **1050**.
-- **A failure is 1202, or `finished`** like a success (no build for the NAS's processor; on 7.1 also an image its Docker can't unpack). The reason is only in Container Manager's events (`Failed to pull image [...]`, once `[null]`), and on 7.1 not for every 1202: the newest one is read before and after, so an older reason isn't taken for this one. So `finished` counts as a success only when the image is there with a new ID; otherwise a new failure event decides, and without one the reply says that nothing newer arrived. The event names no image.
+- **A failure is 1202, or `finished`** like a success (no build for the NAS's processor; on 7.1 also an image its Docker can't unpack). The reason is only in Container Manager's events (`Failed to pull image [...]`, once `[null]`), and on 7.1 not for every 1202: the newest one is read before and after, so an older reason isn't taken for this one. So `finished` counts as a success only when the image is there with a new ID; otherwise a new failure event decides, and without one the reply says that nothing newer arrived. When the events can't be read, before or after, it isn't known. Its text is English on a NAS set to German too (7.1 and 7.4.1). It doesn't always name the image, so the error says it may be another download's.
 - **Any other error of a status read** says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known. Off the internet a download fails with 1202.
 - **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
@@ -412,10 +412,10 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 | `image` | string | Yes | — | Name without a tag; another registry's host first |
 | `tag` | string | No | `latest` | The version |
 
-`Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again, which decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
+`Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
 
 ## Open items
 
 - **An image with an update waiting** (`upgradable`: true): none of the images tried got it, not even an old one tagged `latest`.
 - **Containers of a DSM package** (`is_package`), and a container with a health check: read from DSM's and Docker's own field names, without a capture.
-- **A real NAS**, and another registry chosen in Container Manager.
+- **A real NAS.**
