@@ -3,6 +3,9 @@ and c15, 2026-12-31)."""
 
 from __future__ import annotations
 
+import asyncio
+import copy
+import json
 from typing import Any
 
 import httpx
@@ -35,6 +38,7 @@ class Hub(Nas):
         tag: str = "latest",
         new: str = "sha256:" + "1" * 64,
         reason: str = "",
+        chosen: str = "docker.io",
         version: str = "7.4.1",
     ) -> None:
         super().__init__(version)
@@ -43,6 +47,7 @@ class Hub(Nas):
         steps = list(
             statuses or [ok({"downloaded": 40, "finished": False}), ok({"finished": True})]
         )
+        arrives = not reason  # DSM says finished of a failed one too
         self.events = [event("Failed to pull image [an older one].", "2026/12/30 01:00:00")]
 
         def start(query: dict[str, str]) -> Any:
@@ -51,15 +56,19 @@ class Hub(Nas):
 
         def status(query: dict[str, str]) -> Any:
             assert query == {"task_id": '"@administrators/PULL1"'}
-            step = steps.pop(0) if len(steps) > 1 else steps[0]
+            step = copy.deepcopy(steps.pop(0) if len(steps) > 1 else steps[0])
             if not isinstance(step, dict):
                 return step
-            if step.get("data", {}).get("finished"):
+            if "data" in step:
+                sent = {k: json.loads(v) for k, v in self.started[0].items()}
+                host = sent.get("registry", f"https://{chosen}").removeprefix("https://")
+                step["data"]["repository"] = f"{host}/{sent['repository']}"
+            if step.get("data", {}).get("finished") and arrives:
                 for i in images:
                     if i["repository"] == repository:
                         i["tags"] = [t for t in i["tags"] if t != tag]
                 images.append({"repository": repository, "tags": [tag], "id": new})
-            elif not step["success"] and reason:
+            elif reason and (not step["success"] or step.get("data", {}).get("finished")):
                 self.events.insert(0, event(f"Failed to pull image [{reason}]."))
             return step
 
@@ -85,12 +94,14 @@ async def test_a_tag_that_moved(version: str) -> None:
     assert text.startswith("Downloaded a newer busybox:1.37.0. Still on the old one")
     assert "idle, job, loop" in text
     assert nas.started[0]["repository"] == '"library/busybox"'
+    assert nas.started[0]["registry"] == '"https://docker.io"'
 
 
-async def test_already_the_newest() -> None:
+async def test_nothing_newer() -> None:
     old = next(i for i in Nas().reply("Image list")["images"] if "1.37.0" in i["tags"])
     nas = Hub(repository="busybox", tag="1.37.0", new=old["id"])
-    assert "already the newest" in await nas.run(pull_container_image, "busybox", "1.37.0")
+    text = await nas.run(pull_container_image, "busybox", "1.37.0")
+    assert text.startswith("No newer busybox:1.37.0 arrived, and DSM reported no error")
 
 
 async def test_another_registry() -> None:
@@ -136,13 +147,48 @@ async def test_what_isnt_an_image(image: str, tag: str, param: str) -> None:
         ("write /x: no space left on device", "unavailable", False, "no space"),
         ("toomanyrequests: You have reached your limit.", "unavailable", False, "toomany"),
         ('Get "https://r/v2/": connection refused', "unavailable", True, "connection refused"),
-        ("", "unavailable", True, "DSM gave no reason"),
+        ("failed to register layer: archive/tar: invalid", "unavailable", False, "register"),
+        ("null", "unavailable", True, "DSM gave no reason"),
     ],
 )
 async def test_a_failed_download(reason: str, code: str, retryable: bool, text: str) -> None:
-    error = await Hub(err(1202), reason=reason).error(pull_container_image, "mariadb")
-    assert (error["code"], error["retryable"]) == (code, retryable)
-    assert text in error["message"] and "older one" not in error["message"]
+    for end in (err(1202), ok({"finished": True})):
+        for image, tag in (("mariadb", "latest"), ("busybox", "1.37.0")):
+            nas = Hub(end, reason=reason)
+            error = await nas.error(pull_container_image, image, tag)
+            assert (error["code"], error["retryable"]) == (code, retryable)
+            assert text in error["message"] and "older one" not in error["message"]
+
+
+async def test_the_registry_chosen_in_container_manager() -> None:
+    """DSM lists its images with its host in front, and names it in the download's status."""
+    nas = Hub(repository="quay.io/a/b", chosen="quay.io")
+    nas.reply("Image list")["images"].append(
+        {"repository": "quay.io/a/b", "tags": ["latest"], "id": "sha256:" + "2" * 64}
+    )
+    nas.reply("Container list")["containers"][0]["image"] = "quay.io/a/b:latest"
+    nas.reply("Container list")["containers"][0]["ImageID"] = "sha256:" + "2" * 64
+    text = await nas.run(pull_container_image, "a/b")
+    assert text.startswith("Downloaded a newer quay.io/a/b:latest.")
+    assert "registry" not in nas.started[0]
+
+
+async def test_a_running_download_leaves_time_for_the_last_reads() -> None:
+    began = asyncio.get_running_loop().time()
+    await Hub(ok({"downloaded": 1, "finished": False})).run(pull_container_image, "mariadb")
+    assert 30 < asyncio.get_running_loop().time() - began <= 39
+
+
+async def test_a_failure_recorded_a_moment_after_the_end() -> None:
+    nas = Hub(ok({"finished": True}), reason="no matching manifest")
+    reads: list[int] = []
+
+    def late(query: dict[str, str]) -> Any:
+        reads.append(1)
+        return ok({"logs": nas.events[1 if len(reads) == 2 else 0 :][:1]})
+
+    nas.instead["Log list"] = late
+    assert "no build" in (await nas.error(pull_container_image, "mariadb"))["suggestion"]
 
 
 async def test_no_events_to_read_the_reason_from() -> None:
@@ -158,7 +204,7 @@ async def test_no_events_to_read_the_reason_from() -> None:
 @pytest.mark.parametrize(
     ("status", "text"),
     [
-        (ok({"downloaded": 40, "finished": False}), "mariadb:latest (40% so far)."),
+        (ok({"downloaded": 40, "finished": False}), "mariadb:latest (40 MiB so far)."),
         ({"success": True}, "mariadb:latest."),
     ],
 )
@@ -205,10 +251,10 @@ async def test_a_failure_whose_reason_comes_too_late() -> None:
     assert "DSM gave no reason" in error["message"]
 
 
-async def test_an_image_listed_by_another_name() -> None:
-    nas = Hub(repository="quay.io/a/b")
+async def test_an_image_that_isnt_listed() -> None:
+    nas = Hub(repository="elsewhere")
     text = await nas.run(pull_container_image, "a/b")
-    assert "is done, but lists no image by that name" in text
+    assert "is done, but lists no such image and gave no reason" in text
 
 
 async def test_the_images_cant_be_read_afterward() -> None:

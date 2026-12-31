@@ -52,6 +52,8 @@ _HUB = ("docker.io", "index.docker.io", "registry-1.docker.io")
 _NAME = re.compile(
     r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*"
 )
+# In Go's words, for a registry the NAS can't reach.
+_NO_WAY_THERE = ("dial ", "lookup ", "connection", "timeout", "timed out", "eof", "tls", "x509")
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _HOST = re.compile(r"[A-Za-z0-9.-]+(?::\d{1,5})?")
 
@@ -69,12 +71,12 @@ def _refuse(param: str, value: str, reason: str, suggestion: str) -> NoReturn:
 
 def _split(image: str) -> tuple[str, str]:
     """The registry's host, empty for the one chosen in Container Manager, and the name there.
-    DSM takes a host in the name for a part of the name, and looks on Docker Hub."""
+    DSM takes a host in the name for a part of the name, and looks in the chosen registry."""
     name = refuse_empty(_OPERATION, "image", image)
     host, slash, rest = name.partition("/")
     if slash and ("." in host or ":" in host or host == "localhost"):
         name = rest
-        host = "" if host.lower() in _HUB else host
+        host = _HUB[0] if host.lower() in _HUB else host
     else:
         host = ""
     if "@" in name or ":" in name:
@@ -92,6 +94,14 @@ def _split(image: str) -> tuple[str, str]:
             "Give it as search_image_registry shows it, in lowercase, such as linuxserver/plex.",
         )
     return host, name
+
+
+def _listed_as(repository: str) -> str:
+    """How DSM lists an image it downloads from ``repository``: without Docker Hub's host and
+    without its own ``library/``, but with any other registry's host."""
+    if repository.startswith(f"{_HUB[0]}/"):
+        return repository.removeprefix(f"{_HUB[0]}/").removeprefix("library/")
+    return repository
 
 
 def _found(images: list[dict[str, Any]], repository: str, tag: str) -> dict[str, Any] | None:
@@ -124,7 +134,7 @@ async def _last_failure(client: DsmClient) -> tuple[str, str] | None:
         text = str(event.get("event") or "")
         if text.startswith(_FAILED):
             reason = text.removeprefix(_FAILED).strip(" .").removeprefix("[").removesuffix("]")
-            return str(event.get("time")), plain(reason, 400)
+            return str(event.get("time")), plain("" if reason == "null" else reason, 400)
     return None
 
 
@@ -156,8 +166,11 @@ def _failed(what: str, reason: str) -> NoReturn:
         text = reason
         advice = "The NAS's volume is full. Tell the user: space has to be freed first."
         retryable = False
-    else:
+    elif any(x in low for x in _NO_WAY_THERE):
         text, advice = reason, CHECK_ONLINE
+    else:
+        text, retryable = reason, False
+        advice = "Tell the user the reason. Another tag of the image may work."
     error_response(
         code,
         f"{_OPERATION} failed: {what} wasn't downloaded: {text.rstrip('.')}.",
@@ -175,29 +188,6 @@ def _look(before: dict[str, Any] | None) -> str:
         f"list_container_images {shows}, and list_container_events may show why it failed. Look "
         "there when the user asks, before starting it again."
     )
-
-
-async def _follow(client: DsmClient, task: str, deadline: CallDeadline) -> tuple[str, str]:
-    """How the download stands when it ends or time runs out: ``finished``, ``failed``,
-    ``gone`` (someone else read its end), ``unanswered``, or ``running`` with its progress."""
-    progress = ""
-    params = {"task_id": dsm_str(task)}
-    while deadline.has(_RESERVE + _POLL):
-        try:
-            status = as_dict(
-                await deadline.cut(raw_ask(client, _OPERATION, IMAGE, "pull_status", params))
-            )
-        except SynologyError as e:
-            ends = {_NO_TASK: "gone", _PULL_FAILED: "failed", _BAD_REGISTRY: "no registry"}
-            return ends.get(e.code or 0, "unanswered"), ""
-        except (httpx.TransportError, ToolError):
-            return "unanswered", ""
-        if status.get("finished"):
-            return "finished", ""
-        done = status.get("downloaded")
-        progress = f" ({done}% so far)" if isinstance(done, int) and done else progress
-        await asyncio.sleep(_POLL)
-    return "running", progress
 
 
 async def _start(client: DsmClient, deadline: CallDeadline, host: str, name: str, tag: str) -> str:
@@ -229,32 +219,59 @@ class _Pull:
 
     def __init__(self, client: DsmClient, repository: str, tag: str) -> None:
         self.client = client
-        self.repository, self.tag = repository, tag
-        self.what = f"{repository}:{tag}"
+        self.repository, self.tag = _listed_as(repository), tag
         self.deadline = CallDeadline()
-        self.before: dict[str, Any] | None = None
-        self.users: list[str] = []
+        self.images: list[dict[str, Any]] = []
+        self.containers: list[dict[str, Any]] = []
         self.earlier: tuple[str, str] | None = None
+        self.progress = ""
 
-    async def _image(self) -> dict[str, Any] | None:
-        images = await self.deadline.cut(read_images(self.client, _OPERATION))
-        return _found(images, self.repository, self.tag)
+    @property
+    def what(self) -> str:
+        return f"{self.repository}:{self.tag}"
+
+    @property
+    def before(self) -> dict[str, Any] | None:
+        return _found(self.images, self.repository, self.tag)
 
     async def prepare(self) -> None:
-        self.before = await self._image()
-        if self.before:
-            # Asked now: DSM 7.1 only tells by the tag, which moves.
-            listed = await self.deadline.cut(read_containers(self.client, _OPERATION))
-            self.users = users_of(self.before, listed)
+        self.images = await self.deadline.cut(read_images(self.client, _OPERATION))
+        # Asked now: DSM 7.1 only tells which image one has by the tag, which moves.
+        self.containers = await self.deadline.cut(read_containers(self.client, _OPERATION))
         self.earlier = await self.deadline.cut(_last_failure(self.client))
 
-    async def _new_failure(self) -> str:
-        """Why it failed, empty when no failure was recorded since the start."""
+    async def follow(self, task: str) -> str:
+        """How the download stands when it ends or time runs out: ``finished`` (well or not),
+        ``failed``, ``gone`` (someone else read its end), ``unanswered`` or ``running``."""
+        params = {"task_id": dsm_str(task)}
+        while self.deadline.has(_RESERVE + _POLL):
+            call = raw_ask(self.client, _OPERATION, IMAGE, "pull_status", params)
+            try:
+                status = as_dict(await self.deadline.cut(call))
+            except SynologyError as e:
+                ends = {_NO_TASK: "gone", _PULL_FAILED: "failed", _BAD_REGISTRY: "no registry"}
+                return ends.get(e.code or 0, "unanswered")
+            except (httpx.TransportError, ToolError):
+                return "unanswered"
+            if source := status.get("repository"):
+                # With the host of the registry chosen in Container Manager, which it may be from.
+                self.repository = _listed_as(str(source))
+            if status.get("finished"):
+                return "finished"
+            done = status.get("downloaded")  # MiB
+            if isinstance(done, int) and done:
+                self.progress = f" ({done} MiB so far)"
+            await asyncio.sleep(_POLL)
+        return "running"
+
+    async def _new_failure(self) -> str | None:
+        """The reason of a failure recorded since the start, empty when DSM gave none; None when
+        no failure was recorded."""
         try:
             latest = await self.deadline.cut(_last_failure(self.client))
-        except httpx.TransportError:  # no time left: the failure itself is known
-            return ""
-        return latest[1] if latest and latest != self.earlier else ""
+        except httpx.TransportError:  # no time left
+            return None
+        return latest[1] if latest and latest != self.earlier else None
 
     def _unknown(self) -> str:
         return (
@@ -262,41 +279,50 @@ class _Pull:
             f"{_look(self.before)}"
         )
 
-    async def ended(self, how: str, progress: str) -> str:
+    async def ended(self, how: str) -> str:
         if how == "running":
             return (
-                f"The NAS is still downloading {self.what}{progress}. It goes on without this "
-                f"call, and can't be stopped from here. {_look(self.before)}"
+                f"The NAS is still downloading {self.what}{self.progress}. It goes on without "
+                f"this call, and can't be stopped from here. {_look(self.before)}"
             )
         if how == "failed":
-            _failed(self.what, await self._new_failure())
+            _failed(self.what, await self._new_failure() or "")
         if how == "unanswered":
             return self._unknown()
         try:
-            now = await self._image()
+            images = await self.deadline.cut(read_images(self.client, _OPERATION))
         except (ToolError, httpx.TransportError):
             # The download's own end isn't the read's failure (#788).
             return self._unknown()
-        if now and (self.before is None or self.before.get("id") != now.get("id")):
-            return self._downloaded()
+        before, now = self.before, _found(images, self.repository, self.tag)
+        if now and (before is None or before.get("id") != now.get("id")):
+            return self._downloaded(before)
         if how == "gone":  # a new failure event may be another image's: it doesn't name one
             return self._unknown()
+        return await self._nothing_new(now)
+
+    async def _nothing_new(self, now: dict[str, Any] | None) -> str:
+        """DSM says ``finished`` of some failed downloads too: only the event tells."""
+        for wait in (0.0, _POLL):  # it can come a moment later
+            await asyncio.sleep(wait)
+            if (reason := await self._new_failure()) is not None:
+                _failed(self.what, reason)
         if now is None:
             return (
-                f"DSM says the download of {self.what} is done, but lists no image by that name. "
-                "Look with list_container_images: it may have another registry's name in front."
+                f"DSM says the download of {self.what} is done, but lists no such image and gave "
+                "no reason. Look with list_container_images and list_container_events."
             )
-        return f"{self.what} was already the newest there is. Nothing changed."
-
-    def _downloaded(self) -> str:
-        if self.before is None:
-            return f"Downloaded {self.what}. No container was made from it."
-        old = (
-            f" Still on the old one until they're made again: {', '.join(self.users)}."
-            if self.users
-            else ""
+        return (
+            f"No newer {self.what} arrived, and DSM reported no error: the NAS still has the one "
+            f"it had ({short_id(now)})."
         )
-        return f"Downloaded a newer {self.what}.{old}"
+
+    def _downloaded(self, before: dict[str, Any] | None) -> str:
+        if before is None:
+            return f"Downloaded {self.what}. No container was made from it."
+        users = users_of(before, self.containers)
+        old = f" Still on the old one until they're made again: {', '.join(users)}."
+        return f"Downloaded a newer {self.what}.{old if users else ''}"
 
 
 async def pull_container_image(client: DsmClient, image: str, tag: str = "latest") -> str:
@@ -304,11 +330,10 @@ async def pull_container_image(client: DsmClient, image: str, tag: str = "latest
     if not _TAG.fullmatch(tag):
         # DSM downloads every tag there is when it's given an empty one.
         _refuse("tag", tag, "that isn't a tag.", "list_image_tags shows the tags an image has.")
-    # As DSM lists it: Docker Hub's own images without `library/`, another registry's with its host.
-    pull = _Pull(client, f"{host}/{name}" if host else name.removeprefix("library/"), tag)
+    pull = _Pull(client, f"{host or _HUB[0]}/{name}", tag)
     await pull.prepare()
     task = await _start(client, pull.deadline, host, name, tag)
-    how, progress = await _follow(client, task, pull.deadline)
+    how = await pull.follow(task)
     if how == "no registry":
         _refuse(
             "image",
@@ -316,4 +341,4 @@ async def pull_container_image(client: DsmClient, image: str, tag: str = "latest
             f"DSM couldn't use {host or 'the registry'} as a registry.",
             "Check the registry's name with the user.",
         )
-    return await pull.ended(how, progress)
+    return await pull.ended(how)

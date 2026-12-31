@@ -146,8 +146,33 @@ async def test_a_refusal_without_a_reason() -> None:
         "another container's network"
         in (await nas.error(control_container, "web", "start"))["message"]
     )
-    nas = Box("start", EXITED, EXITED, answer=err(117))
+    nas = Box("start", EXITED, None, answer=err(117))
     assert (await nas.error(control_container, "web", "start"))["code"] == "not_found"
+
+
+@pytest.mark.parametrize("code", [1301, 1810])
+async def test_a_missing_network_isnt_a_missing_container(code: int) -> None:
+    after = {**EXITED, "Error": "network nn not found"}
+    error = await Box("start", EXITED, after, answer=refused(code)).error(
+        control_container, "web", "start"
+    )
+    assert "Docker refused: network nn not found." in error["message"]
+    assert "isn't there" not in error["message"]
+
+
+async def test_a_change_may_take_nearly_the_whole_call() -> None:
+    """The client's usual read timeout is shorter than many programs take to stop."""
+    nas, waits = Box("stop", RUNNING, EXITED), []
+    usual = nas._handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params["method"] == "stop":
+            waits.append(request.extensions["timeout"]["read"])
+        return usual(request)
+
+    nas._handler = handler  # type: ignore[method-assign]
+    await nas.run(control_container, "web", "stop")
+    assert waits and 36 <= waits[0] <= 37  # 45 s, but for the 8 the last read may need
 
 
 async def test_a_stop_that_didnt_hold() -> None:
@@ -257,7 +282,7 @@ async def test_unnamed_volumes_are_asked_about() -> None:
     assert error["param"] == "delete_volumes" and "/data." in error["message"]
     assert "/kept" not in error["message"] and nas.sent == []
     text = await nas.run(delete_container, "web", True)
-    assert "its unnamed volumes with it (/data)" in text and "project shop" in text
+    assert "unnamed volumes too (/data)" in text and "project shop" in text
 
 
 async def test_a_delete_that_didnt_hold() -> None:

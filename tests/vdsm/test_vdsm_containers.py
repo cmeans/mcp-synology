@@ -199,6 +199,22 @@ async def test_a_container_that_removes_itself(
         docker(f"rm -f -v {name}")
 
 
+async def test_a_missing_network(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-net"
+    assert docker("network create mcp-gone")[0] == 0
+    try:
+        assert docker(f"create --name {name} --network mcp-gone busybox:1.37.0 true")[0] == 0
+        assert docker("network rm mcp-gone")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await control_container(client, name, "start")
+        assert "not found" in _error(exc)["message"], exc.value
+        assert "isn't there" not in _error(exc)["message"], exc.value
+    finally:
+        docker(f"rm -f {name}")
+
+
 async def test_a_start_that_fails(
     admin_client: Any, docker: Callable[[str], tuple[int, str]]
 ) -> None:
@@ -221,9 +237,15 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
         text = await pull_container_image(client, image)
         assert f"Downloaded {image}:latest." in text
         assert image in await list_container_images(client)
-        assert "already the newest" in await pull_container_image(client, image)
+        assert f"No newer {image}:latest arrived" in await pull_container_image(client, image)
         with pytest.raises(ToolError) as exc:
             await pull_container_image(client, image, "nosuch-tag")
         assert "wasn't downloaded" in _error(exc)["message"], exc.value
+        # DSM says finished of this one, with an older image of that name there.
+        windows = "mcr.microsoft.com/windows/nanoserver"
+        assert docker(f"tag busybox:1.37.0 {windows}:ltsc2022")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await pull_container_image(client, windows, "ltsc2022")
+        assert "no matching manifest" in _error(exc)["message"], exc.value
     finally:
-        docker(f"rmi {image}:latest")
+        docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")

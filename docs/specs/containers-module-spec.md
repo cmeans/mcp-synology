@@ -106,7 +106,7 @@ All JSON format, all v1, all GET: short, non-secret parameters, the changes too.
 | `Container start`, `stop`, `restart` | `name` | Answers once Docker has done it. |
 | `Container delete` | `name, force=false, preserve_profile=false` | Both flags are required (**114**), and are what Container Manager's page sends. `preserve_profile` makes the container again, empty. |
 | `Image pull_start` | `repository, tag`; for another registry `registry` (`https://<host>`) | Gives a `task_id`. |
-| `Image pull_status` | `task_id` | `downloaded` is a percentage. Once it has said `finished` or failed, the task is gone (**117**). |
+| `Image pull_status` | `task_id` | `downloaded` is in MiB. `repository` has the host of the registry it comes from (`docker.io/`, `quay.io/`). Once it has said `finished` or failed, the task is gone (**117**). |
 | `Project list` | none | An object keyed by ID. |
 | `Project get`, `Project log` | `id` | A name gets **2104**. |
 
@@ -121,8 +121,8 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A start answers success for a program that ends at once,** or that Docker keeps restarting. The state is read 2 s later.
 - **A paused container:** a start answers success on 7.1 and changes nothing; 7.2 and later refuse it (**1004**). No version has a call that resumes one. A stop works, and a restart starts it again from the beginning.
 - **A stop takes as long as the program does,** up to the container's `StopTimeout` (45 s in the test; 7.1 uses 10 s whatever it says, for a stop). A stop or restart whose caller has gone is still carried out.
-- **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. **1307**: the container uses the network of another that isn't running, or is gone.
-- **A delete takes the volumes that have no name,** and their data. Docker names those with 64 hexadecimal digits. A volume with a name stays, and by Docker's source (not tried) one that another container uses. DSM refuses a container that runs, is paused or is restarting (**1202**).
+- **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. A container whose network was deleted gets **1301** (QA also saw **1810**), the code for a container that isn't there, with the reason only in `State.Error`. **1307**: the container uses the network of another that isn't running, or is gone.
+- **A delete takes the volumes that have no name,** and their data. Docker names those with 64 hexadecimal digits. A volume with a name stays, and so does one another container uses (or used: `--volumes-from`), or one mounted by its 64-digit name. DSM refuses a container that runs, is paused or is restarting (**1202**).
 - **A container set to be removed when it stops** (`--rm`, `HostConfig.AutoRemove`) is gone after a stop, and its unnamed volumes too. The tool refuses to stop one. A restart keeps it.
 - **An already stopped or running container:** success, nothing done. The tools say so without a call.
 
@@ -131,8 +131,9 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 - **An empty tag downloads every tag the image has.** The tool refuses one.
-- **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for on Docker Hub. The host goes in `registry`, and the name DSM then lists has it in front. A `registry` DSM can't use is **1050**.
-- **A failure is only 1202.** The reason is in Container Manager's events (`Failed to pull image [...]`), and on 7.1 only sometimes: the newest one is read before and after, so an older reason isn't taken for this one. Any other error of a status read says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known (a failure event may be another image's: it doesn't always name one). Off the internet a download fails with 1202 too.
+- **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for in the registry chosen in Container Manager. The host goes in `registry`, `https://docker.io` for Docker Hub, and the name DSM then lists has it in front, but for Docker Hub's. An image from the chosen registry is listed with that one's host. A `registry` DSM can't use is **1050**.
+- **A failure is 1202, or `finished`** like a success (no build for the NAS's processor; on 7.1 also an image its Docker can't unpack). The reason is only in Container Manager's events (`Failed to pull image [...]`, once `[null]`), and on 7.1 not for every 1202: the newest one is read before and after, so an older reason isn't taken for this one. So `finished` counts as a success only when the image is there with a new ID; otherwise a new failure event decides, and without one the reply says that nothing newer arrived. The event names no image.
+- **Any other error of a status read** says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known. Off the internet a download fails with 1202.
 - **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.

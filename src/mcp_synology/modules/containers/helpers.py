@@ -198,10 +198,16 @@ def pick(
     not_found(operation, what, param, value, [str(f.get("name")) for f in found])
 
 
+def state_word(details: dict[str, Any]) -> str:
+    """Docker's own word for the state, to decide by; ``docker_state`` is what to show."""
+    state = as_dict(details.get("State"))
+    return str(state.get("Status") or details.get("status") or "unknown")
+
+
 def docker_state(details: dict[str, Any]) -> str:
     """Docker's own state, with the exit code: DSM's ``status`` calls a paused one stopped."""
     state = as_dict(details.get("State"))
-    text = str(state.get("Status") or details.get("status") or "unknown")
+    text = state_word(details)
     code = state.get("ExitCode")
     if text == "exited":
         return f"exited (code {code})"
@@ -212,7 +218,7 @@ def docker_state(details: dict[str, Any]) -> str:
 
 
 def is_running(container: dict[str, Any]) -> bool:
-    return docker_state(container).split(",")[0] == "running"
+    return state_word(container) == "running"
 
 
 def plain(text: object, limit: int) -> str:

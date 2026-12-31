@@ -26,6 +26,7 @@ from mcp_synology.modules.containers.helpers import (
     pick,
     raw_ask,
     read_containers,
+    state_word,
     why,
 )
 
@@ -36,7 +37,8 @@ Action = Literal["start", "stop", "restart"]
 _DONE = {"start": "Started", "stop": "Stopped", "restart": "Restarted"}
 _GONE = (117, 1301)  # DSM's codes for a container it doesn't know
 _OTHERS_NETWORK = 1307
-_DOCKER_REFUSED = 1004
+# A start Docker refused: a missing network is 1301 or 1810, without its reason.
+_NOT_STARTED = (1004, 1301, 1810)
 _DOWN = frozenset({"exited", "created", "dead"})
 # Kept back from the call for the read after it.
 _RESERVE = 8.0
@@ -56,10 +58,6 @@ _NOT_SENT = (
 
 def never_sent(error: httpx.TransportError) -> bool:
     return isinstance(error, _NOT_SENT) or during_relogin(error)
-
-
-def _word(details: dict[str, Any]) -> str:
-    return docker_state(details).split(" (")[0].split(",")[0]
 
 
 def _message(error: SynologyError) -> str:
@@ -168,13 +166,7 @@ class _Call:
         )
 
 
-async def _refused(call: _Call, error: SynologyError) -> NoReturn:
-    if error.code in _GONE:
-        call.refuse(
-            f"{call.name} isn't there any more.",
-            "Look with list_containers.",
-            ErrorCode.NOT_FOUND,
-        )
+async def _refused(call: _Call, error: SynologyError, starts: bool = False) -> NoReturn:
     if error.code == _OTHERS_NETWORK:
         call.refuse(
             f"{call.name} uses another container's network, and that one isn't running or is gone.",
@@ -183,12 +175,19 @@ async def _refused(call: _Call, error: SynologyError) -> NoReturn:
         )
     said, state = _message(error), ""
     try:
-        if (now := await call.now()) is not None:
-            state = f" {call.name} is now: {docker_state(now)}."
-            if error.code == _DOCKER_REFUSED:  # else it's an earlier start's
-                said = said or docker_error(now)
+        now = await call.now()
     except (SynologyError, httpx.TransportError, ToolError):
         pass  # Docker's reason matters more
+    else:
+        if now is None:
+            call.refuse(
+                f"{call.name} isn't there any more.",
+                "Look with list_containers.",
+                ErrorCode.NOT_FOUND,
+            )
+        state = f" {call.name} is now: {docker_state(now)}."
+        if starts and error.code in _NOT_STARTED:  # else it's an earlier start's
+            said = said or docker_error(now)
     if not said:
         synology_error_response(call.operation, error)
     call.refuse(
@@ -212,7 +211,7 @@ def _keep_if_a_stop_deletes(call: _Call) -> None:
 
 def _already(call: _Call, action: Action) -> str:
     """What to say when there's nothing to do. A paused container can't be started: refused."""
-    before, state = _word(call.details), docker_state(call.details)
+    before, state = state_word(call.details), docker_state(call.details)
     if action == "stop" and before in _DOWN:
         return f"{call.name} is already stopped: {state}. Nothing was changed."
     if action == "stop":
@@ -232,7 +231,7 @@ def _already(call: _Call, action: Action) -> str:
 
 
 def _stopped(call: _Call, now: dict[str, Any]) -> str:
-    if _word(now) not in _DOWN:
+    if state_word(now) not in _DOWN:
         call.refuse(
             f"DSM accepted it, but {call.name} is {docker_state(now)}.",
             "Something may have started it again: ask the user, or look with "
@@ -242,7 +241,7 @@ def _stopped(call: _Call, now: dict[str, Any]) -> str:
 
 
 def _started(done: str, now: dict[str, Any]) -> str:
-    state, after = docker_state(now), _word(now)
+    state, after = docker_state(now), state_word(now)
     if after == "running":
         return f"{done}: {state}."
     if after == "exited" and as_dict(now.get("State")).get("ExitCode") == 0:
@@ -264,7 +263,7 @@ async def control_container(client: DsmClient, container: str, action: Action) -
     try:
         await call.send(action, {"name": dsm_str(call.name)})
     except SynologyError as e:
-        await _refused(call, e)
+        await _refused(call, e, starts=action != "stop")
     if action != "stop":
         await asyncio.sleep(_SETTLE)
     now = await call.after()
@@ -289,7 +288,7 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
     call = _Call(client, "Delete container")
     await call.find(container)
     name, state = call.name, docker_state(call.details)
-    if _word(call.details) not in _DOWN:
+    if state_word(call.details) not in _DOWN:
         _keep_if_a_stop_deletes(call)  # rather than advise a stop
         call.refuse(
             f"{name} isn't stopped: {state}. Nothing was deleted.",
@@ -313,17 +312,14 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
     except SynologyError as e:
         await _refused(call, e)
     now = await call.after()
-    if now is not None and _word(now) != "removing":
+    if now is not None and state_word(now) != "removing":
         call.refuse(
             f"DSM accepted it, but {name} is still there: {docker_state(now)}.",
             "Something may have made it again: look with list_container_events.",
         )
-    lost = (
-        f" Docker deletes its unnamed volumes with it ({', '.join(volumes)}), unless another "
-        "container uses them."
-        if volumes
-        else ""
-    )
+    # Not one another container uses, or that was mounted by its 64-digit name.
+    lost = f" Docker usually deletes its unnamed volumes too ({', '.join(volumes)})."
+    lost = lost if volumes else ""
     labels = as_dict(as_dict(call.details.get("Config")).get("Labels"))
     project = labels.get("com.docker.compose.project")
     again = f" It was part of project {project}, which makes it again when it's built."
