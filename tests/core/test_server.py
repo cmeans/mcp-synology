@@ -2302,7 +2302,7 @@ class TestInstructionComments:
 # what they need.
 # +7,043 by #268: Container Manager's eleven READ tools and its instructions section; two of
 # them are discovery tools. Sent only when the module is enabled.
-PAYLOAD_BUDGET_CHARS = 89_888
+PAYLOAD_BUDGET_CHARS = 89_942
 
 
 class TestPayloadBudget:

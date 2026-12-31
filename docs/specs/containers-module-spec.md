@@ -59,8 +59,8 @@ Administrators only: DSM's own definitions of `SYNO.Docker.*` say so, and an ord
 | State | What DSM does | Reply |
 |---|---|---|
 | Not installed | No `SYNO.Docker.*` in the API list | `api_not_found`: install it, then restart mcp-synology |
-| Stopped | Listed, but every call answers **102** (verified) | `unavailable`: it isn't running; the name is Docker or Container Manager, whichever is installed |
-| Starting | May not be listed yet | `unavailable`, retryable |
+| Stopped, and the first seconds of a start | Listed, but every call answers **102**; Package Center's status stays `stop` until the start is done (verified) | `unavailable`: it isn't running, and if it was just started, to try again; the name is Docker or Container Manager, whichever is installed |
+| Starting | `Container`, `Image` and `Network list` answer **1202** until Docker does (verified); after a boot the API may not be listed yet | `unavailable`, retryable |
 
 `core/packages.py` `package_problem` decides which, on `Core.Package list` v2, called only after a failure. DSM 7.1's missing Project API answers 102 too, so a project tool looks at the API list first.
 
@@ -73,6 +73,7 @@ DSM's own codes mislead: an unknown container is **117** from `Container get` an
 - Variables, a container's and an image's: **names only**, and the reply says that values are hidden.
 - Labels: names only, but for the project's name and service. Compose's own are left out.
 - A command line can hold a password in forms no pattern finds (`--password x`, `sh -c '...'`): the program's name only, for processes too. Docker's own start error quotes that program, which is the whole command when it was given as one string (verified, with quotes, line breaks and no-break spaces in it): it's cut to the name there as well.
+- A volume that mounts a share on another NAS has its password in the mount's options, and Docker's error quotes them when the mount fails: on 7.1 in full, on 7.2 and later with `password=` masked but not `pass=` or `user=name%password` (verified). The options are left out, in `get_container`, the events and a project's output.
 - Not hidden: a container's log, Container Manager's events and a project's build output, beyond what `core/redaction.py` finds. The instructions say they can hold passwords.
 - The compose file: its path, never its text.
 
@@ -169,14 +170,14 @@ All JSON format, all v1, all GET: reads with short, non-secret parameters. Free 
 | Name | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `container` | string | Yes | — | Name or ID |
-| `contains` | string | No | null | Text a line must hold, in any case; not on 7.1 |
+| `contains` | string | No | null | Text a line must hold; A to Z in either case, other letters as given; not on 7.1 |
 | `stream` | string | No | "all" | `all`, `stdout` or `stderr`; not on 7.1 |
 | `offset` | integer | No | 0 | Newest lines to skip |
 | `limit` | integer | No | 100 | 1–500 |
 
 `Container.Log get`, newest first from DSM, shown newest last. The times are UTC. Terminal codes and the line break at the end are removed, a line is cut at 500 characters, and the reply's lines at about 40,000 characters: what's left out is the oldest, and the reply gives the `offset` for it.
 
-- **7.2 and later:** DSM filters (`keyword`, `level`). `keyword` ignores case and takes `%` as any text and `_` as any one character (verified).
+- **7.2 and later:** DSM filters (`keyword`, `level`). `keyword` ignores the case of A to Z only (`é` doesn't find `É`) and takes `%` as any text and `_` as any one character (verified).
 - **7.1:** a call takes one `date`, from `get_date_list`, and no filter. The tool reads from the newest day until it has enough lines, at most 14 days a call, not counting those `offset` skips whole: each call goes through the skipped days again. `contains` and `stream` return `not_supported`.
 
 ### 4. `list_container_events`

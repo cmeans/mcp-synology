@@ -71,7 +71,10 @@ async def refuse_package(client: DsmClient, operation: str) -> NoReturn:
             ErrorCode.UNAVAILABLE,
             f"{operation} failed: {problem.text} on this NAS.",
             retryable=problem.retryable,
-            suggestion=problem.suggestion,
+            # DSM's status stays `stop` for the first seconds of a start.
+            suggestion=problem.suggestion
+            if problem.retryable
+            else f"If it was just started, try again shortly. {problem.suggestion}",
         )
     error_response(
         ErrorCode.UNAVAILABLE,
@@ -99,6 +102,17 @@ async def raw_ask(
     except SynologyError as e:
         if e.code == 102:
             await refuse_package(client, operation)
+        # Only a list: `Image get` has the same code for an image it doesn't know.
+        if e.code == 1202 and method == "list":
+            error_response(
+                ErrorCode.UNAVAILABLE,
+                f"{operation} failed: Docker isn't answering on this NAS; it may be starting.",
+                retryable=True,
+                suggestion=(
+                    "Try again shortly. If it goes on, ask the user to check Container Manager "
+                    "(Docker on DSM 7.1) in Package Center."
+                ),
+            )
         if e.code == 105:
             error_response(
                 ErrorCode.PERMISSION_DENIED,
@@ -215,10 +229,21 @@ def program(command: object) -> str:
     return words[0] if words else "—"
 
 
+def without_mount_options(text: object) -> str:
+    """Docker's error without the options of a mount that failed, which hold the password of a
+    share on another NAS. Docker masks ``password=`` from version 24 on, but not ``pass=``."""
+    whole = str(text or "")
+    head, found, rest = whole.partition(", data: ")
+    if not found or "mount " not in head:
+        return whole
+    reason = rest.rpartition(": ")[2]  # the system's, unless it was cut off
+    return f"{head}{found}(hidden)" + (f": {reason}" if not re.search("[=,]", reason) else "")
+
+
 def docker_error(details: dict[str, Any]) -> str:
     """Why Docker couldn't start it. Docker quotes the program it ran, which is the whole command
     when that was given as one string, arguments and passwords with it."""
-    text = str(as_dict(details.get("State")).get("Error") or "")
+    text = without_mount_options(as_dict(details.get("State")).get("Error"))
     path = str(details.get("Path") or "")
     if len(_words(path)) < 2:  # nothing to hide, and a stray space or `\r` in it may be the cause
         return text

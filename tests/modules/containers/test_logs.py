@@ -126,3 +126,14 @@ async def test_more_events_and_none() -> None:
     text = await nas.run(list_container_events, contains="web", offset=2)
     assert "no events that match past offset 2." in text
     assert nas.seen[-1]["filter_content"] == '"web"'
+
+
+async def test_an_event_doesnt_show_a_mounts_options() -> None:
+    """As DSM 7.1 logs a start that failed (probe c11): JSON in the event's text."""
+    nas = Nas()
+    start = (
+        'Start container web failed: {"message":"failed to mount local volume: mount :/x:/y, data: '
+    )
+    nas.reply("Log list")["logs"][0]["event"] = f'{start}password=hunter3: invalid argument"}}.'
+    text = await nas.run(list_container_events)
+    assert "hunter3" not in text and "data: (hidden): invalid argument" in text

@@ -174,10 +174,45 @@ async def test_a_start_error_without_arguments_is_shown_whole(path: str) -> None
     assert field(await nas.run(get_container, "job"), "Docker's error") == error
 
 
+_MOUNT = (
+    "error while mounting volume '/volume1/@docker/volumes/v/_data': failed to mount local volume: "
+    "mount //127.0.0.1/x:/volume1/@docker/volumes/v/_data, data: "
+)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "addr=127.0.0.1,password=hunter3",
+        "username=joe,password=hun: hunter=3,vers=3.0",
+        "user=joe%hunter5,pass=hunter4",
+        "password=a\nhunter3",
+    ],
+)
+async def test_a_mount_error_doesnt_show_its_options(options: str) -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="job")["details"]
+    details["State"]["Error"] = f"{_MOUNT}{options}: permission denied"
+    text = await nas.run(get_container, "job")
+    assert field(text, "Docker's error") == f"{_MOUNT}(hidden): permission denied"
+    details["State"]["Error"] = f"{_MOUNT}{options}"  # cut short
+    assert "hunter" not in await nas.run(get_container, "job")
+
+
+async def test_labels_and_health_that_say_nothing() -> None:
+    nas = Nas()
+    details = nas.reply("Container get", name="web")["details"]
+    details["State"]["Health"] = {"Status": "none"}
+    details["Config"]["Labels"] = {"com.docker.compose.version": "2", "mine": "x"}
+    text = await nas.run(get_container, "web")
+    assert field(text, "State") == "running" and field(text, "Labels") == "mine"
+
+
 _PICKED = "a port Docker picks at each start, to the container's 80/tcp"
 _LIVE = [{"HostIp": "0.0.0.0", "HostPort": "32768"}, {"HostIp": "::", "HostPort": "32768"}]
 _OPEN = "32768 to the container's 80/tcp"
 _BOTH = f"{_PICKED}; 18099 to the container's 81/tcp"
+_LOOP = "[::1]:18081 to the container's 81/tcp (from the NAS itself only)"
 _BOUND = [{"HostIp": "", "HostPort": "18099"}]
 
 
@@ -194,6 +229,7 @@ _BOUND = [{"HostIp": "", "HostPort": "18099"}]
         ("exited", False, {}, {}, "", "none open on the NAS"),
         ("exited", False, {"80/tcp": [{"HostPort": "0"}]}, {}, "", _PICKED),
         ("exited", True, {}, {}, "", _PICKED),
+        ("running", False, {}, {"81/tcp": [{"HostIp": "::1", "HostPort": "18081"}]}, "", _LOOP),
         ("restarting", True, {"80/tcp": _BOUND}, {}, "", "18099 to the container's 80/tcp"),
         ("restarting", True, {"81/tcp": _BOUND}, {}, "", _BOTH),
         ("paused", True, {}, {}, "lan", "none open on the NAS"),
@@ -293,6 +329,14 @@ async def test_how_a_container_is_named() -> None:
 # --- the package and the account ---------------------------------------------------
 
 
+async def test_docker_that_doesnt_answer_yet() -> None:
+    """What the lists answer in the first seconds of the package's start (probe c11)."""
+    nas = Nas()
+    nas.instead["Container list"] = err(1202)
+    error = await nas.error(list_containers)
+    assert error["code"] == "unavailable" and error["retryable"] is True
+
+
 async def test_an_ordinary_account() -> None:
     nas = Nas()
     nas.instead["Container list"] = err(105)
@@ -390,6 +434,9 @@ async def test_a_project_never_built_and_a_long_log() -> None:
     text = await nas.run(get_container_project, "shop")
     assert "It has no containers." in text and field(text, "Status").startswith("created")
     assert "the last 40 lines" in text and "  step 10\n" in text and "step 9\n" not in text
+    nas.instead["Project log"] = ok(f"up\n{_MOUNT}pass=hunter4: permission denied\ndone")
+    text = await nas.run(get_container_project, "shop")
+    assert "hunter4" not in text and "(hidden): permission denied\n  done" in text
     nas.instead["Project log"] = err(2104)
     assert "couldn't be read" in await nas.run(get_container_project, "shop")
 

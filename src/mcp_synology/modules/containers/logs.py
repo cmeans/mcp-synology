@@ -18,6 +18,7 @@ from mcp_synology.modules.containers.helpers import (
     pick,
     plain,
     read_containers,
+    without_mount_options,
 )
 
 if TYPE_CHECKING:
@@ -160,7 +161,7 @@ async def list_container_events(
             str(e.get("time") or "—").replace("/", "-"),
             str(e.get("level") or "—"),
             str(e.get("user") or "—"),
-            plain(e.get("event"), _LINE),
+            plain(without_mount_options(e.get("event")), _LINE),
         ]
         for e in events
     ]

@@ -112,7 +112,8 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
             given = str(b.get("HostPort") or "0")
             port = "a port Docker picks at each start," if given == "0" else given
             address = str(b.get("HostIp") or "")
-            where = f"{address}:" if address not in ("", "0.0.0.0", "::") else ""
+            shown_address = f"[{address}]" if ":" in address else address
+            where = f"{shown_address}:" if address not in ("", "0.0.0.0", "::") else ""
             only = " (from the NAS itself only)" if address in ("127.0.0.1", "::1") else ""
             shown.append(f"{where}{port} to the container's {inside}{only}")
     # Docker lists a port once for IPv4 and once for IPv6.

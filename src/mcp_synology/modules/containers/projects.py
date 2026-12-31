@@ -19,6 +19,7 @@ from mcp_synology.modules.containers.helpers import (
     plain,
     raw_ask,
     why,
+    without_mount_options,
 )
 
 if TYPE_CHECKING:
@@ -104,7 +105,11 @@ async def get_container_project(client: DsmClient, project: str) -> str:
         log = str(await raw_ask(client, operation, PROJECT, "log", params) or "")
         # Core writes a line break in a reply as the two characters `\n` (#604), as a
         # program can: both split the line here.
-        output = [text for x in log.split("\\n") if (text := plain(x, _LINE).strip())]
+        output = [
+            text
+            for x in log.split("\\n")
+            if (text := plain(without_mount_options(x), _LINE).strip())
+        ]
         if output:
             cut = f", the last {_LOG_LINES} lines" if len(output) > _LOG_LINES else ""
             lines += ["", f"Output of its last build, start or stop{cut}:"]

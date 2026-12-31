@@ -54,7 +54,7 @@
         },
         "contains": {
           "type": "string",
-          "description": "Only lines that hold this text, in any case; in it `%` stands for any text and `_` for any one character. Not on DSM 7.1."
+          "description": "Only lines that hold this text, in any case for A to Z but not for other letters (é, Ж); in it `%` stands for any text and `_` for any one character. Not on DSM 7.1."
         },
         "stream": {
           "default": "all",
