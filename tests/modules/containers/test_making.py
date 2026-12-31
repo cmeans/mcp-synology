@@ -335,9 +335,29 @@ async def test_a_start_never_sent_says_it_was_created() -> None:
     nas = Maker()
     nas.instead["Container start"] = httpx.ConnectError("refused")
     error = await nas.error(create_container, wanted())
-    assert "new was created, but its start failed: the NAS couldn't be reached" in error["message"]
+    assert "new was created (don't create it again), but its start failed" in error["message"]
+    assert "It isn't started." in error["message"]
     assert error["retryable"] is False
-    assert "Don't create it again" in error["suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("reads", "words"),
+    [(0, "but not started, and the check of it failed"), (1, "and started, but the check of it")],
+)
+async def test_a_failed_look_says_how_far_it_got(reads: int, words: str) -> None:
+    nas = Maker()
+    answers = [*[nas.instead["Container get"]] * reads, httpx.ReadTimeout("")]
+
+    def look(query: dict[str, str]) -> Any:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(query)
+
+    nas.instead["Container get"] = look
+    error = await nas.error(create_container, wanted())
+    assert f"new was created (don't create it again) {words}" in error["message"]
+    assert ("start" in nas.methods) is bool(reads)
 
 
 async def test_a_command_cut_short_keeps_it_from_starting() -> None:
@@ -378,7 +398,7 @@ async def test_a_start_that_fails_says_it_was_created() -> None:
     nas = Maker()
     nas.instead["Container start"] = refused(1004, 'exec: "x": executable file not found in $PATH')
     error = await nas.error(create_container, wanted())
-    assert "new was created, but its start failed: Docker refused: exec" in error["message"]
+    assert "again), but its start failed: Docker refused: exec" in error["message"]
     assert error["message"].endswith("new is now: created.")
 
 

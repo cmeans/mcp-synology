@@ -309,7 +309,9 @@ async def test_a_container_that_isnt_made(
         with pytest.raises(ToolError) as exc:
             await create_container(client, wanted)
         message = _error(exc)["message"]
-        assert f"{name} was created, but its start failed" in message, message
+        assert f"{name} was created (don't create it again), but its start failed" in message, (
+            message
+        )
         assert "hunter2" not in message
     finally:
         docker(f"rm -f {name}")

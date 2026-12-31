@@ -53,7 +53,7 @@ _FILES = "SYNO.FileStation.List"
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 _PORT = re.compile(r"(\d{1,5}):(\d{1,5})(?:/(tcp|udp))?")
 _VARIABLE = re.compile(r"[^\s=\x00]+")
-_ON_A_VOLUME = re.compile(r"/volume(?:USB|SATA)?\d+(/.+)")
+_ON_A_VOLUME = re.compile(r"/volume\d+(/.+)")
 _HOME = re.compile(r"/home(?:/|$)", re.IGNORECASE)
 _LEAST_MEMORY = 6 * 1024**2  # Docker's; DSM 7.2 and later raise a lower one without saying so
 _NO_RESTART = (None, "", "no")
@@ -396,7 +396,11 @@ async def create_container(client: DsmClient, wanted: Wanted) -> str:
     making = _Making(call, wanted)
     await making.check()
     await making.create()
+    # What a failure from here on is a failure of, and that there's a container by now.
+    made = f"{_CREATE}: {call.name} was created (don't create it again)"
+    call.operation = f"{made} but not started, and the check of it"
     now = await call.after()
+    call.operation = _CREATE
     if now is None:
         call.refuse(
             f"DSM accepted it, but there's no container {call.name}.",
@@ -408,10 +412,10 @@ async def create_container(client: DsmClient, wanted: Wanted) -> str:
             f"{call.name} was created but not started, since DSM left out {', '.join(missing)}.",
             "Tell the user. Delete it with delete_container before trying again.",
         )
-    made = f"Created {call.name} from {making.profile['image']}"
+    done = f"Created {call.name} from {making.profile['image']}"
     if not wanted.start:
-        return f"{made}. It isn't started: control_container starts it."
-    call.operation = f"{_CREATE}: {call.name} was created, but its start"
+        return f"{done}. It isn't started: control_container starts it."
+    call.operation = f"{made}, but its start"
     try:
         await call.send("start", {"name": dsm_str(call.name)})
     except SynologyError as e:
@@ -419,9 +423,10 @@ async def create_container(client: DsmClient, wanted: Wanted) -> str:
     except httpx.TransportError as e:  # never sent: `send` answers for the rest
         call.refuse(
             f"the NAS couldn't be reached ({why(e)}). It isn't started.",
-            "Don't create it again: start it with control_container.",
+            "Start it with control_container.",
         )
-    return await started_reply(call, f"{made} and started it")
+    call.operation = f"{made} and started, but the check of it"
+    return await started_reply(call, f"{done} and started it")
 
 
 @dataclass
