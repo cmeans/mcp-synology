@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from mcp_synology.modules.packages.installing import install_package, update_package
-from tests.modules.packages.center import Center, ok, on_the_clock
+from tests.modules.packages.center import Center, ok, on_the_clock, unread_after
 from tests.modules.packages.dsm import err
 
 
@@ -347,7 +347,12 @@ async def test_waits_for_what_it_needs() -> None:
     assert text.startswith("Still going: A (installing, says DSM)") and changed(nas) == []
     nas.plan = {"queue": [{"pkg": "B"}]}
     text = await nas.run(install_package, package="B", include_others=True)
-    assert text.startswith("Not started yet: B.") and changed(nas) == []
+    assert text.startswith("Not started yet: B (waiting for A, which is installing).")
+    assert changed(nas) == []
+    # One that is only starting, as after a boot, is waited for too.
+    nas.package("A")["additional"]["status"] = "starting"
+    text = await nas.run(install_package, package="B", include_others=True)
+    assert "waiting for A, which is starting" in text and changed(nas) == []
 
 
 async def test_errors() -> None:
@@ -405,3 +410,127 @@ async def test_an_install_that_ends_meanwhile_isnt_started_again() -> None:
     nas._status = status  # type: ignore[method-assign]
     text = await nas.run(install_package, package="X")
     assert text == "Installed X (X), version 2.0-1: running." and changed(nas) == []
+
+
+@pytest.mark.parametrize("ends", [False, True])
+async def test_an_update_dsm_is_finishing_isnt_started_again(ends: bool) -> None:
+    """Its task has ended, and the list still says `upgrading` for up to about a second."""
+    nas = Center()
+    nas.sell("U")
+    nas.add("U", "1.0-1", status="upgrading")
+    real = nas._status
+    calls = 0
+
+    def status(query: dict[str, str]) -> Any:
+        nonlocal calls
+        calls += 1
+        if ends and calls == 2:
+            nas.package("U")["version"] = "2.0-1"
+            nas.package("U")["additional"]["status"] = "running"
+        return real(query)
+
+    nas._status = status  # type: ignore[method-assign]
+    text = await nas.run(update_package, package="U")
+    assert text.startswith(
+        "Updated U (U), version 2.0-1, from 1.0-1" if ends else "Still going: U (upgrading"
+    )
+    assert changed(nas) == []
+
+
+async def test_a_dependency_dsm_is_updating_isnt_started_again() -> None:
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    nas.add("A", "1.0-1", status="upgrading")
+    nas.plan = {"queue": [{"pkg": "A"}, {"pkg": "B"}]}
+    text = await nas.run(install_package, package="B", include_others=True)
+    assert text.startswith("Still going: A (upgrading, says DSM)") and changed(nas) == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ReadTimeout("x"),
+        httpx.ConnectError("x"),
+        httpx.Response(502, text="<html>"),
+        err(100),
+    ],
+)
+async def test_started_but_the_list_cant_be_read(failure: Any) -> None:
+    """DSM is at it: not a failure, and what was done before is still said."""
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    unread_after(nas, "install", failure, "B")
+    text = await nas.run(install_package, package="B", include_others=True)
+    assert text.startswith("Installed A (A), version 2.0-1")
+    assert "Still going: B (progress not known: DSM didn't say)" in text
+    nas = Center()
+    nas.sell("U")
+    nas.add("U", "1.0-1")
+    unread_after(nas, "upgrade", failure)
+    text = await nas.run(update_package, package="U")
+    assert text.startswith("Still going: U (progress not known")
+
+
+async def test_no_answer_before_anything_was_sent() -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.replies = {"status": httpx.ReadTimeout("x")}
+    with pytest.raises(httpx.ReadTimeout):
+        await nas.run(install_package, package="X")
+    # After a first package, what was done is named, and that the second wasn't started.
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    real = nas._status
+
+    def status(query: dict[str, str]) -> Any:
+        if query["task_id"].endswith('_B"'):
+            raise httpx.ReadTimeout("x")
+        return real(query)
+
+    nas._status = status  # type: ignore[method-assign]
+    error = await nas.error(install_package, package="B", include_others=True)
+    assert "and B wasn't started. Done before that: Installed A" in error["message"]
+    assert error["retryable"] is True and changed(nas) == ["A"]
+
+
+async def test_skipped_pages_are_told_of_what_this_call_started() -> None:
+    nas = Center()
+    nas.sell("P", qinst=None, silent_install=True)
+    nas.steps = 60
+    text = await nas.run(install_package, package="P")
+    assert text.startswith("Still going: P (43% downloaded)")
+    assert "The pages Package Center shows for it were skipped." in text
+    # Joined: whoever started it may have seen them.
+    assert "pages" not in await nas.run(install_package, package="P")
+    # One the list shows as arriving isn't refused for its pages: it's under way already.
+    nas = Center()
+    nas.sell("Q", qinst=None)
+    nas.add("Q", "2.0-1", status="installing")
+    assert (await nas.run(install_package, package="Q")).startswith("Still going: Q")
+
+
+async def test_what_stops_is_named_however_it_ends() -> None:
+    says = "DSM said these would stop while it's done: Synology Photos."
+    nas = Center()
+    nas.plan = {"paused_pkgs": ["SynologyPhotos"]}
+    nas.sell("F")
+    nas.fails = {"F"}
+    error = await nas.error(install_package, package="F", include_others=True)
+    assert "doesn't say why" in error["message"] and says in error["message"]
+    nas.sell("Slow")
+    nas.steps = 60
+    assert says in await nas.run(install_package, package="Slow", include_others=True)
+    # Refused by DSM: nothing was stopped.
+    nas.sell("R")
+    nas.replies = {"install": err(4501)}
+    error = await nas.error(install_package, package="R", include_others=True)
+    assert "would stop" not in error["message"]
+
+
+async def test_updating_one_that_isnt_installed() -> None:
+    error = await Center().error(update_package, package="nosuch")
+    assert "no installed package this account sees" in error["message"]
+    assert "install_package installs one" in error["suggestion"]

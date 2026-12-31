@@ -83,8 +83,8 @@ def _refused(
             p.name for p in installed if p.id in needs and _state(p) != "running"
         )
         call.refuse(
-            f"{package.name} needs {off or 'a package'}, which isn't running.",
-            "Start that first, then this one.",
+            f"{package.name} needs {off or 'another package'} running first.",
+            "Start what it needs first, then this one.",
             code=ErrorCode.UNAVAILABLE,
         )
     call.fail(error)
@@ -121,7 +121,10 @@ async def control_package(client: DsmClient, package: str, action: str) -> str:
         _refused(call, e, mine, installed)
     except httpx.TransportError as e:
         call.unanswered(e, mine.name)
-    now = await _settled(call, mine, wanted)
+    try:
+        now = await _settled(call, mine, wanted)
+    except (SynologyError, httpx.TransportError) as e:
+        call.unread(e, f"{mine.name} is {wanted}")
     if now is None or _state(now) != wanted:
         call.refuse(
             f"DSM accepted it, but {mine.name} is "
@@ -154,13 +157,8 @@ async def uninstall_package(client: DsmClient, package: str) -> str:
         call.unanswered(e, mine.name)
     try:
         left = await call.again(mine.id)
-    except httpx.TransportError as e:
-        call.refuse(
-            f"DSM accepted it, but didn't answer when asked whether {mine.name} is gone "
-            f"({type(e).__name__}).",
-            "Look for it with list_packages before trying again.",
-            code=ErrorCode.TIMEOUT,
-        )
+    except (SynologyError, httpx.TransportError) as e:
+        call.unread(e, f"{mine.name} is gone")
     if left is not None:
         call.refuse(
             f"DSM accepted it, but {mine.name} is still installed.",

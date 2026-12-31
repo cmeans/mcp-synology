@@ -875,8 +875,12 @@ installed.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,
-or DSM is still at work on it (then it's retryable); and when DSM accepted a change, but the
-installed list doesn't show it afterward. DSM often doesn't say why: Package Center may.
+the NAS has no volume for it, or DSM's plan conflicts with, breaks or replaces another package
+or needs one the catalog doesn't have. Also, and then it's retryable, when DSM is still at work
+on the package, when its plan doesn't match the catalog, or when the NAS has only its saved copy
+of the catalog. And when DSM accepted a change, but the installed list doesn't show it
+afterward or couldn't be read: look before trying again. DSM often doesn't say why: Package
+Center may.
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure (or an empty file)

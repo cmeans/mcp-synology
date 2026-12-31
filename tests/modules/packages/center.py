@@ -203,6 +203,24 @@ class Center(Nas):
         self.package(package)["additional"]["status"] = state
 
 
+def unread_after(nas: Center, method: str, failure: Any, package: str = "") -> None:
+    """Every read of the installed list fails once ``method`` was sent (for ``package``)."""
+    real = nas._handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params
+        sent = [q for q in nas.sent(method) if package in q.get("name", "")]
+        if query["api"] == PACKAGE and sent:
+            if isinstance(failure, Exception):
+                raise failure
+            if isinstance(failure, httpx.Response):
+                return failure
+            return httpx.Response(200, json=failure)
+        return real(request)
+
+    nas._handler = handler  # type: ignore[method-assign]
+
+
 def on_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulated time for the running test: a call's 45 s take none."""
     VirtualClock(monkeypatch).patch_module(deadline)

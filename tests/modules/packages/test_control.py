@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import httpx
 import pytest
 
 from mcp_synology.modules.packages.control import control_package, uninstall_package
-from tests.modules.packages.center import UNINSTALLATION, Center, ok, on_the_clock
-from tests.modules.packages.dsm import VERSIONS
+from tests.modules.packages.center import (
+    UNINSTALLATION,
+    Center,
+    on_the_clock,
+    refused,
+    unread_after,
+)
+from tests.modules.packages.dsm import VERSIONS, err
 
 
 @pytest.fixture(autouse=True)
@@ -103,19 +110,54 @@ async def test_a_start_without_what_it_needs() -> None:
     for package in ("SynologyPhotos", "SynologyApplicationService"):
         nas.package(package)["additional"]["status"] = "stop"
     error = await nas.error(control_package, package="SynologyPhotos", action="start")
-    assert "needs Synology Application Service, which isn't running" in error["message"]
+    assert "needs Synology Application Service running first" in error["message"]
 
 
-async def test_uninstalled_but_the_check_got_no_answer() -> None:
+async def test_dsms_own_names_come_first() -> None:
+    """They can differ from the names this account's list has."""
     nas = Center()
+    named = {"packages": "Named By DSM", "unstart_packages": "Named By DSM"}
+    nas.replies = {
+        m: refused(c, **named) for m, c in (("stop", 4582), ("uninstall", 4562), ("start", 4584))
+    }
+    package = "SynologyApplicationService"
+    errors = [
+        await nas.error(control_package, package=package, action="stop"),
+        await nas.error(uninstall_package, package=package),
+    ]
+    nas.package("SynologyPhotos")["additional"]["status"] = "stop"
+    errors.append(await nas.error(control_package, package="SynologyPhotos", action="start"))
+    for error in errors:
+        assert "Named By DSM" in error["message"]
+        assert "Synology Photos." not in error["message"]
 
-    def uninstall(query: dict[str, str]) -> dict[str, object]:
-        nas.installed = httpx.ReadTimeout("x")
-        return ok()
 
-    nas._uninstall = uninstall  # type: ignore[method-assign]
-    error = await nas.error(uninstall_package, package="DownloadStation")
-    assert "DSM accepted it, but didn't answer when asked" in error["message"]
+@pytest.mark.parametrize(
+    ("failure", "code", "why"),
+    [
+        (httpx.ReadTimeout("x"), "timeout", "ReadTimeout"),
+        (httpx.ConnectError("x"), "timeout", "ConnectError"),
+        (httpx.Response(502, text="<html>"), "unavailable", "502"),
+        (err(100), "unavailable", "Unknown error"),
+    ],
+)
+@pytest.mark.parametrize("method", ["stop", "start", "uninstall"])
+async def test_accepted_but_the_list_cant_be_read(
+    method: str, failure: Any, code: str, why: str
+) -> None:
+    """The change is done: a failed read isn't its failure, nor a reason to send it again."""
+    nas = Center()
+    if method == "start":
+        nas.package("DownloadStation")["additional"]["status"] = "stop"
+    unread_after(nas, method, failure)
+    error = await nas.error(
+        uninstall_package if method == "uninstall" else control_package,
+        package="DownloadStation",
+        **({} if method == "uninstall" else {"action": method}),
+    )
+    assert "DSM accepted it, but the installed packages couldn't be read" in error["message"]
+    assert why in error["message"] and "isn't known whether Download Station" in error["message"]
+    assert (error["code"], error["retryable"]) == (code, False)
 
 
 async def test_a_settling_state_is_waited_for() -> None:

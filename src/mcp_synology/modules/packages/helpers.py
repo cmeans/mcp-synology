@@ -159,8 +159,17 @@ def version_key(version: object) -> list[tuple[int, int, str]]:
     return [(1, int(p), "") if p.isascii() and p.isdigit() else (0, 0, p) for p in parts]
 
 
+async def read_installed(client: DsmClient) -> list[Installed]:
+    """The installed packages this account sees, by name; DSM's errors are raised as they are."""
+    reply = await client.request(
+        PACKAGE, "list", version=2, params={"additional": json.dumps(_ADDITIONAL)}
+    )
+    found = [Installed(p) for p in dicts(as_dict(reply).get("packages")) if package_id(p)]
+    return sorted(found, key=lambda p: (p.name.casefold(), p.id))
+
+
 async def installed_packages(client: DsmClient, operation: str) -> list[Installed]:
-    """The installed packages this account sees, by name."""
+    """``read_installed``, a failure being the tool's."""
     if PACKAGE not in client.apis:
         error_response(
             ErrorCode.API_NOT_FOUND,
@@ -169,13 +178,9 @@ async def installed_packages(client: DsmClient, operation: str) -> list[Installe
             suggestion="These tools need DSM 7.1 or later.",
         )
     try:
-        reply = await client.request(
-            PACKAGE, "list", version=2, params={"additional": json.dumps(_ADDITIONAL)}
-        )
+        return await read_installed(client)
     except SynologyError as e:
         synology_error_response(operation, e)
-    found = [Installed(p) for p in dicts(as_dict(reply).get("packages")) if package_id(p)]
-    return sorted(found, key=lambda p: (p.name.casefold(), p.id))
 
 
 async def _ask_catalog(client: DsmClient, *, reload: bool) -> dict[str, Any]:

@@ -14,6 +14,7 @@ from mcp_synology.modules.packages.helpers import (
     Installed,
     installed_packages,
     need_catalog,
+    read_installed,
 )
 from mcp_synology.modules.packages.names import refuse_empty, resolve
 
@@ -90,8 +91,21 @@ class PackageCall:
         return next(p for p in installed if p.id == found), installed
 
     async def again(self, package: str) -> Installed | None:
-        """The package as it's now installed, or None."""
-        return next((p for p in await self.installed() if p.id == package), None)
+        """The package as it's now installed, or None. The errors are raised as they are: what
+        a failed read means depends on whether DSM already has the change (``unread``)."""
+        now = await self.deadline.cut(read_installed(self.client))
+        return next((p for p in now if p.id == package), None)
+
+    def unread(self, error: SynologyError | httpx.TransportError, question: str) -> NoReturn:
+        """DSM accepted the change, and the read that would confirm it failed: never the change's
+        own failure (#788's class), nor retryable."""
+        late = isinstance(error, httpx.TransportError)
+        self.refuse(
+            f"DSM accepted it, but the installed packages couldn't be read afterward "
+            f"({type(error).__name__ if late else error}), so it isn't known whether {question}.",
+            "Look with list_packages before trying again.",
+            code=ErrorCode.TIMEOUT if late else ErrorCode.UNAVAILABLE,
+        )
 
     def refuse_busy(self, package: Installed) -> None:
         state = package.state.partition(",")[0]
@@ -145,9 +159,13 @@ class PackageCall:
             )
         synology_error_response(self.operation, error)
 
+    @staticmethod
+    def never_sent(error: httpx.TransportError) -> bool:
+        return isinstance(error, _NOT_SENT) or during_relogin(error)
+
     def unanswered(self, error: httpx.TransportError, package: str, done: str = "") -> NoReturn:
         """No answer to a change that DSM may have got; ``done`` as in ``fail``."""
-        if not done and (isinstance(error, _NOT_SENT) or during_relogin(error)):
+        if not done and self.never_sent(error):
             raise error  # never reached DSM: the server's own "unavailable"
         self.refuse(
             f"DSM hasn't answered ({type(error).__name__}). It may still be at work on "
