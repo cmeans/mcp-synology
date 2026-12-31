@@ -98,7 +98,7 @@ A rewritten snapshot or ratchet is reviewed by its diff: a value that goes up ne
 - DSM API errors map to typed exceptions in `core/errors.py`
 - Always include actionable suggestions in error messages
 - Session errors (106/107/119) trigger transparent re-auth with exactly one retry; error 105 (permission denied) is NOT a session issue — never re-auth on 105; and never on `SYNO.API.Auth` itself (login, logout: #402)
-- **Every background task DSM runs for a tool is stopped or cleaned** (`try/finally`), except a File Station or Photos write handed off with a handle. Start one only through `core/task_start.py` `start_task`. The rules and their exceptions are in File Station's `CLAUDE.md`
+- **Every background task DSM runs for a tool is stopped or cleaned** (`try/finally`), except a File Station or Photos write handed off with a handle, and a Package Center install or a container image download, which the NAS finishes on its own (maintainer, 2026-12-31). Start one only through `core/task_start.py` `start_task`. The rules and their exceptions are in File Station's `CLAUDE.md`
 
 ### DSM API
 - **Transport is chosen per call** (maintainer, 2026-10-17); each module spec records its choices. Don't choose or change a call's transport, or remove a version pin, without reading core's `CLAUDE.md`
