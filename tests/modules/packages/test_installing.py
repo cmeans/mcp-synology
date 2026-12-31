@@ -10,7 +10,7 @@ import pytest
 
 from mcp_synology.modules.packages.installing import install_package, update_package
 from tests.modules.packages.center import Center, ok, on_the_clock, unread_after
-from tests.modules.packages.dsm import err
+from tests.modules.packages.dsm import PACKAGE, err
 
 
 @pytest.fixture(autouse=True)
@@ -556,3 +556,43 @@ async def test_one_that_was_arriving_is_reported_as_installed(version: str) -> N
     nas._status = status  # type: ignore[method-assign]
     text = await nas.run(install_package, package="X")
     assert text == "Installed X (X), version 2.0-1: running." and changed(nas) == []
+
+
+@pytest.mark.parametrize("joined", [False, True])
+async def test_the_list_is_behind_the_task(joined: bool) -> None:
+    """DSM 7.2.2 and later list a package up to 0.4 s after its task ends."""
+    nas = Center()
+    nas.sell("X")
+    arrive = nas._arrive
+    ended = False
+
+    def ends(package: str) -> None:
+        nonlocal ended
+        ended = True
+
+    def handler(request: httpx.Request, real: Any = nas._handler) -> httpx.Response:
+        nonlocal ended
+        reply: httpx.Response = real(request)
+        if ended and request.url.params["api"] == PACKAGE:  # one read, then it's listed
+            ended = False
+            arrive("X")
+        return reply
+
+    nas._arrive = ends  # type: ignore[method-assign]
+    if joined:
+        nas.tasks = {"X": 0}
+        nas.seen.append({"method": "install", "installrunpackage": "true"})
+    nas._handler = handler  # type: ignore[method-assign]
+    text = await nas.run(install_package, package="X")
+    assert text == "Installed X (X), version 2.0-1: running."
+    assert len([q for q in nas.sent("install") if "name" in q]) == (0 if joined else 1)
+
+
+async def test_a_call_that_ends_before_its_listed() -> None:
+    """Too little time left to tell a late listing from a failure: neither is claimed."""
+    nas = Center()
+    nas.sell("X")
+    nas.fails = {"X"}
+    nas.steps = 38
+    text = await nas.run(install_package, package="X")
+    assert text.startswith("Still going: X (its task has ended, and it isn't listed yet)"), text

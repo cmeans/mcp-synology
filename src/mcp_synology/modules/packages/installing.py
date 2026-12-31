@@ -35,6 +35,10 @@ _INSTALLATION = "SYNO.Core.Package.Installation"
 _POLL = 1.0
 # Kept back from the call for the last read of the installed list and the reply.
 _RESERVE = 5.0
+# How often the list is read again, `_POLL` apart, for a package whose task has ended. DSM lists
+# it 0.25 to 0.4 s later (7.2.2 to 7.4.1, every install timed, 2026-12-30), and nothing tells that
+# gap from an install that failed or never ran.
+_LISTED = 4
 _IN_PACKAGE_CENTER = "Ask the user to do it in Package Center in DSM."
 
 
@@ -299,13 +303,16 @@ class _Installer:
         """Whether DSM is neither at work on ``offer`` nor done with it. The list is read after
         the task: a task can end while the list still shows the package at work for up to about a
         second, and one followed from an earlier call may have ended since this call began.
-        Starting it again would install it over itself."""
+        Starting it again would install it over itself. So it's read twice (``_LISTED``)."""
         package = str(offer["id"])
-        if _going(await self._status(package)):
-            return False
-        now = await self.call.again(package)
-        at_work = now is not None and _state(now) in ("installing", "upgrading")
-        return not at_work and not _at_least(now, offer)
+        for wait in (_POLL, 0):
+            if _going(await self._status(package)):
+                return False
+            now = await self.call.again(package)
+            if _at_least(now, offer) or (now and _state(now) in ("installing", "upgrading")):
+                return False
+            await asyncio.sleep(wait)
+        return True
 
     async def install(self, offer: dict[str, Any], volume: str) -> _Outcome:
         """Start ``offer``, or join it if DSM is already at it, and follow it to its end or to
@@ -326,14 +333,21 @@ class _Installer:
             if not self.call.deadline.has(_RESERVE + _POLL):
                 return _Outcome(None, _progress(status))
             await asyncio.sleep(_POLL)
+        reads = 0
         while True:
             now = await self.call.again(package)
-            if not _busy(now):
-                break
+            if now and _busy(now):
+                progress = f"{_state(now)}, says DSM"
+            elif _at_least(now, offer):
+                return _Outcome(now)
+            else:
+                progress = "its task has ended, and it isn't listed yet"
+                reads += 1
+                if reads == _LISTED:
+                    return _Outcome(None)
             if not self.call.deadline.has(_RESERVE):
-                return _Outcome(None, f"{_state(now)}, says DSM" if now else "")
+                return _Outcome(None, progress)
             await asyncio.sleep(_POLL)
-        return _Outcome(now if _at_least(now, offer) else None)
 
     async def run(self, offers: list[dict[str, Any]], volume: str) -> str:
         lines: list[str] = []
