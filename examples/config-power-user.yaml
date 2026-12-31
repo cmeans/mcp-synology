@@ -76,7 +76,8 @@ modules:
   surveillance:
     enabled: true  # read-only here (permission: write adds move_camera); the account needs a Surveillance Station privilege profile
   packages:
-    enabled: true  # read-only; needs a DSM administrator account for updates, the catalog and the full list
+    enabled: true  # needs a DSM administrator account for changes, updates, the catalog and the full list
+    permission: write  # install, update, start, stop and uninstall packages
 
 logging:
   level: debug

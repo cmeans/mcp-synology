@@ -47,6 +47,7 @@ _REPEATABLE_METHODS = frozenset(
         "query",
         "status",
         "show",
+        "check",  # Package Center's, before an install
         "onetime",
         "motionenum",
         "download",

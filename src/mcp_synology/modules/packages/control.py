@@ -90,7 +90,7 @@ async def control_package(client: DsmClient, package: str, action: str) -> str:
     if _state(mine) == wanted:
         return f"{mine.name} is already {wanted}. Nothing was changed."
     call.refuse_busy(mine)
-    if stop and mine.more.get("startable") is not True:
+    if stop and not call.allowed(mine, "startable"):
         call.refuse(
             f"Package Center doesn't let {mine.name} be stopped: it belongs to DSM, or only "
             "serves other packages.",
@@ -118,7 +118,7 @@ async def uninstall_package(client: DsmClient, package: str) -> str:
     call = PackageCall(client, "Uninstall package")
     mine, installed = await call.find(package)
     call.refuse_busy(mine)
-    if mine.more.get("ctl_uninstall") is not True:
+    if not call.allowed(mine, "ctl_uninstall"):
         call.refuse(
             f"Package Center doesn't let {mine.name} be uninstalled: it's part of DSM.",
             "Tell the user that this one can't be uninstalled.",

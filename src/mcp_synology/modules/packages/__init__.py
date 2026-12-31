@@ -16,12 +16,12 @@ if TYPE_CHECKING:
     from mcp_synology.modules import RegisterContext
 
 # Clients may auto-approve tools that don't claim destructiveHint. A stop takes a service away
-# from everyone using it, an update can't be undone, and an uninstall removes the package.
+# from everyone using it, an update can't be undone (an install can bring one of another package),
+# and an uninstall removes the package.
 _ANNO_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 _ANNO_DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True
 )
-_ANNO_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
 
 MODULE_INFO = ModuleInfo(
     name="packages",
@@ -95,7 +95,7 @@ MODULE_INFO = ModuleInfo(
                 "installed, use update_package. Needs a DSM administrator account."
             ),
             permission_tier=PermissionTier.WRITE,
-            annotations=_ANNO_WRITE,
+            annotations=_ANNO_DESTRUCTIVE_IDEMPOTENT,
         ),
         ToolInfo(
             name="update_package",

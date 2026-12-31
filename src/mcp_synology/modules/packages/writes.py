@@ -105,13 +105,23 @@ class PackageCall:
             )
         )
 
+    def refuse_non_admin(self) -> NoReturn:
+        self.refuse(
+            "changing packages needs a DSM administrator account.",
+            "Configure this connection with a DSM administrator account.",
+            code=ErrorCode.PERMISSION_DENIED,
+        )
+
+    def allowed(self, package: Installed, field: str) -> bool:
+        """``startable`` or ``ctl_uninstall``: whether Package Center has the button. DSM leaves
+        both out of an ordinary account's list."""
+        if field not in package.more:
+            self.refuse_non_admin()
+        return package.more[field] is True
+
     def fail(self, error: SynologyError) -> NoReturn:
         if error.code == _NOT_ADMIN:
-            self.refuse(
-                "changing packages needs a DSM administrator account.",
-                "Configure this connection with a DSM administrator account.",
-                code=ErrorCode.PERMISSION_DENIED,
-            )
+            self.refuse_non_admin()
         synology_error_response(self.operation, error)
 
     def unanswered(self, error: httpx.TransportError, package: str) -> NoReturn:

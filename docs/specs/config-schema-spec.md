@@ -208,7 +208,7 @@ modules:
   #     max_recording_seconds: 300   # the longest stretch download_recording saves per call
 
   # packages:
-  #   enabled: true   # no WRITE tools; needs a DSM administrator account for updates, the catalog and the full list
+  #   enabled: true   # needs a DSM administrator account for changes, updates, the catalog and the full list
 
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):

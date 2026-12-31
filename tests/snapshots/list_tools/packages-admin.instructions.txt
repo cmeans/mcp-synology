@@ -23,9 +23,13 @@ Times ending in UTC are exact: give them in the user's own time zone. Times with
 local clock times; show them as they are.
 
 PACKAGE CENTER:
-The package tools only read: they install, update, start, stop and remove nothing. Unless the
-account is a DSM administrator, DSM lists only some of the installed packages and doesn't say so:
-don't tell the user a package isn't installed when the reply says the list may be incomplete.
+Unless the account is a DSM administrator, DSM lists only some of the installed packages and
+doesn't say so: don't tell the user a package isn't installed when the reply says the list may be
+incomplete.
+Stopping, updating or uninstalling a package stops what it does for everyone who uses the NAS,
+such as Container Manager's containers: say so and get the user's yes first. An install or update
+that outlasts one reply carries on in DSM: say so, and call the tool again only when the user
+asks.
 
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.

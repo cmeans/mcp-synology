@@ -217,7 +217,7 @@ class _Installer:
         )
 
     async def _status(self, package: str) -> dict[str, Any]:
-        return await self.call.send(_INSTALLATION, "status", _task(package))
+        return await self.call.send("SYNO.Core.Package.Installation", "status", _task(package))
 
     async def _start(self, offer: dict[str, Any], volume: str) -> None:
         package = str(offer["id"])

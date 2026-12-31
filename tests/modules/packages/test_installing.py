@@ -1,0 +1,289 @@
+"""install_package and update_package, against DSM's behavior on the four vdsm versions."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from mcp_synology.modules.packages.installing import install_package, update_package
+from tests.modules.packages.center import Center, ok, on_the_clock
+from tests.modules.packages.dsm import err
+
+
+@pytest.fixture(autouse=True)
+async def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    on_the_clock(monkeypatch)
+
+
+def changed(nas: Center) -> list[str]:
+    return [json.loads(q["name"]) for q in nas.seen if q["method"] in ("install", "upgrade")]
+
+
+async def test_install() -> None:
+    nas = Center()
+    nas.sell("TextEditor", dname="Text Editor")
+    text = await nas.run(install_package, package="text editor")
+    assert text == "Installed Text Editor (TextEditor), version 2.0-1: running."
+    (sent,) = nas.sent("install")
+    assert json.loads(sent["checksum"]) == "12345678901234567890123456789012"
+    assert json.loads(sent["volume_path"]) == "/volume1"
+    assert (sent["beta"], sent["is_syno"], sent["installrunpackage"]) == ("false", "true", "true")
+
+
+async def test_already_installed() -> None:
+    nas = Center("7.2.2")
+    text = await nas.run(install_package, package="SAN Manager")
+    assert "SAN Manager is already installed: version 1.0.10-0314" in text
+    assert "update_package updates it" in text
+    text = await nas.run(install_package, package="DownloadStation")
+    assert "Nothing was changed." in text and "update_package" not in text
+    assert changed(nas) == []
+
+
+async def test_dsm_says_it_finished_but_nothing_is_installed() -> None:
+    nas = Center()
+    nas.sell("NoteStation", dname="Note Station")
+    nas.fails = {"NoteStation"}
+    error = await nas.error(install_package, package="NoteStation")
+    assert "without Note Station version 2.0-1 being installed" in error["message"]
+    assert error["retryable"] is False
+
+
+async def test_what_it_needs_is_named_first_then_installed_in_order() -> None:
+    nas = Center()
+    nas.sell("PHP8.2", dname="PHP 8.2")
+    nas.sell("NoteStation", dname="Note Station", deppkgs={"PHP8.2": {">=": "8.2.5"}})
+    error = await nas.error(install_package, package="NoteStation")
+    assert "needs these installed or updated first: PHP 8.2. Nothing was" in error["message"]
+    assert error["param"] == "include_others" and changed(nas) == []
+    text = await nas.run(install_package, package="NoteStation", include_others=True)
+    assert text.splitlines() == [
+        "Installed PHP 8.2 (PHP8.2), version 2.0-1: running.",
+        "Installed Note Station (NoteStation), version 2.0-1: running.",
+    ]
+    assert changed(nas) == ["PHP8.2", "NoteStation"]
+
+
+async def test_a_dependency_that_fails_ends_it() -> None:
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B")
+    nas.sell("C", deppkgs={"A": "", "B": ""})
+    nas.fails = {"B"}
+    error = await nas.error(install_package, package="C", include_others=True)
+    assert "without B version" in error["message"]
+    assert "Done before that: Installed A (A)" in error["message"]
+    assert changed(nas) == ["A", "B"]
+
+
+async def test_other_packages_that_stop_are_named() -> None:
+    nas = Center("7.2.2")
+    nas.offer("ScsiTarget")["qupgrade"] = True
+    nas.plan = {"paused_pkgs": ["SynologyPhotos"]}
+    error = await nas.error(update_package, package="ScsiTarget")
+    assert "these stop while it's done: Synology Photos" in error["message"]
+    text = await nas.run(update_package, package="ScsiTarget", include_others=True)
+    assert text.startswith("Updated SAN Manager")
+
+
+@pytest.mark.parametrize("shape", ["DownloadStation", {"pkg": "DownloadStation"}])
+@pytest.mark.parametrize(
+    ("key", "why"),
+    [
+        ("conflicted_pkgs", "can't be installed along with: Download Station"),
+        ("broken_pkgs", "would break: Download Station"),
+        ("replaced_pkgs", "would replace: Download Station"),
+        ("non_exist_pkgs", "the catalog doesn't have: Download Station"),
+    ],
+)
+async def test_a_plan_with_a_problem(key: str, why: str, shape: Any) -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.plan = {key: [shape]}
+    error = await nas.error(install_package, package="X", include_others=True)
+    assert why in error["message"] and "Package Center" in error["suggestion"]
+    assert changed(nas) == []
+
+
+@pytest.mark.parametrize("queue", [[], [{"pkg": "Unknown"}, {"pkg": "X"}]])
+async def test_a_plan_that_doesnt_fit_the_catalog(queue: list[dict[str, str]]) -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.plan = {"queue": queue}
+    error = await nas.error(install_package, package="X", include_others=True)
+    assert "doesn't match the catalog" in error["message"] and changed(nas) == []
+
+
+async def test_a_package_with_setup_pages_is_left_to_package_center() -> None:
+    """DSM installs MariaDB 10 without asking anything."""
+    nas = Center()
+    nas.sell("MariaDB10", dname="MariaDB 10", qinst=None)
+    error = await nas.error(install_package, package="MariaDB10")
+    assert error["code"] == "not_supported" and "MariaDB 10 can't be installed" in error["message"]
+    # One of the packages it needs, too.
+    nas.sell("App", deppkgs={"MariaDB10": ""})
+    error = await nas.error(install_package, package="App", include_others=True)
+    assert "MariaDB 10 can't be installed" in error["message"] and changed(nas) == []
+    # The publisher's own word that it works without them.
+    nas.offer("MariaDB10")["silent_install"] = True
+    assert "Installed MariaDB 10" in await nas.run(install_package, package="MariaDB10")
+
+
+async def test_an_update_has_its_own_marks() -> None:
+    nas = Center("7.2.2")
+    offer = nas.offer("ScsiTarget")
+    offer.update(qinst=True, silent_install=True, qupgrade=None, silent_upgrade=None)
+    error = await nas.error(update_package, package="ScsiTarget")
+    assert "SAN Manager can't be updated from here" in error["message"]
+    offer["silent_upgrade"] = True
+    assert "Updated" in await nas.run(update_package, package="ScsiTarget")
+
+
+@pytest.mark.parametrize(("status", "run"), [("running", "true"), ("stop", "false")])
+async def test_update(status: str, run: str) -> None:
+    """A package that was stopped stays stopped."""
+    nas = Center("7.2.2")
+    nas.offer("ScsiTarget")["qupgrade"] = True
+    nas.package("ScsiTarget")["additional"]["status"] = status
+    text = await nas.run(update_package, package="SAN Manager")
+    state = {"running": "running", "stop": "stopped"}[status]
+    assert text == (
+        f"Updated SAN Manager (ScsiTarget), version 1.0.12-0338, from 1.0.10-0314: {state}."
+    )
+    (sent,) = nas.sent("upgrade")
+    assert sent["installrunpackage"] == run and json.loads(sent["operation"]) == "upgrade"
+
+
+async def test_an_update_stays_on_its_volume() -> None:
+    nas = Center()
+    nas.volumes = [{"mount_point": "/volume1"}, {"mount_point": "/volume2"}]
+    nas.add("Old", installed_info={"path": "/volume2/@appstore/Old"})
+    nas.sell("Old")
+    await nas.run(update_package, package="Old")
+    assert json.loads(nas.sent("upgrade")[0]["volume_path"]) == "/volume2"
+
+
+async def test_nothing_to_update() -> None:
+    nas = Center()
+    text = await nas.run(update_package, package="DownloadStation")
+    assert "Download Station is up to date" in text and "Nothing was changed." in text
+    nas.add("homemade")
+    error = await nas.error(update_package, package="homemade")
+    assert "isn't in Synology's catalog" in error["message"]
+    error = await nas.error(update_package, package="nosuch")
+    assert error["code"] == "not_found" and changed(nas) == []
+
+
+async def test_betas_are_left_to_package_center() -> None:
+    nas = Center()
+    beta = nas.sell("Beta")
+    nas.catalog["data"]["packages"].remove(beta)
+    nas.catalog["data"]["beta_packages"].append(beta)
+    error = await nas.error(install_package, package="Beta")
+    assert "only in the catalog as a beta" in error["message"]
+    nas.add("Beta", beta=True)
+    text = await nas.run(update_package, package="Beta")
+    assert "A newer beta is in Package Center." in text and changed(nas) == []
+
+
+async def test_several_volumes() -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.volumes = [
+        {"mount_point": "/volume1", "size_free": "15289761792"},
+        {"mount_point": "/volume2", "size_free": "?"},
+    ]
+    error = await nas.error(install_package, package="X")
+    assert "several volumes" in error["message"] and error["valid"] == ["/volume1", "/volume2"]
+    assert "/volume1 (14.2 GiB free), /volume2." in error["suggestion"]
+    error = await nas.error(install_package, package="X", volume="volume3")
+    assert "no volume 'volume3'" in error["message"]
+    await nas.run(install_package, package="X", volume="volume2")
+    assert json.loads(nas.sent("install")[0]["volume_path"]) == "/volume2"
+    nas.sell("Y")
+    nas.volumes = []
+    assert "no volume to install" in (await nas.error(install_package, package="Y"))["message"]
+
+
+async def test_a_long_download_is_handed_off_and_picked_up() -> None:
+    nas = Center()
+    nas.sell("Big")
+    nas.steps = 60
+    text = await nas.run(install_package, package="Big")
+    assert text.startswith("Still going: Big (43% downloaded). The NAS carries on with Big")
+    assert text.endswith("to follow it.")
+    text = await nas.run(install_package, package="Big")
+    assert text == "Installed Big (Big), version 2.0-1: running."
+    assert changed(nas) == ["Big"]  # joined, not started again
+
+
+async def test_a_handoff_says_what_hasnt_started() -> None:
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B")
+    nas.sell("C", deppkgs={"A": "", "B": ""})
+    nas.steps = 37
+    lines = (await nas.run(install_package, package="C", include_others=True)).splitlines()
+    assert lines[0].startswith("Installed A")
+    assert lines[1] == "Not started yet: B."
+    assert lines[2] == "Not started yet: C." and lines[3].endswith("and start the rest.")
+    assert changed(nas) == ["A"]
+
+
+async def test_dsm_stops_answering_meanwhile() -> None:
+    nas = Center()
+    nas.sell("X")
+    real = nas._status
+    calls = 0
+
+    def status(query: dict[str, str]) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise httpx.ReadTimeout("x")
+        return real(query)
+
+    nas._status = status  # type: ignore[method-assign]
+    text = await nas.run(install_package, package="X")
+    assert text.startswith("Still going: X (not known: DSM stopped answering)")
+
+
+async def test_one_the_list_shows_as_installing_isnt_started_again() -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.add("X", "2.0-1", status="installing")
+    text = await nas.run(install_package, package="X")
+    assert "version 2.0-1: installing" in text and changed(nas) == []
+
+
+async def test_errors() -> None:
+    nas = Center()
+    nas.sell("X")
+    for method in ("get_queue", "check", "install", "status"):
+        nas.replies = {method: err(105)}
+        error = await nas.error(install_package, package="X")
+        assert error["code"] == "permission_denied", method
+        nas.replies = {method: err(4501)}
+        assert "4501" in (await nas.error(install_package, package="X"))["message"]
+    nas.replies = {}
+    nas.catalog = err(117)
+    error = await nas.error(install_package, package="X")
+    assert error["code"] == "unavailable" and "internet connection" in error["suggestion"]
+    assert (await nas.error(install_package, package=""))["param"] == "package"
+
+
+async def test_an_ordinary_account() -> None:
+    nas = Center(user=True)
+    assert (await nas.error(install_package, package="X"))["code"] == "permission_denied"
+    error = await nas.error(update_package, package="SynologyPhotos")
+    assert error["code"] == "permission_denied"
+
+
+async def test_an_odd_reply_from_the_volume_check() -> None:
+    nas = Center()
+    nas.sell("X")
+    nas.replies = {"check": ok({"volume_list": None})}
+    assert "no volume" in (await nas.error(install_package, package="X"))["message"]
