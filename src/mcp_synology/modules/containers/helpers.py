@@ -96,12 +96,15 @@ async def raw_ask(
     api: str,
     method: str,
     params: dict[str, Any] | None = None,
+    read_timeout: float | None = None,
 ) -> Any:
-    """One read. DSM's own errors are raised, but for the package's state and the account's."""
+    """One call. DSM's own errors are raised, but for the package's state and the account's."""
     if api not in client.apis:
         await refuse_package(client, operation)
     try:
-        return await client.request(api, method, version=1, params=params or {})
+        return await client.request(
+            api, method, version=1, params=params or {}, read_timeout=read_timeout
+        )
     except SynologyError as e:
         if e.code == 102:
             await refuse_package(client, operation)
@@ -255,10 +258,11 @@ def log_without_mount_options(log: str) -> str:
     return ", data: ".join(shown)
 
 
-def docker_error(details: dict[str, Any]) -> str:
-    """Why Docker couldn't start it. Docker quotes the program it ran, which is the whole command
-    when that was given as one string, arguments and passwords with it."""
-    text = without_mount_options(as_dict(details.get("State")).get("Error"))
+def docker_error(details: dict[str, Any], error: str = "") -> str:
+    """Why Docker couldn't start it, or ``error``, what it said of another call. Docker quotes
+    the program it ran, which is the whole command when that was given as one string, arguments
+    and passwords with it."""
+    text = without_mount_options(error or as_dict(details.get("State")).get("Error"))
     path = str(details.get("Path") or "")
     if len(_words(path)) < 2:  # nothing to hide, and a stray space or `\r` in it may be the cause
         return text

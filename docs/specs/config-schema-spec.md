@@ -212,7 +212,7 @@ modules:
   #   enabled: true   # needs a DSM administrator account for changes, updates, the catalog and the full list
 
   # containers:
-  #   enabled: true   # Container Manager, or Docker on DSM 7.1: no WRITE tools; needs a DSM administrator account
+  #   enabled: true   # Container Manager, or Docker on DSM 7.1: permission: write starts, stops and deletes containers and downloads images; needs a DSM administrator account
 
 # ─── Local folders ───────────────────────────────────────────────
 # Optional. Local folders every module's local-path tools may use (#257):

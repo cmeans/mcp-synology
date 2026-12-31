@@ -1063,7 +1063,7 @@ class TestWithheldToolsNotice:
                 "storage": {"enabled": True, "permission": "write"},
                 "surveillance": {"enabled": True, "permission": "write"},
                 "packages": {"enabled": True, "permission": "write"},
-                "containers": {"enabled": True},
+                "containers": {"enabled": True, "permission": "write"},
             }
         )
         assert "PERMISSIONS" not in text
@@ -2302,7 +2302,8 @@ class TestInstructionComments:
 # what they need.
 # +7,097 by #268: Container Manager's eleven READ tools and its instructions section; two of
 # them are discovery tools. Sent only when the module is enabled.
-PAYLOAD_BUDGET_CHARS = 89_942
+# +726 by #268's first WRITE tools: a read-tier connection lists the three as withheld.
+PAYLOAD_BUDGET_CHARS = 90_668
 
 
 class TestPayloadBudget:

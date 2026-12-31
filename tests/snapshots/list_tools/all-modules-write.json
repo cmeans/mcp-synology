@@ -244,6 +244,88 @@
     }
   },
   {
+    "name": "control_container",
+    "description": "Start, stop or restart one container. Stopping or restarting one interrupts everyone who uses what it runs: ask the user first. A stop lets the program finish, up to the container's own limit (10 seconds unless it sets another), then ends it. The reply says how it is a moment later, so one that ends at once shows. A paused container can only be stopped or restarted. For a whole DSM package, such as Container Manager itself, use control_package. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "description": "The container's name, as list_containers shows it, or its ID.",
+          "type": "string"
+        },
+        "action": {
+          "description": "`start`, `stop` or `restart` it.",
+          "enum": [
+            "start",
+            "stop",
+            "restart"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "container",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_container",
+    "description": "Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one that isn't stopped. Its image, named volumes and the NAS folders it used stay. Volumes without a name go with it: if it has any, a first call names them and deletes nothing. Ask the user before deleting. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "description": "The container's name, as list_containers shows it, or its ID.",
+          "type": "string"
+        },
+        "delete_volumes": {
+          "default": false,
+          "description": "Also delete its volumes without a name, and the data in them. Pass true only once the user has agreed to lose the ones a first call named.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "container"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "pull_container_image",
+    "description": "Download a container image to the NAS, or the newest build of a tag it already has. It makes no container, and containers made from the older build keep using it. Find names with search_image_registry and tags with list_image_tags. Without a host in the name it comes from the registry chosen in Container Manager, usually Docker Hub. A long download goes on after the reply and can't be stopped from here: list_container_images shows the image once it's done. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "The image's name without a tag, such as `mariadb` or `linuxserver/plex`. For another registry, put its host first: `ghcr.io/linuxserver/plex`.",
+          "type": "string"
+        },
+        "tag": {
+          "default": "latest",
+          "description": "The version to download.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "list_downloads",
     "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {

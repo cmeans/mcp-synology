@@ -42,7 +42,7 @@ _REMOTE_FAILED = 1052  # any failure at the registry: no such image, no connecti
 _UNTAGGED = "<none>"
 
 
-async def _read_images(client: DsmClient, operation: str) -> list[dict[str, Any]]:
+async def read_images(client: DsmClient, operation: str) -> list[dict[str, Any]]:
     params = {"limit": "-1", "offset": "0", "show_dsm": "false"}
     reply = as_dict(await ask(client, operation, IMAGE, "list", params))
     return sorted(
@@ -50,7 +50,7 @@ async def _read_images(client: DsmClient, operation: str) -> list[dict[str, Any]
     )
 
 
-def _tags(image: dict[str, Any]) -> list[str]:
+def tags_of(image: dict[str, Any]) -> list[str]:
     tags = image.get("tags")
     return [str(t) for t in tags] if isinstance(tags, list) else []
 
@@ -69,9 +69,9 @@ def _size(image: dict[str, Any]) -> str:
     return format_size(size) if isinstance(size, int) else "—"
 
 
-def _users(image: dict[str, Any], containers: list[dict[str, Any]]) -> list[str]:
+def users_of(image: dict[str, Any], containers: list[dict[str, Any]]) -> list[str]:
     """The containers made from ``image``: by its ID, or by name on DSM 7.1, which gives none."""
-    names = {f"{image.get('repository')}:{t}" for t in _tags(image)}
+    names = {f"{image.get('repository')}:{t}" for t in tags_of(image)}
     return [
         str(c.get("name"))
         for c in containers
@@ -81,7 +81,7 @@ def _users(image: dict[str, Any], containers: list[dict[str, Any]]) -> list[str]
 
 async def list_container_images(client: DsmClient) -> str:
     operation = "List container images"
-    images = await _read_images(client, operation)
+    images = await read_images(client, operation)
     if not images:
         return "There are no container images on this NAS."
     containers = await read_containers(client, operation)
@@ -90,11 +90,11 @@ async def list_container_images(client: DsmClient) -> str:
     for image in images:
         row = [
             str(image.get("repository") or _UNTAGGED),
-            ", ".join(_tags(image)) or "—",
+            ", ".join(tags_of(image)) or "—",
             _short(image),
             _size(image),
             _created(image),
-            ", ".join(_users(image, containers)) or "—",
+            ", ".join(users_of(image, containers)) or "—",
         ]
         rows.append([*row, "yes" if image.get("upgradable") else "—"] if checked else row)
     headers = ["Repository", "Tags", "ID", "Size", "Built", "Used by"]
@@ -113,19 +113,19 @@ def _pick_image(
     """The image ``wanted`` names (``repository:tag``, a repository with one tag or a ``latest``
     one, or an ID), and its tag."""
     for image in images:
-        tags = _tags(image)
+        tags = tags_of(image)
         repository = image.get("repository")
         for tag in tags:
             if wanted == f"{repository}:{tag}":
                 return image, tag
         if is_id(wanted, image.get("id")):
             return image, tags[0] if tags else _UNTAGGED
-    same = [(i, t) for i in images if i.get("repository") == wanted for t in _tags(i)]
+    same = [(i, t) for i in images if i.get("repository") == wanted for t in tags_of(i)]
     for image, tag in same:
         if len(same) == 1 or tag == "latest":
             return image, tag
     known = [f"{i.get('repository')}:{t}" for i, t in same] or [
-        f"{i.get('repository')}:{t}" for i in images for t in _tags(i)
+        f"{i.get('repository')}:{t}" for i in images for t in tags_of(i)
     ]
     not_found(operation, "image", "image", wanted, known)
 
@@ -133,7 +133,7 @@ def _pick_image(
 async def get_container_image(client: DsmClient, image: str) -> str:
     operation = "Get container image"
     wanted = refuse_empty(operation, "image", image)
-    images = await _read_images(client, operation)
+    images = await read_images(client, operation)
     found, tag = _pick_image(operation, wanted, images)
     repository = str(found.get("repository"))
     if is_71(client):
@@ -154,9 +154,9 @@ async def get_container_image(client: DsmClient, image: str) -> str:
     first = [*(entry if isinstance(entry, list) else []), *(command or [])][:1]
     ports = [f"{p.get('port')}/{p.get('protocol')}" for p in dicts(more.get("ports"))]
     volumes = more.get("volumes")
-    users = _users(found, await read_containers(client, operation))
+    users = users_of(found, await read_containers(client, operation))
     pairs = [
-        ("Tags", ", ".join(_tags(found)) or "—"),
+        ("Tags", ", ".join(tags_of(found)) or "—"),
         ("ID", _short(found)),
         ("Size", _size(found)),
         ("Built", _created(found)),
@@ -177,7 +177,7 @@ async def get_container_image(client: DsmClient, image: str) -> str:
 
 # --- the registry ------------------------------------------------------------------
 
-_CHECK_ONLINE = (
+CHECK_ONLINE = (
     "Check the NAS's internet connection and DNS settings, and the registry chosen in Container "
     "Manager (Registry > Settings), then try again."
 )
@@ -188,7 +188,7 @@ def _unreachable(operation: str) -> NoReturn:
         ErrorCode.UNAVAILABLE,
         f"{operation} failed: the NAS couldn't get an answer from the image registry.",
         retryable=True,
-        suggestion=_CHECK_ONLINE,
+        suggestion=CHECK_ONLINE,
     )
 
 

@@ -249,6 +249,10 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
+Containers: `control_container` reports it for starting a paused container, which DSM can't resume
+(a restart starts its program again from the beginning), and it and `delete_container` for a
+container that belongs to a DSM package, which is looked after in Package Center.
+
 Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do
 or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
 needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's catalog doesn't
@@ -622,6 +626,10 @@ for a `file_task` or `photo_task` that DSM doesn't answer.
 have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
+`control_container`, `delete_container` and `pull_container_image` report `timeout` when the NAS
+hasn't answered yet. It finishes what it started without the call: look with `get_container` or
+`list_container_images` before trying again.
+
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with
 `get_package` first. When `install_package` or `update_package` had already installed a package
@@ -893,6 +901,10 @@ installed.
 The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
 or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
 from the registry: check its internet connection and DNS settings, then try again.
+`control_container` and `delete_container` report it too when Docker refused (its reason is in the
+message) or the container isn't stopped, and `pull_container_image` when a download failed, with
+the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes
+a few hours to pass.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,
