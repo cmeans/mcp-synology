@@ -87,6 +87,7 @@ async def test_other_packages_that_stop_are_named() -> None:
     assert "these stop while it's done: Synology Photos" in error["message"]
     text = await nas.run(update_package, package="ScsiTarget", include_others=True)
     assert text.startswith("Updated SAN Manager")
+    assert "DSM said these would stop while it's done: Synology Photos." in text
 
 
 @pytest.mark.parametrize("shape", ["DownloadStation", {"pkg": "DownloadStation"}])
@@ -115,6 +116,7 @@ async def test_a_plan_that_doesnt_fit_the_catalog(queue: list[dict[str, str]]) -
     nas.plan = {"queue": queue}
     error = await nas.error(install_package, package="X", include_others=True)
     assert "doesn't match the catalog" in error["message"] and changed(nas) == []
+    assert error["retryable"] is True
 
 
 async def test_a_package_with_setup_pages_is_left_to_package_center() -> None:
@@ -129,7 +131,9 @@ async def test_a_package_with_setup_pages_is_left_to_package_center() -> None:
     assert "MariaDB 10 can't be installed" in error["message"] and changed(nas) == []
     # The publisher's own word that it works without them.
     nas.offer("MariaDB10")["silent_install"] = True
-    assert "Installed MariaDB 10" in await nas.run(install_package, package="MariaDB10")
+    text = await nas.run(install_package, package="MariaDB10")
+    assert "Installed MariaDB 10" in text
+    assert "The pages Package Center shows for it were skipped." in text
 
 
 async def test_an_update_has_its_own_marks() -> None:
@@ -155,6 +159,14 @@ async def test_update(status: str, run: str) -> None:
     )
     (sent,) = nas.sent("upgrade")
     assert sent["installrunpackage"] == run and json.loads(sent["operation"]) == "upgrade"
+
+
+async def test_a_stopped_and_broken_package_stays_stopped() -> None:
+    nas = Center()
+    nas.sell("U")
+    nas.add("U", status="stop", installed_info={"is_broken": True})
+    await nas.run(update_package, package="U")
+    assert nas.sent("upgrade")[0]["installrunpackage"] == "false"
 
 
 async def test_an_update_stays_on_its_volume() -> None:
@@ -248,7 +260,7 @@ async def test_dsm_stops_answering_meanwhile() -> None:
 
     nas._status = status  # type: ignore[method-assign]
     text = await nas.run(install_package, package="X")
-    assert text.startswith("Still going: X (not known: DSM stopped answering)")
+    assert text.startswith("Still going: X (progress not known: DSM didn't say). The NAS may")
 
 
 async def test_one_the_list_shows_as_installing_isnt_started_again() -> None:
@@ -256,7 +268,86 @@ async def test_one_the_list_shows_as_installing_isnt_started_again() -> None:
     nas.sell("X")
     nas.add("X", "2.0-1", status="installing")
     text = await nas.run(install_package, package="X")
-    assert "version 2.0-1: installing" in text and changed(nas) == []
+    assert text.startswith("Still going: X (installing, says DSM).") and changed(nas) == []
+    nas.package("X")["additional"]["status"] = "running"
+    assert "already installed" in await nas.run(install_package, package="X")
+
+
+async def test_an_update_dsm_is_still_at_when_the_call_ends() -> None:
+    """The task has ended, and the list still shows it at work."""
+    nas = Center()
+    nas.sell("U2")
+    nas.add("U2", "1.0-1")
+    real = nas._status
+
+    def status(query: dict[str, str]) -> Any:
+        reply = real(query)
+        nas.package("U2")["additional"]["status"] = "upgrading"
+        return reply
+
+    nas._status = status  # type: ignore[method-assign]
+    text = await nas.run(update_package, package="U2")
+    assert text.startswith("Still going: U2 (upgrading, says DSM).")
+    assert "Installed" not in text and "Updated" not in text
+
+
+@pytest.mark.parametrize("status", ["starting", "stopping", "uninstalling"])
+async def test_a_busy_package_isnt_updated(status: str) -> None:
+    nas = Center()
+    nas.sell("U")
+    nas.add("U", status=status)
+    error = await nas.error(update_package, package="U")
+    assert f"U is {status}" in error["message"] and error["retryable"] is True
+    assert changed(nas) == []
+
+
+async def test_what_was_done_before_a_failure_is_named() -> None:
+    failures: list[tuple[Any, str]] = [
+        (err(4501), "dsm_error"),
+        (httpx.ReadTimeout("x"), "timeout"),
+        (httpx.ConnectError("x"), "timeout"),
+        (err(105), "permission_denied"),
+    ]
+    for failure, code in failures:
+        nas = Center()
+        nas.sell("A")
+        nas.sell("B", deppkgs={"A": ""})
+        real = nas._install
+
+        def install(query: dict[str, str], real: Any = real, failure: Any = failure) -> Any:
+            if json.loads(query["name"]) == "A":
+                return real(query)
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+
+        nas._install = install  # type: ignore[method-assign]
+        error = await nas.error(install_package, package="B", include_others=True)
+        assert "Done before that: Installed A (A), version 2.0-1" in error["message"]
+        assert error["code"] == code
+
+
+async def test_waits_for_what_it_needs() -> None:
+    """DSM leaves a package out of its queue once unpacked, before it's installed."""
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    nas.tasks = {"A": 4}
+    nas.seen.append({"method": "install", "installrunpackage": "true"})
+    nas.plan = {"queue": [{"pkg": "B"}]}
+    text = await nas.run(install_package, package="B")
+    assert text.startswith("Installed B") and nas.has("A")
+    # Still at it when the call ends: B isn't started.
+    nas = Center()
+    nas.sell("A")
+    nas.sell("B", deppkgs={"A": ""})
+    nas.add("A", "2.0-1", status="installing")
+    nas.plan = {"queue": [{"pkg": "A"}, {"pkg": "B"}]}
+    text = await nas.run(install_package, package="B", include_others=True)
+    assert text.startswith("Still going: A (installing, says DSM)") and changed(nas) == []
+    nas.plan = {"queue": [{"pkg": "B"}]}
+    text = await nas.run(install_package, package="B", include_others=True)
+    assert text.startswith("Not started yet: B.") and changed(nas) == []
 
 
 async def test_errors() -> None:

@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from mcp_synology.modules.packages.control import control_package, uninstall_package
-from tests.modules.packages.center import UNINSTALLATION, Center, on_the_clock
+from tests.modules.packages.center import UNINSTALLATION, Center, ok, on_the_clock
 from tests.modules.packages.dsm import VERSIONS
 
 
@@ -62,11 +62,12 @@ async def test_needed_by_others() -> None:
     nas = Center()
     package = "SynologyApplicationService"
     error = await nas.error(control_package, package=package, action="stop")
-    assert "Synology Photos needs Synology Application Service" in error["message"]
+    assert "Synology Application Service is needed by Synology Photos." in error["message"]
     assert "Nothing was changed" in error["message"]
     error = await nas.error(uninstall_package, package=package)
-    assert "Synology Photos needs Synology Application Service" in error["message"]
-    assert "uninstall Synology Photos first" in error["suggestion"]
+    assert "Synology Application Service is needed by Synology Photos." in error["message"]
+    # A name is a publisher's text: never in the advice a model may follow.
+    assert "Photos" not in error["suggestion"] and "uninstall" in error["suggestion"]
 
 
 async def test_a_stop_names_only_the_running_ones() -> None:
@@ -74,9 +75,27 @@ async def test_a_stop_names_only_the_running_ones() -> None:
     for name, status in (("One", "running"), ("Two", "stop"), ("Three", "running")):
         nas.add(name, dependent_packages={"DownloadStation": ""}, status=status)
     error = await nas.error(control_package, package="DownloadStation", action="stop")
-    assert "One, Three need Download Station" in error["message"]
+    assert "Download Station is needed by One, Three." in error["message"]
     error = await nas.error(uninstall_package, package="DownloadStation")
-    assert "One, Three, Two need Download Station" in error["message"]
+    assert "Download Station is needed by One, Three" in error["message"]
+
+
+@pytest.mark.parametrize("details", [{}, {"errors": "odd"}, {"errors": {"packages": None}}])
+async def test_a_refusal_without_names(details: dict[str, object]) -> None:
+    """Then the installed list says who needs it."""
+    nas = Center()
+    for method, code in (("stop", 4582), ("uninstall", 4562), ("start", 4584)):
+        nas.replies = {method: {"success": False, "error": {"code": code, **details}}}
+        tool = uninstall_package if method == "uninstall" else control_package
+        action = {} if method == "uninstall" else {"action": method}
+        package = "SynologyApplicationService"
+        if method == "start":
+            package = "SynologyPhotos"
+            for each in ("SynologyPhotos", "SynologyApplicationService"):
+                nas.package(each)["additional"]["status"] = "stop"
+        error = await nas.error(tool, package=package, **action)
+        other = "Application Service" if method == "start" else "needed by Synology Photos"
+        assert other in error["message"]
 
 
 async def test_a_start_without_what_it_needs() -> None:
@@ -87,7 +106,41 @@ async def test_a_start_without_what_it_needs() -> None:
     assert "needs Synology Application Service, which isn't running" in error["message"]
 
 
-@pytest.mark.parametrize("status", ["starting", "upgrading", "installing"])
+async def test_uninstalled_but_the_check_got_no_answer() -> None:
+    nas = Center()
+
+    def uninstall(query: dict[str, str]) -> dict[str, object]:
+        nas.installed = httpx.ReadTimeout("x")
+        return ok()
+
+    nas._uninstall = uninstall  # type: ignore[method-assign]
+    error = await nas.error(uninstall_package, package="DownloadStation")
+    assert "DSM accepted it, but didn't answer when asked" in error["message"]
+
+
+async def test_a_settling_state_is_waited_for() -> None:
+    nas = Center()
+    nas.ignores = {"stop"}
+    seen = 0
+    real = nas._handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal seen
+        if nas.sent("stop") and request.url.params["method"] == "list":
+            seen += 1
+            nas.package("DownloadStation")["additional"]["status"] = (
+                "stopping" if seen < 4 else "stop"
+            )
+        return real(request)
+
+    nas._handler = handler  # type: ignore[method-assign]
+    text = await nas.run(control_package, package="DownloadStation", action="stop")
+    assert text.startswith("Stopped") and seen == 4
+
+
+@pytest.mark.parametrize(
+    "status", ["starting", "upgrading", "installing", "stopping", "uninstalling"]
+)
 async def test_a_busy_package_is_left_alone(status: str) -> None:
     """Right after a boot, DSM answers success to a stop and changes nothing."""
     nas = Center()

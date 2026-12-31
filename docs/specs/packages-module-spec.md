@@ -10,7 +10,7 @@ Package Center (#1035): what is installed and whether it runs, what the catalog 
 
 - **Synology's catalog only** (maintainer, 2026-12-30): installing from a third-party source is left out at first.
 - **Phase 1:** the 3 READ tools below. **Phase 2:** the 4 WRITE tools.
-- **Not covered:** Package Center's settings (update policy, e-mail, default volume), package sources, manual `.spk` installs, betas, packages with setup pages, moving a package to another volume, licenses and purchases.
+- **Not covered:** Package Center's settings (update policy, e-mail, default volume), package sources, manual `.spk` installs, betas, packages that need their setup pages, moving a package to another volume, licenses and purchases.
 
 ## Module Metadata
 
@@ -154,8 +154,8 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 | `stop` and `uninstall` of an ID that isn't installed: success | can't happen | resolve the package from the list first: `not_found` |
 | `install` of an installed package reinstalls it | offers Update or Open | `install_package` says it's already installed |
 | Installs a package without the one it needs: the status says `success: true`, and nothing is installed (Note Station without PHP 8.2; 7.2.2 and later) | asks `get_queue` first | ask `get_queue` first |
-| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | refuse a package with neither `qinst` nor `silent_install` true, and an update with neither `qupgrade` nor `silent_upgrade`: the user does it in Package Center, which shows its pages unless `qinst` (`qupgrade`) is true |
-| 7.3.2 and 7.4.1 install a package whose checksum doesn't match the one sent (7.1 and 7.2.2 don't), though they refuse a link that isn't their catalog's (4501) | sends the catalog's | the link and the checksum come from the catalog the NAS just read, never from a parameter |
+| Installs MariaDB 10 without asking its setup questions | shows the package's setup pages | Package Center shows the pages unless `qinst` (for an update, `qupgrade`) is true. Without that, the tools refuse the package, unless its `silent_install` (`silent_upgrade`) is true: the publisher's word, going by the name, that it works without them (Synology Photos, Container Manager). The reply then says that the pages were skipped |
+| 7.3.2 and 7.4.1 install a package whose checksum doesn't match the one sent (7.1 and 7.2.2 don't), though they refuse a link that isn't their catalog's (4501) | sends the catalog's | the link and the checksum come from the NAS's catalog, never from a parameter |
 
 **Success is never taken from a reply.** An install's status ends as `{"finished": true}` whether it worked, failed or never ran, so every tool reads the installed list back and reports what it finds.
 
@@ -164,10 +164,10 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 ### Installing and updating
 
 1. Resolve the package in the catalog (stable packages only: betas are left to Package Center, which has its own terms for them).
-2. `Installation.get_queue` v1 with `pkgs=[{"pkg", "operation": "install", "version", "beta"}]` answers, without changing anything: `queue` (everything to install, in order, the package itself last), `non_exist_pkgs`, `conflicted_pkgs`, `broken_pkgs`, `replaced_pkgs`, and `paused_pkgs` with `cause_pausing_pkgs`. On 7.1 it left PHP 7.4 out of Note Station's queue, which that catalog doesn't say it needs either, and Note Station installed without it.
-3. Any conflicted, broken, replaced or missing package is refused, by name. Packages to install or stop besides the one asked for are refused too, by name, unless `include_others` is true.
+2. `Installation.get_queue` v1 with `pkgs=[{"pkg", "operation": "install", "version", "beta"}]` answers, without changing anything: `queue` (everything to install, in order, the package itself last), `non_exist_pkgs`, `conflicted_pkgs`, `broken_pkgs`, `replaced_pkgs`, and `paused_pkgs` with `cause_pausing_pkgs`. **A package leaves the queue once it's unpacked,** up to 2 s before it's installed and listed (verified on all four), so before a start the tools wait until nothing the package needs (`deppkgs`) is still being installed. On 7.1 it left PHP 7.4 out of Note Station's queue, which that catalog doesn't say it needs either, and Note Station installed without it.
+3. Any conflicted, broken, replaced or missing package is refused, by name. Packages to install or stop besides the one asked for are refused too, by name, unless `include_others` is true. The reply then names the ones DSM said would stop. `include_others` agrees to what DSM plans at that call, which could have changed since the refusal.
 4. For each package in the queue, `Installation.install` v1, or `upgrade` for an installed one: `name`, `url`, `checksum`, `filesize`, `type`, `beta` from the catalog, `is_syno=true`, `blqinst=true`, `installrunpackage=true`, `volume_path`. It answers at once with the task ID, `@SYNOPKG_DOWNLOAD_<package ID>`.
-5. `Installation.status` v1 with `task_id`: first a download (`progress` 0 to 1, `installing: false`), then `installing: true` with its `stage`, then `{"finished": true}`. During an update the list shows `upgrading`.
+5. `Installation.status` v1 with `task_id`: first a download (`progress` 0 to 1, `installing: false`), then `installing: true` with its `stage`, then `{"finished": true}`. During an update the list shows `upgrading`, and near the end of an install `installing`, for up to a second or so after the task has finished. A call that ends while the list still shows either says it's still going.
 
 **The volume:** `Installation.check` v2 lists the volumes (`volume_list`, with free bytes), and gives an installed package's own (`volume_path`), which an update keeps. With one, `install_package` uses it. With several, it needs `volume`, and the error lists them.
 
@@ -179,7 +179,7 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 
 ### Stopping and uninstalling
 
-- **Needed by others:** `stop` answers **4582** and `uninstall` **4562**, `errors.packages` naming the packages that need it (`Synology Photos`), and neither changes anything. The errors pass the names on.
+- **Needed by others:** `stop` answers **4582** and `uninstall` **4562**, `errors.packages` naming the packages that need it, in one string (`Synology Photos`), and neither changes anything. The errors pass the names on.
 - **Stopping stops everything in the package.** Container Manager's containers stop with it.
 - **What an uninstall leaves:** `uninstall` with `extra_values="{}"` (a JSON string) runs without the package's own questions (`additional.is_uninstall_pages`), and the data stays: Download Station's `@appconf`, `@appdata` and `@download` folders, and Container Manager's `@docker` (verified). Another package may differ, so the reply says that data is normally kept, not that it was.
 - **Start** with a stopped dependency: **4584**, `unstart_packages` naming it. The error passes that on.
@@ -207,7 +207,7 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 **Permission tier:** WRITE
 
 **Tool description (LLM-facing):**
-> Install a package from Synology's catalog and start it. If it needs other packages installed, updated or stopped, it names them and does nothing until called with include_others. Refuses betas and packages with setup questions: the user installs those in Package Center. A long download carries on after the reply; the same call again follows it. For a package that's already installed, use update_package. Needs a DSM administrator account.
+> Install a package from Synology's catalog and start it. If it needs other packages installed, updated or stopped, it names them and does nothing until called with include_others. Refuses betas, and packages that need their setup pages (MariaDB 10): the user installs those in Package Center. A long download carries on after the reply; the same call again follows it. For a package that's already installed, use update_package. Needs a DSM administrator account.
 
 **Parameters:**
 

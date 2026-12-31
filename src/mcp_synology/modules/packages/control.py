@@ -35,21 +35,27 @@ def _state(package: Installed) -> str:
     return package.state.partition(",")[0]
 
 
-def _users(package: Installed, installed: list[Installed], *, running: bool) -> list[str]:
+def _users(package: Installed, installed: list[Installed], *, running: bool) -> str:
     """The installed packages that need ``package``; for a stop, those that run."""
-    return [
+    return ", ".join(
         p.name
         for p in installed
         if package.id in as_dict(p.more.get("dependent_packages"))
         and not (running and _state(p) == "stopped")
-    ]
+    )
 
 
-def _needed_by(call: PackageCall, package: Installed, names: list[str], verb: str) -> NoReturn:
-    who = ", ".join(names) or "other packages"
+def _in_the_way(error: SynologyError, key: str) -> str:
+    """The packages DSM's refusal names, in one string (``Synology Photos``)."""
+    named = as_dict(error.details).get(key)
+    return named if isinstance(named, str) else ""
+
+
+def _needed_by(call: PackageCall, package: Installed, names: str, verb: str) -> NoReturn:
     call.refuse(
-        f"{who} {'needs' if len(names) == 1 else 'need'} {package.name}. Nothing was changed.",
-        f"Ask the user whether to {verb} {who} first.",
+        f"{package.name} is needed by {names or 'other packages'}. Nothing was changed.",
+        # The names stay in the message: they're a publisher's text, not advice.
+        f"Ask the user whether to {verb} what needs it first.",
         code=ErrorCode.UNAVAILABLE,
     )
 
@@ -58,14 +64,26 @@ def _refused(
     call: PackageCall, error: SynologyError, package: Installed, installed: list[Installed]
 ) -> NoReturn:
     if error.code == _STOP_NEEDED:
-        _needed_by(call, package, _users(package, installed, running=True), "stop")
+        _needed_by(
+            call,
+            package,
+            _in_the_way(error, "packages") or _users(package, installed, running=True),
+            "stop",
+        )
     if error.code == _UNINSTALL_NEEDED:
-        _needed_by(call, package, _users(package, installed, running=False), "uninstall")
+        _needed_by(
+            call,
+            package,
+            _in_the_way(error, "packages") or _users(package, installed, running=False),
+            "uninstall",
+        )
     if error.code == _START_NEEDS:
         needs = as_dict(package.more.get("dependent_packages"))
-        off = [p.name for p in installed if p.id in needs and _state(p) != "running"]
+        off = _in_the_way(error, "unstart_packages") or ", ".join(
+            p.name for p in installed if p.id in needs and _state(p) != "running"
+        )
         call.refuse(
-            f"{package.name} needs {', '.join(off) or 'a package'}, which isn't running.",
+            f"{package.name} needs {off or 'a package'}, which isn't running.",
             "Start that first, then this one.",
             code=ErrorCode.UNAVAILABLE,
         )
@@ -134,7 +152,16 @@ async def uninstall_package(client: DsmClient, package: str) -> str:
         _refused(call, e, mine, installed)
     except httpx.TransportError as e:
         call.unanswered(e, mine.name)
-    if await call.again(mine.id) is not None:
+    try:
+        left = await call.again(mine.id)
+    except httpx.TransportError as e:
+        call.refuse(
+            f"DSM accepted it, but didn't answer when asked whether {mine.name} is gone "
+            f"({type(e).__name__}).",
+            "Look for it with list_packages before trying again.",
+            code=ErrorCode.TIMEOUT,
+        )
+    if left is not None:
         call.refuse(
             f"DSM accepted it, but {mine.name} is still installed.",
             "Look again with get_package in a minute. If it's still there, uninstall it in "

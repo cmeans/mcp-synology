@@ -142,7 +142,8 @@ Common causes:
   refuses any other account (DSM's 105; `USB list` answers 404 instead on DSM 7.2.2 and
   later). Use an administrator connection for the `storage` module.
 - Package Center: `search_packages`, and `list_packages` with `show="updates"`, read
-  Synology's catalog, which DSM gives an administrator account only.
+  Synology's catalog, which DSM gives an administrator account only. So do all of its WRITE
+  tools: DSM lets only an administrator change packages.
 - Surveillance Station: the account has no Surveillance Station application privilege
   (every call answers 105, and `get_home_mode` DSM's 160), no Surveillance Station
   privilege profile (its profiles are its own, apart from DSM's), or a profile that doesn't
@@ -240,6 +241,11 @@ was asked (no pan or tilt for a step, no pan for left or right, no tilt for up o
 Home position, no presets), as its PTZ capability says, before anything is sent to it.
 Another camera, or another action, may work: `get_camera` shows what each camera can do.
 
+Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do
+or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
+needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's catalog doesn't
+have. The user can do the last three in Package Center.
+
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
 600; DSM 7.1 to 7.4.1 on vdsm answer 0 results for a bin holding what was searched for).
@@ -290,7 +296,8 @@ Common causes:
 - For Package Center's `get_package`: no installed package and none in Synology's catalog
   has that ID or name; `valid` lists close ones. An account that isn't an administrator sees
   only some of the installed packages and no catalog. When the message says the catalog
-  wasn't searched, the package may exist: fix the reason it gives first.
+  wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
+  `update_package` and `uninstall_package` look at the installed packages only.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -859,6 +866,11 @@ HTTP error status, or the answer wasn't a DSM reply at all.**
 NAS couldn't get the package catalog from Synology (DSM error 117): check the NAS's internet
 connection and DNS settings, then try again. `list_packages` alone still lists what's
 installed.
+
+Package Center's WRITE tools report `unavailable` when nothing was changed because other
+packages need the one named (stop or uninstall those first), a package it needs isn't running,
+or DSM is still at work on it (then it's retryable); and when DSM accepted a change, but the
+installed list doesn't show it afterward. DSM often doesn't say why: Package Center may.
 
 `download_recording` also reports an export Surveillance Station says failed on the NAS
 as `unavailable`: retryable the first time, not after another failure (or an empty file)

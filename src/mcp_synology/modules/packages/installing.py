@@ -47,6 +47,22 @@ class _Outcome:
     progress: str = ""
 
 
+_NOT_STARTED = "not started"
+_UNKNOWN = "progress not known: DSM didn't say"
+
+
+def _state(package: Installed) -> str:
+    return package.state.partition(",")[0]
+
+
+def _busy(package: Installed | None) -> bool:
+    return package is not None and _state(package) in BUSY
+
+
+def _done(lines: list[str]) -> str:
+    return f" Done before that: {' '.join(lines)}" if lines else ""
+
+
 def _task(package: str) -> dict[str, str]:
     return {"task_id": dsm_str(f"@SYNOPKG_DOWNLOAD_{package}")}
 
@@ -81,13 +97,14 @@ class _Installer:
         call: PackageCall,
         catalog: Catalog,
         installed: list[Installed],
-        arriving: str = "",
     ) -> None:
         self.call = call
         self.catalog = catalog
-        self.installed = {p.id: p for p in installed}
-        # A package the list already shows as installing: never started again.
-        self.arriving = arriving
+        # One DSM is installing right now is in the list already, and is still an install here:
+        # followed, never started again.
+        self.arriving = {p.id for p in installed if _state(p) == "installing"}
+        self.installed = {p.id: p for p in installed if p.id not in self.arriving}
+        self.stopping = ""
 
     def name(self, package: str) -> str:
         if package in self.installed:
@@ -127,17 +144,21 @@ class _Installer:
                 )
         ids = [str(q.get("pkg")) for q in dicts(plan.get("queue"))]
         others = [i for i in ids if i != package]
-        self._refuse_others(offer, others, plan.get("paused_pkgs") or [], include_others)
+        paused = plan.get("paused_pkgs") or []
+        self._refuse_others(offer, others, paused, include_others)
+        self.stopping = self.names(paused)
         if package not in ids or any(i not in self.catalog.stable for i in others):
             self.call.refuse(
                 "DSM's list of what to install doesn't match the catalog. Nothing was changed.",
                 "Try again shortly. If it stays so, " + _IN_PACKAGE_CENTER[0].lower()
                 + _IN_PACKAGE_CENTER[1:],
                 code=ErrorCode.UNAVAILABLE,
+                retryable=True,
             )  # fmt: skip
         offers = [offer if i == package else self.catalog.stable[i] for i in ids]
         for each in offers:
-            self._refuse_questions(each)
+            if each["id"] not in self.arriving:
+                self._refuse_questions(each)
         return offers
 
     def _refuse_others(
@@ -157,12 +178,15 @@ class _Installer:
             value=False,
         )
 
+    def _has_pages(self, offer: dict[str, Any]) -> bool:
+        """Whether Package Center shows pages of the package's own first."""
+        return offer.get("qupgrade" if offer["id"] in self.installed else "qinst") is not True
+
     def _refuse_questions(self, offer: dict[str, Any]) -> None:
         update = str(offer["id"]) in self.installed
-        # Package Center skips its pages when the first is true; the second is the publisher's
-        # word that the package works without them.
-        marks = ("qupgrade", "silent_upgrade") if update else ("qinst", "silent_install")
-        if not any(offer.get(m) is True for m in marks):
+        # The publisher's word that the package works without the pages.
+        silent = "silent_upgrade" if update else "silent_install"
+        if self._has_pages(offer) and offer.get(silent) is not True:
             self.call.refuse(
                 f"{_title(offer)} can't be {'updated' if update else 'installed'} from here: "
                 "Package Center shows pages of its own first, and DSM would skip them. Nothing "
@@ -228,7 +252,7 @@ class _Installer:
             method,
             {
                 "name": dsm_str(package),
-                # The catalog's own link and checksum, just read by the NAS: DSM 7.3.2 and
+                # The catalog's own link and checksum, as the NAS gives them: DSM 7.3.2 and
                 # 7.4.1 install a package whose checksum doesn't match, so neither is ever a
                 # caller's. Quoted: DSM reads an all-digit checksum as a number (120).
                 "url": dsm_str(str(offer.get("link") or "")),
@@ -240,22 +264,38 @@ class _Installer:
                 "beta": "false",
                 "blqinst": "true",
                 # A package that was stopped stays stopped after its update.
-                "installrunpackage": json.dumps(mine is None or mine.state != "stopped"),
+                "installrunpackage": json.dumps(mine is None or _state(mine) != "stopped"),
                 "volume_path": dsm_str(_home(mine) or volume),
             },
         )
+
+    async def _needs_ready(self, offer: dict[str, Any]) -> bool:
+        """Whether nothing ``offer`` needs is still being installed, waiting for it to be.
+        ``get_queue`` leaves a package out once it's unpacked, up to 2 s before it's installed
+        (all four vdsm versions, 2026-12-30), and DSM installs nothing, and says so nowhere,
+        when what a package needs isn't there."""
+        for need in as_dict(offer.get("deppkgs")):
+            if need in self.installed and _state(self.installed[need]) not in BUSY:
+                continue
+            while _going(await self._status(need)) or _busy(await self.call.again(need)):
+                if not self.call.deadline.has(_RESERVE + _POLL):
+                    return False
+                await asyncio.sleep(_POLL)
+        return True
 
     async def install(self, offer: dict[str, Any], volume: str) -> _Outcome:
         """Start ``offer``, or join it if DSM is already at it, and follow it to its end or to
         the call's."""
         package = str(offer["id"])
-        try:
-            status = await self._status(package)
-            if not _going(status) and package != self.arriving:
-                await self._start(offer, volume)
+        status = await self._status(package)
+        if not _going(status) and package not in self.arriving:
+            if not await self._needs_ready(offer):
+                return _Outcome(None, _NOT_STARTED)
+            await self._start(offer, volume)
+            try:
                 status = await self._status(package)
-        except SynologyError as e:
-            self.call.fail(e)
+            except (SynologyError, httpx.TransportError):
+                return _Outcome(None, _UNKNOWN)
         while _going(status):
             if not self.call.deadline.has(_RESERVE + _POLL):
                 return _Outcome(None, _progress(status))
@@ -264,12 +304,13 @@ class _Installer:
                 status = await self._status(package)
             except (SynologyError, httpx.TransportError):
                 # The install goes on without us: its end is read from the installed list.
-                return _Outcome(None, "not known: DSM stopped answering")
+                return _Outcome(None, _UNKNOWN)
         while True:
             now = await self.call.again(package)
-            busy = now is not None and now.state.partition(",")[0] in BUSY
-            if not busy or not self.call.deadline.has(_RESERVE):
+            if not _busy(now):
                 break
+            if not self.call.deadline.has(_RESERVE):
+                return _Outcome(None, f"{_state(now)}, says DSM" if now else "")
             await asyncio.sleep(_POLL)
         done = now is not None and version_key(now.raw.get("version")) >= version_key(
             offer.get("version")
@@ -280,8 +321,13 @@ class _Installer:
         lines: list[str] = []
         for n, offer in enumerate(offers):
             if n and not self.call.deadline.has(_RESERVE * 2):
-                return self._unfinished(lines, offers[n:], "not started")
-            outcome = await self.install(offer, volume)
+                return self._unfinished(lines, offers[n:], _NOT_STARTED)
+            try:
+                outcome = await self.install(offer, volume)
+            except SynologyError as e:
+                self.call.fail(e, _done(lines))
+            except httpx.TransportError as e:
+                self.call.unanswered(e, _title(offer), _done(lines))
             if outcome.progress:
                 return self._unfinished(lines, offers[n:], outcome.progress)
             if outcome.package is None:
@@ -289,17 +335,24 @@ class _Installer:
             now = outcome.package
             before = self.installed.get(now.id)
             was = f", from {before.version}" if before else ""
+            skipped = self._has_pages(offer) and now.id not in self.arriving
             lines.append(
                 f"{'Updated' if before else 'Installed'} {now.name} ({now.id}), version "
                 f"{now.version}{was}: {now.state}."
+                + (" The pages Package Center shows for it were skipped." if skipped else "")
             )
-        return "\n".join(lines)
+        return "\n".join([*lines, *self._stopped()])
+
+    def _stopped(self) -> list[str]:
+        """What `include_others` agreed to stop: nothing here reads whether it runs again."""
+        if not self.stopping:
+            return []
+        return [f"DSM said these would stop while it's done: {self.stopping}."]
 
     def _failed(self, lines: list[str], offer: dict[str, Any]) -> NoReturn:
-        done = f" Done before that: {' '.join(lines)}" if lines else ""
         self.call.refuse(
             f"DSM ended it without {_title(offer)} version {offer.get('version')} being "
-            f"installed, and doesn't say why.{done}",
+            f"installed, and doesn't say why.{_done(lines)}",
             "Check the NAS's free space and internet connection. Package Center shows the "
             "reason when the user installs it there.",
             code=ErrorCode.UNAVAILABLE,
@@ -311,12 +364,14 @@ class _Installer:
         return "\n".join(
             [
                 *lines,
-                f"Still going: {name} ({progress}). The NAS carries on with {name} by itself."
-                if progress != "not started"
+                f"Still going: {name} ({progress}). The NAS "
+                f"{'may carry' if progress == _UNKNOWN else 'carries'} on with {name} by itself."
+                if progress != _NOT_STARTED
                 else f"Not started yet: {name}.",
                 *more,
                 "Call this tool again with the same arguments, when the user asks, to follow it"
-                + (" and start the rest." if more or progress == "not started" else "."),
+                + (" and start the rest." if more or progress == _NOT_STARTED else "."),
+                *self._stopped(),
             ]
         )
 
@@ -331,7 +386,7 @@ async def install_package(
     names = package_names(installed, catalog)
     found = resolve(call.operation, package, names, CatalogAnswer(catalog, True))
     mine = next((p for p in installed if p.id == found), None)
-    if mine and mine.state.partition(",")[0] != "installing":
+    if mine and _state(mine) != "installing":
         newer = " update_package updates it." if catalog.update_for(mine) else ""
         return (
             f"{mine.name} is already installed: version {mine.version}, {mine.state}. Nothing was "
@@ -344,9 +399,7 @@ async def install_package(
             "Betas have terms of their own: ask the user to install it in Package Center.",
             code=ErrorCode.NOT_SUPPORTED,
         )
-    # One DSM is installing right now is in the list already, and is still an install here.
-    others = [p for p in installed if p is not mine]
-    installer = _Installer(call, catalog, others, mine.id if mine else "")
+    installer = _Installer(call, catalog, installed)
     offers = await installer.queue(offer, include_others)
     return await installer.run(offers, await installer.volume(offer, volume))
 
@@ -366,7 +419,7 @@ async def update_package(client: DsmClient, package: str, include_others: bool =
     if not offer or version_key(offer.get("version")) <= version_key(mine.raw.get("version")):
         beta = " A newer beta is in Package Center." if catalog.update_for(mine) else ""
         return f"{mine.name} is up to date: version {mine.version}. Nothing was changed.{beta}"
-    if mine.state.partition(",")[0] == "starting":
+    if _state(mine) not in ("upgrading", "installing"):  # those two are followed
         call.refuse_busy(mine)
     installer = _Installer(call, catalog, installed)
     offers = await installer.queue(offer, include_others)

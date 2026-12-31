@@ -110,7 +110,7 @@
   },
   {
     "name": "install_package",
-    "description": "Install a package from Synology's catalog and start it. If it needs other packages installed, updated or stopped, it names them and does nothing until called with include_others. Refuses betas and packages with setup questions: the user installs those in Package Center. A long download carries on after the reply; the same call again follows it. For a package that's already installed, use update_package. Needs a DSM administrator account.",
+    "description": "Install a package from Synology's catalog and start it. If it needs other packages installed, updated or stopped, it names them and does nothing until called with include_others. Refuses betas, and packages that need their setup pages (MariaDB 10): the user installs those in Package Center. A long download carries on after the reply; the same call again follows it. For a package that's already installed, use update_package. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {

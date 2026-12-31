@@ -30,13 +30,15 @@ def package_names(installed: list[Installed], catalog: Catalog) -> dict[str, str
 
 
 def _refuse_unknown(
-    operation: str, package: str, names: dict[str, str], answer: CatalogAnswer
+    operation: str, package: str, names: dict[str, str], answer: CatalogAnswer | None
 ) -> NoReturn:
     by_text = {t.casefold(): i for i, name in names.items() for t in (name, i)}
     close = difflib.get_close_matches(package.casefold(), by_text, n=6, cutoff=0.6)
     held = [t for t in by_text if len(package) > 2 and package.casefold() in t]
     valid = list(dict.fromkeys(by_text[t] for t in [*held[:6], *close]))[:6]
-    if answer.catalog:
+    if answer is None:
+        why = "no installed package this account sees has that ID or name"
+    elif answer.catalog:
         why = "no installed package and none in Synology's catalog has that ID or name"
     elif answer.admin is False:
         why = (
@@ -49,7 +51,13 @@ def _refuse_unknown(
             f"wasn't searched: {answer.problem}"
         )
     advice = "Use the ID or the exact name from list_packages or search_packages."
-    if answer.advice:
+    if answer is None:
+        advice = (
+            "Use the ID or the exact name from list_packages, which shows an account that isn't a "
+            "DSM administrator only some of the packages. install_package installs one that isn't "
+            "there."
+        )
+    elif answer.advice:
         advice = (
             "If it's installed, use its ID or exact name from list_packages. To look in the "
             f"catalog: {answer.advice}"
@@ -58,7 +66,7 @@ def _refuse_unknown(
         ErrorCode.NOT_FOUND,
         f"{operation} failed: {why}.",
         # The same name can work once the catalog answers, unless it's an installed one's typo.
-        retryable=bool(answer.advice) and not valid,
+        retryable=bool(answer and answer.advice) and not valid,
         param="package",
         value=package,
         valid=valid or None,
@@ -66,8 +74,11 @@ def _refuse_unknown(
     )
 
 
-def resolve(operation: str, package: str, names: dict[str, str], answer: CatalogAnswer) -> str:
-    """The ID of the package with this ID, or else with this name; case doesn't matter."""
+def resolve(
+    operation: str, package: str, names: dict[str, str], answer: CatalogAnswer | None
+) -> str:
+    """The ID of the package with this ID, or else with this name; case doesn't matter.
+    ``answer`` is None when ``names`` are the installed packages only."""
     wanted = package.strip().casefold()
     for matches in (
         [i for i in names if i.casefold() == wanted],

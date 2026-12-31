@@ -22,6 +22,13 @@ UNINSTALLATION = "SYNO.Core.Package.Uninstallation"
 VOLUME = {"mount_point": "/volume1", "size_free": "15289761792"}
 
 
+def refused(code: int, **details: Any) -> dict[str, Any]:
+    """A refusal as captured: DSM names the packages in one string."""
+    reply = err(code)
+    reply["error"]["errors"] = {"message": "", "worker_message": [], **details}
+    return reply
+
+
 def ok(data: Any = None) -> dict[str, Any]:
     return {"success": True, "data": data if data is not None else {}}
 
@@ -111,7 +118,7 @@ class Center(Nas):
     def _control(self, query: dict[str, str], status: str, code: int) -> dict[str, Any]:
         package = json.loads(query["id"])
         if code == 4582 and self._needing(package):
-            return err(code)
+            return refused(code, packages=", ".join(self._needing(package)))
         if self.has(package) and query["method"] not in self.ignores:
             self.package(package)["additional"]["status"] = status
         return ok({"message": "", "worker_message": []})  # for an unknown package too
@@ -121,15 +128,16 @@ class Center(Nas):
 
     def _start(self, query: dict[str, str]) -> dict[str, Any]:
         needs = self.package(json.loads(query["id"]))["additional"].get("dependent_packages") or {}
-        if any(self.package(n)["additional"]["status"] == "stop" for n in needs):
-            return err(4584)
+        off = [p for n in needs if (p := self.package(n))["additional"]["status"] == "stop"]
+        if off:
+            return refused(4584, unstart_packages=off[0]["name"], uninstall_packages={})
         return self._control(query, "running", 0)
 
     def _uninstall(self, query: dict[str, str]) -> dict[str, Any]:
         package = json.loads(query["id"])
         assert json.loads(query["extra_values"]) == "{}"  # an object gets 120
         if self._needing(package):
-            return err(4562)
+            return refused(4562, packages=", ".join(self._needing(package)))
         if "uninstall" not in self.ignores:
             self.remove(package)
         return ok({"message": "", "worker_message": []})
@@ -148,6 +156,7 @@ class Center(Nas):
         return ok({**empty, "queue": queue, **self.plan})
 
     def _check(self, query: dict[str, str]) -> dict[str, Any]:
+        assert query["blCheckDep"] == "false"
         data: dict[str, Any] = {"volume_count": len(self.volumes), "volume_list": self.volumes}
         if self.has(json.loads(query["id"])):
             data["volume_path"] = "/volume1"
@@ -156,10 +165,12 @@ class Center(Nas):
     def _install(self, query: dict[str, str]) -> dict[str, Any]:
         # DSM reads an unquoted checksum as a number, and refuses a quoted size.
         assert isinstance(json.loads(query["checksum"]), str)
-        assert isinstance(json.loads(query["filesize"]), int)
         package = json.loads(query["name"])
         offer = self.offer(package)
         assert json.loads(query["url"]) == offer["link"]
+        assert query["filesize"] == str(offer["size"])
+        assert (query["type"], query["blqinst"]) == ("0", "true")
+        assert json.loads(query["operation"]) == query["method"]
         self.tasks[package] = self.steps
         return ok({"progress": 1e-05, "taskid": f"@SYNOPKG_DOWNLOAD_{package}"})
 

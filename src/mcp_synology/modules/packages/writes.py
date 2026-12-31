@@ -11,7 +11,6 @@ from mcp_synology.core.dsm_values import as_dict
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, synology_error_response
 from mcp_synology.modules.packages.helpers import (
-    CatalogAnswer,
     Installed,
     installed_packages,
 )
@@ -71,8 +70,7 @@ class PackageCall:
         installed = await self.installed()
         names = {p.id: p.name for p in installed}
         # Resolved before anything is sent: DSM answers success for a package that isn't there.
-        answer = CatalogAnswer(None, None, "only an installed package can be changed")
-        found = resolve(self.operation, package, names, answer)
+        found = resolve(self.operation, package, names, None)
         return next(p for p in installed if p.id == found), installed
 
     async def again(self, package: str) -> Installed | None:
@@ -119,18 +117,25 @@ class PackageCall:
             self.refuse_non_admin()
         return package.more[field] is True
 
-    def fail(self, error: SynologyError) -> NoReturn:
-        if error.code == _NOT_ADMIN:
+    def fail(self, error: SynologyError, done: str = "") -> NoReturn:
+        """``done``: what this call already did, which the error mustn't leave out."""
+        if error.code == _NOT_ADMIN and not done:
             self.refuse_non_admin()
+        if done:
+            self.refuse(
+                f"{error}.{done}",
+                error.suggestion or "Look at the packages with list_packages before trying again.",
+                code=error.error_code,
+            )
         synology_error_response(self.operation, error)
 
-    def unanswered(self, error: httpx.TransportError, package: str) -> NoReturn:
-        """No answer to a stop, start or uninstall that DSM may have got."""
-        if isinstance(error, _NOT_SENT) or during_relogin(error):
+    def unanswered(self, error: httpx.TransportError, package: str, done: str = "") -> NoReturn:
+        """No answer to a change that DSM may have got; ``done`` as in ``fail``."""
+        if not done and (isinstance(error, _NOT_SENT) or during_relogin(error)):
             raise error  # never reached DSM: the server's own "unavailable"
         self.refuse(
             f"DSM hasn't answered ({type(error).__name__}). It may still be at work on "
-            f"{package}, or be done.",
+            f"{package}, or be done.{done}",
             "Look at the package with get_package before trying again.",
             code=ErrorCode.TIMEOUT,
         )

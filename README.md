@@ -71,7 +71,7 @@ What's not covered, in short (each module's section has the full list):
 - **Download Station:** BT search, RSS feeds, choosing files inside a torrent, editing a torrent's trackers, settings other than speed limits and the default destination.
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
-- **Package Center:** no packages from other sources, no betas, no packages with setup pages of their own (MariaDB 10), and no settings.
+- **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
 
 ## Quick start
 
@@ -476,13 +476,13 @@ modules:
 
 **Tools.** Start with `list_packages`: every installed package with its version, its state and any update; `show` narrows it to those with an update, or those not running. `get_package` gives one package in full, installed or not: what it needs, what needs it, and what's new in its update. `search_packages` searches Synology's catalog by words or category, betas too if asked.
 
-**Changing packages.** The tools offer only what Package Center itself does, though DSM would accept more: they won't stop or uninstall a package that belongs to DSM, or one that others need. If an install or update would bring in or stop other packages, the tool names them and does nothing until it's called again with `include_others`. A package that Package Center sets up with pages of its own (such as MariaDB 10) is left to Package Center. A long download carries on after the reply, and the same call again follows it. Uninstalling skips the questions a package may ask, such as whether to delete its data; that data is normally kept.
+**Changing packages.** The tools offer only what Package Center itself does, though DSM would accept more: they won't stop or uninstall a package that belongs to DSM, or one that others need. If an install or update would bring in or stop other packages, the tool names them and does nothing until it's called again with `include_others`. A package that needs the setup pages Package Center shows for it (such as MariaDB 10) is left to Package Center. One whose publisher says it works without them (such as Synology Photos) is installed with its defaults, and the reply says that its pages were skipped. A long download carries on after the reply, and the same call again follows it. Uninstalling skips the questions a package may ask, such as whether to delete its data; that data is normally kept.
 
-**Accounts.** Use an administrator account. DSM shows any other account only some of the installed packages, and neither updates nor the catalog: `list_packages` then says that its list may be incomplete, and `search_packages` and the WRITE tools return `permission_denied`.
+**Accounts.** Use an administrator account. DSM shows any other account only some of the installed packages, and neither updates nor the catalog: `list_packages` then says that its list may be incomplete, `search_packages` returns `permission_denied`, and the WRITE tools return it too, or `not_found` for a package the account can't see.
 
 **DSM versions:** 7.1 – 7.4.1, the same tools on each. DSM gets the catalog from Synology, so updates and searches need a NAS that can reach the internet; the installed packages are listed without it.
 
-**Not covered:** betas and packages with setup pages; packages from other sources added to Package Center; Package Center's settings. Updates of DSM itself aren't packages.
+**Not covered:** betas and packages that need their setup pages; packages from other sources added to Package Center; Package Center's settings. Updates of DSM itself aren't packages.
 
 Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md).
 
