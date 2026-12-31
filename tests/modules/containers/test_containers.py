@@ -136,8 +136,8 @@ async def test_what_docker_says_of_a_container() -> None:
     )
 
 
-# The edited fields below, up to "reads that may fail", are as Docker gave them on all four vdsm
-# versions (probes c8 and c9, 2026-12-30), but for the one text a comment names.
+# The edited fields below, up to "reads that may fail", have the shapes Docker gave on the four
+# vdsm versions (probes c8 and c9, 2026-12-30), combined here.
 
 
 @pytest.mark.parametrize(
@@ -149,6 +149,9 @@ async def test_what_docker_says_of_a_container() -> None:
         "myapp\n--password=hunter9",
         "myapp\t--password hunter9",
         "myapp\u00a0--password\u200bhunter9",
+        "myapp\u2028--password=hunter9",
+        "myapp\x0b--password=hunter9",
+        "myapp\U000e0041--password=hunter9",
     ],
 )
 async def test_a_start_error_doesnt_show_the_command(path: str) -> None:
@@ -162,7 +165,7 @@ async def test_a_start_error_doesnt_show_the_command(path: str) -> None:
     assert "hunter9" not in text
 
 
-@pytest.mark.parametrize("path", ["", " ", "nosuch"])
+@pytest.mark.parametrize("path", ["", " ", "nosuch", "nosuch ", " nosuch"])
 async def test_a_start_error_without_arguments_is_shown_whole(path: str) -> None:
     nas = Nas()
     details = nas.reply("Container get", name="job")["details"]
@@ -181,13 +184,20 @@ async def test_every_port_published() -> None:
     assert field(text, "Ports") == "32768 to the container's 80/tcp"
     # An image that uses no port, or no network.
     details["NetworkSettings"]["Ports"] = {}
+    details["Config"]["ExposedPorts"] = None
     assert field(await nas.run(get_container, "web"), "Ports") == "none open on the NAS"
-    details["State"] |= {"Status": "exited", "Running": False}
+    details["Config"]["ExposedPorts"] = {"53/udp": {}, "80/tcp": {}}
+    details["HostConfig"]["NetworkMode"] = "none"
+    assert field(await nas.run(get_container, "web"), "Ports") == "none open on the NAS"
+    details["HostConfig"]["NetworkMode"] = "default"
     one = {"53/udp": [{"HostIp": "127.0.0.1", "HostPort": "18053"}]}
     details["HostConfig"]["PortBindings"] = one
-    fixed, _, others = field(await nas.run(get_container, "web"), "Ports").partition("; ")
-    assert fixed == "127.0.0.1:18053 to the container's 53/udp (from the NAS itself only)"
-    assert "picks when it starts" in others
+    for status, running in (("exited", False), ("restarting", True)):  # as Docker says of it
+        details["State"] |= {"Status": status, "Running": running}
+        assert sorted(field(await nas.run(get_container, "web"), "Ports").split("; ")) == [
+            "127.0.0.1:18053 to the container's 53/udp (from the NAS itself only)",
+            "a port Docker picks at each start, to the container's 80/tcp",
+        ]
 
 
 async def test_another_containers_network() -> None:

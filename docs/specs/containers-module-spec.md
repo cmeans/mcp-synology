@@ -147,7 +147,7 @@ All JSON format, all v1, all GET: reads with short, non-secret parameters. Free 
 
 `Container list` to find it, `Container get`, and `Container get_process` when it runs. A failure of the last, a timeout included, leaves a note.
 
-- **Ports** come from `details.HostConfig.PortBindings`, since `profile.port_bindings` has no address and `127.0.0.1` matters. A port Docker chose, and all of those `docker run -P` publishes, are only in `NetworkSettings.Ports`, which is empty while the container is stopped (verified): the reply then says that Docker picks them when it starts. One that shares another container's network (`NetworkMode` `container:<ID>`) has no ports or networks of its own: the reply names the other (verified).
+- **Ports** come from `details.HostConfig.PortBindings`, since `profile.port_bindings` has no address and `127.0.0.1` matters. A port Docker chose, and all of those `docker run -P` publishes, are only in `NetworkSettings.Ports`, which is empty while the container is stopped or between restarts (verified): the reply then says that Docker picks one at each start. For `-P`, which ports those are comes from `Config.ExposedPorts`. One that shares another container's network (`NetworkMode` `container:<ID>`) has no ports or networks of its own: the reply names the other (verified).
 - **Folders:** a shared folder is shown as `/share/path`, which the File Station tools take.
 - **Restart policy** from `details.HostConfig.RestartPolicy`: `profile.enable_restart_policy` was false for `unless-stopped`.
 - **Privileges:** privileged, `CapAdd`, `Devices`, a `SecurityOpt` that turns seccomp or AppArmor off, and the NAS's own processes or shared memory (`PidMode`, `IpcMode`).

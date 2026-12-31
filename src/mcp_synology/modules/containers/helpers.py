@@ -33,8 +33,8 @@ _CONTAINER_MANAGER = ("ContainerManager", "Container Manager")
 _TERMINAL_CODES = re.compile(r"\\x1b\[[0-?]*[ -/]*[@-~]")
 
 _QUOTED_PROGRAM = re.compile(r'exec: "(?:\\.|[^"\\])*"')
-# Spaces, and what core writes for a line break or an invisible character (#604).
-_BETWEEN_WORDS = re.compile(r"\s|\\[nrtux]")
+# Spaces, and the start of what core writes for a character it escapes, such as a line break (#604).
+_BETWEEN_WORDS = re.compile(r"\s|\\[nrxuU]")
 
 HIDDEN = "Values can hold passwords, so they aren't shown: Container Manager shows them."
 
@@ -205,9 +205,13 @@ def plain(text: object, limit: int) -> str:
     return short if short == line else f"{short}… (cut)"
 
 
+def _words(command: object) -> list[str]:
+    return [w for w in _BETWEEN_WORDS.split(str(command or "")) if w]
+
+
 def program(command: object) -> str:
     """A command line's program: its arguments can hold passwords in forms no pattern finds."""
-    words = [w for w in _BETWEEN_WORDS.split(str(command or "")) if w]
+    words = _words(command)
     return words[0] if words else "—"
 
 
@@ -216,9 +220,9 @@ def docker_error(details: dict[str, Any]) -> str:
     when that was given as one string, arguments and passwords with it."""
     text = str(as_dict(details.get("State")).get("Error") or "")
     path = str(details.get("Path") or "")
-    name = program(path)
-    if not path.strip() or name == path:
+    if len(_words(path)) < 2:  # nothing to hide, and a stray space or `\r` in it may be the cause
         return text
+    name = program(path)
     # Quoted, with Docker's own escapes, and then plain for a path (`stat <path>: no such file`).
     return _QUOTED_PROGRAM.sub(lambda _: f'exec: "{name}"', text).replace(path, name)
 

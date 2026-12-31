@@ -98,20 +98,22 @@ def _ports(details: dict[str, Any], host: dict[str, Any]) -> str:
     if host.get("NetworkMode") == "host":
         return "the NAS's own: any port the container opens is open on the NAS"
     live = as_dict(as_dict(details.get("NetworkSettings")).get("Ports"))
+    published = live
+    if host.get("PublishAllPorts") and not live and host.get("NetworkMode") != "none":
+        # `-P`: only the live ones say which, and one that's stopped or between restarts has none.
+        published = {p: [{}] for p in as_dict(as_dict(details.get("Config")).get("ExposedPorts"))}
     shown = []
-    # Ports published with `-P` are only in the live ones.
-    for inside, bindings in {**live, **as_dict(host.get("PortBindings"))}.items():
+    for inside, bindings in {**published, **as_dict(host.get("PortBindings"))}.items():
         for b in dicts(bindings):
             # Docker chooses the port when none was given.
             port = b.get("HostPort") or next(
-                (x.get("HostPort") for x in dicts(live.get(inside)) if x.get("HostPort")), "any"
+                (x.get("HostPort") for x in dicts(live.get(inside)) if x.get("HostPort")),
+                "a port Docker picks at each start,",
             )
             address = str(b.get("HostIp") or "")
             where = f"{address}:" if address not in ("", "0.0.0.0", "::") else ""
             only = " (from the NAS itself only)" if address in ("127.0.0.1", "::1") else ""
             shown.append(f"{where}{port} to the container's {inside}{only}")
-    if host.get("PublishAllPorts") and not as_dict(details.get("State")).get("Running"):
-        shown.append("each other port its image uses, on one Docker picks when it starts")
     # Docker lists a port once for IPv4 and once for IPv6.
     return "; ".join(dict.fromkeys(shown)) or "none open on the NAS"
 
