@@ -99,7 +99,8 @@ def _refused(
     if error.code == _VERSION_LIMIT:
         call.refuse(
             f"this DSM version doesn't run {package.name} {package.version}.",
-            "Ask the user whether to update it with update_package, then start it.",
+            "get_package shows whether it has an update. If so, ask the user whether to "
+            "update it with update_package, then start it.",
             code=ErrorCode.UNAVAILABLE,
         )
     call.fail(error)

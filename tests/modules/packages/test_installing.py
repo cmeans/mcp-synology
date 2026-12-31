@@ -129,7 +129,8 @@ async def test_a_package_with_setup_pages_is_left_to_package_center() -> None:
     nas.sell("App", deppkgs={"MariaDB10": ""})
     for agreed in (False, True):  # said before the user is asked to agree to it
         error = await nas.error(install_package, package="App", include_others=agreed)
-        assert "MariaDB 10 can't be installed" in error["message"] and changed(nas) == []
+        assert "App needs MariaDB 10, and MariaDB 10 can't be installed" in error["message"]
+        assert "do that one in Package Center" in error["suggestion"] and changed(nas) == []
     # The publisher's own word that it works without them.
     nas.offer("MariaDB10")["silent_install"] = True
     text = await nas.run(install_package, package="MariaDB10")
