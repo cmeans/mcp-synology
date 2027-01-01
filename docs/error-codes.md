@@ -627,10 +627,10 @@ for a `file_task` or `photo_task` that DSM doesn't answer.
 have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
-`create_container`, `edit_container`, `control_container`, `delete_container` and
-`pull_container_image` report `timeout` when the NAS
-hasn't answered yet. It finishes what it started without the call: look with `get_container` or
-`list_container_images` before trying again.
+`create_container`, `edit_container`, `control_container`, `delete_container`, the container
+network tools and `pull_container_image` report `timeout` when the NAS
+hasn't answered yet. It finishes what it started without the call: look with `get_container`,
+`list_container_networks` or `list_container_images` before trying again.
 
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with
@@ -907,7 +907,8 @@ from the registry: check its internet connection and DNS settings, then try agai
 Docker refused (its reason is in the message), the container has to be stopped first, or DSM left
 out a setting it had accepted (the message names it), and `pull_container_image` when a download failed, with
 the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes
-a few hours to pass.
+a few hours to pass. `create_container_network`, `change_container_network` and
+`delete_container_network` report it when Docker refused, or a container still uses the network.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

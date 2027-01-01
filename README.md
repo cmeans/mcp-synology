@@ -62,7 +62,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 | [Package Center](#package-center) | `packages` | 3 · Partial | 4 · Partial | Any; changes, the full list, updates and the catalog need an administrator | 7.1 – 7.4.1 |
-| [Container Manager](#container-manager) | `containers` | 11 · Most | 5 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
+| [Container Manager](#container-manager) | `containers` | 11 · Most | 8 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -493,7 +493,7 @@ Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md)
 See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download images, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
 
 - **READ:** `list_containers`, `get_container`, `get_container_log`, `list_container_events`, `list_container_images`, `get_container_image`, `search_image_registry`, `list_image_tags`, `list_container_networks`, `list_container_projects`, `get_container_project`
-- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`; with `allow_create: true`, `create_container` and `edit_container` too
+- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `create_container_network`, `change_container_network`, `delete_container_network`; with `allow_create: true`, `create_container` and `edit_container` too
 
 ```yaml
 modules:
@@ -514,6 +514,8 @@ modules:
 
 **Changes.** `control_container` says how the container is a moment later, so one that stops again at once shows. It won't stop a container set up to be removed once it stops (`--rm`), since that deletes it. `delete_container` deletes a stopped container only; if it keeps data in volumes without a name, which go with it, it names them first and deletes nothing until you agree. `pull_container_image` downloads an image, or the newest build of a tag; containers made from the older one keep using it until they're made again. A download can't be stopped from here.
 
+**Networks.** `create_container_network` makes a Docker network, whose containers reach each other by name. Docker picks its range of addresses unless you give one, and a range over the NAS's own network is refused. `change_container_network` connects a container to a network or disconnects it, and `delete_container_network` deletes a network no container uses, running or stopped.
+
 **Creating.** `create_container` makes a container from an image on the NAS, with its ports, NAS folders, variables, command, network and limits. DSM leaves out a folder it can't use without saying so, so the tool checks each one first, then reads the container back, and starts it only when its folders, ports, variables and command are there. It never makes a privileged container. `edit_container` changes a container's name, memory limit, CPU priority and automatic restart; on DSM 7.1 the container has to be stopped. The tools can't change anything else of a container: make another and delete the old one.
 
 **Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, a failed mount without its options, and a project's compose file by its location only. A container's log, Container Manager's events and a project's build output are otherwise shown as they are, so they can hold passwords. A password you give `create_container` in a variable passes through your AI assistant, as everything you type to it does.
@@ -522,7 +524,7 @@ modules:
 
 **DSM versions:** 7.1 – 7.4.1. DSM 7.1's Docker package has no projects, no filters for a container's log, and doesn't say which images have an update.
 
-**Not covered:** creating or changing projects and networks; privileged containers; deleting, importing or exporting images; registry settings; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
+**Not covered:** creating or changing projects; privileged containers; deleting, importing or exporting images; registry settings; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
 
 Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec.md).
 

@@ -275,8 +275,9 @@ MODULE_INFO = ModuleInfo(
                 "Change a container's name, memory limit, CPU priority, or whether it restarts "
                 "by itself; anything left out stays as it is. On DSM 7.1 it has to be stopped "
                 "first. A low memory limit can make its program fail. This tool can't change an "
-                "existing container's image, command, ports, folders, variables or network: see "
-                "create_container. Ask the user first. Needs a DSM administrator account."
+                "existing container's image, command, ports, folders or variables: see "
+                "create_container. For its networks use change_container_network. Ask the user "
+                "first. Needs a DSM administrator account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

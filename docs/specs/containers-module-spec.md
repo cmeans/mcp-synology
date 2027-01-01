@@ -6,10 +6,10 @@
 
 ## Scope
 
-Container Manager, or the Docker package on DSM 7.1 (#268). 11 READ tools and 5 WRITE tools.
+Container Manager, or the Docker package on DSM 7.1 (#268). 11 READ tools and 8 WRITE tools.
 
 - **Creating or changing** a container needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there.
-- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders, variables or network of an existing one; projects' creation and changes; changing networks, registries or projects; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
+- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; projects' creation and changes; changing registries; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
 
 ## Module Metadata
 
@@ -28,11 +28,12 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Image", min_version=1),
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Network.Interface", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
-    tools=[...],  # the 11 READ and 5 WRITE tools below
+    tools=[...],  # the 11 READ and 8 WRITE tools below
     discovery_tools=("list_containers", "search_image_registry"),
 )
 ```
@@ -103,7 +104,11 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Container.Log get_date_list` | `name` | Days with lines. |
 | `Image list` | `limit=-1, offset=0, show_dsm=false` | An untagged image is listed on 7.1 only. |
 | `Image get` | 7.2 and later: `identity`; 7.1: `image, tag` | |
-| `Network list` | none | |
+| `Network list` | none | Names stopped containers too. |
+| `Network create` | `name, enable_ipv6, disable_masquerade`; with a subnet `subnet, gateway, iprange`; with IPv6 `ipv6_subnet, ipv6_gateway, ipv6_iprange` | See "Networks". |
+| `Network connect`, `disconnect` | `network, containers` (a list) | |
+| `Network remove` | `networks` (`[{"name": ...}]`) | |
+| `Core.Network.Interface list` v1 | none | The NAS's own `ip` and `mask` for each. |
 | `Registry search` | `q, offset, limit, page_size` | The registry chosen in Container Manager. `offset` changes nothing. |
 | `Registry tags` | `repo` | The whole list at once. |
 | `Log list` | `action=load, limit, offset, sort_by, sort_dir, loglevel, filter_content, datefrom, dateto` | |
@@ -171,6 +176,19 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - A name another container has gives **1306**, after DSM has applied the other settings (all four versions). So the tool refuses such a name before it sends anything, and after any refusal reads the container back and says what changed.
 
 Container Manager's own page makes any other change by creating a second container from the first one's settings.
+
+### Networks
+
+Verified on all four versions, 2026-12-31.
+
+- **A subnet without a gateway is dropped,** with success: Docker then picks a range of its own. The tool always sends a gateway, the first address unless another is given.
+- **DSM accepts a subnet over the NAS's own network,** a public one, and an IP range outside the subnet. The tool refuses all three; `Core.Network.Interface list` gives the NAS's addresses and masks. It can't know of networks beyond the NAS's own.
+- **Names:** DSM takes almost any, a slash or a space too. The tool takes letters, digits, `_`, `.` and `-`.
+- **Codes:** name taken, **1800**; bad subnet, or no free range left, **1802** (also IPv6 without both subnet and gateway); gateway outside the subnet, **1807**; overlaps another Docker network, **1809**. 1800 to 1803 mean something else for an upload, so a refusal without Docker's words gives the code alone.
+- **`connect` and `disconnect`** work on a running or stopped container. When one fails: **1801**, with Docker's reason in `errors.failed`. A container on the `host` or `none` network can't be connected to another. Open ports stay when a container changes networks.
+- **`Network set`** takes the whole list of containers and removes the others: not used.
+- **`Network remove`** answers success with the failures in `data.failed`, and, given an ID without a name, does nothing. Docker refuses a network a running container uses, but deletes one only stopped containers use, and those can't start again. `Network list` names stopped containers too, so the tool refuses both.
+- `Network list` doesn't give the IPv6 subnet, or whether masquerade is on.
 
 ## Tools
 
@@ -448,7 +466,71 @@ Container Manager's own page makes any other change by creating a second contain
 
 `Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
 
-### 15. `create_container`
+### 15. `create_container_network`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Make a Docker network on the NAS, a bridge network: containers on it reach each other by name, and
+> those on other networks don't reach them. Refuses a range that overlaps the NAS's own network. It
+> changes no container: change_container_network puts one on it, or create_container's network.
+> Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string | Yes | — | Letters, digits, `_`, `.`, `-` |
+| `subnet` | string | No | Docker picks | `172.30.5.0/24`; private ranges only |
+| `gateway` | string | No | the first address | In `subnet` |
+| `ip_range` | string | No | all of it | Part of `subnet` |
+| `ipv6_subnet` | string | No | no IPv6 | `fd00:5::/64` |
+| `ipv6_gateway` | string | No | the first address | In `ipv6_subnet` |
+| `masquerade` | boolean | No | true | Go out under the NAS's address |
+
+`Network list`, `Core.Network.Interface list` when a subnet is given, `Network create`, `Network list`.
+
+### 16. `change_container_network`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Connect one container to a Docker network, or disconnect it, while it runs or not. Its other
+> networks and its open ports stay. Disconnecting can cut it off from the containers it works with:
+> ask the user first. One on the host network, or on none, can't be connected to another. Needs a
+> DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `container` | string | Yes | — | Name or ID |
+| `network` | string | Yes | — | Its name |
+| `action` | string | Yes | — | `connect`, `disconnect` |
+
+`Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and its project, whose next build undoes the change.
+
+### 17. `delete_container_network`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Delete one Docker network. Refuses one that any container uses, stopped ones too, since those
+> couldn't start without it, and Docker's own (bridge, host). Ask the user before deleting. Needs a
+> DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `network` | string | Yes | — | Its name |
+
+`Network list`, `Network remove`, `Network list`. Annotated destructive.
+
+### 18. `create_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -479,7 +561,7 @@ Container Manager's own page makes any other change by creating a second contain
 
 `Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice. The start is a request of its own, and nothing takes a container back, so a session that ends during the call, by a close or a crash, can leave it created but not started, or running (vdsm, all four versions, 2026-12-31).
 
-### 16. `edit_container`
+### 19. `edit_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -487,8 +569,9 @@ Container Manager's own page makes any other change by creating a second contain
 
 > Change a container's name, memory limit, CPU priority, or whether it restarts by itself; anything
 > left out stays as it is. On DSM 7.1 it has to be stopped first. A low memory limit can make its
-> program fail. This tool can't change an existing container's image, command, ports, folders,
-> variables or network: see create_container. Ask the user first. Needs a DSM administrator account.
+> program fail. This tool can't change an existing container's image, command, ports, folders or
+> variables: see create_container. For its networks use change_container_network. Ask the user
+> first. Needs a DSM administrator account.
 
 **Parameters:**
 

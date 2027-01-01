@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, escape_nas_text, synology_error_response
+from mcp_synology.core.formatting import error_response, escape_nas_text
 from mcp_synology.modules.containers.control import ContainerCall, docker_message
 from mcp_synology.modules.containers.helpers import NETWORK, ask, pick, raw_ask
 
@@ -75,8 +75,11 @@ class NetworkCall(ContainerCall):
 
     def docker_refused(self, error: SynologyError) -> NoReturn:
         said = docker_message(error) or _failure(as_dict(error.details))
-        if not said:
-            synology_error_response(self.operation, error)
+        if not said:  # not the shared table's words: 1800 to 1803 are an upload's there
+            self.refuse(
+                f"DSM refused it without a reason (code {error.code}).",
+                "Look with list_container_networks and list_container_events.",
+            )
         self.refuse(
             f"Docker refused: {said.rstrip('.')}.",
             "Tell the user Docker's reason. list_container_networks shows the networks.",

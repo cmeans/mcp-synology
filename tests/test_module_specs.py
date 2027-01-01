@@ -44,7 +44,7 @@ SPECS = {
 _HEADING = re.compile(r"^### \d+\. `([a-z_]+)`", re.M)
 _TIER = re.compile(r"\*\*Permission tier:\*\*\s*(\w+)")
 _DESCRIPTION = re.compile(r"\*\*Tool description \(LLM-facing\):\*\*\s*\n((?:>.*\n?)+)")
-_PARAM_ROW = re.compile(r"^\|\s*`([a-z_]+)`\s*\|", re.M)
+_PARAM_ROW = re.compile(r"^\|\s*`([a-z_][a-z0-9_]*)`\s*\|", re.M)
 _TOP_SECTION = re.compile(r"^## ", re.M)
 
 

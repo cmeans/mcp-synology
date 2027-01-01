@@ -8,6 +8,7 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_containers.py --dsm-vers
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +33,12 @@ from mcp_synology.modules.containers.making import (
     Wanted,
     create_container,
     edit_container,
+)
+from mcp_synology.modules.containers.network_changes import (
+    NewNetwork,
+    change_container_network,
+    create_container_network,
+    delete_container_network,
 )
 from mcp_synology.modules.containers.networks import list_container_networks
 from mcp_synology.modules.containers.projects import (
@@ -339,6 +346,54 @@ async def test_a_container_on_the_nas_network(
     finally:
         docker("rm -f mcp-on")
         docker("network rm mcp-mine")
+
+
+async def test_a_network(admin_client: Any, docker: Callable[[str], tuple[int, str]]) -> None:
+    client = admin_client[0]
+    sleep = Wanted(image="busybox:1.37.0", name="mcp-net-c", command=["sleep", "9999"])
+    six = "fd00:5::/64"
+    try:
+        assert "Created network mcp-net-a" in await create_container_network(
+            client, NewNetwork("mcp-net-a")
+        )
+        wanted = NewNetwork("mcp-net-b", "172.30.5.0/24", None, "172.30.5.128/25", six)
+        wanted.masquerade = False
+        assert "gateway 172.30.5.1" in await create_container_network(client, wanted)
+        made = json.loads(docker("network inspect mcp-net-b")[1].strip())[0]
+        ranges = {c["Subnet"]: c for c in made["IPAM"]["Config"]}
+        assert ranges["172.30.5.0/24"]["IPRange"] == "172.30.5.128/25"
+        assert ranges[six]["Gateway"] == "fd00:5::1" and made["EnableIPv6"]
+        assert made["Options"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
+
+        with pytest.raises(ToolError, match="Docker refused"):  # another Docker network's range
+            await create_container_network(client, NewNetwork("mcp-net-d", "172.30.5.0/25"))
+        lan = (await client.request("SYNO.Core.Network.Interface", "list", version=1))[0]
+        own = str(ipaddress.ip_network(f"{lan['ip']}/{lan['mask']}", strict=False))
+        with pytest.raises(ToolError, match="overlaps the NAS's own network"):
+            await create_container_network(client, NewNetwork("mcp-net-d", own))
+
+        await create_container(client, sleep)
+        text = await change_container_network(client, "mcp-net-c", "mcp-net-b", "connect")
+        assert text.startswith("Connected mcp-net-c to mcp-net-b.")
+        text = await change_container_network(client, "mcp-net-c", "bridge", "disconnect")
+        assert text.endswith("Its networks now: mcp-net-b.")
+        networks = _inspect(docker, "mcp-net-c")["NetworkSettings"]["Networks"]
+        assert set(networks) == {"mcp-net-b"}
+        assert networks["mcp-net-b"]["IPAddress"].startswith("172.30.5.1")
+        with pytest.raises(ToolError, match="Docker refused"):
+            await change_container_network(client, "mcp-net-c", "host", "connect")
+
+        await control_container(client, "mcp-net-c", "stop")
+        with pytest.raises(ToolError, match="still used by mcp-net-c"):
+            await delete_container_network(client, "mcp-net-b")
+        await change_container_network(client, "mcp-net-c", "mcp-net-b", "disconnect")
+        for name in ("mcp-net-a", "mcp-net-b"):
+            assert f"Deleted network {name}" in await delete_container_network(client, name)
+            assert docker(f"network inspect {name}")[0] != 0
+        await delete_container(client, "mcp-net-c")
+    finally:
+        docker("rm -f mcp-net-c")
+        docker("network rm mcp-net-a mcp-net-b mcp-net-d")
 
 
 async def test_a_container_is_edited(
