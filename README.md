@@ -73,7 +73,7 @@ What's not covered, in short (each module's section has the full list):
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 - **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
-- **Container Manager:** nothing that creates or changes a project or network, or deletes an image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
+- **Container Manager:** nothing that creates or changes a project, or deletes an image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
 
 ## Quick start
 
@@ -490,7 +490,7 @@ Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md)
 
 ### Container Manager
 
-See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download images, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
+See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download images, make and delete networks, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
 
 - **READ:** `list_containers`, `get_container`, `get_container_log`, `list_container_events`, `list_container_images`, `get_container_image`, `search_image_registry`, `list_image_tags`, `list_container_networks`, `list_container_projects`, `get_container_project`
 - **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `create_container_network`, `change_container_network`, `delete_container_network`; with `allow_create: true`, `create_container` and `edit_container` too

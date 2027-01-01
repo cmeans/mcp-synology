@@ -473,9 +473,9 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > Make a Docker network on the NAS, a bridge network: containers on it reach each other by name, and
-> those on other networks don't reach them. Refuses a range that overlaps the NAS's own network. It
-> changes no container: change_container_network puts one on it, or create_container's network.
-> Needs a DSM administrator account.
+> those on other networks reach them only through ports open on the NAS. Refuses a range that
+> overlaps the NAS's own network. It changes no container: change_container_network puts one on it,
+> or create_container's network. Needs a DSM administrator account.
 
 **Parameters:**
 
@@ -498,9 +498,9 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > Connect one container to a Docker network, or disconnect it, while it runs or not. Its other
-> networks and its open ports stay. Disconnecting can cut it off from the containers it works with:
-> ask the user first. One on the host network, or on none, can't be connected to another. Needs a
-> DSM administrator account.
+> networks stay, and its open ports as long as it's on one. Disconnecting can cut it off from the
+> containers it works with: ask the user first. One on the host network, or on none, can't be
+> connected to another. Needs a DSM administrator account.
 
 **Parameters:**
 
