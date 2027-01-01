@@ -15,7 +15,11 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.containers.containers import get_container, list_containers
-from mcp_synology.modules.containers.control import control_container, delete_container
+from mcp_synology.modules.containers.control import (
+    ContainerCall,
+    control_container,
+    delete_container,
+)
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -338,7 +342,10 @@ async def test_a_container_on_the_nas_network(
 
 
 async def test_a_container_is_edited(
-    admin_client: Any, docker: Callable[[str], tuple[int, str]], dsm_version: str
+    admin_client: Any,
+    docker: Callable[[str], tuple[int, str]],
+    dsm_version: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, name, new = admin_client[0], "mcp-edit", "mcp-edited"
     code, text = docker(
@@ -370,9 +377,25 @@ async def test_a_container_is_edited(
             assert _error(exc)["param"] == "memory_limit"
         await edit_container(client, new, Edit(name))  # the name alone
         assert docker(f"create --name {new} busybox:1.37.0 true")[0] == 0
+        before = _inspect(docker, name)["HostConfig"]
         with pytest.raises(ToolError) as exc:
-            await edit_container(client, name, Edit(new))
+            await edit_container(client, name, Edit(new, "128MiB"))
         assert _error(exc)["param"] == "new_name", exc.value
+        assert "Nothing was changed" in _error(exc)["message"]
+        assert _inspect(docker, name)["HostConfig"] == before
+        find = ContainerCall.find
+
+        async def too_early(call: ContainerCall, container: str) -> None:
+            await find(call, container)
+            call.names.clear()
+
+        # As when the name is taken in between: DSM applies the rest, then refuses the name.
+        monkeypatch.setattr(ContainerCall, "find", too_early)
+        with pytest.raises(ToolError) as exc:
+            await edit_container(client, name, Edit(new, "128MiB"))
+        assert _error(exc)["param"] == "new_name", exc.value
+        assert "-> 128 MiB" in _error(exc)["message"], exc.value
+        assert _inspect(docker, name)["HostConfig"]["Memory"] == 128 * 1024**2
     finally:
         docker(f"rm -f {name} {new}")
 

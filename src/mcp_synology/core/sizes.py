@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 # Size unit multipliers, all binary (1 KiB = 1024 bytes). Output is labeled KiB/MiB/...;
@@ -53,4 +54,7 @@ def parse_human_size(value: str | int) -> int:
 
     number = float(match.group(1))
     unit = match.group(2).upper()
-    return int(number * _SIZE_UNITS[unit])
+    size = number * _SIZE_UNITS[unit]
+    if not math.isfinite(size):
+        raise ValueError("Invalid size: the number is too large.")
+    return int(size)

@@ -156,18 +156,19 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **Names:** Docker's rule, two characters or more of letters, digits, `_`, `.` and `-`. A space gives HTTP 502.
 - **Memory** is in bytes. Under 6 MiB, 7.1 refuses it and 7.2 and later use 6 MiB without saying so: the tool refuses it. `cpu_priority` is Container Manager's low, medium and high as Docker CPU shares, 10, 50 and 90.
 - **A command** is one string that DSM splits. `cmd` alone keeps what's quoted; with `cmd_v2`, which Container Manager's page sends too, 7.2 and later split inside quotes (`sh -c 'echo "a  b"'` runs `echo a`) or make no container of some backslashes, and say success. 7.1 refuses `$`, `;`, `>`, `=` and others outside quotes (**1304**). So the tool takes the command as a list, one item for each argument, and puts each in single quotes.
+- **A port given twice:** of two NAS ports for one port of the container, DSM keeps the last; one NAS port for two fails at the start. Both are refused before anything is made. The same number for TCP and UDP is fine.
 - **Ports with the NAS's own network** are ignored: the tool refuses the two together.
-- The image is made of its name and tag, so an untagged one goes by its ID (inferred).
+- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list doesn't show such an image, so the tool answers `not_found` (QA, 2026-12-31).
 
 ### Editing a container
 
-`Container set` answers success on 7.2 and later whatever it's given, and changes only the name, the memory limit, the CPU priority and automatic restart, on a running container too. On 7.1 it changes everything, but only a stopped container (**1201** otherwise). So the tool offers those four, sends only the ones that change, and reads the container back. Verified on all four versions, 2026-12-31:
+`Container set` answers success on 7.2 and later whatever it's given, and changes only the name, the memory limit, the CPU priority and automatic restart, on a running container too. On 7.1 it changes a container's variables, ports and folders too (but not the command in `cmd`), and only while it's stopped (**1201** otherwise). So the tool offers those four, sends only the ones that change, and reads the container back. Verified on all four versions, 2026-12-31:
 
 - A profile with only what changes keeps the rest: the restart policy (`unless-stopped`, `on-failure:3`), user, capabilities, limits, log settings, folders, ports and variables. A full profile doesn't: it sets the CPU priority, and with a new name 7.2 and later take the container's own ports for another's (**1303**).
 - `enable_restart_policy` makes the policy `always` or `no`.
 - **A memory limit** of 0 takes it off on 7.1. On 7.2 and later DSM says success and keeps the old one: the tool refuses it. DSM sets the swap limit to twice the memory limit.
 - On 7.1 a new name alone fails (**1202**, "EOF"): the tool sends the memory limit along with it, and that alone sets the swap limit too.
-- A name another container has gives **1306**.
+- A name another container has gives **1306**, after DSM has applied the other settings (all four versions). So the tool refuses such a name before it sends anything, and after any refusal reads the container back and says what changed.
 
 Container Manager's own page makes any other change by creating a second container from the first one's settings.
 
@@ -486,8 +487,8 @@ Container Manager's own page makes any other change by creating a second contain
 
 > Change a container's name, memory limit, CPU priority, or whether it restarts by itself; anything
 > left out stays as it is. On DSM 7.1 it has to be stopped first. A low memory limit can make its
-> program fail. DSM can't change an existing container's image, command, ports, folders, variables
-> or network: see create_container. Ask the user first. Needs a DSM administrator account.
+> program fail. This tool can't change an existing container's image, command, ports, folders,
+> variables or network: see create_container. Ask the user first. Needs a DSM administrator account.
 
 **Parameters:**
 
