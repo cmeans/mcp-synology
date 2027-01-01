@@ -67,3 +67,8 @@ class TestParseHumanSize:
     def test_invalid_unit(self) -> None:
         with pytest.raises(ValueError, match="Invalid size"):
             parse_human_size("500EB")
+
+    def test_a_number_too_large(self) -> None:
+        for size in ("9" * 400 + "MiB", "9" * 308 + "PiB"):
+            with pytest.raises(ValueError, match="too large"):
+                parse_human_size(size)

@@ -211,7 +211,11 @@ async def test_a_network_of_the_users() -> None:
         ({"ports": ["80"]}, "ports"),
         ({"ports": ["70000:80"]}, "ports"),
         ({"ports": ["0:80"]}, "ports"),
+        ({"ports": ["65536:80"]}, "ports"),
+        ({"ports": ["80:65536"]}, "ports"),
         ({"ports": ["80:80/sctp"]}, "ports"),
+        ({"ports": ["8081:80", "8082:80"]}, "ports"),  # DSM keeps the last
+        ({"ports": ["8080:80", "8080:81/tcp"]}, "ports"),
         ({"volumes": ["/docker/app"]}, "volumes"),
         ({"volumes": ["/docker/app:config"]}, "volumes"),
         ({"volumes": ["/docker/app:/"]}, "volumes"),
@@ -224,8 +228,11 @@ async def test_a_network_of_the_users() -> None:
         ({"environment": ["=1"]}, "environment"),
         ({"environment": ["A B=1"]}, "environment"),
         ({"environment": ["A=1", "A=2"]}, "environment"),
+        ({"environment": ["A=1\x002"]}, "environment"),
         ({"memory_limit": "1MiB"}, "memory_limit"),
         ({"memory_limit": "lots"}, "memory_limit"),
+        ({"memory_limit": "0.5B"}, "memory_limit"),  # no limit, were it rounded
+        ({"memory_limit": "9" * 400 + "MiB"}, "memory_limit"),
         ({"image": "  "}, "image"),
     ],
 )
@@ -239,6 +246,12 @@ async def test_a_bad_setting_is_refused_before_anything_is_made(
     assert (error["code"], error["param"]) == ("invalid_parameter", param)
     assert error["retryable"] is False
     assert "create" not in nas.methods
+
+
+async def test_a_port_for_tcp_and_udp() -> None:
+    nas = Maker()
+    await nas.run(create_container, wanted(ports=["53:65535", "53:65535/udp"]))
+    assert [p["type"] for p in nas.profile["port_bindings"]] == ["tcp", "udp"]
 
 
 async def test_a_path_on_a_volume_names_the_shared_folder() -> None:
@@ -271,6 +284,17 @@ async def test_a_folder_dsm_doesnt_find() -> None:
     error = await nas.error(create_container, wanted(volumes=["/docker/gone:/c"]))
     assert (error["code"], error["value"]) == ("not_found", "/docker/gone")
     assert "create" not in nas.methods
+
+
+async def test_an_untagged_image_goes_by_its_id() -> None:
+    """DSM 7.1 lists those."""
+    nas = Maker("7.1")
+    images = nas.reply("Image list")
+    image = images["images"][0]
+    image |= {"repository": "<none>", "tags": ["<none>"]}
+    nas.instead["Image list"] = ok(images)
+    await nas.run(create_container, wanted(image=image["id"]))
+    assert nas.profile["image"] == image["id"]
 
 
 async def test_an_image_the_nas_doesnt_have() -> None:
@@ -429,6 +453,8 @@ class Editor(Nas):
         self.profile: dict[str, Any] = {}
         self.keeps = False
         self.name = "web"
+        names = [c["name"] for c in self.reply("Container list")["containers"]]
+        self.others = [n for n in names if n != "web"]
         self.instead |= {
             "Container set": self.change,
             "Container get": lambda q: (
@@ -521,11 +547,41 @@ async def test_a_setting_dsm_didnt_change_is_said() -> None:
 
 async def test_a_name_thats_taken() -> None:
     nas = Editor()
-    nas.instead["Container set"] = refused(1306, "Conflict. The container name is in use")
-    error = await nas.error(edit_container, "web", Edit("shop"))
-    assert (error["code"], error["param"]) == ("invalid_parameter", "new_name")
-    error = await nas.error(edit_container, "web", Edit("my app"))
-    assert "Nothing was changed" in error["message"]
+    taken = nas.others[0]
+    for name in (taken, f" {taken} ", "my app"):
+        error = await nas.error(edit_container, "web", Edit(name, "64MiB"))
+        assert (error["code"], error["param"]) == ("invalid_parameter", "new_name")
+        assert "Nothing was changed" in error["message"]
+    assert not nas.sent
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [refused(1306, "Conflict. The container name is in use"), refused(1202, "Some other reason")],
+)
+async def test_a_refused_edit_says_what_dsm_changed(answer: dict[str, Any]) -> None:
+    """A name taken since the look: DSM applies the other settings first, then refuses it."""
+
+    def change(query: dict[str, str]) -> Any:
+        nas.change(query)
+        nas.name = "web"
+        return answer
+
+    nas = Editor()
+    nas.instead["Container set"] = change
+    error = await nas.error(edit_container, "web", Edit("late", "64MiB", auto_restart=True))
+    assert error["message"].endswith(
+        "DSM changed the rest of web all the same: Memory limit: none -> 64 MiB; "
+        "Restarts by itself: no -> always."
+    )
+    nas = Editor()
+    nas.instead["Container set"] = change
+    error = await nas.error(edit_container, "web", Edit("late"))
+    assert error["message"].endswith("Nothing was changed.")
+    nas = Editor()
+    nas.instead["Container set"] = lambda query: (change(query), setattr(nas, "name", ""))[0]
+    error = await nas.error(edit_container, "web", Edit("late", "64MiB"))
+    assert "Other settings may have changed" in error["message"]
 
 
 async def test_a_projects_container_says_a_build_undoes_it() -> None:

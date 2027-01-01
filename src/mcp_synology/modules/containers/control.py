@@ -81,6 +81,7 @@ class ContainerCall:
         self.deadline = CallDeadline()
         self.name = ""
         self.details = details or {}
+        self.names: set[str] = set()  # every container's, once one is found
 
     def refuse(
         self,
@@ -101,6 +102,7 @@ class ContainerCall:
         """The container the caller means, as it is now."""
         listed = await self.deadline.cut(read_containers(self.client, self.operation))
         found = pick(self.operation, "container", "container", container, listed)
+        self.names = {str(c.get("name")) for c in listed}
         self.name = str(found.get("name"))
         params = {"name": dsm_str(self.name)}
         reply = as_dict(

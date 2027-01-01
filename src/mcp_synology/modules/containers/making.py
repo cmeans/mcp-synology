@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 import httpx
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
@@ -110,7 +111,7 @@ def _environment(given: Sequence[str]) -> list[dict[str, str]]:
 
 
 def _ports(given: Sequence[str]) -> list[dict[str, Any]]:
-    found = []
+    found: list[dict[str, Any]] = []
     for entry in given:
         match = _PORT.fullmatch(entry.strip())
         numbers = [int(n) for n in match.groups()[:2]] if match else [0]
@@ -123,6 +124,16 @@ def _ports(given: Sequence[str]) -> list[dict[str, Any]]:
                 "`/udp` after it for UDP.",
             )
         kind = match[3] or "tcp"
+        # DSM keeps only the last NAS port of a container's, and Docker can't open one twice.
+        sides = (("host_port", "NAS"), ("container_port", "container"))
+        for (side, whose), number in zip(sides, numbers, strict=True):
+            if any(p[side] == number and p["type"] == kind for p in found):
+                _refuse(
+                    "ports",
+                    entry,
+                    f"the {whose}'s port {number}/{kind} is there twice.",
+                    "Give each port of the NAS and each port of the container once.",
+                )
         found.append({"host_port": numbers[0], "container_port": numbers[1], "type": kind})
     return found
 
@@ -202,6 +213,8 @@ def _memory(text: str, operation: str) -> int:
     try:
         size = parse_human_size(text)
     except ValueError:
+        size = -1
+    if size == 0 and re.search("[1-9]", text):  # "0.5B": a limit, not the lack of one
         size = -1
     if size == 0 or _LEAST_MEMORY <= size < 2**63:
         return size
@@ -469,20 +482,43 @@ def _changes(call: ContainerCall, edit: Edit) -> dict[str, Any]:
     return changes
 
 
-def _edit_refused(call: ContainerCall, error: SynologyError, name: str) -> NoReturn:
-    if error.code in _NAME_TAKEN:
-        call.refuse(
-            f"there's already a container named {name}. Nothing was changed.",
-            "Use another name.",
-            ErrorCode.INVALID_PARAMETER,
-            param="new_name",
-            value=name,
-        )
-    said = docker_message(error)
-    if not said:
-        synology_error_response(_EDIT, error)
+def _name_taken(call: ContainerCall, name: str, changed: str) -> NoReturn:
     call.refuse(
-        f"Docker refused: {said.rstrip('.')}.",
+        f"there's already a container named {name}. {changed}",
+        "Use another name.",
+        ErrorCode.INVALID_PARAMETER,
+        param="new_name",
+        value=name,
+    )
+
+
+async def _changed_anyway(call: ContainerCall, before: dict[str, str]) -> str:
+    """What a refused edit changed: DSM applies the other settings before it tries the name."""
+    try:
+        now = await call.now()
+    except (SynologyError, ToolError, httpx.TransportError):
+        now = None
+    if now is None:
+        return (
+            f"Other settings may have changed: {call.name} couldn't be read afterward. Look at "
+            "it with get_container."
+        )
+    if lines := _differences(before, _limits(now)):
+        return f"DSM changed the rest of {call.name} all the same: {'; '.join(lines)}."
+    return "Nothing was changed."
+
+
+async def _edit_refused(
+    call: ContainerCall, error: SynologyError, name: str, before: dict[str, str]
+) -> NoReturn:
+    said = docker_message(error)
+    if error.code not in _NAME_TAKEN and not said:
+        synology_error_response(_EDIT, error)
+    changed = await _changed_anyway(call, before)
+    if error.code in _NAME_TAKEN:
+        _name_taken(call, name, changed)
+    call.refuse(
+        f"Docker refused: {said.rstrip('.')}. {changed}",
         "Tell the user Docker's reason. get_container shows the container's settings.",
     )
 
@@ -501,6 +537,8 @@ async def edit_container(client: DsmClient, container: str, edit: Edit) -> str:
     await call.find(container)
     old = call.name
     new = _name(edit.new_name.strip(), "new_name", _EDIT) if edit.new_name is not None else old
+    if new != old and new in call.names:
+        _name_taken(call, new, "Nothing was changed.")
     changes, before = _changes(call, edit), _limits(call.details)
     if new == old and not changes:
         return f"{old} already has those settings. Nothing was changed."
@@ -530,7 +568,7 @@ async def edit_container(client: DsmClient, container: str, edit: Edit) -> str:
     try:
         await call.send("set", params, post_form=True)
     except SynologyError as e:
-        _edit_refused(call, e, new)
+        await _edit_refused(call, e, new, before)
     call.name = new
     now = await call.after()
     if now is None:
@@ -547,10 +585,13 @@ async def edit_container(client: DsmClient, container: str, edit: Edit) -> str:
     return _edited(old, new, before, now)
 
 
+def _differences(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    return [f"{k}: {before[k]} -> {after[k]}" for k in after if after[k] != before[k]]
+
+
 def _edited(old: str, new: str, before: dict[str, str], now: dict[str, Any]) -> str:
-    after = _limits(now)
     lines = [f"Name: {old} -> {new}"] if new != old else []
-    lines += [f"{k}: {before[k]} -> {after[k]}" for k in after if after[k] != before[k]]
+    lines += _differences(before, _limits(now))
     labels = as_dict(as_dict(now.get("Config")).get("Labels"))
     if project := labels.get("com.docker.compose.project"):
         lines.append(f"It's part of project {project}, whose next build undoes this.")
