@@ -200,6 +200,18 @@
     }
   },
   {
+    "name": "list_image_registries",
+    "description": "List the registries Container Manager knows: name, address, which one is chosen (search_image_registry and list_image_tags use that one) and the user name of a saved login. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "list_container_networks",
     "description": "List the container networks on the NAS: name, driver, subnet, gateway and the containers on each. These are Docker's networks, not the NAS's own network settings. Needs a DSM administrator account.",
     "inputSchema": {
@@ -318,6 +330,76 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
+    }
+  },
+  {
+    "name": "add_image_registry",
+    "description": "Add a registry to Container Manager, such as quay.io. It isn't used until choose_image_registry chooses it. Takes no login: never ask for a registry's password, which the user enters in Container Manager. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "A name for it, such as `Quay`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its address, such as `https://quay.io`, without a login.",
+          "type": "string"
+        },
+        "trust_self_signed": {
+          "default": false,
+          "description": "Accept a certificate nobody vouches for. Only if the user asks.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "choose_image_registry",
+    "description": "Choose the registry images come from, for everyone who uses Container Manager: the same image name can be someone else's image there. Ask the user first. To download one image from another registry, give pull_container_image its full name instead. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "The registry's name, from list_image_registries.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registry"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_image_registry",
+    "description": "Delete a registry from Container Manager, with its saved login. Refuses the chosen one and Container Manager's own. Images on the NAS stay. Ask the user first. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "The registry's name, from list_image_registries.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registry"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {

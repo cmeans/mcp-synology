@@ -914,6 +914,10 @@ For one with fewer, try again in a few minutes. `control_container`, `delete_con
 message), the container has to be stopped first, or DSM left out a setting it had accepted (the
 message names it), and `pull_container_image` when a download failed, with the reason Container
 Manager's events give. A registry's download limit (`toomanyrequests`) takes a few hours to pass.
+`search_image_registry` and `list_image_tags` report it when DSM can't use the chosen registry: its
+address may need `https://`, or DSM a login, which the user enters in Container Manager. The
+registry tools report it when DSM refused the change or it doesn't show afterward, and
+`delete_image_registry` when the registry is the chosen one.
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network.
 

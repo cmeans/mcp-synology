@@ -1,8 +1,9 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-11 READ tools: containers, their logs, images, the registry, networks and projects. 8 WRITE tools:
-start, stop, restart and delete a container, download an image, make, change and delete a network,
-and, once `allow_create` is on, create and edit a container (docs/specs/containers-module-spec.md).
+12 READ tools: containers, their logs, images, registries, networks and projects. 11 WRITE tools:
+start, stop, restart and delete a container, download an image, add, choose and delete a registry,
+make, change and delete a network, and, once `allow_create` is on, create and edit a container
+(docs/specs/containers-module-spec.md).
 """
 
 from typing import TYPE_CHECKING
@@ -150,6 +151,15 @@ MODULE_INFO = ModuleInfo(
             permission_tier=_READ,
         ),
         ToolInfo(
+            name="list_image_registries",
+            description=(
+                "List the registries Container Manager knows: name, address, which one is chosen "
+                "(search_image_registry and list_image_tags use that one) and the user name of a "
+                "saved login. Needs a DSM administrator account."
+            ),
+            permission_tier=_READ,
+        ),
+        ToolInfo(
             name="list_container_networks",
             description=(
                 "List the container networks on the NAS: name, driver, subnet, gateway and the "
@@ -217,6 +227,38 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_ADDS,
+        ),
+        ToolInfo(
+            name="add_image_registry",
+            description=(
+                "Add a registry to Container Manager, such as quay.io. It isn't used until "
+                "choose_image_registry chooses it. Takes no login: never ask for a registry's "
+                "password, which the user enters in Container Manager. Needs a DSM administrator "
+                "account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_NEW,
+        ),
+        ToolInfo(
+            name="choose_image_registry",
+            description=(
+                "Choose the registry images come from, for everyone who uses Container Manager: "
+                "the same image name can be someone else's image there. Ask the user first. To "
+                "download one image from another registry, give pull_container_image its full "
+                "name instead. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="delete_image_registry",
+            description=(
+                "Delete a registry from Container Manager, with its saved login. Refuses the "
+                "chosen one and Container Manager's own. Images on the NAS stay. Ask the user "
+                "first. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
         ),
         ToolInfo(
             name="create_container_network",
@@ -297,12 +339,13 @@ def register(ctx: "RegisterContext") -> None:
         making,
         networks,
         projects,
+        registries,
         writes,
     )
     from mcp_synology.modules.runtime import ModuleRuntime
 
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     rt = ModuleRuntime(ctx, None)
-    for area in (containers, logs, images, networks, projects, writes, making):
+    for area in (containers, logs, images, registries, networks, projects, writes, making):
         area.register(rt, registrar)
     registrar.serve()

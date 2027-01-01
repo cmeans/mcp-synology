@@ -1746,7 +1746,7 @@ class TestServedSchemas:
 
     async def test_client_sees_no_titles_or_null_unions(self) -> None:
         tools, _ = await _served(create_server(make_test_config(modules=ALL_MODULES)))
-        assert len(tools) == 82
+        assert len(tools) == 83
         for tool in tools:
             for node in _walk(tool.input_schema):
                 if isinstance(node, dict):
@@ -2323,7 +2323,8 @@ class TestInstructionComments:
 # +372 by create_container and edit_container (#268): a read-tier connection lists them as
 # withheld, with the setting they need.
 # +234 by the container network tools (#268): a read-tier connection lists the three as withheld.
-PAYLOAD_BUDGET_CHARS = 91_274
+# +432 by the registry tools (#268): a read-tier connection lists the three WRITE tools as withheld.
+PAYLOAD_BUDGET_CHARS = 91_706
 
 
 class TestPayloadBudget:

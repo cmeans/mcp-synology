@@ -161,6 +161,7 @@ async def read_containers(client: DsmClient, operation: str) -> list[dict[str, A
 def not_found(
     operation: str, what: str, param: str, value: str, names: list[str], otherwise: str = ""
 ) -> NoReturn:
+    many = f"{what[:-1]}ies" if what.endswith("y") else f"{what}s"
     error_response(
         ErrorCode.NOT_FOUND,
         f"{operation} failed: no {what} is named {value!r}.",
@@ -168,7 +169,7 @@ def not_found(
         param=param,
         value=value,
         valid=names[:50],
-        suggestion=(f"Use one of the valid {what}s." if names else f"The NAS has no {what}s.")
+        suggestion=(f"Use one of the valid {many}." if names else f"The NAS has no {many}.")
         + otherwise,
     )
 

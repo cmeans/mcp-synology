@@ -40,9 +40,18 @@ if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
 
 MAX_FOUND = 50
+# DSM can't use the chosen registry, and gives no reason: ghcr.io without a login, and an http://
+# address of one that wants https://.
+NO_USE = 1053
+NO_USE_ADVICE = (
+    "Check its address, https:// or http:// included, and whether it needs a login, which the user "
+    "can enter in Container Manager (Registry > Settings). pull_container_image may still download "
+    "a public image by its full name, with the registry's host in front, as in "
+    "ghcr.io/linuxserver/plex."
+)
 MAX_TAGS = 500
 _SCHEME = re.compile(r"^https?://", re.IGNORECASE)
-_REMOTE_FAILED = 1052  # any failure at the registry: no such image, no connection, ...
+REMOTE_FAILED = 1052  # most failures at the registry: no such image, no connection, ...
 UNTAGGED = "<none>"
 
 
@@ -201,12 +210,20 @@ async def _ask_registry(
     operation: str,
     method: str,
     params: dict[str, Any],
-    failed: tuple[int, ...] = (_REMOTE_FAILED,),
+    failed: tuple[int, ...] = (REMOTE_FAILED,),
 ) -> Any:
     """A call DSM passes on to the registry; None when that failed there, by the codes `failed`."""
     try:
         return await raw_ask(client, operation, REGISTRY, method, params)
     except SynologyError as e:
+        if e.code == NO_USE:
+            error_response(
+                ErrorCode.UNAVAILABLE,
+                f"{operation} failed: DSM can't use the registry chosen in Container Manager.",
+                retryable=False,
+                suggestion="DSM gives no reason. list_image_registries shows which one is chosen. "
+                f"{NO_USE_ADVICE}",
+            )
         if e.code in failed:
             return None
         synology_error_response(operation, e)
@@ -287,7 +304,7 @@ async def list_image_tags(
         refuse_empty(operation, "image", there)
     # DSM takes a registry's host for a part of the name, and fails: 1052, or 101 on 7.1 for a name
     # of three parts, and on all for a host with a port.
-    failed = (_REMOTE_FAILED, 101) if host else (_REMOTE_FAILED,)
+    failed = (REMOTE_FAILED, 101) if host else (REMOTE_FAILED,)
     reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)}, failed)
     if reply is None and host:
         error_response(

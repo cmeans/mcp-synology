@@ -6,10 +6,10 @@
 
 ## Scope
 
-Container Manager, or the Docker package on DSM 7.1 (#268). 11 READ tools and 8 WRITE tools.
+Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 11 WRITE tools.
 
 - **Creating or changing** a container needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there.
-- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; projects' creation and changes; changing registries; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
+- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; projects' creation and changes; a registry's login or mirror, or changing one already there; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
 
 ## Module Metadata
 
@@ -33,7 +33,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
-    tools=[...],  # the 11 READ and 8 WRITE tools below
+    tools=[...],  # the 12 READ and 11 WRITE tools below
     discovery_tools=("list_containers", "search_image_registry"),
 )
 ```
@@ -71,7 +71,7 @@ Administrators only: DSM's own definitions of `SYNO.Docker.*` say so, and an ord
 
 `core/packages.py` `package_problem` decides which, on `Core.Package list` v2, called only after a failure. DSM 7.1's missing Project API answers 102 too, so a project tool looks at the API list first.
 
-DSM's own codes mislead: an unknown container is **117** from `Container get` and **1301** from `get_process` and `Container.Log`; an unknown project is **2104**; every failure at the registry is **1052** (verified). So containers, images and projects are found in the lists first, and an unknown one is `not_found` with the names there are in `valid`.
+DSM's own codes mislead: an unknown container is **117** from `Container get` and **1301** from `get_process` and `Container.Log`; an unknown project is **2104**; a failure at the registry is **1052**, or **1053** when DSM can't use the chosen one (verified). So containers, images and projects are found in the lists first, and an unknown one is `not_found` with the names there are in `valid`.
 
 ### Secrets
 
@@ -109,6 +109,9 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Network connect`, `disconnect` | `network, containers` (a list) | |
 | `Network remove` | `networks` (`[{"name": ...}]`) | |
 | `Core.Network.Interface list` v1 | none | The NAS's own `ip` and `mask` for each. |
+| `Registry get` | `limit=-1, offset=0` | `registries` and `using`, the chosen one's name. A user name, never a password. |
+| `Registry create` | `name, url, username, password, enable_trust_SSC, enable_registry_mirror, mirror_urls` | The tool sends the login empty. |
+| `Registry using`, `delete` | `name` | |
 | `Registry search` | `q, offset, limit, page_size` | The registry chosen in Container Manager. `offset` changes nothing. |
 | `Registry tags` | `repo` | The whole list at once. |
 | `Log list` | `action=load, limit, offset, sort_by, sort_dir, loglevel, filter_content, datefrom, dateto` | |
@@ -192,6 +195,17 @@ Verified on all four versions, 2026-12-31.
 - **`Network set`** takes the whole list of containers and removes the others: not used.
 - **`Network remove`** answers success with the failures in `data.failed`, and, given an ID without a name, does nothing. Docker refuses a network a running container uses, but deletes one only stopped containers use, and those can't start again. `Network list` names stopped containers too, so the tool refuses both.
 - `Network list` says whether IPv6 is on (`enable_ipv6`), which the tool checks after a create, but not its range, or whether masquerade is on.
+
+### Registries
+
+Verified on all four versions, 2026-12-31 and 2027-01-01.
+
+- **No logins (maintainer, 2027-01-01):** no tool takes a registry's user name or password, which would pass through the AI assistant. The user enters it in Container Manager. Tools for it need measurable demand first.
+- **DSM doesn't check a new registry:** a made-up host is accepted, and so is choosing it. `Registry using` chooses one for the whole NAS. So `choose_image_registry` tries a search afterward and says what came of it.
+- **What a chosen registry can do:** with `https://quay.io`, a search was empty for both words tried, and tags work. With `https://ghcr.io` without a login, and with `http://quay.io`, both fail with **1053**, without a reason; whether a login cures it for `ghcr.io` wasn't tried. Downloading from `ghcr.io` by full name works without one. An address nobody answers at gives **1052**.
+- **Codes:** name taken, no such registry to choose, or one of Container Manager's own to delete, **1051**; no name, or no `https://` or `http://`, **101**. Names that differ only in case are two registries to DSM; the tool refuses the second.
+- **`Registry delete`** of one that isn't there is a success. Deleting the chosen one makes DSM choose another: Docker Hub, or Aliyun Hub on 7.1. The tool refuses it.
+- **`Registry set`** with an empty password keeps the saved one, also with a new address, which would send it to another host: not used. To change a registry, delete it and add it again. A change of a mirror restarts Docker.
 
 ## Tools
 
@@ -336,7 +350,7 @@ Verified on all four versions, 2026-12-31.
 | `query` | string | Yes | — | Words |
 | `limit` | integer | No | 20 | 1–50 |
 
-`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total. When `query` is one word and no image listed has exactly that name, the reply says that it may still be there: the search can miss one. It suggests a higher `limit` when there are more.
+`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total. When `query` is one word and no image listed has exactly that name, the reply says that it may still be there: the search can miss one. It suggests a higher `limit` when there are more. A chosen registry DSM can't use (**1053**) is `unavailable`.
 
 ### 8. `list_image_tags`
 
@@ -355,9 +369,23 @@ Verified on all four versions, 2026-12-31.
 | `contains` | string | No | null | Text a tag must hold, in any case |
 | `limit` | integer | No | 50 | 1–500 |
 
-`Registry tags`, which has no paging. A name that starts with a registry's address (`docker.io/library/hello-world`) fails on every version with Docker Hub chosen: with 1052, or 101 on 7.1 for a name of three parts and on all for an address with a port. That's `invalid_parameter`, and the error gives the name to use for Docker Hub, or for the registry if it's the chosen one. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
+`Registry tags`, which has no paging. A name that starts with a registry's address (`docker.io/library/hello-world`) fails on every version with Docker Hub chosen: with 1052, or 101 on 7.1 for a name of three parts and on all for an address with a port. That's `invalid_parameter`, and the error gives the name to use for Docker Hub, or for the registry if it's the chosen one. A chosen registry DSM can't use (**1053**) is `unavailable`. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
 
-### 9. `list_container_networks`
+### 9. `list_image_registries`
+
+**Permission tier:** READ
+
+**Tool description (LLM-facing):**
+
+> List the registries Container Manager knows: name, address, which one is chosen
+> (search_image_registry and list_image_tags use that one) and the user name of a saved login. Needs
+> a DSM administrator account.
+
+**Parameters:** None.
+
+`Registry get`, which never gives a password. `Login` is the saved user name.
+
+### 10. `list_container_networks`
 
 **Permission tier:** READ
 
@@ -371,7 +399,7 @@ Verified on all four versions, 2026-12-31.
 
 `Network list`.
 
-### 10. `list_container_projects`
+### 11. `list_container_projects`
 
 **Permission tier:** READ
 
@@ -385,7 +413,7 @@ Verified on all four versions, 2026-12-31.
 
 `Project list`. `not_supported` on 7.1. Status in words: `RUNNING` running, `STOPPED` stopped, `WARNING` partly running, `CREATED` created, not built yet, `BUILD_FAILED` its last build failed; any other as DSM gives it.
 
-### 11. `get_container_project`
+### 12. `get_container_project`
 
 **Permission tier:** READ
 
@@ -404,7 +432,7 @@ Verified on all four versions, 2026-12-31.
 
 `Project list` to find it, `Project get`, and `Project log` (its last 40 lines; a failure leaves a note). The compose file's path comes from the containers' labels.
 
-### 12. `control_container`
+### 13. `control_container`
 
 **Permission tier:** WRITE
 
@@ -426,7 +454,7 @@ Verified on all four versions, 2026-12-31.
 
 `Container get`, the action, then `Container get` again. Annotated destructive: a client must not run it unasked. A container that belongs to a DSM package is `not_supported`. No answer in time is `timeout`, not retryable.
 
-### 13. `delete_container`
+### 14. `delete_container`
 
 **Permission tier:** WRITE
 
@@ -444,7 +472,7 @@ Verified on all four versions, 2026-12-31.
 
 `Container get`, `Container delete`, then `Container get` to see it gone. Annotated destructive. The reply gives the 64-digit names of the unnamed volumes it leaves, and the project the container belongs to, since that makes it again when it's built.
 
-### 14. `pull_container_image`
+### 15. `pull_container_image`
 
 **Permission tier:** WRITE
 
@@ -466,7 +494,63 @@ Verified on all four versions, 2026-12-31.
 
 `Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
 
-### 15. `create_container_network`
+### 16. `add_image_registry`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Add a registry to Container Manager, such as quay.io. It isn't used until choose_image_registry
+> chooses it. Takes no login: never ask for a registry's password, which the user enters in
+> Container Manager. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string | Yes | — | Not one that's there, in any case |
+| `url` | string | Yes | — | `https://` or `http://`, without a login |
+| `trust_self_signed` | boolean | No | false | Accept a certificate nobody vouches for |
+
+`Registry get`, `Registry create`, `Registry get`. An address with anything but a host, a port and a path, or a name with more than letters, digits, spaces and `.-_()`, is refused and not repeated: it may hold a login. So is a name `choose_image_registry` or `delete_image_registry` doesn't find.
+
+### 17. `choose_image_registry`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Choose the registry images come from, for everyone who uses Container Manager: the same image name
+> can be someone else's image there. Ask the user first. To download one image from another
+> registry, give pull_container_image its full name instead. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `registry` | string | Yes | — | Its name, from `list_image_registries` |
+
+`Registry get`, `Registry using`, `Registry get`, then `Registry search` for `alpine`, to say whether DSM can use it.
+
+### 18. `delete_image_registry`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Delete a registry from Container Manager, with its saved login. Refuses the chosen one and
+> Container Manager's own. Images on the NAS stay. Ask the user first. Needs a DSM administrator
+> account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `registry` | string | Yes | — | Its name, from `list_image_registries` |
+
+`Registry get`, `Registry delete`, `Registry get`. Refuses the chosen one, since DSM would choose another by itself.
+
+### 19. `create_container_network`
 
 **Permission tier:** WRITE
 
@@ -491,7 +575,7 @@ Verified on all four versions, 2026-12-31.
 
 `Network list`, `Core.Network.Interface list` when a subnet is given, `Network create`, `Network list`.
 
-### 16. `change_container_network`
+### 20. `change_container_network`
 
 **Permission tier:** WRITE
 
@@ -513,7 +597,7 @@ Verified on all four versions, 2026-12-31.
 
 `Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what connecting it again won't bring back (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
 
-### 17. `delete_container_network`
+### 21. `delete_container_network`
 
 **Permission tier:** WRITE
 
@@ -531,7 +615,7 @@ Verified on all four versions, 2026-12-31.
 
 `Network list`, `Network remove`, `Network list`. Annotated destructive.
 
-### 18. `create_container`
+### 22. `create_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -562,7 +646,7 @@ Verified on all four versions, 2026-12-31.
 
 `Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice. The start is a request of its own, and nothing takes a container back, so a session that ends during the call, by a close or a crash, can leave it created but not started, or running (vdsm, all four versions, 2026-12-31).
 
-### 19. `edit_container`
+### 23. `edit_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
