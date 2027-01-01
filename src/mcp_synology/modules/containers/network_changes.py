@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, escape_nas_text
-from mcp_synology.modules.containers.control import ContainerCall, docker_message
+from mcp_synology.core.formatting import error_response, escape_nas_text, synology_error_response
+from mcp_synology.modules.containers.control import ContainerCall, container_code, docker_message
 from mcp_synology.modules.containers.helpers import NETWORK, ask, pick, raw_ask
 
 if TYPE_CHECKING:
@@ -74,6 +74,8 @@ class NetworkCall(ContainerCall):
         )
 
     def docker_refused(self, error: SynologyError) -> NoReturn:
+        if not container_code(error):
+            synology_error_response(self.operation, error)
         said = docker_message(error) or _failure(as_dict(error.details))
         if not said:  # not the shared table's words: 1800 to 1803 are an upload's there
             self.refuse(

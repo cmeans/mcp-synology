@@ -286,6 +286,21 @@ async def test_a_delete_that_didnt_happen() -> None:
     assert "1899" in (await nas.error(delete_container_network, "app"))["message"]
 
 
+@pytest.mark.parametrize("tool", ["create", "connect", "remove"])
+async def test_a_proxys_error_isnt_a_refusal(tool: str) -> None:
+    """DSM may have done it, or be about to."""
+    nas = Networks()
+    nas.instead[f"Network {tool}"] = 504
+    if tool == "create":
+        error = await nas.error(create_container_network, NewNetwork("mine"))
+    elif tool == "connect":
+        error = await nas.error(change_container_network, "web", "app", "connect")
+    else:
+        error = await nas.error(delete_container_network, "app")
+    assert "HTTP 504" in error["message"] and "refused" not in error["message"]
+    assert not error["retryable"] and "may still have applied" in error["suggestion"]
+
+
 async def test_no_answer_isnt_tried_again() -> None:
     nas = Networks()
     nas.instead["Network create"] = httpx.ReadTimeout("slow")

@@ -74,7 +74,7 @@ def test_the_budget_is_the_longest_name() -> None:
 
 
 def test_the_readme_states_the_server_name_limits() -> None:
-    longest = max(_tool_names(), key=len)
+    names = _tool_names()
     app, code = _server_name_limit(APP_PREFIX), _server_name_limit(CODE_PREFIX)
     assert (app, code) == (17, 33)
     match = re.search(
@@ -93,7 +93,7 @@ def test_the_readme_states_the_server_name_limits() -> None:
     )
     assert int(limit) == API_LIMIT == int(error)
     assert (code_prefix, app_prefix) == (CODE_PREFIX, APP_PREFIX)
-    assert name == longest and int(length) == len(longest)
+    assert name in names and len(name) == int(length) == max(map(len, names))
     assert int(app_text) == app and int(code_text) == code
     assert int(alias) == app - len("synology-")
     assert len(example) <= app
