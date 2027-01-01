@@ -6,10 +6,10 @@
 
 ## Scope
 
-Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 11 WRITE tools.
+Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 15 WRITE tools.
 
 - **Creating or changing** a container needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there.
-- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; projects' creation and changes; a registry's login or mirror, or changing one already there; deleting images; container and image export and import; the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
+- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; projects' creation and changes; a registry's login or mirror, or changing one already there; a container's export and import; uploading an image file from this machine (`upload_file` puts it on the NAS first); the service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
 
 ## Module Metadata
 
@@ -33,7 +33,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
-    tools=[...],  # the 12 READ and 11 WRITE tools below
+    tools=[...],  # the 12 READ and 15 WRITE tools below
     discovery_tools=("list_containers", "search_image_registry"),
 )
 ```
@@ -53,6 +53,9 @@ show the values of environment variables or the text of a compose file; the user
 Container Manager.
 Stopping, restarting or deleting a container affects everyone who uses what it runs: say so and
 get the user's yes first.
+A file's path a reply shows in quotes ('/docker/a b /x.tar') is quoted to show its exact
+characters: pass what's inside the quotes. In one written with escapes (\t, \u200b, \\),
+each escape stands for the one character it names.
 ```
 
 ## Design Conventions
@@ -102,7 +105,7 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Container.Resource get` | none | `cpu` (percent) and `memory` (bytes) of every container. |
 | `Container.Log get` | 7.2 and later: `name, from, to, level, keyword, sort_dir, limit, offset`; 7.1: `name, date, sort_dir, limit, offset` | Every one is required (**114**); unused ones are empty strings, not null. A line over 16 KiB comes in pieces. |
 | `Container.Log get_date_list` | `name` | Days with lines. |
-| `Image list` | `limit=-1, offset=0, show_dsm=false` | An untagged image is listed on 7.1 only. |
+| `Image list` | `limit=-1, offset=0, show_dsm=false` | An image without a name is listed on 7.1 only. One whose tag moved to another image is listed on 7.2 and later too, with the tag `<none>`. |
 | `Image get` | 7.2 and later: `identity`; 7.1: `image, tag` | |
 | `Network list` | none | Names stopped containers too. |
 | `Network create` | `name, enable_ipv6, disable_masquerade`; with a subnet `subnet, gateway, iprange`; with IPv6 `ipv6_subnet, ipv6_gateway, ipv6_iprange` | See "Networks". |
@@ -121,6 +124,10 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Container set` | `name, edit_name, profile` (JSON) | See "Editing a container". |
 | `FileStation.List getinfo` v2 | `path` | Whether a folder is there: an unknown one has an entry with `code` 408 and no `isdir`. |
 | `Image pull_start` | `repository, tag`; for another registry `registry` (`https://<host>`) | Gives a `task_id`. |
+| `Image delete` | `images=[{repository, tags}]`, or on 7.2 and later `[{identity}]` | 7.1: success, and a code for each tag. |
+| `Image prune` | none | 7.2 and later. |
+| `Image export` | `repo, tag, path` (a folder) | Gives a `task_id` for `pull_status`. |
+| `Image import` | `path` (a file) | Answers when it's done. |
 | `Image pull_status` | `task_id` | `downloaded` is in MiB. `repository` has the host of the registry it comes from (`docker.io/`, `quay.io/`). Once it has said `finished` or failed, the task is gone (**117**). |
 | `Project list` | none | An object keyed by ID. |
 | `Project get`, `Project log` | `id` | A name gets **2104**. |
@@ -153,6 +160,16 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.
 
+### Changing images
+
+Verified on all four versions, 2027-01-01.
+
+- **No tool updates an image with its containers.** DSM's own update (`upgrade_start`, 7.2 and later) makes every container of the image again and doesn't say what that loses, such as the restart rule `unless-stopped`, links, other names on a network, and the data in a volume without a name.
+- **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
+- **A prune deletes every image no container uses**, tagged or not, not only those without a name. An image in use that has several names can lose any but one, also the one its container was made with.
+- **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-`, and `-1` after it when that's taken. A folder that isn't there is **117**.
+- **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**.
+
 ### Making a container
 
 Verified on all four versions, 2026-12-31, unless it says otherwise.
@@ -166,7 +183,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A command** is one string that DSM splits. `cmd` alone keeps what's quoted; with `cmd_v2`, which Container Manager's page sends too, 7.2 and later split inside quotes (`sh -c 'echo "a  b"'` runs `echo a`) or make no container of some backslashes, and say success. 7.1 refuses `$`, `;`, `>`, `=` and others outside quotes (**1304**). So the tool takes the command as a list, one item for each argument, and puts each in single quotes.
 - **A port given twice:** of two NAS ports for one port of the container, DSM keeps the last; one NAS port for two fails at the start. Both are refused before anything is made. The same number for TCP and UDP is fine.
 - **Ports with the NAS's own network** are ignored: the tool refuses the two together.
-- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list doesn't show such an image, so the tool answers `not_found` (QA, 2026-12-31).
+- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list doesn't show an image without a name, so the tool answers `not_found` (QA, 2026-12-31).
 
 ### Editing a container
 
@@ -494,7 +511,75 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
 
-### 16. `add_image_registry`
+### 16. `delete_container_image`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Delete one image from the NAS, or only its name when it has others. DSM refuses one a container
+> uses, stopped ones too. Ask the user first. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `image` | string | Yes | — | `repository:tag`, or an ID with one name |
+
+`Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers. When the image has another name, only the given one goes.
+
+### 17. `delete_unused_images`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Delete every image no container uses, also ones kept on purpose for later and ones without a
+> name, which list_container_images may leave out. An image in use under several names can lose any
+> but one of them. Show the user the list first (Used by) and get their yes. Not on DSM 7.1. Needs
+> a DSM administrator account.
+
+**Parameters:** none.
+
+`Image prune`. The reply names what went, by DSM's own answer, and the space freed. DSM 7.1 has no such call: `not_supported`.
+
+### 18. `export_container_image`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Write an image on the NAS to a .syno.tar file in a folder there, to keep or to import on another
+> NAS. It never replaces a file. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `image` | string | Yes | — | `repository:tag`, or an ID with one name |
+| `folder` | string | Yes | — | NAS folder for the file |
+
+`Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. One that outlasts the call is left to go on.
+
+### 19. `import_container_image`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Add the images in a file on the NAS, one that export_container_image or `docker save` made. A
+> name the NAS has already moves to the file's image: ask the user first. Only import a file the
+> user trusts. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `file` | string | Yes | — | Path of the file on the NAS |
+
+`Image list`, `Image import`, `Image list` again: the reply has the names that are new and those that stand for another image now. A file that isn't there, and one without an image, are `not_found`: DSM doesn't tell them apart.
+
+### 20. `add_image_registry`
 
 **Permission tier:** WRITE
 
@@ -514,7 +599,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Registry get`, `Registry create`, `Registry get`. An address with anything but a host, a port and a path, or a name with more than letters, digits, spaces and `.-_()`, is refused and not repeated: it may hold a login. So is a name `choose_image_registry` or `delete_image_registry` doesn't find.
 
-### 17. `choose_image_registry`
+### 21. `choose_image_registry`
 
 **Permission tier:** WRITE
 
@@ -532,7 +617,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Registry get`, `Registry using`, `Registry get`, then `Registry search` for `alpine`, to say whether DSM can use it.
 
-### 18. `delete_image_registry`
+### 22. `delete_image_registry`
 
 **Permission tier:** WRITE
 
@@ -550,7 +635,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Registry get`, `Registry delete`, `Registry get`. Refuses the chosen one, since DSM would choose another by itself.
 
-### 19. `create_container_network`
+### 23. `create_container_network`
 
 **Permission tier:** WRITE
 
@@ -575,7 +660,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Network list`, `Core.Network.Interface list` when a subnet is given, `Network create`, `Network list`.
 
-### 20. `change_container_network`
+### 24. `change_container_network`
 
 **Permission tier:** WRITE
 
@@ -597,7 +682,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what connecting it again won't bring back (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
 
-### 21. `delete_container_network`
+### 25. `delete_container_network`
 
 **Permission tier:** WRITE
 
@@ -615,7 +700,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Network list`, `Network remove`, `Network list`. Annotated destructive.
 
-### 22. `create_container`
+### 26. `create_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -646,7 +731,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 `Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice. The start is a request of its own, and nothing takes a container back, so a session that ends during the call, by a close or a crash, can leave it created but not started, or running (vdsm, all four versions, 2026-12-31).
 
-### 23. `edit_container`
+### 27. `edit_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -672,6 +757,5 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 ## Open items
 
-- **An image with an update waiting** (`upgradable`: true): none of the images tried got it, not even an old one tagged `latest`.
 - **Containers of a DSM package** (`is_package`), and a container with a health check: read from DSM's and Docker's own field names, without a capture.
 - **A real NAS.**

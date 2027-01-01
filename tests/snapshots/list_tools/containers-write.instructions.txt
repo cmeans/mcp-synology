@@ -30,6 +30,9 @@ show the values of environment variables or the text of a compose file; the user
 Container Manager.
 Stopping, restarting or deleting a container affects everyone who uses what it runs: say so and
 get the user's yes first.
+A file's path a reply shows in quotes ('/docker/a b /x.tar') is quoted to show its exact
+characters: pass what's inside the quotes. In one written with escapes (\t, \u200b, \\),
+each escape stands for the one character it names.
 
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.

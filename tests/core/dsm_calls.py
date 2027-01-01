@@ -172,6 +172,10 @@ WRITES = frozenset(
         "SYNO.Docker.Container/set",
         "SYNO.Docker.Container/start",
         "SYNO.Docker.Container/stop",
+        "SYNO.Docker.Image/delete",
+        "SYNO.Docker.Image/export",
+        "SYNO.Docker.Image/import",
+        "SYNO.Docker.Image/prune",
         "SYNO.Docker.Image/pull_start",
         "SYNO.Docker.Image/pull_status",  # the end of a task can be read only once
         "SYNO.Docker.Network/connect",

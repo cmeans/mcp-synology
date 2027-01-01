@@ -333,6 +333,83 @@
     }
   },
   {
+    "name": "delete_container_image",
+    "description": "Delete one image from the NAS, or only its name when it has others. DSM refuses one a container uses, stopped ones too. Ask the user first. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "The image as `repository:tag`, as list_container_images shows it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_unused_images",
+    "description": "Delete every image no container uses, also ones kept on purpose for later and ones without a name, which list_container_images may leave out. An image in use under several names can lose any but one of them. Show the user the list first (Used by) and get their yes. Not on DSM 7.1. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "export_container_image",
+    "description": "Write an image on the NAS to a .syno.tar file in a folder there, to keep or to import on another NAS. It never replaces a file. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "The image as `repository:tag`, as list_container_images shows it.",
+          "type": "string"
+        },
+        "folder": {
+          "description": "The NAS folder for the file, such as `/docker/images`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image",
+        "folder"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "import_container_image",
+    "description": "Add the images in a file on the NAS, one that export_container_image or `docker save` made. A name the NAS has already moves to the file's image: ask the user first. Only import a file the user trusts. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The file on the NAS, such as `/docker/images/app.tar`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "add_image_registry",
     "description": "Add a registry to Container Manager, such as quay.io. It isn't used until choose_image_registry chooses it. Takes no login: never ask for a registry's password, which the user enters in Container Manager. Needs a DSM administrator account.",
     "inputSchema": {

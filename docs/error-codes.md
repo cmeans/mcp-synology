@@ -316,8 +316,9 @@ Common causes:
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
   lists the ones there are. `create_container` also gives it for a folder DSM doesn't find,
-  and `pull_container_image` when the registry says there's no such image or tag, or that it needs
-  a login.
+  `export_container_image` too, and `pull_container_image` when the registry says there's no such
+  image or tag, or that it needs a login. `import_container_image` gives it for a file that isn't
+  there or holds no image, which DSM doesn't tell apart.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -630,7 +631,8 @@ have created the task, so check `list_downloads` before retrying (mcp-synology
 never retries it automatically, to avoid duplicate downloads).
 
 `create_container`, `edit_container`, `control_container`, `delete_container`, the container
-network tools and `pull_container_image` report `timeout` when the NAS
+network tools, `pull_container_image` and the other tools that change images report `timeout`
+when the NAS
 hasn't answered yet. It finishes what it started without the call: look with `get_container`,
 `list_container_networks` or `list_container_images` before trying again.
 
@@ -919,7 +921,8 @@ address may need `https://`, or DSM a login, which the user enters in Container 
 registry tools report it when DSM refused the change or it doesn't show afterward, and
 `delete_image_registry` when the registry is the chosen one.
 `create_container_network`, `change_container_network` and `delete_container_network` report it
-when Docker refused, or a container still uses the network.
+when Docker refused, or a container still uses the network. `delete_container_image` reports it when
+a container uses the image, and `export_container_image` when no file appeared.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

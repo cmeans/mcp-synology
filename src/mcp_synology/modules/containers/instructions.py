@@ -11,7 +11,10 @@ show the values of environment variables or the text of a compose file; the user
 Container Manager."""
 WRITES = """
 Stopping, restarting or deleting a container affects everyone who uses what it runs: say so and
-get the user's yes first."""
+get the user's yes first.
+A file's path a reply shows in quotes ('/docker/a b /x.tar') is quoted to show its exact
+characters: pass what's inside the quotes. In one written with escapes (\\t, \\u200b, \\\\),
+each escape stands for the one character it names."""
 
 
 def section(*, writes: bool) -> str:
