@@ -359,7 +359,7 @@ async def test_a_network(admin_client: Any, docker: Callable[[str], tuple[int, s
         wanted = NewNetwork("mcp-net-b", "172.30.5.0/24", None, "172.30.5.128/25", six)
         wanted.masquerade = False
         assert "gateway 172.30.5.1" in await create_container_network(client, wanted)
-        made = json.loads(docker("network inspect mcp-net-b")[1].strip())[0]
+        made = json.JSONDecoder().raw_decode(docker("network inspect mcp-net-b")[1].strip())[0][0]
         ranges = {c["Subnet"]: c for c in made["IPAM"]["Config"]}
         assert ranges["172.30.5.0/24"]["IPRange"] == "172.30.5.128/25"
         assert ranges[six]["Gateway"] == "fd00:5::1" and made["EnableIPv6"]
