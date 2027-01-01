@@ -222,6 +222,12 @@ async def test_a_network_made_otherwise_than_asked(key: str, value: Any, words: 
     assert "mine was created, but" in error["message"] and words in error["message"]
 
 
+async def test_a_range_too_small_says_how_large() -> None:
+    wanted = NewNetwork("mine", "172.30.5.0/24", None, "172.30.5.8/31")
+    error = await Networks().error(create_container_network, wanted)
+    assert "at least 4" in error["message"]
+
+
 @pytest.mark.parametrize("lan", [[], {"interfaces": []}, [{"ifname": "eth0", "ip": ""}]])
 async def test_a_subnet_that_cant_be_checked_is_refused(lan: Any) -> None:
     nas = Networks()
@@ -270,6 +276,20 @@ async def test_the_look_after_a_connection() -> None:
     error = await nas.error(change_container_network, "web", "app", "connect")
     assert "DSM accepted it" in error["message"]
     assert "list_container_networks" in error["suggestion"]
+
+
+async def test_a_look_that_lists_no_networks() -> None:
+    """Right after a connect, that isn't "on no network"."""
+    nas = Networks()
+
+    def connect(query: dict[str, str]) -> Any:
+        nas.instead["Container get"] = ok({"details": {}, "profile": {}})
+        return nas.connect(query)
+
+    nas.instead["Network connect"] = connect
+    assert await nas.run(change_container_network, "web", "app", "connect") == (
+        "Connected web to app."
+    )
 
 
 async def test_both_halves_of_a_connection_share_one_time_limit(

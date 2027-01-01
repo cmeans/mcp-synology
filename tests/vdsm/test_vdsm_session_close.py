@@ -226,17 +226,17 @@ def test_a_delete_of_two_folders(how: str, session: Callable[[], Session], nas: 
 
 def test_a_copy_closed_before_its_reply(session: Callable[[], Session], nas: Nas) -> None:
     """Stopped: part of the copy stays, and the source is whole."""
-    source, dest = nas.tree("/writable/close-src", 40), nas.folder("/writable/close-dst")
+    source, dest = nas.tree("/writable/close-src", 100), nas.folder("/writable/close-dst")
     one = session()
     one.start("copy_files", paths=[source], dest_folder=dest)
     one.until_sent("SYNO.FileStation.CopyMove/status")
     time.sleep(1)
     one.end("eof")
     copied = nas.count(dest)
-    assert 0 < copied < 20_000
+    assert 0 < copied < 50_000
     time.sleep(3)
     assert nas.count(dest) == copied
-    assert nas.count(source) == 20_000
+    assert nas.count(source) == 50_000
 
 
 @pytest.mark.parametrize("tool", ["move_files", "restore_from_recycle_bin"])
@@ -246,8 +246,6 @@ def test_a_move_closed_before_its_reply(
     """To another shared folder, where a move copies: stopped with the files split between the
     two, and none lost. Within one shared folder it's a rename, done at once."""
     bin_ = "/#recycle" if tool == "restore_from_recycle_bin" else ""
-    if bin_ and not nas.exists(f"/writable{bin_}"):  # else later tests find the bin on
-        nas.created.append(f"/volume1/writable{bin_}")
     source = nas.tree(f"/writable{bin_}/close-src", 60)
     dest = nas.folder("/testshare/close-dst")
     one = session()

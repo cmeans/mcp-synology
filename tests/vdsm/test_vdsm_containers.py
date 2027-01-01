@@ -480,7 +480,8 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
         try:
             said = await pull_container_image(client, windows, "ltsc2022")
         except ToolError as e:
-            said = str(e)
-        assert "no matching manifest" in said, said
+            assert "no matching manifest" in str(e), e
+        else:
+            pytest.fail(said)  # #1052: the reply says what DSM told of it
     finally:
         docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")
