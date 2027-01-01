@@ -226,6 +226,7 @@ async def test_a_container_that_removes_itself(
 ) -> None:
     client, name = admin_client[0], "mcp-rm"
     assert docker(f"run -d --rm --name {name} -v /data busybox:1.37.0 sleep 9999")[0] == 0
+    volume = _inspect(docker, name)["Mounts"][0]["Name"]
     try:
         with pytest.raises(ToolError) as exc:
             await control_container(client, name, "stop")
@@ -233,8 +234,12 @@ async def test_a_container_that_removes_itself(
         # The spec's claims: a restart keeps it, and a stop takes the volume too.
         assert f"Restarted {name}: running" in await control_container(client, name, "restart")
         assert docker(f"stop -t 1 {name}")[0] == 0
-        volumes = docker("volume ls -q")[1].split()
-        assert not [v for v in volumes if len(v) == 64], volumes
+        for _ in range(30):  # Docker removes them after it has answered the stop
+            if docker(f"volume inspect {volume}")[0] != 0:
+                break
+            await asyncio.sleep(1)
+        else:
+            pytest.fail(f"{volume} is still there")
     finally:
         docker(f"rm -f -v {name}")
 
