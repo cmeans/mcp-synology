@@ -452,6 +452,12 @@ class Edit:
     auto_restart: bool | None = None
 
 
+def _exact(size: int) -> str:
+    """``format_size`` rounds, so two limits can read the same: then with the bytes."""
+    text = format_size(size)
+    return text if parse_human_size(text) == size else f"{text} ({size} bytes)"
+
+
 def _limits(details: dict[str, Any]) -> dict[str, str]:
     """The settings an edit changes, as a reply shows them."""
     host = as_dict(details.get("HostConfig"))
@@ -459,7 +465,7 @@ def _limits(details: dict[str, Any]) -> dict[str, str]:
     named = next((word for word, n in _SHARES.items() if n == shares), None)
     policy = as_dict(host.get("RestartPolicy")).get("Name")
     return {
-        "Memory limit": format_size(memory) if memory else "none",
+        "Memory limit": _exact(memory) if memory else "none",
         "CPU priority": named or (f"{shares} shares" if shares else "Docker's default"),
         "Restarts by itself": "no" if policy in _NO_RESTART else str(policy),
     }
@@ -511,15 +517,17 @@ async def _changed_anyway(call: ContainerCall, before: dict[str, str]) -> str:
 async def _edit_refused(
     call: ContainerCall, error: SynologyError, name: str, before: dict[str, str]
 ) -> NoReturn:
-    said = docker_message(error)
-    if error.code not in _NAME_TAKEN and not said:
-        synology_error_response(_EDIT, error)
     changed = await _changed_anyway(call, before)
     if error.code in _NAME_TAKEN:
         _name_taken(call, name, changed)
+    if said := docker_message(error):
+        call.refuse(
+            f"Docker refused: {said.rstrip('.')}. {changed}",
+            "Tell the user Docker's reason. get_container shows the container's settings.",
+        )
     call.refuse(
-        f"Docker refused: {said.rstrip('.')}. {changed}",
-        "Tell the user Docker's reason. get_container shows the container's settings.",
+        f"DSM refused it without a reason (code {error.code}). {changed}",
+        "Look at the container with get_container, and at list_container_events for a reason.",
     )
 
 

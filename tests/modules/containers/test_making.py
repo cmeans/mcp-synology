@@ -557,7 +557,11 @@ async def test_a_name_thats_taken() -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    [refused(1306, "Conflict. The container name is in use"), refused(1202, "Some other reason")],
+    [
+        refused(1306, "Conflict. The container name is in use"),
+        refused(1202, "Some other reason"),
+        refused(1201),
+    ],
 )
 async def test_a_refused_edit_says_what_dsm_changed(answer: dict[str, Any]) -> None:
     """A name taken since the look: DSM applies the other settings first, then refuses it."""
@@ -582,6 +586,21 @@ async def test_a_refused_edit_says_what_dsm_changed(answer: dict[str, Any]) -> N
     nas.instead["Container set"] = lambda query: (change(query), setattr(nas, "name", ""))[0]
     error = await nas.error(edit_container, "web", Edit("late", "64MiB"))
     assert "Other settings may have changed" in error["message"]
+    nas = Editor()
+
+    def unread(query: dict[str, str]) -> Any:
+        nas.instead["Container get"] = httpx.ReadTimeout("slow")
+        return change(query)
+
+    nas.instead["Container set"] = unread
+    error = await nas.error(edit_container, "web", Edit("late", "64MiB"))
+    assert "Other settings may have changed" in error["message"]
+
+
+async def test_two_limits_that_round_to_the_same_text() -> None:
+    nas = Editor(Memory=1500 * MIB)
+    text = await nas.run(edit_container, "web", Edit(memory_limit="1536MiB"))
+    assert "Memory limit: 1.5 GiB (1572864000 bytes) -> 1.5 GiB" in text.splitlines()
 
 
 async def test_a_projects_container_says_a_build_undoes_it() -> None:
