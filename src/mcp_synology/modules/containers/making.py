@@ -25,6 +25,7 @@ from mcp_synology.modules.containers.control import (
     ContainerCall,
     container_code,
     docker_message,
+    project_note,
     refused,
     started_reply,
 )
@@ -603,7 +604,5 @@ def _differences(before: dict[str, str], after: dict[str, str]) -> list[str]:
 def _edited(old: str, new: str, before: dict[str, str], now: dict[str, Any]) -> str:
     lines = [f"Name: {old} -> {new}"] if new != old else []
     lines += _differences(before, _limits(now))
-    labels = as_dict(as_dict(now.get("Config")).get("Labels"))
-    if project := labels.get("com.docker.compose.project"):
-        lines.append(f"It's part of project {project}, whose next build undoes this.")
+    lines += project_note(now)
     return "\n".join([f"Changed {new}, which is {docker_state(now)}.", *lines])

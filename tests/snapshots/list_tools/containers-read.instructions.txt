@@ -31,7 +31,7 @@ Container Manager.
 
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
-- containers is read-only here. Withheld: control_container, delete_container, pull_container_image, create_container, edit_container. To enable them, the user sets `permission: write` for containers in the mcp-synology config. create_container and edit_container also need `allow_create: true` under its `settings:`.
+- containers is read-only here. Withheld: control_container, delete_container, pull_container_image, create_container_network, change_container_network, delete_container_network, create_container, edit_container. To enable them, the user sets `permission: write` for containers in the mcp-synology config. create_container and edit_container also need `allow_create: true` under its `settings:`.
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
 - The packages module (7 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for changes, updates, the catalog and the full list).

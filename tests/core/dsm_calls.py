@@ -17,6 +17,7 @@ READS = frozenset(
         "SYNO.Core.ExternalDevice.Storage.EUnit/list",
         "SYNO.Core.ExternalDevice.Storage.Setting/get",
         "SYNO.Core.ExternalDevice.Storage.USB/list",
+        "SYNO.Core.Network.Interface/list",
         "SYNO.Core.Package/list",
         "SYNO.Core.Package.Installation/check",
         "SYNO.Core.Package.Installation/get_queue",
@@ -172,6 +173,10 @@ WRITES = frozenset(
         "SYNO.Docker.Container/stop",
         "SYNO.Docker.Image/pull_start",
         "SYNO.Docker.Image/pull_status",  # the end of a task can be read only once
+        "SYNO.Docker.Network/connect",
+        "SYNO.Docker.Network/create",
+        "SYNO.Docker.Network/disconnect",
+        "SYNO.Docker.Network/remove",
         "SYNO.Core.Share.Snapshot/create",
         "SYNO.Core.Share.Snapshot/delete",
         "SYNO.Core.Share.Snapshot/set",

@@ -175,7 +175,7 @@ DSM's API does much that Package Center's own pages never offer. The tools follo
 
 **A stopped package stays stopped** after its update (`installrunpackage=false`; captured for a new install on 7.2.2, where it was left stopped).
 
-**A download that outlasts the reply** goes on in DSM. The reply gives the progress. Calling the tool again picks it up: the task ID is made from the package's, so nothing is kept in the server, and `install` during a download joins it rather than starting another (verified). With dependencies, the next package starts only when a tool call starts it, so the reply says to call again. The task isn't stopped when a call ends or is canceled, unlike File Station's (`core/task_start.py`): it ends by itself, and stopping an update halfway could leave the package broken.
+**A download that outlasts the reply** goes on in DSM. The reply gives the progress. Calling the tool again picks it up: the task ID is made from the package's, so nothing is kept in the server, and `install` during a download joins it rather than starting another (verified). With dependencies, the next package starts only when a tool call starts it, so the reply says to call again. The task isn't stopped when a call ends or is canceled, unlike File Station's (`core/task_start.py`): it ends by itself, and stopping an update halfway could leave the package broken. So an install goes on when the session ends during the call, by a close or a crash, but the packages after the current one aren't started (vdsm, 2026-12-31; `tests/vdsm/test_vdsm_session_close.py`).
 
 `Installation.cancel` v1 (`taskid`) stops a download and removes it, and answers success when there's nothing to stop (verified). No tool offers it at first.
 

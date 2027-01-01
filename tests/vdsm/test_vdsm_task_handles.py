@@ -101,6 +101,9 @@ class Nas:
         a settled tree.
         """
         vol = f"/volume1{share_path}"
+        share, in_bin, _ = share_path.partition("/#recycle/")
+        if in_bin and not self.exists(f"{share}/#recycle"):  # else later tests find the bin on
+            self.created.append(f"/volume1{share}/#recycle")
         self.created.append(vol)
         self.run(
             f"mkdir -p {vol} && cd {vol} && for d in \\$(seq 1 {dirs}); do mkdir d\\$d; "

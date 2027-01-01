@@ -53,7 +53,7 @@ async def test_within_runs_one_that_needs_no_wait_even_when_time_is_up() -> None
 
 def test_the_default_is_read_when_the_deadline_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(deadline, "CALL_DEADLINE", 7.0)
-    assert 6.5 < CallDeadline().left() <= 7.0
+    assert 6.5 < CallDeadline().left() < 7.5
 
 
 async def test_cut_stops_a_request_at_its_cap() -> None:

@@ -8,6 +8,9 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_containers.py --dsm-vers
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import ipaddress
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +35,12 @@ from mcp_synology.modules.containers.making import (
     Wanted,
     create_container,
     edit_container,
+)
+from mcp_synology.modules.containers.network_changes import (
+    NewNetwork,
+    change_container_network,
+    create_container_network,
+    delete_container_network,
 )
 from mcp_synology.modules.containers.networks import list_container_networks
 from mcp_synology.modules.containers.projects import (
@@ -68,6 +77,27 @@ def docker(
             f"{_DOCKER} {command}",
             sudo=True,
             timeout=60,
+        )
+
+    return run
+
+
+@pytest.fixture(scope="module")
+def script(
+    vdsm_container: VirtualDsmContainer, dsm_version: str, containers_ready: None
+) -> Callable[[str], tuple[int, str]]:
+    """Runs a shell script on the NAS as root, whatever its quotes: its exit code and output."""
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+
+    def run(text: str) -> tuple[int, str]:
+        packed = base64.b64encode(f"PATH=$PATH:/usr/local/bin; {text}".encode()).decode()
+        return ssh_exec(
+            vdsm_container.host,
+            vdsm_container.ssh_port,
+            password,
+            f"sh -c 'echo {packed} | base64 -d | sh'",
+            sudo=True,
+            timeout=120,
         )
 
     return run
@@ -158,12 +188,24 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
     assert _error(exc)["code"] == "not_found"
 
 
+async def _until_gone(docker: Callable[[str], tuple[int, str]], name: str, kind: str) -> None:
+    """Docker can still be removing it when it has answered. Its own words, not only a failure,
+    which a lost connection is too."""
+    for _ in range(30):
+        said = docker(f"{kind} inspect {name}")[1].lower()
+        if "no such" in said or "not found" in said:
+            return
+        await asyncio.sleep(1)
+    pytest.fail(f"{kind} {name} is still there: {said}")
+
+
 async def test_a_container_is_changed(
     admin_client: Any, docker: Callable[[str], tuple[int, str]]
 ) -> None:
     client, name = admin_client[0], "mcp-writes"
     code, text = docker(f"run -d --name {name} -v /data -v kept:/kept busybox:1.37.0 sleep 9999")
     assert code == 0, text
+    volumes = {m["Destination"]: m["Name"] for m in _inspect(docker, name)["Mounts"]}
     try:
         assert "already started" in await control_container(client, name, "start")
         with pytest.raises(ToolError) as exc:
@@ -182,13 +224,13 @@ async def test_a_container_is_changed(
             await delete_container(client, name)
         assert _error(exc)["param"] == "delete_volumes" and "/data." in _error(exc)["message"]
         assert "/data" in await delete_container(client, name, True)
-        assert docker(f"inspect {name}")[0] != 0
-        # The spec's claim: the volume with a name stays, the one without is gone.
-        volumes = docker("volume ls -q")[1].split()
-        assert "kept" in volumes and not [v for v in volumes if len(v) == 64], volumes
+        await _until_gone(docker, name, "container")
+        # Both volumes stay. The tool still says the one without a name goes: #1053.
+        for volume in volumes.values():
+            assert _inspect(docker, volume, "volume")
     finally:
         docker(f"rm -f -v {name}")
-        docker("volume rm kept")
+        docker(f"volume rm {' '.join(volumes.values())}")
 
 
 async def test_a_container_that_removes_itself(
@@ -196,6 +238,7 @@ async def test_a_container_that_removes_itself(
 ) -> None:
     client, name = admin_client[0], "mcp-rm"
     assert docker(f"run -d --rm --name {name} -v /data busybox:1.37.0 sleep 9999")[0] == 0
+    volume = _inspect(docker, name)["Mounts"][0]["Name"]
     try:
         with pytest.raises(ToolError) as exc:
             await control_container(client, name, "stop")
@@ -203,8 +246,7 @@ async def test_a_container_that_removes_itself(
         # The spec's claims: a restart keeps it, and a stop takes the volume too.
         assert f"Restarted {name}: running" in await control_container(client, name, "restart")
         assert docker(f"stop -t 1 {name}")[0] == 0
-        volumes = docker("volume ls -q")[1].split()
-        assert not [v for v in volumes if len(v) == 64], volumes
+        await _until_gone(docker, volume, "volume")
     finally:
         docker(f"rm -f -v {name}")
 
@@ -240,8 +282,10 @@ async def test_a_start_that_fails(
         docker(f"rm -f {name}")
 
 
-def _inspect(docker: Callable[[str], tuple[int, str]], name: str) -> dict[str, Any]:
-    code, text = docker(f"inspect {name}")
+def _inspect(
+    docker: Callable[[str], tuple[int, str]], name: str, kind: str = "container"
+) -> dict[str, Any]:
+    code, text = docker(f"{kind} inspect {name}")
     assert code == 0, text
     found: dict[str, Any] = json.loads(text[text.index("{") : text.rindex("}") + 1])
     return found
@@ -265,8 +309,14 @@ async def test_a_container_is_made(
     try:
         text = await create_container(client, wanted)
         assert text == f"Created {name} from busybox:1.37.0 and started it: running."
-        # Twice: the first line follows sudo's prompt, and ssh_exec drops it.
-        assert "a  b c héllo wörld=1" in docker(f"exec {name} cat /data/said /data/said")[1]
+        for _ in range(30):  # the container's own shell writes it once it runs
+            # Twice: the first line follows sudo's prompt, and ssh_exec drops it.
+            said = docker(f"exec {name} cat /data/said /data/said")[1]
+            if "a  b c héllo wörld=1" in said:
+                break
+            await asyncio.sleep(1)
+        else:
+            pytest.fail(said)
         host = _inspect(docker, name)["HostConfig"]
         assert (host["Memory"], host["CpuShares"]) == (64 * 1024**2, 10)
         assert host["RestartPolicy"]["Name"] == "always"
@@ -281,7 +331,7 @@ async def test_a_container_is_made(
             with pytest.raises(ToolError) as exc:
                 await create_container(client, again)
             assert _error(exc)["param"] == param, exc.value
-        assert docker("inspect mcp-two")[0] != 0
+        await _until_gone(docker, "mcp-two", "container")
     finally:
         docker(f"exec {name} rm -f /new/said")
         docker(f"rm -f {name} mcp-two")
@@ -339,6 +389,132 @@ async def test_a_container_on_the_nas_network(
     finally:
         docker("rm -f mcp-on")
         docker("network rm mcp-mine")
+
+
+async def test_a_network(admin_client: Any, docker: Callable[[str], tuple[int, str]]) -> None:
+    client = admin_client[0]
+    sleep = Wanted(image="busybox:1.37.0", name="mcp-net-c", command=["sleep", "9999"])
+    six = "fd00:5::/64"
+    try:
+        assert "Created network mcp-net-a" in await create_container_network(
+            client, NewNetwork("mcp-net-a")
+        )
+        wanted = NewNetwork("mcp-net-b", "172.30.5.0/24", None, "172.30.5.128/25", six)
+        wanted.masquerade = False
+        assert "gateway 172.30.5.1" in await create_container_network(client, wanted)
+        made = _inspect(docker, "mcp-net-b", "network")
+        ranges = {c["Subnet"]: c for c in made["IPAM"]["Config"]}
+        assert ranges["172.30.5.0/24"]["IPRange"] == "172.30.5.128/25"
+        assert ranges[six]["Gateway"] == "fd00:5::1" and made["EnableIPv6"]
+        assert made["Options"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
+
+        with pytest.raises(ToolError, match="Docker refused"):  # another Docker network's range
+            await create_container_network(client, NewNetwork("mcp-net-d", "172.30.5.0/25"))
+        lan = (await client.request("SYNO.Core.Network.Interface", "list", version=1))[0]
+        own = str(ipaddress.ip_network(f"{lan['ip']}/{lan['mask']}", strict=False))
+        with pytest.raises(ToolError, match="overlaps the NAS's own network"):
+            await create_container_network(client, NewNetwork("mcp-net-d", own))
+
+        await create_container(client, sleep)
+        text = await change_container_network(client, "mcp-net-c", "mcp-net-b", "connect")
+        assert text.startswith("Connected mcp-net-c to mcp-net-b.")
+        text = await change_container_network(client, "mcp-net-c", "bridge", "disconnect")
+        assert text.endswith("Its networks now: mcp-net-b.")
+        networks = _inspect(docker, "mcp-net-c")["NetworkSettings"]["Networks"]
+        assert set(networks) == {"mcp-net-b"}
+        assert networks["mcp-net-b"]["IPAddress"].startswith("172.30.5.1")
+        with pytest.raises(ToolError, match="Docker refused"):
+            await change_container_network(client, "mcp-net-c", "host", "connect")
+
+        await control_container(client, "mcp-net-c", "stop")
+        with pytest.raises(ToolError, match="still used by mcp-net-c"):
+            await delete_container_network(client, "mcp-net-b")
+        await change_container_network(client, "mcp-net-c", "mcp-net-b", "disconnect")
+        for name in ("mcp-net-a", "mcp-net-b"):
+            assert f"Deleted network {name}" in await delete_container_network(client, name)
+            await _until_gone(docker, name, "network")
+        await delete_container(client, "mcp-net-c")
+    finally:
+        docker("rm -f mcp-net-c")
+        docker("network rm mcp-net-a mcp-net-b mcp-net-d")
+
+
+_SHOP = """\
+version: '3'
+services:
+  db:
+    image: busybox:1.37.0
+    command: sleep 9999
+    container_name: mcpshop-db
+    networks: {default: {ipv4_address: 172.31.9.77}}
+  web:
+    image: busybox:1.37.0
+    command: sleep 9999
+    container_name: mcpshop-web
+networks: {default: {ipam: {config: [{subnet: 172.31.9.0/24}]}}}
+"""
+
+
+async def test_a_projects_container_off_its_network_and_back(
+    admin_client: Any,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """What the replies say of it: Docker forgets the service name and the fixed address, an
+    ordinary build leaves the running container alone, and a cleaned project's makes it again."""
+    client, db, net = admin_client[0], "mcpshop-db", "mcpshop_default"
+    folder = "/volume1/testshare/mcpshop"
+    compose = f"docker-compose -p mcpshop -f {folder}/docker-compose.yml"
+
+    def shell(command: str) -> None:
+        code, out = script(command)
+        assert code == 0, out
+
+    def found() -> bool:
+        return docker("exec mcpshop-web ping -c 1 -W 2 db")[0] == 0
+
+    shell(f"mkdir -p {folder} && cat > {folder}/docker-compose.yml <<'END'\n{_SHOP}END")
+    try:
+        shell(f"{compose} up -d")
+        made = _inspect(docker, db)["Id"]
+        assert found()
+        reply = await change_container_network(client, db, net, "disconnect")
+        lost = "won't bring back its other names there (db) or its fixed address 172.31.9.77."
+        assert lost in reply, reply
+        assert "part of project mcpshop: making the container again" in reply
+        reply = await change_container_network(client, db, net, "connect")
+        assert "Containers there don't find it as db, its service name." in reply, reply
+        assert not found()
+        shell(f"{compose} up -d")
+        assert _inspect(docker, db)["Id"] == made and not found()
+        shell(f"{compose} down && {compose} up -d")
+        assert _inspect(docker, db)["Id"] != made and found()
+    finally:
+        script(f"{compose} down; rm -rf {folder}")
+
+
+async def test_two_networks_of_one_name(
+    admin_client: Any, script: Callable[[str], tuple[int, str]]
+) -> None:
+    name = "mcp-net-twin"
+    params = {"name": f'"{name}"', "enable_ipv6": "false", "disable_masquerade": "false"}
+    listed = f"docker network ls -q -f name={name}"
+    try:
+        for _ in range(10):  # until two are at one moment, as two calls of the tool could be
+            both = (
+                admin_client[0].request("SYNO.Docker.Network", "create", 1, params)
+                for _ in range(2)
+            )
+            await asyncio.gather(*both, return_exceptions=True)
+            if f"{name}: 2" in script(f"echo; echo {name}: $({listed} | wc -l)")[1]:
+                break
+            script(f"{listed} | xargs -r docker network rm")
+        else:
+            pytest.fail("DSM never made two")
+        with pytest.raises(ToolError, match=f"2 networks named {name}. Nothing was deleted"):
+            await delete_container_network(admin_client[0], name)
+    finally:
+        script(f"docker network ls -q -f name={name} | xargs -r docker network rm")
 
 
 async def test_a_container_is_edited(
@@ -420,8 +596,11 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
         # DSM says finished of this one, with an older image of that name there.
         windows = "mcr.microsoft.com/windows/nanoserver"
         assert docker(f"tag busybox:1.37.0 {windows}:ltsc2022")[0] == 0
-        with pytest.raises(ToolError) as exc:
-            await pull_container_image(client, windows, "ltsc2022")
-        assert "no matching manifest" in _error(exc)["message"], exc.value
+        try:
+            said = await pull_container_image(client, windows, "ltsc2022")
+        except ToolError as e:
+            assert "no matching manifest" in str(e), e
+        else:
+            pytest.fail(said)  # #1052: the reply says what DSM told of it
     finally:
         docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")

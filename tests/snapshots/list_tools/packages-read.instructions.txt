@@ -30,7 +30,7 @@ incomplete.
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
 - packages is read-only here. Withheld: control_package, install_package, update_package, uninstall_package. To enable them, the user sets `permission: write` for packages in the mcp-synology config.
-- The containers module (16 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
+- The containers module (19 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.

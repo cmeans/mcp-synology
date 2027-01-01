@@ -25,6 +25,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 VERSIONS = ["7.1", "7.2.2", "7.3.2", "7.4.1"]
 NEWER = VERSIONS[1:]
 PACKAGES, FILES = "SYNO.Core.Package", "SYNO.FileStation.List"
+LAN = "SYNO.Core.Network.Interface"
 
 
 def err(code: int) -> dict[str, Any]:
@@ -44,7 +45,7 @@ class Nas:
         text = (FIXTURES / f"dsm-{version}-vdsm.json").read_text(encoding="utf-8")
         self.calls: list[dict[str, Any]] = json.loads(text)
         self.instead: dict[str, Any] = {}
-        names = {c["api"] for c in self.calls} | {PACKAGES, FILES}
+        names = {c["api"] for c in self.calls} | {PACKAGES, FILES, LAN}
         # Max version 3, above anything captured: a call that drops its pin goes out as v3.
         self.apis = {
             n: ApiInfoEntry(path="entry.cgi", min_version=1, max_version=3, request_format="JSON")
@@ -79,7 +80,9 @@ class Nas:
         self.seen.append(dict(query))
         api, method = query.pop("api"), query.pop("method")
         assert query.pop("version") == ("2" if api in (PACKAGES, FILES) else "1")
-        key = api if api in (PACKAGES, FILES) else f"{api.removeprefix('SYNO.Docker.')} {method}"
+        key = (
+            api if api in (PACKAGES, FILES, LAN) else f"{api.removeprefix('SYNO.Docker.')} {method}"
+        )
         reply = self.instead.get(key)
         if callable(reply):
             reply = reply(query)

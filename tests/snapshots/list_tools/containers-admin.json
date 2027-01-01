@@ -324,5 +324,104 @@
       "idempotentHint": true,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "create_container_network",
+    "description": "Make a Docker network on the NAS, a bridge network: containers on it reach each other by name, and those on other networks reach them only through ports open on the NAS. Refuses an IPv4 range that overlaps the NAS's own network. It changes no container: change_container_network puts one on it, or create_container's network. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The new network's name.",
+          "type": "string"
+        },
+        "subnet": {
+          "type": "string",
+          "description": "Its range of addresses, such as `172.30.5.0/24`, which nothing else on the user's network may use. Usually left out: Docker picks a free one."
+        },
+        "gateway": {
+          "type": "string",
+          "description": "The NAS's address in subnet. Left out: the first one."
+        },
+        "ip_range": {
+          "type": "string",
+          "description": "The part of subnet containers get addresses from. Left out: all."
+        },
+        "ipv6_subnet": {
+          "type": "string",
+          "description": "A range of IPv6 addresses too, such as `fd00:5::/64`."
+        },
+        "ipv6_gateway": {
+          "type": "string",
+          "description": "The NAS's address in ipv6_subnet. Left out: the first one."
+        },
+        "masquerade": {
+          "default": true,
+          "description": "Containers reach other computers under the NAS's address. Without it, they usually can't reach the internet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "change_container_network",
+    "description": "Connect one container to a Docker network, or disconnect it, while it runs or not. Its other networks stay, and its open ports as long as it's on one. Disconnecting can cut it off from the containers it works with, and connecting it again doesn't bring back its other names there (such as a project's service name) or a fixed address: ask the user first. One made with the network `host` or `none` can't be connected to another. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "description": "The container's name, as list_containers shows it, or its ID.",
+          "type": "string"
+        },
+        "network": {
+          "description": "The network's name, from list_container_networks.",
+          "type": "string"
+        },
+        "action": {
+          "description": "Put the container on the network, or take it off.",
+          "enum": [
+            "connect",
+            "disconnect"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "container",
+        "network",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_container_network",
+    "description": "Delete one Docker network. Refuses one that any container uses, stopped ones too, since those couldn't start without it, and Docker's own (bridge, host). Ask the user before deleting. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "description": "The network's name, from list_container_networks.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "network"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   }
 ]

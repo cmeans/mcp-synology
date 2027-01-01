@@ -77,8 +77,27 @@ def docker_message(error: SynologyError) -> str:
         return ""
 
 
+def labels_of(details: dict[str, Any]) -> dict[str, Any]:
+    return as_dict(as_dict(details.get("Config")).get("Labels"))
+
+
+def project_note(details: dict[str, Any]) -> list[str]:
+    """How long a change to a project's container lasts. Whether a build alone undoes it depends
+    on the change, the compose file, the image and the version of Compose."""
+    project = labels_of(details).get("com.docker.compose.project")
+    if not project:
+        return []
+    return [
+        f"It's part of project {project}: making the container again, as cleaning and then "
+        "building the project does, undoes this. A build alone may or may not."
+    ]
+
+
 class ContainerCall:
     """One write tool's call on one container."""
+
+    api = CONTAINER
+    look = "get_container"  # the tool that shows what the call is on
 
     def __init__(
         self, client: DsmClient, operation: str, details: dict[str, Any] | None = None
@@ -145,20 +164,20 @@ class ContainerCall:
             raise
         return as_dict(as_dict(reply).get("details"))
 
-    async def send(self, method: str, params: dict[str, Any], *, post_form: bool = False) -> None:
-        """The change itself. DSM's refusals are raised."""
+    async def send(self, method: str, params: dict[str, Any], *, post_form: bool = False) -> Any:
+        """The change itself, and DSM's answer. Its refusals are raised."""
         wait = self.deadline.left() - _RESERVE
         call = raw_ask(
             self.client,
             self.operation,
-            CONTAINER,
+            self.api,
             method,
             params,
             read_timeout=wait,
             post_form=post_form,
         )
         try:
-            await self.deadline.cut(call, wait)
+            return await self.deadline.cut(call, wait)
         except httpx.TransportError as e:
             if never_sent(e):
                 raise  # the server's own "unavailable"
@@ -168,7 +187,7 @@ class ContainerCall:
             self.refuse(
                 f"the NAS hasn't answered yet ({why(e)}). It goes on without this call, so it may "
                 f"still be at work on {self.name}, or be done.{allowed}",
-                "Look at it with get_container in a minute, before trying again.",
+                f"Look at it with {self.look} in a minute, before trying again.",
                 ErrorCode.TIMEOUT,
             )
 
@@ -180,7 +199,7 @@ class ContainerCall:
         self.refuse(
             f"DSM accepted it, but {self.name} couldn't be read afterward "
             f"({reason.rstrip('.')}), so how it ended isn't known.",
-            "Look at it with get_container before trying again.",
+            f"Look at it with {self.look} before trying again.",
             ErrorCode.TIMEOUT if timeout else ErrorCode.UNAVAILABLE,
         )
 
@@ -348,8 +367,7 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
     # Not one another container uses, or that was mounted by its 64-digit name.
     lost = f" Docker usually deletes its unnamed volumes too ({', '.join(volumes)})."
     lost = lost if volumes else ""
-    labels = as_dict(as_dict(call.details.get("Config")).get("Labels"))
-    project = labels.get("com.docker.compose.project")
+    project = labels_of(call.details).get("com.docker.compose.project")
     again = f" It was part of project {project}, which makes it again when it's built."
     return (
         f"Deleted {name}.{lost} Its image, its named volumes and the NAS's folders it used are "
