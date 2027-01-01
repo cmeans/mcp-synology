@@ -565,7 +565,7 @@ Wording isn't filtered: whether a model acts on planted text is up to the model,
 | Downloading a container image | The NAS finishes the download. |
 | Creating a container | The container may be there, started or not. Look with `list_containers` before you create it again. |
 
-**After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running, and `photo_task` does for Synology Photos. In a request with several files or folders, the ones the reply lists as not started stay that way.
+**After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station) and [Synology Photos](#synology-photos)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running, and `photo_task` does for Synology Photos. In a request with several files or folders, the ones the reply lists as not started stay that way.
 
 **If the app crashes or you force it to quit,** the server usually notices and stops as in the table. If the server itself is ended too, because the computer loses power or everything on it is ended at once, it can't stop anything: a delete, copy, move or restore in progress then runs to its end on the NAS, and the files or folders after it aren't started. A download can leave an unfinished file named `.mcp-synology-….part` in the folder it was saving to, which you can delete.
 

@@ -82,14 +82,14 @@ def labels_of(details: dict[str, Any]) -> dict[str, Any]:
 
 
 def project_note(details: dict[str, Any]) -> list[str]:
-    """How long a change to a project's container lasts: an ordinary build leaves it alone."""
+    """How long a change to a project's container lasts. Whether a build alone undoes it depends
+    on the change, the compose file, the image and the version of Compose."""
     project = labels_of(details).get("com.docker.compose.project")
     if not project:
         return []
     return [
-        f"It's part of project {project}: this lasts until the project makes the container again "
-        "as its compose file says. A build does that only once the project was cleaned or the "
-        "service changed."
+        f"It's part of project {project}: making the container again, as cleaning and then "
+        "building the project does, undoes this. A build alone may or may not."
     ]
 
 

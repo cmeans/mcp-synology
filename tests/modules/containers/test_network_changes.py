@@ -319,24 +319,23 @@ async def test_both_halves_of_a_connection_share_one_time_limit(
 async def test_a_projects_container_says_what_a_disconnect_loses() -> None:
     nas = Networks()
     details = nas.whole["details"]
-    details |= {"Name": "/web", "Id": "0123456789abcdef"}
+    details |= {"Name": "/web", "Id": "front56789abcdef"}
     details["Config"]["Labels"] = {
         "com.docker.compose.project": "shop",
         "com.docker.compose.service": "front",
     }
     nas.ends["bridge"] = {
-        "Aliases": ["web", "front", "0123456789ab"],
-        "IPAMConfig": {"IPv4Address": "172.17.0.9"},
+        "Aliases": ["web", "front", "front56789ab"],
+        "IPAMConfig": {"IPv4Address": "172.17.0.9", "IPv6Address": "fd00::9"},
     }
     note = (
-        "It's part of project shop: this lasts until the project makes the container again as its "
-        "compose file says. A build does that only once the project was cleaned or the service "
-        "changed."
+        "It's part of project shop: making the container again, as cleaning and then building "
+        "the project does, undoes this. A build alone may or may not."
     )
     text = await nas.run(change_container_network, "web", "bridge", "disconnect")
     assert text.endswith(
         "Connecting it again won't bring back its other names there (front) or its fixed address "
-        f"172.17.0.9. {note}"
+        f"172.17.0.9 or its fixed address fd00::9. {note}"
     )
     nas.ends["bridge"] = {"Aliases": None, "IPAMConfig": None}
     text = await nas.run(change_container_network, "web", "bridge", "connect")
@@ -362,7 +361,10 @@ async def test_two_networks_of_one_name() -> None:
     nas.nets.append(nas.net("app", "172.21.0.0/16"))
     error = await nas.error(delete_container_network, "app")
     assert "2 networks named app. Nothing was deleted." in error["message"]
-    assert "docker network rm" in error["suggestion"] and not nas.sent
+    assert "network rm <ID>" in error["suggestion"]
+    nas.nets[-1]["containers"] = ["web"]
+    error = await nas.error(change_container_network, "web", "app", "disconnect")
+    assert "2 networks named app. Nothing was changed." in error["message"] and not nas.sent
 
     def both(query: dict[str, str]) -> Any:
         nas.create(query)

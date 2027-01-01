@@ -463,7 +463,7 @@ async def test_a_projects_container_off_its_network_and_back(
         reply = await change_container_network(client, db, net, "disconnect")
         lost = "won't bring back its other names there (db) or its fixed address 172.31.9.77."
         assert lost in reply, reply
-        assert "part of project mcpshop: this lasts until" in reply
+        assert "part of project mcpshop: making the container again" in reply
         reply = await change_container_network(client, db, net, "connect")
         assert "Containers there don't find it as db, its service name." in reply, reply
         assert not found()

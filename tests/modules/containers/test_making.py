@@ -647,7 +647,6 @@ async def test_a_projects_container_says_how_long_it_lasts() -> None:
     nas.details["Config"]["Labels"] = {"com.docker.compose.project": "shop"}
     text = await nas.run(edit_container, "web", Edit(auto_restart=True))
     assert text.endswith(
-        "It's part of project shop: this lasts until the project makes the container again as its "
-        "compose file says. A build does that only once the project was cleaned or the service "
-        "changed."
+        "It's part of project shop: making the container again, as cleaning and then building "
+        "the project does, undoes this. A build alone may or may not."
     )

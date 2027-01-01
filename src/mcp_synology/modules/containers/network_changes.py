@@ -90,8 +90,8 @@ class NetworkCall(ContainerCall):
         """DSM deletes by name only, and Docker refuses a name two networks have."""
         self.refuse(
             f"there are {self.same} networks named {self.name}{done}.",
-            "Tell the user. DSM can't tell them apart: over SSH, `sudo docker network ls` shows "
-            "their IDs, and `sudo docker network rm <ID>` deletes one.",
+            "Tell the user. DSM can't tell them apart: over SSH, `sudo /usr/local/bin/docker "
+            "network ls` shows their IDs, and the same with `network rm <ID>` deletes one.",
         )
 
     def docker_refused(self, error: SynologyError) -> NoReturn:
@@ -290,6 +290,8 @@ async def change_container_network(
     call = NetworkCall(client, operation)
     call.deadline = found.deadline
     name, on = found.name, name_in(await call.choose(network), found.name)
+    if call.same > 1:
+        call.refuse_twins(". Nothing was changed")
     if on == (action == "connect"):
         return f"{name} is {'already' if on else 'not'} on {call.name}. Nothing was changed."
     try:
@@ -336,7 +338,7 @@ def _other_names(details: dict[str, Any], network: str) -> list[str]:
     return [
         str(n)
         for n in (names if isinstance(names, list) else [])
-        if n != own and not str(details.get("Id") or "").startswith(str(n))
+        if n != own and n != str(details.get("Id"))[:12]
     ]
 
 
@@ -345,8 +347,10 @@ def _not_coming_back(before: dict[str, Any], network: str) -> list[str]:
     lost = []
     if names := _other_names(before, network):
         lost.append(f"its other names there ({', '.join(names)})")
-    if fixed := as_dict(_on(before, network).get("IPAMConfig")).get("IPv4Address"):
-        lost.append(f"its fixed address {fixed}")
+    fixed = as_dict(_on(before, network).get("IPAMConfig"))
+    lost += [
+        f"its fixed address {fixed[k]}" for k in ("IPv4Address", "IPv6Address") if fixed.get(k)
+    ]
     return [f"Connecting it again won't bring back {' or '.join(lost)}."] if lost else []
 
 
