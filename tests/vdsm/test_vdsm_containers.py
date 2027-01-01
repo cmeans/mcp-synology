@@ -141,8 +141,9 @@ async def test_the_registry(admin_client: Any) -> None:
     assert "latest" in await list_image_tags(client, "hello-world")
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nosuch/zzzq")
-    assert _error(exc)["code"] == "not_found"
-    # DSM's own limit: if this starts to work, the description and the spec can drop it.
+    assert "There may be no such image" in _error(exc)["message"]
+    # Whether or not the search shows nginx, which Docker Hub's often doesn't. It's DSM's own limit:
+    # if this starts to work, the description and the spec can drop it.
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nginx")
     assert _error(exc)["code"] == "unavailable" and "1,000" in str(exc.value), exc.value

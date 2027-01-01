@@ -326,8 +326,8 @@ Verified on all four versions, 2026-12-31.
 
 > Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in
 > Container Manager): name, whether it's an official image, stars, downloads and description. Anyone
-> can publish an image there. This only looks: it downloads nothing. Needs a DSM administrator
-> account.
+> can publish an image there, and a search can miss one by its exact name. This only looks: it
+> downloads nothing. Needs a DSM administrator account.
 
 **Parameters:**
 
@@ -345,8 +345,7 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > List the tags (versions) the registry has for one container image. DSM can't list them for an
-> image with more than about 1,000, which many well-known ones have, such as nginx and postgres; the
-> error then says so. Needs a DSM administrator account.
+> image with more than about 1,000, such as nginx or postgres. Needs a DSM administrator account.
 
 **Parameters:**
 
@@ -356,7 +355,7 @@ Verified on all four versions, 2026-12-31.
 | `contains` | string | No | null | Text a tag must hold, in any case |
 | `limit` | integer | No | 50 | 1–500 |
 
-`Registry tags`, which has no paging. After a **1052** the tool searches for the name: an image that's there gets `unavailable`, and the error says that DSM can't list more than about 1,000 tags, since it doesn't give its reason (`hello-world` failed once, on 7.1); one that isn't `not_found`, and a search that fails too `unavailable`.
+`Registry tags`, which has no paging. After a **1052** the tool searches for the name, and a search that fails too means there's no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres` and `redis` in about half the tries on 2027-01-01, also when asked without a NAS), so the tool never says an image isn't there.
 
 ### 9. `list_container_networks`
 

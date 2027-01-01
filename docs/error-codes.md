@@ -315,8 +315,7 @@ Common causes:
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
-  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find. `list_image_tags` gives it when the registry's search doesn't show an image
-  of that name either.
+  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -899,16 +898,19 @@ connection and DNS settings, then try again. `list_packages` alone still lists w
 installed.
 
 The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
-or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
-from the registry: check its internet connection and DNS settings, then try again.
-`list_image_tags` also reports it when DSM couldn't list the tags of an image the registry has. DSM
-can't for one with more than about 1,000, as nginx and postgres have: the registry's own page shows
-them. For one with fewer, try again in a few minutes. `control_container`, `delete_container`, `create_container` and `edit_container` report it too when
-Docker refused (its reason is in the message), the container has to be stopped first, or DSM left
-out a setting it had accepted (the message names it), and `pull_container_image` when a download failed, with
-the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes
-a few hours to pass. `create_container_network`, `change_container_network` and
-`delete_container_network` report it when Docker refused, or a container still uses the network.
+or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no
+answer from the registry: check its internet connection and DNS settings, then try again.
+`list_image_tags` also reports it when DSM couldn't list an image's tags, which it gives no
+reason for. The name may be wrong: the image's page on the registry's website shows that, since
+the registry's search can leave out an image that's there. And DSM can't list the tags of an
+image with more than about 1,000, as nginx and postgres have: the registry's own page shows them.
+For one with fewer, try again in a few minutes. `control_container`, `delete_container`,
+`create_container` and `edit_container` report it too when Docker refused (its reason is in the
+message), the container has to be stopped first, or DSM left out a setting it had accepted (the
+message names it), and `pull_container_image` when a download failed, with the reason Container
+Manager's events give. A registry's download limit (`toomanyrequests`) takes a few hours to pass.
+`create_container_network`, `change_container_network` and `delete_container_network` report it
+when Docker refused, or a container still uses the network.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

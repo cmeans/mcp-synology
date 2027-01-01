@@ -134,8 +134,9 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Search the registry the NAS gets container images from (Docker Hub, unless "
                 "another is chosen in Container Manager): name, whether it's an official image, "
-                "stars, downloads and description. Anyone can publish an image there. This only "
-                "looks: it downloads nothing. Needs a DSM administrator account."
+                "stars, downloads and description. Anyone can publish an image there, and a search "
+                "can miss one by its exact name. This only looks: it downloads nothing. Needs a "
+                "DSM administrator account."
             ),
             permission_tier=_READ,
         ),
@@ -143,9 +144,8 @@ MODULE_INFO = ModuleInfo(
             name="list_image_tags",
             description=(
                 "List the tags (versions) the registry has for one container image. DSM can't "
-                "list them for an image with more than about 1,000, which many well-known ones "
-                "have, such as nginx and postgres; the error then says so. Needs a DSM "
-                "administrator account."
+                "list them for an image with more than about 1,000, such as nginx or postgres. "
+                "Needs a DSM administrator account."
             ),
             permission_tier=_READ,
         ),
