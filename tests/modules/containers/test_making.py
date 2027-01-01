@@ -565,7 +565,7 @@ async def test_a_name_thats_taken() -> None:
         (err(117), "dsm_error", "117"),
     ],
 )
-async def test_an_edit_dsm_didnt_refuse_isnt_called_refused(
+async def test_a_failure_without_a_container_code_isnt_called_a_refusal(
     answer: Any, code: str, words: str
 ) -> None:
     """A proxy's 504: DSM may have done it, or be about to."""
@@ -583,6 +583,7 @@ async def test_an_edit_dsm_didnt_refuse_isnt_called_refused(
     "answer",
     [
         refused(1306, "Conflict. The container name is in use"),
+        refused(1000, "Conflict"),
         refused(1202, "Some other reason"),
         refused(1201),
     ],
