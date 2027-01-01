@@ -60,6 +60,12 @@ def never_sent(error: httpx.TransportError) -> bool:
     return isinstance(error, _NOT_SENT) or during_relogin(error)
 
 
+def container_code(error: SynologyError) -> bool:
+    """Whether DSM refused the change with a code of its container APIs. Anything else (an HTTP
+    error, a session, a login) has its own advice, and may not be a refusal at all."""
+    return error.code is not None and error.code >= 1000
+
+
 def docker_message(error: SynologyError) -> str:
     """Docker's own words: DSM gives them as JSON in a string."""
     text = as_dict(error.details).get("errors")
