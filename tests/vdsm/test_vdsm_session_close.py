@@ -68,7 +68,8 @@ class Session:
                 text=True,
             )
         self._lines: queue.Queue[str] = queue.Queue()
-        threading.Thread(target=self._read, daemon=True).start()
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
         self._id = 0
         self._send(
             "initialize",
@@ -129,7 +130,11 @@ class Session:
             self.process.stdin.close()
         code = self.process.wait(_GONE_WITHIN)
         assert code == (-9 if how == "kill" else 0), self._tail()
-        assert self._lines.empty(), f"the call was answered first: {self._lines.get()}"
+        self._reader.join(10)  # what it wrote last is in, too
+        left = [json.loads(line) for line in self._lines.queue]
+        # On a close, the SDK answers the call it cancels with an error of its own.
+        early = [m for m in left if m.get("error", {}).get("message") != "Connection closed"]
+        assert not early, f"the call was answered first: {early}"
 
     def _tail(self) -> str:
         return self.log.read_text()[-2000:]
@@ -241,6 +246,7 @@ def test_a_move_closed_before_its_reply(session: Callable[[], Session], nas: Nas
     one = session()
     one.start("move_files", paths=[source], dest_folder=dest)
     one.until_sent("SYNO.FileStation.CopyMove/status")
+    _until(lambda: nas.count(dest) > 0, "the first file moved", 20)
     one.end("eof")
     left, moved = nas.count(source), nas.count(dest)
     assert left > 0 and moved > 0
@@ -351,13 +357,14 @@ def test_an_image_download(how: str, session: Callable[[], Session], nas: Nas) -
 @pytest.mark.parametrize("how", ["eof", "kill"])
 def test_a_new_container(how: str, session: Callable[[], Session], nas: Nas) -> None:
     """It's there, started or not: nothing takes a container back."""
+    name = f"close-{how}"  # its own: DSM remembers one that docker itself deletes
     one = session()
-    one.start("create_container", image="busybox:1.37.0", name="close-c", command=["sleep", "99"])
+    one.start("create_container", image="busybox:1.37.0", name=name, command=["sleep", "99"])
     one.until_sent("SYNO.Docker.Container/create")
     time.sleep(0.2)
     one.end(how)
     two = session()
     try:
-        _until(lambda: "close-c" in two.call("list_containers"), "the container", 30)
+        _until(lambda: name in two.call("list_containers"), "the container", 30)
     finally:
-        nas.run(f"{_DOCKER} rm -f close-c")
+        nas.run(f"{_DOCKER} rm -f {name}")
