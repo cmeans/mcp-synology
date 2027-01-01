@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 
 MAX_FOUND = 50
 MAX_TAGS = 500
+_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 _REMOTE_FAILED = 1052  # any failure at the registry: no such image, no connection, ...
 UNTAGGED = "<none>"
 
@@ -253,7 +255,8 @@ async def search_image_registry(client: DsmClient, query: str, limit: int = 20) 
     lines = [head, "", table]
     exact = wanted.removeprefix("library/").casefold()
     if " " not in exact and all(str(i.get("name")).casefold() != exact for i in found):
-        more = " A higher limit shows more of them." if limit < MAX_FOUND else ""
+        cut = isinstance(total, int) and total > len(found)
+        more = " A higher limit shows more of them." if cut and limit < MAX_FOUND else ""
         lines += [
             "",
             f"None of these is named exactly {exact!r}, but it may still be in the registry: the "
@@ -267,7 +270,7 @@ async def list_image_tags(
 ) -> str:
     operation = "List image tags"
     check_range(operation, "limit", limit, 1, MAX_TAGS)
-    name = refuse_empty(operation, "image", image).removeprefix("https://")
+    name = refuse_empty(operation, "image", _SCHEME.sub("", image.strip()))
     if ":" in name.rpartition("/")[2]:
         error_response(
             ErrorCode.INVALID_PARAMETER,
@@ -278,6 +281,10 @@ async def list_image_tags(
             suggestion="Leave out the colon and what follows it; contains looks for a tag.",
         )
     host, there = split_host(name)
+    if host.lower() == "hub.docker.com":  # its web pages: /r/linuxserver/plex, /_/nginx
+        there = there.removeprefix("r/").removeprefix("_/")
+    if host:
+        refuse_empty(operation, "image", there)
     # DSM takes a registry's host for a part of the name, and fails: 1052, or 101 on 7.1 for a name
     # of three parts, and on all for a host with a port.
     failed = (_REMOTE_FAILED, 101) if host else (_REMOTE_FAILED,)

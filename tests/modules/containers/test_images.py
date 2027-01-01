@@ -98,6 +98,9 @@ async def test_searching_the_registry() -> None:
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
     text = await nas.run(search_image_registry, "bitnami/nginx", limit=1)
     assert text.endswith("that's there. A higher limit shows more of them.")
+    nas.instead["Registry search"] = ok({"data": found["data"][:3], "total": 3})
+    text = await nas.run(search_image_registry, "nginx")  # all there are
+    assert text.endswith("the search can miss an image that's there.")
     nas.instead["Registry search"] = ok({"data": [], "total": 0})
     assert "no image that matches. It can leave out" in await nas.run(search_image_registry, "zz")
     assert (await nas.error(search_image_registry, " "))["code"] == "invalid_parameter"
@@ -168,6 +171,15 @@ async def test_a_name_with_a_tag() -> None:
             "For Docker Hub (docker.io), the default registry, use library/hello-world.",
         ),
         ("https://Docker.io/a/b", "For Docker Hub (docker.io), the default registry, use a/b."),
+        ("http://docker.io/a/b", "For Docker Hub (docker.io), the default registry, use a/b."),
+        (
+            "https://hub.docker.com/r/linuxserver/plex",
+            "For Docker Hub (docker.io), the default registry, use linuxserver/plex.",
+        ),
+        (
+            "hub.docker.com/_/nginx",
+            "For Docker Hub (docker.io), the default registry, use nginx.",
+        ),
         ("ghcr.io/a/b", "If ghcr.io is the registry chosen there, use a/b. Otherwise"),
         ("localhost/a", "If localhost is the registry chosen there, use a. Otherwise"),
         ("localhost:5000/a", "If localhost:5000 is the registry chosen there, use a. Otherwise"),
@@ -178,6 +190,13 @@ async def test_tags_of_a_name_with_a_registrys_address(name: str, advice: str, c
     nas.instead["Registry tags"] = err(code)
     error = await nas.error(list_image_tags, name)
     assert error["code"] == "invalid_parameter" and error["suggestion"].startswith(advice)
+
+
+@pytest.mark.parametrize("name", ["docker.io/", "https://", "HTTPS://docker.io/"])
+async def test_an_address_without_a_name(name: str) -> None:
+    nas = Nas()
+    error = await nas.error(list_image_tags, name)
+    assert error["code"] == "invalid_parameter" and "use ." not in str(error)
 
 
 async def test_a_name_that_only_looks_like_an_address() -> None:
