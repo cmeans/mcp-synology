@@ -188,12 +188,24 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
     assert _error(exc)["code"] == "not_found"
 
 
+async def _until_gone(docker: Callable[[str], tuple[int, str]], name: str, kind: str) -> None:
+    """Docker can still be removing it when it has answered. Its own words, not only a failure,
+    which a lost connection is too."""
+    for _ in range(30):
+        said = docker(f"{kind} inspect {name}")[1].lower()
+        if "no such" in said or "not found" in said:
+            return
+        await asyncio.sleep(1)
+    pytest.fail(f"{kind} {name} is still there: {said}")
+
+
 async def test_a_container_is_changed(
     admin_client: Any, docker: Callable[[str], tuple[int, str]]
 ) -> None:
     client, name = admin_client[0], "mcp-writes"
     code, text = docker(f"run -d --name {name} -v /data -v kept:/kept busybox:1.37.0 sleep 9999")
     assert code == 0, text
+    volumes = {m["Destination"]: m["Name"] for m in _inspect(docker, name)["Mounts"]}
     try:
         assert "already started" in await control_container(client, name, "start")
         with pytest.raises(ToolError) as exc:
@@ -212,13 +224,13 @@ async def test_a_container_is_changed(
             await delete_container(client, name)
         assert _error(exc)["param"] == "delete_volumes" and "/data." in _error(exc)["message"]
         assert "/data" in await delete_container(client, name, True)
-        assert docker(f"inspect {name}")[0] != 0
-        # The spec's claim: the volume with a name stays, the one without is gone.
-        volumes = docker("volume ls -q")[1].split()
-        assert "kept" in volumes and not [v for v in volumes if len(v) == 64], volumes
+        await _until_gone(docker, name, "container")
+        # Both volumes stay. The tool still says the one without a name goes: #1053.
+        for volume in volumes.values():
+            assert _inspect(docker, volume, "volume")
     finally:
         docker(f"rm -f -v {name}")
-        docker("volume rm kept")
+        docker(f"volume rm {' '.join(volumes.values())}")
 
 
 async def test_a_container_that_removes_itself(
@@ -234,12 +246,7 @@ async def test_a_container_that_removes_itself(
         # The spec's claims: a restart keeps it, and a stop takes the volume too.
         assert f"Restarted {name}: running" in await control_container(client, name, "restart")
         assert docker(f"stop -t 1 {name}")[0] == 0
-        for _ in range(30):  # Docker removes them after it has answered the stop
-            if docker(f"volume inspect {volume}")[0] != 0:
-                break
-            await asyncio.sleep(1)
-        else:
-            pytest.fail(f"{volume} is still there")
+        await _until_gone(docker, volume, "volume")
     finally:
         docker(f"rm -f -v {name}")
 
@@ -302,8 +309,14 @@ async def test_a_container_is_made(
     try:
         text = await create_container(client, wanted)
         assert text == f"Created {name} from busybox:1.37.0 and started it: running."
-        # Twice: the first line follows sudo's prompt, and ssh_exec drops it.
-        assert "a  b c héllo wörld=1" in docker(f"exec {name} cat /data/said /data/said")[1]
+        for _ in range(30):  # the container's own shell writes it once it runs
+            # Twice: the first line follows sudo's prompt, and ssh_exec drops it.
+            said = docker(f"exec {name} cat /data/said /data/said")[1]
+            if "a  b c héllo wörld=1" in said:
+                break
+            await asyncio.sleep(1)
+        else:
+            pytest.fail(said)
         host = _inspect(docker, name)["HostConfig"]
         assert (host["Memory"], host["CpuShares"]) == (64 * 1024**2, 10)
         assert host["RestartPolicy"]["Name"] == "always"
@@ -318,7 +331,7 @@ async def test_a_container_is_made(
             with pytest.raises(ToolError) as exc:
                 await create_container(client, again)
             assert _error(exc)["param"] == param, exc.value
-        assert docker("inspect mcp-two")[0] != 0
+        await _until_gone(docker, "mcp-two", "container")
     finally:
         docker(f"exec {name} rm -f /new/said")
         docker(f"rm -f {name} mcp-two")
@@ -419,7 +432,7 @@ async def test_a_network(admin_client: Any, docker: Callable[[str], tuple[int, s
         await change_container_network(client, "mcp-net-c", "mcp-net-b", "disconnect")
         for name in ("mcp-net-a", "mcp-net-b"):
             assert f"Deleted network {name}" in await delete_container_network(client, name)
-            assert docker(f"network inspect {name}")[0] != 0
+            await _until_gone(docker, name, "network")
         await delete_container(client, "mcp-net-c")
     finally:
         docker("rm -f mcp-net-c")
@@ -448,7 +461,7 @@ async def test_a_projects_container_off_its_network_and_back(
     script: Callable[[str], tuple[int, str]],
 ) -> None:
     """What the replies say of it: Docker forgets the service name and the fixed address, an
-    ordinary build leaves the container alone, and a cleaned project's makes it again."""
+    ordinary build leaves the running container alone, and a cleaned project's makes it again."""
     client, db, net = admin_client[0], "mcpshop-db", "mcpshop_default"
     folder = "/volume1/testshare/mcpshop"
     compose = f"docker-compose -p mcpshop -f {folder}/docker-compose.yml"
@@ -484,14 +497,20 @@ async def test_two_networks_of_one_name(
     admin_client: Any, script: Callable[[str], tuple[int, str]]
 ) -> None:
     name = "mcp-net-twin"
-    try:  # at one moment, as two calls of the tool could
-        async with asyncio.TaskGroup() as both:
-            for _ in range(2):
-                params = {"name": f'"{name}"', "enable_ipv6": "false"}
-                params["disable_masquerade"] = "false"
-                both.create_task(
-                    admin_client[0].request("SYNO.Docker.Network", "create", 1, params)
-                )
+    params = {"name": f'"{name}"', "enable_ipv6": "false", "disable_masquerade": "false"}
+    listed = f"docker network ls -q -f name={name}"
+    try:
+        for _ in range(10):  # until two are at one moment, as two calls of the tool could be
+            both = (
+                admin_client[0].request("SYNO.Docker.Network", "create", 1, params)
+                for _ in range(2)
+            )
+            await asyncio.gather(*both, return_exceptions=True)
+            if f"{name}: 2" in script(f"echo; echo {name}: $({listed} | wc -l)")[1]:
+                break
+            script(f"{listed} | xargs -r docker network rm")
+        else:
+            pytest.fail("DSM never made two")
         with pytest.raises(ToolError, match=f"2 networks named {name}. Nothing was deleted"):
             await delete_container_network(admin_client[0], name)
     finally:

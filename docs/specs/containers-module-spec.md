@@ -514,7 +514,7 @@ Verified on all four versions, 2026-12-31.
 | `network` | string | Yes | — | Its name |
 | `action` | string | Yes | — | `connect`, `disconnect` |
 
-`Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what a disconnect lost for good (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
+`Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what connecting it again won't bring back (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
 
 ### 17. `delete_container_network`
 

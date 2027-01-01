@@ -204,6 +204,18 @@ def _until(check: Callable[[], bool], what: str, within: float = 120) -> None:
         time.sleep(1)
 
 
+def _settled(nas: Nas, folder: str) -> int:
+    """How many files are there once that no longer changes: DSM's stop can take a moment."""
+    counts = [-1, nas.count(folder)]
+
+    def same() -> bool:
+        counts.append(nas.count(folder))
+        return counts[-1] == counts[-2]
+
+    _until(same, f"an end to the changes in {folder}", 30)
+    return counts[-1]
+
+
 @pytest.mark.parametrize("how", ["eof", "kill"])
 def test_a_delete_of_two_folders(how: str, session: Callable[[], Session], nas: Nas) -> None:
     """A close stops the folder being deleted where it is; after a kill the NAS finishes that
@@ -214,14 +226,19 @@ def test_a_delete_of_two_folders(how: str, session: Callable[[], Session], nas: 
     one.until_sent("SYNO.FileStation.Delete/status")
     one.end(how)
     if how == "eof":
-        left = nas.count(first)
+        left = _settled(nas, first)
         assert 0 < left <= 150_000
         time.sleep(3)
         assert nas.count(first) == left
     else:
         _until(lambda: not nas.exists(first), "the delete's end")
     assert nas.count(second) == 10
-    assert "No File Station delete, copy or move tasks" in session().call("file_task")
+    two = session()
+    _until(
+        lambda: "No File Station delete, copy or move tasks" in two.call("file_task"),
+        "an empty list of tasks",
+        30,
+    )
 
 
 def test_a_copy_closed_before_its_reply(session: Callable[[], Session], nas: Nas) -> None:
@@ -230,9 +247,9 @@ def test_a_copy_closed_before_its_reply(session: Callable[[], Session], nas: Nas
     one = session()
     one.start("copy_files", paths=[source], dest_folder=dest)
     one.until_sent("SYNO.FileStation.CopyMove/status")
-    time.sleep(1)
+    _until(lambda: nas.count(dest) > 0, "the first file copied", 20)
     one.end("eof")
-    copied = nas.count(dest)
+    copied = _settled(nas, dest)
     assert 0 < copied < 50_000
     time.sleep(3)
     assert nas.count(dest) == copied
@@ -246,7 +263,7 @@ def test_a_move_closed_before_its_reply(
     """To another shared folder, where a move copies: stopped with the files split between the
     two, and none lost. Within one shared folder it's a rename, done at once."""
     bin_ = "/#recycle" if tool == "restore_from_recycle_bin" else ""
-    source = nas.tree(f"/writable{bin_}/close-src", 60)
+    source = nas.tree(f"/writable{bin_}/close-src", 100)
     dest = nas.folder("/testshare/close-dst")
     one = session()
     share = {"share": "writable"} if bin_ else {}
@@ -254,9 +271,9 @@ def test_a_move_closed_before_its_reply(
     one.until_sent("SYNO.FileStation.CopyMove/status")
     _until(lambda: nas.count(dest) > 0, "the first file moved", 20)
     one.end("eof")
-    left, moved = nas.count(source), nas.count(dest)
+    moved, left = _settled(nas, dest), nas.count(source)
     assert left > 0 and moved > 0
-    assert 30_000 <= left + moved <= 30_001  # the file it was on can be in both
+    assert 50_000 <= left + moved <= 50_001  # the file it was on can be in both
     time.sleep(3)
     assert (nas.count(source), nas.count(dest)) == (left, moved)
 

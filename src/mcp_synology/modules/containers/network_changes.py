@@ -90,8 +90,11 @@ class NetworkCall(ContainerCall):
         """DSM deletes by name only, and Docker refuses a name two networks have."""
         self.refuse(
             f"there are {self.same} networks named {self.name}{done}.",
-            "Tell the user. DSM can't tell them apart: over SSH, `sudo /usr/local/bin/docker "
-            "network ls` shows their IDs, and the same with `network rm <ID>` deletes one.",
+            "Tell the user. DSM can't tell them apart, so deleting one takes SSH and its ID: `sudo "
+            "/usr/local/bin/docker network ls` shows both, `network inspect <ID>` its range, and "
+            "`network rm <ID>` deletes it. First find the one no container uses, stopped ones "
+            "too, by its range in list_container_networks: a container can't start without its "
+            "network.",
         )
 
     def docker_refused(self, error: SynologyError) -> NoReturn:
@@ -343,14 +346,13 @@ def _other_names(details: dict[str, Any], network: str) -> list[str]:
 
 
 def _not_coming_back(before: dict[str, Any], network: str) -> list[str]:
-    """DSM connects by name alone, so what else the connection had is gone for good."""
+    """DSM connects by name alone, so what else the connection had doesn't come back."""
     lost = []
     if names := _other_names(before, network):
         lost.append(f"its other names there ({', '.join(names)})")
     fixed = as_dict(_on(before, network).get("IPAMConfig"))
-    lost += [
-        f"its fixed address {fixed[k]}" for k in ("IPv4Address", "IPv6Address") if fixed.get(k)
-    ]
+    if both := [str(fixed[k]) for k in ("IPv4Address", "IPv6Address") if fixed.get(k)]:
+        lost.append(f"its fixed address {' and '.join(both)}")
     return [f"Connecting it again won't bring back {' or '.join(lost)}."] if lost else []
 
 

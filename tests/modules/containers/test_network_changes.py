@@ -335,7 +335,7 @@ async def test_a_projects_container_says_what_a_disconnect_loses() -> None:
     text = await nas.run(change_container_network, "web", "bridge", "disconnect")
     assert text.endswith(
         "Connecting it again won't bring back its other names there (front) or its fixed address "
-        f"172.17.0.9 or its fixed address fd00::9. {note}"
+        f"172.17.0.9 and fd00::9. {note}"
     )
     nas.ends["bridge"] = {"Aliases": None, "IPAMConfig": None}
     text = await nas.run(change_container_network, "web", "bridge", "connect")
@@ -361,7 +361,7 @@ async def test_two_networks_of_one_name() -> None:
     nas.nets.append(nas.net("app", "172.21.0.0/16"))
     error = await nas.error(delete_container_network, "app")
     assert "2 networks named app. Nothing was deleted." in error["message"]
-    assert "network rm <ID>" in error["suggestion"]
+    assert "no container uses" in error["suggestion"]
     nas.nets[-1]["containers"] = ["web"]
     error = await nas.error(change_container_network, "web", "app", "disconnect")
     assert "2 networks named app. Nothing was changed." in error["message"] and not nas.sent
