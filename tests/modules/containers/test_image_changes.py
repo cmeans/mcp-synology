@@ -133,6 +133,9 @@ async def test_a_delete_dsm_doesnt_do() -> None:
     in_use = {"image_objects": {"free": {"1": {"error": 1400}}}}
     nas.instead["Image delete"] = ok(in_use)
     assert "used by a container" in (await nas.error(delete_container_image, "free:1"))["message"]
+    # One made with another name of the image: only DSM's answer has it.
+    in_use["image_objects"]["free"]["1"]["containers"] = ["three"]
+    assert "used by three, and" in (await nas.error(delete_container_image, "free:1"))["message"]
     nas = Images()
     nas.instead["Image delete"] = err(1004)
     error = await nas.error(delete_container_image, "free:1")

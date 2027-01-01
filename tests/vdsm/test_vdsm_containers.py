@@ -688,17 +688,16 @@ async def test_images_deleted_exported_imported(
     client, folder = admin_client[0], "/volume1/docker/vt-images"
     assert script(f"mkdir -p {folder} && echo junk > {folder}/junk.tar")[0] == 0
     assert docker("tag busybox:1.37.0 ghcr.io/vt/app:1.0")[0] == 0
+    long = f"vt/{'a' * 200}:{'b' * 100}"  # too long for a file's name
     try:
         text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
         file = "/docker/vt-images/ghcr-io-vt-app(1-0).syno.tar"
         assert file in text, text
         text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
         assert "(1-0)-1.syno.tar" in text, text
-        long = f"vt/{'a' * 200}:{'b' * 100}"  # too long for a file's name
         assert docker(f"tag busybox:1.37.0 {long}")[0] == 0
         with pytest.raises(ToolError) as exc:
             await export_container_image(client, long, "/docker/vt-images")
-        docker(f"rmi {long}")
         assert "couldn't finish the export" in _error(exc)["message"], exc.value
         assert docker("tag busybox:1.37.0 localhost:5000/vt_a:1")[0] == 0
         text = await export_container_image(client, "localhost:5000/vt_a:1", "/docker/vt-images")
@@ -725,11 +724,20 @@ async def test_images_deleted_exported_imported(
             await delete_container_image(client, _OTHER)
         assert "is used by vt-uses" in _error(exc)["message"], exc.value
         docker("rm vt-uses")
+        # Made with another name of the image, which is gone since. The container's name is a new
+        # one: DSM's list leaves out a name used again right away, for a moment.
+        assert docker(f"tag {_OTHER} vt-alias:1")[0] == 0
+        assert docker("create --name vt-second vt-alias:1 true")[0] == 0
+        assert docker("rmi vt-alias:1")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await delete_container_image(client, _OTHER)
+        assert "is used by vt-second" in _error(exc)["message"], exc.value
+        docker("rm vt-second")
         text = await delete_container_image(client, _OTHER)
         assert text == f"Deleted {_OTHER}.", text
     finally:
-        docker("rm -f vt-uses vt-maker")
-        docker(f"rmi {_OTHER} ghcr.io/vt/app:1.0 localhost:5000/vt_a:1")
+        docker("rm -f vt-uses vt-second vt-maker")
+        docker(f"rmi {_OTHER} vt-alias:1 ghcr.io/vt/app:1.0 localhost:5000/vt_a:1 {long}")
         script(f"rm -r {folder}")
 
 

@@ -105,7 +105,7 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Container.Resource get` | none | `cpu` (percent) and `memory` (bytes) of every container. |
 | `Container.Log get` | 7.2 and later: `name, from, to, level, keyword, sort_dir, limit, offset`; 7.1: `name, date, sort_dir, limit, offset` | Every one is required (**114**); unused ones are empty strings, not null. A line over 16 KiB comes in pieces. |
 | `Container.Log get_date_list` | `name` | Days with lines. |
-| `Image list` | `limit=-1, offset=0, show_dsm=false` | An image without a name is listed on 7.1. 7.2 and later list one only if it was downloaded and its tag then moved to another image, with the tag `<none>`; one made or imported on the NAS isn't listed. |
+| `Image list` | `limit=-1, offset=0, show_dsm=false` | An image without a name is listed on 7.1, unless another image was built on it. 7.2 and later list one only if it was downloaded and its tag then moved to another image, with the tag `<none>`; one made or imported on the NAS isn't listed. |
 | `Image get` | 7.2 and later: `identity`; 7.1: `image, tag` | |
 | `Network list` | none | Names stopped containers too. |
 | `Network create` | `name, enable_ipv6, disable_masquerade`; with a subnet `subnet, gateway, iprange`; with IPv6 `ipv6_subnet, ipv6_gateway, ipv6_iprange` | See "Networks". |
@@ -143,7 +143,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A start answers success for a program that ends at once,** or that Docker keeps restarting. The state is read 2 s later.
 - **A paused container:** a start answers success on 7.1 and changes nothing; 7.2 and later refuse it (**1004**). No version has a call that resumes one. A stop works, and a restart starts it again from the beginning.
 - **A stop takes as long as the program does,** up to the container's `StopTimeout` (45 s in the test; 7.1 uses 10 s whatever it says, for a stop). A stop or restart whose caller has gone is still carried out.
-- **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. A container whose network was deleted gets **1301** (QA also saw **1810**), the code for a container that isn't there, with the reason only in `State.Error`. **1307**: the container uses the network of another that isn't running, or is gone.
+- A container's **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. A container whose network was deleted gets **1301** (QA also saw **1810**), the code for a container that isn't there, with the reason only in `State.Error`. **1307**: the container uses the network of another that isn't running, or is gone.
 - **A delete keeps every volume,** those without a name too, which Docker names with 64 hexadecimal digits: usually nothing uses them afterward, so the reply gives their names. Seen on all four versions, however the container was stopped. DSM refuses a container that runs, is paused or is restarting (**1202**).
 - **A container set to be removed when it stops** (`--rm`, `HostConfig.AutoRemove`) is gone after a stop, and its unnamed volumes too. The tool refuses to stop one. A restart keeps it.
 - **An already stopped or running container:** success, nothing done. The tools say so without a call.
@@ -165,7 +165,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 Verified on all four versions, 2027-01-01.
 
 - **No tool updates an image with its containers.** DSM's own update (`upgrade_start`, 7.2 and later) makes every container of the image again and doesn't say what that loses, such as the restart rule `unless-stopped`, links, other names on a network, and the data in a volume without a name.
-- **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. When another image was built on it, only the name goes, and DSM doesn't say so. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
+- **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. When another image was built on it, only the name goes, and the image leaves the list; DSM doesn't say so. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
 - **A prune deletes every image no container uses**, tagged or not, not only those without a name. An image in use that has several names can lose any but one, also the one its container was made with.
 - **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-` and `:` as `(` (`localhost:5000/app:1` is `localhost(5000-app(1).syno.tar`), and `-1` after it when that's taken. A folder that isn't there is **117**. Too little space is **3320** at once, with the bytes needed in `errors.minSize`. The file has its name from the start and grows, so it isn't whole before the export ends. An export that fails later, in a folder DSM can't write in or with a file name that would be too long, makes `pull_status` answer **1004** without a reason; the event log says it failed, and no file is left. Neither an export nor an import takes `/home` (**117**, **120**): the tools point to `/homes/<user>/...`.
 - **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**. It goes on when the call is cut off.
@@ -183,7 +183,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A command** is one string that DSM splits. `cmd` alone keeps what's quoted; with `cmd_v2`, which Container Manager's page sends too, 7.2 and later split inside quotes (`sh -c 'echo "a  b"'` runs `echo a`) or make no container of some backslashes, and say success. 7.1 refuses `$`, `;`, `>`, `=` and others outside quotes (**1304**). So the tool takes the command as a list, one item for each argument, and puts each in single quotes.
 - **A port given twice:** of two NAS ports for one port of the container, DSM keeps the last; one NAS port for two fails at the start. Both are refused before anything is made. The same number for TCP and UDP is fine.
 - **Ports with the NAS's own network** are ignored: the tool refuses the two together.
-- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list shows an image without a name only if it was downloaded, so for any other the tool answers `not_found` (QA, 2026-12-31).
+- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, the tool answers `not_found` for one that DSM's list doesn't show (see `Image list`; QA, 2026-12-31).
 
 ### Editing a container
 
@@ -526,7 +526,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 |---|---|---|---|---|
 | `image` | string | Yes | — | `repository:tag`, or an ID with one name at most (none: 7.2 and later) |
 
-`Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers (on 7.1 only those made with the same name of the image). When the image has another name, only the given one goes.
+`Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers. When the image has another name, only the given one goes.
 
 ### 17. `delete_unused_images`
 

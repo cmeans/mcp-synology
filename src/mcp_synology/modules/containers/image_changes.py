@@ -45,7 +45,7 @@ FILES = "SYNO.FileStation.List"
 _POLL = 1.0
 _RESERVE = 10.0  # kept back for the read after an export
 _NO_TASK = 117
-_FAILED = 1004  # a task's end, without a reason
+_EXPORT_FAILED = 1004
 _IN_USE = 1400  # DSM 7.1's, for a tag
 _BAD_FILE = 1403
 _NO_SPACE = 3320
@@ -132,19 +132,20 @@ class ImageCall(ContainerCall):
         except ToolError:
             self._unread("Container Manager stopped answering", False)
 
-    async def follow(self, method: str, task: str) -> bool:
-        """Waits for a task; False when it's still at work and time has run out. DSM forgets one
-        soon after its end, whatever that was."""
+    async def follow_export(self, task: str) -> bool:
+        """Waits for an export; False when it's still at work and time has run out. One that failed
+        is refused, unless DSM has forgotten it: it does soon after the end, whatever that was."""
         while self.deadline.has(_RESERVE + _POLL):
-            call = raw_ask(self.client, self.operation, IMAGE, method, {"task_id": dsm_str(task)})
+            params = {"task_id": dsm_str(task)}
+            call = raw_ask(self.client, self.operation, IMAGE, "pull_status", params)
             try:
                 status = as_dict(await self.deadline.cut(call))
             except SynologyError as e:
                 if e.code == _NO_TASK:
                     return True
-                if e.code == _FAILED:
+                if e.code == _EXPORT_FAILED:
                     self.refuse(
-                        f"DSM couldn't finish {self.name}, and gives no reason.",
+                        f"DSM couldn't finish {self.name} (code {e.code}).",
                         "list_container_events may show why. DSM may not be able to write in the "
                         "folder, or the image's name may be too long for a file.",
                     )
@@ -203,9 +204,11 @@ async def delete_container_image(client: DsmClient, image: str) -> str:
             synology_error_response(call.operation, e)
         code = e.code
     else:
-        # DSM 7.1 answers success, with a code for each tag.
+        # DSM 7.1 answers success, with a code for each tag, and the containers that use it.
         tags = as_dict(as_dict(reply.get("image_objects")).get(str(found.get("repository"))))
-        code = as_dict(tags.get(tag)).get("error")
+        answer = as_dict(tags.get(tag))
+        code = answer.get("error")
+        users = list(dict.fromkeys([*users, *map(str, answer.get("containers") or [])]))
     images = await call.read()
     left = _every_name(images)
     if call.name in left or (
@@ -303,7 +306,7 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
         if not (said := docker_message(e)):
             synology_error_response(call.operation, e)
         call.refuse(f"Docker refused: {said.rstrip('.')}.", "Tell the user Docker's reason.")
-    if not await call.follow("pull_status", str(started.get("task_id") or "")):
+    if not await call.follow_export(str(started.get("task_id") or "")):
         return (
             f"The NAS is still writing {what} to a {_SUFFIX} file in {where}. It goes on "
             "without this call, and can't be stopped from here. The file is there before it's "
