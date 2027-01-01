@@ -264,18 +264,20 @@ async def test_a_delete(version: str) -> None:
     nas.details["Mounts"] = [{"Type": "volume", "Name": "keep", "Destination": "/k"}]
     nas.details["Config"]["Labels"] = {}
     text = await nas.run(delete_container, "web")
-    assert text.startswith("Deleted web.") and "unnamed" not in text and "project" not in text
+    assert (
+        text.startswith("Deleted web.") and "without a name" not in text and "project" not in text
+    )
     assert nas.sent == [{"name": '"web"', "force": "false", "preserve_profile": "false"}]
 
 
 @pytest.mark.parametrize("state", [RUNNING, PAUSED, LOOPING])
 async def test_only_a_stopped_one_is_deleted(state: Any) -> None:
     nas = Box("delete", state)
-    error = await nas.error(delete_container, "web", True)
+    error = await nas.error(delete_container, "web")
     assert "isn't stopped" in error["message"] and nas.sent == []
 
 
-async def test_unnamed_volumes_are_asked_about() -> None:
+async def test_unnamed_volumes_stay() -> None:
     nas = Box("delete", EXITED)
     nas.details["Mounts"] = [
         {"Type": "volume", "Name": "a" * 64, "Destination": "/data"},
@@ -283,11 +285,9 @@ async def test_unnamed_volumes_are_asked_about() -> None:
         {"Type": "bind", "Source": "/volume1/x", "Destination": "/bound"},
     ]
     nas.details["Config"]["Labels"] = {"com.docker.compose.project": "shop"}
-    error = await nas.error(delete_container, "web")
-    assert error["param"] == "delete_volumes" and "/data." in error["message"]
-    assert "/kept" not in error["message"] and nas.sent == []
-    text = await nas.run(delete_container, "web", True)
-    assert "unnamed volumes too (/data)" in text and "project shop" in text
+    text = await nas.run(delete_container, "web")
+    assert "its volumes" in text and f"Docker knows them as: {'a' * 64} (was /data)." in text
+    assert "project shop" in text
 
 
 async def test_a_delete_that_didnt_hold() -> None:

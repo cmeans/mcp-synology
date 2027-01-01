@@ -299,3 +299,22 @@ def names_of(env: object) -> list[str]:
     return [
         str(e.get("key")) if isinstance(e, dict) else str(e).partition("=")[0] for e in env if e
     ]
+
+
+# Docker Hub's names; `registry.hub.docker.com` is what Container Manager calls it.
+HUB = (
+    "docker.io",
+    "registry.hub.docker.com",
+    "hub.docker.com",
+    "index.docker.io",
+    "registry-1.docker.io",
+)
+
+
+def split_host(name: str) -> tuple[str, str]:
+    """The registry's host an image's name starts with, by Docker's rule, or an empty string, and
+    the rest of the name."""
+    host, slash, rest = name.partition("/")
+    if slash and ("." in host or ":" in host or host == "localhost"):
+        return host, rest
+    return "", name

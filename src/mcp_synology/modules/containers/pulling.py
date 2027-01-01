@@ -22,11 +22,13 @@ from mcp_synology.core.formatting import error_response, synology_error_response
 from mcp_synology.modules.containers.control import never_sent
 from mcp_synology.modules.containers.helpers import (
     EVENT_LOG,
+    HUB,
     IMAGE,
     plain,
     raw_ask,
     read_containers,
     refuse_empty,
+    split_host,
     why,
 )
 from mcp_synology.modules.containers.images import (
@@ -47,14 +49,6 @@ _NO_TASK = 117
 _PULL_FAILED = 1202
 _BAD_REGISTRY = 1050
 _FAILED = "Failed to pull image"
-# Docker Hub's names; `registry.hub.docker.com` is what Container Manager calls it.
-_HUB = (
-    "docker.io",
-    "registry.hub.docker.com",
-    "hub.docker.com",
-    "index.docker.io",
-    "registry-1.docker.io",
-)
 # Docker's own rules for a repository's name and a tag.
 _NAME = re.compile(
     r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*"
@@ -91,12 +85,8 @@ def _split(image: str) -> tuple[str, str]:
     """The registry's host, empty for the one chosen in Container Manager, and the name there.
     DSM takes a host in the name for a part of the name, and looks in the chosen registry."""
     name = refuse_empty(_OPERATION, "image", image)
-    host, slash, rest = name.partition("/")
-    if slash and ("." in host or ":" in host or host == "localhost"):
-        name = rest
-        host = _HUB[0] if host.lower() in _HUB else host
-    else:
-        host = ""
+    host, name = split_host(name)
+    host = HUB[0] if host.lower() in HUB else host
     if "@" in name or ":" in name:
         _refuse(
             "image",
@@ -117,8 +107,8 @@ def _split(image: str) -> tuple[str, str]:
 def _listed_as(repository: str) -> str:
     """How DSM lists an image it downloads from ``repository``: without Docker Hub's host and
     without its own ``library/``, but with any other registry's host."""
-    if repository.startswith(f"{_HUB[0]}/"):
-        return repository.removeprefix(f"{_HUB[0]}/").removeprefix("library/")
+    if repository.startswith(f"{HUB[0]}/"):
+        return repository.removeprefix(f"{HUB[0]}/").removeprefix("library/")
     return repository
 
 
@@ -358,7 +348,7 @@ async def pull_container_image(client: DsmClient, image: str, tag: str = "latest
     if not _TAG.fullmatch(tag):
         # DSM downloads every tag there is when it's given an empty one.
         _refuse("tag", tag, "that isn't a tag.", "list_image_tags shows the tags an image has.")
-    pull = _Pull(client, f"{host or _HUB[0]}/{name}", tag, sourced=bool(host))
+    pull = _Pull(client, f"{host or HUB[0]}/{name}", tag, sourced=bool(host))
     await pull.prepare()
     task = await _start(client, pull.deadline, host, name, tag)
     how = await pull.follow(task)

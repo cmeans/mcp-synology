@@ -147,7 +147,7 @@
   },
   {
     "name": "search_image_registry",
-    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers is read-only here. Withheld: control_container, delete_container, pull_container_image, create_container_network, change_container_network, delete_container_network, create_container, edit_container. To enable them, the user sets `permission: write` for containers in the mcp-synology config. create_container and edit_container also need `allow_create: true` under its `settings:`. If the user asks for a withheld tool, say it exists and how to enable it.",
+    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there, and a search can miss one by its exact name. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers is read-only here. Withheld: control_container, delete_container, pull_container_image, create_container_network, change_container_network, delete_container_network, create_container, edit_container. To enable them, the user sets `permission: write` for containers in the mcp-synology config. create_container and edit_container also need `allow_create: true` under its `settings:`. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -172,12 +172,12 @@
   },
   {
     "name": "list_image_tags",
-    "description": "List the tags (versions) the registry has for one container image. DSM can't list them for an image with more than about 1,000, which many well-known ones have, such as nginx and postgres; the error then says so. Needs a DSM administrator account.",
+    "description": "List the tags (versions) the registry has for one container image. DSM can't list them for an image with more than about 1,000, such as nginx or postgres. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "image": {
-          "description": "The image's name in the registry without a tag, such as `mariadb` or `nginx/nginx-ingress`.",
+          "description": "The image's name without a tag or registry address, such as `mariadb` or `nginx/nginx-ingress`.",
           "type": "string"
         },
         "contains": {

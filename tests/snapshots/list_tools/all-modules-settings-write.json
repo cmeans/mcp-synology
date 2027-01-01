@@ -147,7 +147,7 @@
   },
   {
     "name": "search_image_registry",
-    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'Snapshot NAS' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
+    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there, and a search can miss one by its exact name. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'Snapshot NAS' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -172,12 +172,12 @@
   },
   {
     "name": "list_image_tags",
-    "description": "List the tags (versions) the registry has for one container image. DSM can't list them for an image with more than about 1,000, which many well-known ones have, such as nginx and postgres; the error then says so. Needs a DSM administrator account.",
+    "description": "List the tags (versions) the registry has for one container image. DSM can't list them for an image with more than about 1,000, such as nginx or postgres. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "image": {
-          "description": "The image's name in the registry without a tag, such as `mariadb` or `nginx/nginx-ingress`.",
+          "description": "The image's name without a tag or registry address, such as `mariadb` or `nginx/nginx-ingress`.",
           "type": "string"
         },
         "contains": {
@@ -275,18 +275,13 @@
   },
   {
     "name": "delete_container",
-    "description": "Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one that isn't stopped. Its image, named volumes and the NAS folders it used stay. Volumes without a name go with it: if it has any, a first call names them and deletes nothing. Ask the user before deleting. Needs a DSM administrator account.",
+    "description": "Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one that isn't stopped. Its image, its volumes and the NAS folders it used stay. Ask the user before deleting. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "container": {
           "description": "The container's name, as list_containers shows it, or its ID.",
           "type": "string"
-        },
-        "delete_volumes": {
-          "default": false,
-          "description": "Also delete its volumes without a name, and the data in them. Pass true only once the user has agreed to lose the ones a first call named.",
-          "type": "boolean"
         }
       },
       "required": [

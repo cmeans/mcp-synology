@@ -86,8 +86,23 @@ async def test_searching_the_registry() -> None:
     nas = Nas()
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
     assert "linuxserver/nginx" not in await nas.run(search_image_registry, "nginx", limit=1)
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    assert "None of these" not in await nas.run(search_image_registry, "library/NGINX", limit=50)
+    assert "None of these" not in await nas.run(search_image_registry, "web server", limit=50)
+    found = nas.reply("Registry search")
+    found["data"] = [i for i in found["data"] if i["name"] != "nginx"]
+    nas.instead["Registry search"] = ok(found)
+    text = await nas.run(search_image_registry, "nginx", limit=50)
+    assert "None of these is named exactly 'nginx', but it may still be in the registry" in text
+    assert text.endswith("the search can miss an image that's there.")
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    text = await nas.run(search_image_registry, "bitnami/nginx", limit=1)
+    assert text.endswith("that's there. A higher limit shows more of them.")
+    nas.instead["Registry search"] = ok({"data": found["data"][:3], "total": 3})
+    text = await nas.run(search_image_registry, "nginx")  # all there are
+    assert text.endswith("the search can miss an image that's there.")
     nas.instead["Registry search"] = ok({"data": [], "total": 0})
-    assert "no image that matches" in await nas.run(search_image_registry, "zz")
+    assert "no image that matches. It can leave out" in await nas.run(search_image_registry, "zz")
     assert (await nas.error(search_image_registry, " "))["code"] == "invalid_parameter"
 
 
@@ -122,20 +137,78 @@ async def test_an_image_with_too_many_tags_for_dsm(name: str) -> None:
     nas.instead["Registry tags"] = err(1052)
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
     error = await nas.error(list_image_tags, name)
-    assert error["code"] == "not_supported" and "1,000" in error["message"]
+    assert error["code"] == "unavailable" and "1,000" in error["message"]
+    assert not error["retryable"] and "try again" in error["suggestion"]
 
 
-async def test_an_image_the_registry_doesnt_show() -> None:
+@pytest.mark.parametrize("name", ["nosuch/zzzq", "postgres"])
+async def test_an_image_the_registrys_search_doesnt_show(name: str) -> None:
+    """Docker Hub's search leaves out images that are there, postgres among them."""
     nas = Nas()
     nas.instead["Registry tags"] = err(1052)
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
-    error = await nas.error(list_image_tags, "nosuch/zzzq")
-    assert error["code"] == "not_found" and "search_image_registry" in error["suggestion"]
+    error = await nas.error(list_image_tags, name)
+    assert error["code"] == "unavailable" and not error["retryable"]
+    assert "There may be no such image, or it has more than about 1,000 tags" in error["message"]
+    assert "can leave out one that's there." in error["message"]
+    assert "the registry has" not in error["message"]
+    assert "website" in error["suggestion"] and "try again" in error["suggestion"]
+    assert "search_image_registry" not in error["suggestion"]
+
+
+async def test_a_name_with_a_tag() -> None:
+    nas = Nas()
     error = await nas.error(list_image_tags, "nginx:1.27")
     assert error["code"] == "invalid_parameter"
+
+
+@pytest.mark.parametrize("code", [1052, 101])
+@pytest.mark.parametrize(
+    ("name", "advice"),
+    [
+        (
+            "docker.io/library/hello-world",
+            "For Docker Hub (docker.io), the default registry, use library/hello-world.",
+        ),
+        ("https://Docker.io/a/b", "For Docker Hub (docker.io), the default registry, use a/b."),
+        ("http://docker.io/a/b", "For Docker Hub (docker.io), the default registry, use a/b."),
+        (
+            "https://hub.docker.com/r/linuxserver/plex",
+            "For Docker Hub (docker.io), the default registry, use linuxserver/plex.",
+        ),
+        (
+            "hub.docker.com/_/nginx",
+            "For Docker Hub (docker.io), the default registry, use nginx.",
+        ),
+        ("ghcr.io/a/b", "If ghcr.io is the registry chosen there, use a/b. Otherwise"),
+        ("localhost/a", "If localhost is the registry chosen there, use a. Otherwise"),
+        ("localhost:5000/a", "If localhost:5000 is the registry chosen there, use a. Otherwise"),
+    ],
+)
+async def test_tags_of_a_name_with_a_registrys_address(name: str, advice: str, code: int) -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = err(code)
+    error = await nas.error(list_image_tags, name)
+    assert error["code"] == "invalid_parameter" and error["suggestion"].startswith(advice)
+
+
+@pytest.mark.parametrize("name", ["docker.io/", "https://", "HTTPS://docker.io/"])
+async def test_an_address_without_a_name(name: str) -> None:
+    nas = Nas()
+    error = await nas.error(list_image_tags, name)
+    assert error["code"] == "invalid_parameter" and "use ." not in str(error)
+
+
+async def test_a_name_that_only_looks_like_an_address() -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = ok([{"tag": "1.0"}])
+    assert "1.0" in await nas.run(list_image_tags, "a.b/c")  # listed, so nothing to refuse
+    nas.instead["Registry tags"] = err(1052)
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    assert (await nas.error(list_image_tags, "my.image"))["code"] == "unavailable"
 
 
 async def test_another_registry_error_is_dsms_own() -> None:
     nas = Nas()
     nas.instead["Registry tags"] = err(101)
-    assert (await nas.error(list_image_tags, "ghcr.io/a/b"))["code"] != "not_found"
+    assert (await nas.error(list_image_tags, "a/b/c"))["code"] == "dsm_error"

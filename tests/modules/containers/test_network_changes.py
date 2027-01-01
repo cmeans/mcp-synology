@@ -361,7 +361,7 @@ async def test_two_networks_of_one_name() -> None:
     nas.nets.append(nas.net("app", "172.21.0.0/16"))
     error = await nas.error(delete_container_network, "app")
     assert "2 networks named app. Nothing was deleted." in error["message"]
-    assert "no container uses" in error["suggestion"]
+    assert "network rm <ID>` deletes either one." in error["suggestion"]
     nas.nets[-1]["containers"] = ["web"]
     error = await nas.error(change_container_network, "web", "app", "disconnect")
     assert "2 networks named app. Nothing was changed." in error["message"] and not nas.sent

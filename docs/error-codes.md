@@ -260,9 +260,7 @@ needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's
 have. The user can do the last three in Package Center.
 
 The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
-`get_container_log`, and for an image that has no tag. `list_image_tags` does on any version when
-the image has more tags than DSM can list, as nginx and postgres do: the registry's own page
-shows them.
+`get_container_log`, and for an image that has no tag.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -317,8 +315,9 @@ Common causes:
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
-  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find. `list_image_tags` gives it when the registry's search doesn't show an image
-  of that name either.
+  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find,
+  and `pull_container_image` when the registry says there's no such image or tag, or that it needs
+  a login.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or
@@ -393,6 +392,9 @@ what this section covers (#752).
 Common causes:
 
 - A filename contains a forbidden character: `/ \ : * ? " < > |`.
+- `list_image_tags` was given a name that starts with a registry's address. For Docker Hub, leave
+  out `docker.io/`: `library/hello-world`. DSM lists tags only from the registry chosen in
+  Container Manager.
 - `list_files` was given a file, not a folder: "… is a file, not a folder". Use `get_file_info` for a file, or list its parent folder.
 - `search_files` was given a file as its folder: "… is a file, not a folder". Search the folder that holds it, or use `get_file_info` for the file itself (#517).
 - The `new_name` argument to `rename`, or `upload_file`'s `filename`, contains `/`
@@ -901,14 +903,19 @@ connection and DNS settings, then try again. `list_packages` alone still lists w
 installed.
 
 The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
-or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
-from the registry: check its internet connection and DNS settings, then try again.
-`control_container`, `delete_container`, `create_container` and `edit_container` report it too when
-Docker refused (its reason is in the message), the container has to be stopped first, or DSM left
-out a setting it had accepted (the message names it), and `pull_container_image` when a download failed, with
-the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes
-a few hours to pass. `create_container_network`, `change_container_network` and
-`delete_container_network` report it when Docker refused, or a container still uses the network.
+or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no
+answer from the registry: check its internet connection and DNS settings, then try again.
+`list_image_tags` also reports it when DSM couldn't list an image's tags, which it gives no
+reason for. The name may be wrong: the image's page on the registry's website shows that, since
+the registry's search can leave out an image that's there. And DSM can't list the tags of an
+image with more than about 1,000, as nginx and postgres have: the registry's own page shows them.
+For one with fewer, try again in a few minutes. `control_container`, `delete_container`,
+`create_container` and `edit_container` report it too when Docker refused (its reason is in the
+message), the container has to be stopped first, or DSM left out a setting it had accepted (the
+message names it), and `pull_container_image` when a download failed, with the reason Container
+Manager's events give. A registry's download limit (`toomanyrequests`) takes a few hours to pass.
+`create_container_network`, `change_container_network` and `delete_container_network` report it
+when Docker refused, or a container still uses the network.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
@@ -19,6 +20,7 @@ from mcp_synology.core.formatting import (
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.containers.helpers import (
     HIDDEN,
+    HUB,
     IMAGE,
     REGISTRY,
     ask,
@@ -31,6 +33,7 @@ from mcp_synology.modules.containers.helpers import (
     raw_ask,
     read_containers,
     refuse_empty,
+    split_host,
 )
 
 if TYPE_CHECKING:
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 
 MAX_FOUND = 50
 MAX_TAGS = 500
+_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 _REMOTE_FAILED = 1052  # any failure at the registry: no such image, no connection, ...
 UNTAGGED = "<none>"
 
@@ -193,13 +197,17 @@ def _unreachable(operation: str) -> NoReturn:
 
 
 async def _ask_registry(
-    client: DsmClient, operation: str, method: str, params: dict[str, Any]
+    client: DsmClient,
+    operation: str,
+    method: str,
+    params: dict[str, Any],
+    failed: tuple[int, ...] = (_REMOTE_FAILED,),
 ) -> Any:
-    """A call DSM passes on to the registry; None when that failed there."""
+    """A call DSM passes on to the registry; None when that failed there, by the codes `failed`."""
     try:
         return await raw_ask(client, operation, REGISTRY, method, params)
     except SynologyError as e:
-        if e.code == _REMOTE_FAILED:
+        if e.code in failed:
             return None
         synology_error_response(operation, e)
     except httpx.ReadTimeout:
@@ -228,7 +236,9 @@ async def search_image_registry(client: DsmClient, query: str, limit: int = 20) 
     reply = await _search(client, operation, wanted, limit)
     found = dicts(reply.get("data"))[:limit]
     if not found:
-        return "The registry has no image that matches."
+        return (
+            "The registry's search shows no image that matches. It can leave out one that's there."
+        )
     rows = [
         [
             str(i.get("name")),
@@ -242,7 +252,17 @@ async def search_image_registry(client: DsmClient, query: str, limit: int = 20) 
     table = format_table(["Image", "Official", "Stars", "Downloads", "Description"], rows)
     total = reply.get("total")
     head = f"The first {len(found)} of {_number(total)} images found at {found[0].get('registry')}."
-    return "\n".join([head, "", table])
+    lines = [head, "", table]
+    exact = wanted.removeprefix("library/").casefold()
+    if " " not in exact and all(str(i.get("name")).casefold() != exact for i in found):
+        cut = isinstance(total, int) and total > len(found)
+        more = " A higher limit shows more of them." if cut and limit < MAX_FOUND else ""
+        lines += [
+            "",
+            f"None of these is named exactly {exact!r}, but it may still be in the registry: the "
+            f"search can miss an image that's there.{more}",
+        ]
+    return "\n".join(lines)
 
 
 async def list_image_tags(
@@ -250,7 +270,7 @@ async def list_image_tags(
 ) -> str:
     operation = "List image tags"
     check_range(operation, "limit", limit, 1, MAX_TAGS)
-    name = refuse_empty(operation, "image", image)
+    name = refuse_empty(operation, "image", _SCHEME.sub("", image.strip()))
     if ":" in name.rpartition("/")[2]:
         error_response(
             ErrorCode.INVALID_PARAMETER,
@@ -260,29 +280,57 @@ async def list_image_tags(
             value=image,
             suggestion="Leave out the colon and what follows it; contains looks for a tag.",
         )
-    reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)})
+    host, there = split_host(name)
+    if host.lower() == "hub.docker.com":  # its web pages: /r/linuxserver/plex, /_/nginx
+        there = there.removeprefix("r/").removeprefix("_/")
+    if host:
+        refuse_empty(operation, "image", there)
+    # DSM takes a registry's host for a part of the name, and fails: 1052, or 101 on 7.1 for a name
+    # of three parts, and on all for a host with a port.
+    failed = (_REMOTE_FAILED, 101) if host else (_REMOTE_FAILED,)
+    reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)}, failed)
+    if reply is None and host:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: image is a name without a registry's address ({host}). DSM looks "
+            "in the registry chosen in Container Manager, which is Docker Hub unless it was "
+            "changed.",
+            retryable=False,
+            param="image",
+            value=image,
+            suggestion=f"For Docker Hub (docker.io), the default registry, use {there}."
+            if host.lower() in HUB
+            else f"If {host} is the registry chosen there, use {there}. Otherwise DSM can't list "
+            f"its tags: look for the image's page on {host}'s website.",
+        )
     if reply is None:
-        # DSM says the same of each cause: ask for the image to tell them apart.
+        # DSM says the same of each cause. A search that fails too is taken for no way there,
+        # but Docker Hub's often leaves out an image that's there: not showing it means nothing.
         same = {name, name.removeprefix("library/")}
         found = dicts((await _search(client, operation, name, MAX_FOUND)).get("data"))
         if any(i.get("name") in same for i in found):
             error_response(
-                ErrorCode.NOT_SUPPORTED,
-                f"{operation} failed: the registry has {name}, but DSM couldn't list its tags. "
-                "It can't for an image with more than about 1,000.",
+                ErrorCode.UNAVAILABLE,
+                f"{operation} failed: the registry has {name}, but DSM couldn't list its tags, and "
+                "doesn't say why. It can't for an image with more than about 1,000.",
                 retryable=False,
                 param="image",
                 value=image,
-                suggestion="Look at the image's page on the registry's website for its tags.",
+                suggestion="Look at the image's page on the registry's website for its tags. If "
+                "it has fewer, try again in a few minutes.",
             )
         error_response(
-            ErrorCode.NOT_FOUND,
-            f"{operation} failed: DSM couldn't list the tags of {name!r}, and a search of the "
-            "registry didn't show an image of that name.",
+            ErrorCode.UNAVAILABLE,
+            f"{operation} failed: DSM couldn't list the tags of {name!r}, and doesn't say why. "
+            "There may be no such image, or it has more than about 1,000 tags, which DSM can't "
+            "list, or the registry failed just then. The registry's search doesn't show it, but "
+            "that can leave out one that's there.",
             retryable=False,
             param="image",
             value=image,
-            suggestion="Find its exact name with search_image_registry.",
+            suggestion="Look for the image's page on its registry's website: it shows whether the "
+            "name is right, and the tags. If it has fewer, try again in a few minutes. Don't take "
+            "another image of a similar name instead.",
         )
     tags = [str(t.get("tag")) for t in dicts(reply)]
     match = [t for t in tags if (contains or "").casefold() in t.casefold()]

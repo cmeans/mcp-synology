@@ -134,8 +134,9 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Search the registry the NAS gets container images from (Docker Hub, unless "
                 "another is chosen in Container Manager): name, whether it's an official image, "
-                "stars, downloads and description. Anyone can publish an image there. This only "
-                "looks: it downloads nothing. Needs a DSM administrator account."
+                "stars, downloads and description. Anyone can publish an image there, and a search "
+                "can miss one by its exact name. This only looks: it downloads nothing. Needs a "
+                "DSM administrator account."
             ),
             permission_tier=_READ,
         ),
@@ -143,9 +144,8 @@ MODULE_INFO = ModuleInfo(
             name="list_image_tags",
             description=(
                 "List the tags (versions) the registry has for one container image. DSM can't "
-                "list them for an image with more than about 1,000, which many well-known ones "
-                "have, such as nginx and postgres; the error then says so. Needs a DSM "
-                "administrator account."
+                "list them for an image with more than about 1,000, such as nginx or postgres. "
+                "Needs a DSM administrator account."
             ),
             permission_tier=_READ,
         ),
@@ -197,10 +197,9 @@ MODULE_INFO = ModuleInfo(
             name="delete_container",
             description=(
                 "Delete one stopped container, with what it wrote inside itself; this can't "
-                "be undone. Refuses one that isn't stopped. Its image, named volumes and the "
-                "NAS folders it used stay. Volumes without a name go with it: if it has any, "
-                "a first call names them and deletes nothing. Ask the user before deleting. "
-                "Needs a DSM administrator account."
+                "be undone. Refuses one that isn't stopped. Its image, its volumes and the NAS "
+                "folders it used stay. Ask the user before deleting. Needs a DSM administrator "
+                "account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

@@ -134,7 +134,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A paused container:** a start answers success on 7.1 and changes nothing; 7.2 and later refuse it (**1004**). No version has a call that resumes one. A stop works, and a restart starts it again from the beginning.
 - **A stop takes as long as the program does,** up to the container's `StopTimeout` (45 s in the test; 7.1 uses 10 s whatever it says, for a stop). A stop or restart whose caller has gone is still carried out.
 - **1004** carries Docker's reason as JSON in a string, with the same secrets as `State.Error`: it goes through the same `docker_error`. A container whose network was deleted gets **1301** (QA also saw **1810**), the code for a container that isn't there, with the reason only in `State.Error`. **1307**: the container uses the network of another that isn't running, or is gone.
-- **A delete takes the volumes that have no name,** and their data. Docker names those with 64 hexadecimal digits. A volume with a name stays, and so does one another container uses (or used: `--volumes-from`), or one mounted by its 64-digit name. DSM refuses a container that runs, is paused or is restarting (**1202**).
+- **A delete keeps every volume,** those without a name too, which Docker names with 64 hexadecimal digits: usually nothing uses them afterward, so the reply gives their names. Seen on all four versions, however the container was stopped. DSM refuses a container that runs, is paused or is restarting (**1202**).
 - **A container set to be removed when it stops** (`--rm`, `HostConfig.AutoRemove`) is gone after a stop, and its unnamed volumes too. The tool refuses to stop one. A restart keeps it.
 - **An already stopped or running container:** success, nothing done. The tools say so without a call.
 
@@ -326,8 +326,8 @@ Verified on all four versions, 2026-12-31.
 
 > Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in
 > Container Manager): name, whether it's an official image, stars, downloads and description. Anyone
-> can publish an image there. This only looks: it downloads nothing. Needs a DSM administrator
-> account.
+> can publish an image there, and a search can miss one by its exact name. This only looks: it
+> downloads nothing. Needs a DSM administrator account.
 
 **Parameters:**
 
@@ -336,7 +336,7 @@ Verified on all four versions, 2026-12-31.
 | `query` | string | Yes | — | Words |
 | `limit` | integer | No | 20 | 1–50 |
 
-`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total.
+`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total. When `query` is one word and no image listed has exactly that name, the reply says that it may still be there: the search can miss one. It suggests a higher `limit` when there are more.
 
 ### 8. `list_image_tags`
 
@@ -345,18 +345,17 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > List the tags (versions) the registry has for one container image. DSM can't list them for an
-> image with more than about 1,000, which many well-known ones have, such as nginx and postgres; the
-> error then says so. Needs a DSM administrator account.
+> image with more than about 1,000, such as nginx or postgres. Needs a DSM administrator account.
 
 **Parameters:**
 
 | Name | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `image` | string | Yes | — | Name without a tag |
+| `image` | string | Yes | — | Name without a tag or the registry's address |
 | `contains` | string | No | null | Text a tag must hold, in any case |
 | `limit` | integer | No | 50 | 1–500 |
 
-`Registry tags`, which has no paging. After a **1052** the tool searches for the name: an image that's there gets `not_supported` (too many tags for DSM), one that isn't `not_found`, and a search that fails too `unavailable`.
+`Registry tags`, which has no paging. A name that starts with a registry's address (`docker.io/library/hello-world`) fails on every version with Docker Hub chosen: with 1052, or 101 on 7.1 for a name of three parts and on all for an address with a port. That's `invalid_parameter`, and the error gives the name to use for Docker Hub, or for the registry if it's the chosen one. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
 
 ### 9. `list_container_networks`
 
@@ -434,8 +433,7 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one
-> that isn't stopped. Its image, named volumes and the NAS folders it used stay. Volumes without a
-> name go with it: if it has any, a first call names them and deletes nothing. Ask the user before
+> that isn't stopped. Its image, its volumes and the NAS folders it used stay. Ask the user before
 > deleting. Needs a DSM administrator account.
 
 **Parameters:**
@@ -443,9 +441,8 @@ Verified on all four versions, 2026-12-31.
 | Name | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `container` | string | Yes | — | Name or ID |
-| `delete_volumes` | boolean | No | false | Agrees to losing its unnamed volumes |
 
-`Container get`, `Container delete`, then `Container get` to see it gone. Annotated destructive. The reply names the project the container belongs to, since that makes it again when it's built.
+`Container get`, `Container delete`, then `Container get` to see it gone. Annotated destructive. The reply gives the 64-digit names of the unnamed volumes it leaves, and the project the container belongs to, since that makes it again when it's built.
 
 ### 14. `pull_container_image`
 

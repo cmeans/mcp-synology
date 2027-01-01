@@ -141,11 +141,18 @@ async def test_the_registry(admin_client: Any) -> None:
     assert "latest" in await list_image_tags(client, "hello-world")
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nosuch/zzzq")
-    assert _error(exc)["code"] == "not_found"
-    # DSM's own limit: if this starts to work, the description and the spec can drop it.
+    assert "There may be no such image" in _error(exc)["message"]
+    for name in ("ghcr.io/linuxcontainers/alpine", "localhost/a", "a.b:5000/c"):
+        with pytest.raises(ToolError, match="is the registry chosen there, use "):
+            await list_image_tags(client, name)
+    with pytest.raises(ToolError, match="the default registry, use library/hello-world"):
+        await list_image_tags(client, "docker.io/library/hello-world")
+    assert "latest" in await list_image_tags(client, "library/hello-world")
+    # Whether or not the search shows nginx, which Docker Hub's often doesn't. It's DSM's own limit:
+    # if this starts to work, the description and the spec can drop it.
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nginx")
-    assert _error(exc)["code"] == "not_supported", exc.value
+    assert _error(exc)["code"] == "unavailable" and "1,000" in str(exc.value), exc.value
 
 
 async def test_a_container(admin_client: Any, vdsm_containers: str) -> None:
@@ -209,7 +216,7 @@ async def test_a_container_is_changed(
     try:
         assert "already started" in await control_container(client, name, "start")
         with pytest.raises(ToolError) as exc:
-            await delete_container(client, name, True)
+            await delete_container(client, name)
         assert "isn't stopped" in _error(exc)["message"]
         assert docker(f"pause {name}")[0] == 0
         with pytest.raises(ToolError) as exc:
@@ -220,12 +227,9 @@ async def test_a_container_is_changed(
         assert "already stopped" in await control_container(client, name, "stop")
         assert f"Started {name}: running" in await control_container(client, name, "start")
         await control_container(client, name, "stop")
-        with pytest.raises(ToolError) as exc:
-            await delete_container(client, name)
-        assert _error(exc)["param"] == "delete_volumes" and "/data." in _error(exc)["message"]
-        assert "/data" in await delete_container(client, name, True)
+        assert f"{volumes['/data']} (was /data)." in await delete_container(client, name)
         await _until_gone(docker, name, "container")
-        # Both volumes stay. The tool still says the one without a name goes: #1053.
+        # The reply's claim (#1053): both volumes stay.
         for volume in volumes.values():
             assert _inspect(docker, volume, "volume")
     finally:
@@ -513,6 +517,10 @@ async def test_two_networks_of_one_name(
             pytest.fail("DSM never made two")
         with pytest.raises(ToolError, match=f"2 networks named {name}. Nothing was deleted"):
             await delete_container_network(admin_client[0], name)
+        # The advice: by its ID, and then the other goes as usual.
+        code, text = script(f"docker network rm $({listed} | head -1)")
+        assert code == 0, text
+        assert f"Deleted network {name}." in await delete_container_network(admin_client[0], name)
     finally:
         script(f"docker network ls -q -f name={name} | xargs -r docker network rm")
 
