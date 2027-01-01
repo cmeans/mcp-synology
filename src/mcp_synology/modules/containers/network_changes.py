@@ -90,11 +90,9 @@ class NetworkCall(ContainerCall):
         """DSM deletes by name only, and Docker refuses a name two networks have."""
         self.refuse(
             f"there are {self.same} networks named {self.name}{done}.",
-            "Tell the user. DSM can't tell them apart, so deleting one takes SSH and its ID: `sudo "
-            "/usr/local/bin/docker network ls` shows both, `network inspect <ID>` its range, and "
-            "`network rm <ID>` deletes it. First find the one no container uses, stopped ones "
-            "too, by its range in list_container_networks: a container can't start without its "
-            "network.",
+            "Tell the user. DSM can't tell them apart, so deleting one takes SSH: `sudo "
+            "/usr/local/bin/docker network ls` shows their IDs, and `sudo /usr/local/bin/docker "
+            "network rm <ID>` deletes either one.",
         )
 
     def docker_refused(self, error: SynologyError) -> NoReturn:

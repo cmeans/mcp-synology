@@ -275,18 +275,13 @@
   },
   {
     "name": "delete_container",
-    "description": "Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one that isn't stopped. Its image, named volumes and the NAS folders it used stay. Volumes without a name go with it: if it has any, a first call names them and deletes nothing. Ask the user before deleting. Needs a DSM administrator account.",
+    "description": "Delete one stopped container, with what it wrote inside itself; this can't be undone. Refuses one that isn't stopped. Its image, its volumes and the NAS folders it used stay. Ask the user before deleting. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "container": {
           "description": "The container's name, as list_containers shows it, or its ID.",
           "type": "string"
-        },
-        "delete_volumes": {
-          "default": false,
-          "description": "Also delete its volumes without a name, and the data in them. Pass true only once the user has agreed to lose the ones a first call named.",
-          "type": "boolean"
         }
       },
       "required": [

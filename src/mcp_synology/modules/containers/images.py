@@ -267,13 +267,14 @@ async def list_image_tags(
         found = dicts((await _search(client, operation, name, MAX_FOUND)).get("data"))
         if any(i.get("name") in same for i in found):
             error_response(
-                ErrorCode.NOT_SUPPORTED,
-                f"{operation} failed: the registry has {name}, but DSM couldn't list its tags. "
-                "It can't for an image with more than about 1,000.",
+                ErrorCode.UNAVAILABLE,
+                f"{operation} failed: the registry has {name}, but DSM couldn't list its tags, and "
+                "doesn't say why. It can't for an image with more than about 1,000.",
                 retryable=False,
                 param="image",
                 value=image,
-                suggestion="Look at the image's page on the registry's website for its tags.",
+                suggestion="Look at the image's page on the registry's website for its tags. If "
+                "it has fewer, try again in a few minutes.",
             )
         error_response(
             ErrorCode.NOT_FOUND,

@@ -321,17 +321,17 @@ async def control_container(client: DsmClient, container: str, action: Action) -
     return _gone(call, done) if now is None else _stopped(call, now)
 
 
-def _unnamed_volumes(details: dict[str, Any]) -> list[str]:
-    """Where the container has volumes without a name of their own: Docker deletes those with it,
-    though DSM doesn't say so."""
-    return [
-        str(m.get("Destination"))
+def _unnamed_volumes(details: dict[str, Any]) -> dict[str, str]:
+    """The container's volumes without a name of their own, by where it has them. Docker deletes
+    those when it removes a container by itself; DSM's delete leaves them (#1053)."""
+    return {
+        str(m.get("Destination")): str(m.get("Name"))
         for m in dicts(details.get("Mounts"))
         if m.get("Type") == "volume" and _UNNAMED.fullmatch(str(m.get("Name")))
-    ]
+    }
 
 
-async def delete_container(client: DsmClient, container: str, delete_volumes: bool = False) -> str:
+async def delete_container(client: DsmClient, container: str) -> str:
     call = ContainerCall(client, "Delete container")
     await call.find(container)
     name, state = call.name, docker_state(call.details)
@@ -340,17 +340,6 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
         call.refuse(
             f"{name} isn't stopped: {state}. Nothing was deleted.",
             "Ask the user whether to stop it with control_container, then delete it.",
-        )
-    volumes = _unnamed_volumes(call.details)
-    if volumes and not delete_volumes:
-        call.refuse(
-            f"{name} keeps data in volumes that have no name, which are deleted with it: "
-            f"{', '.join(volumes)}. Nothing was deleted.",
-            "Tell the user. Once they agree to lose that data, call again with "
-            "delete_volumes=true.",
-            ErrorCode.INVALID_PARAMETER,
-            param="delete_volumes",
-            value=False,
         )
     try:
         # As Container Manager's own page sends it, which never forces one that runs.
@@ -364,12 +353,14 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
             f"DSM accepted it, but {name} is still there: {docker_state(now)}.",
             "Something may have made it again: look with list_container_events.",
         )
-    # Not one another container uses, or that was mounted by its 64-digit name.
-    lost = f" Docker usually deletes its unnamed volumes too ({', '.join(volumes)})."
-    lost = lost if volumes else ""
+    volumes = _unnamed_volumes(call.details)
+    left = (
+        " So is the data in its volumes without a name, which no tool here can delete. Docker "
+        f"knows them as: {', '.join(f'{name} (was {path})' for path, name in volumes.items())}."
+    )
     project = labels_of(call.details).get("com.docker.compose.project")
     again = f" It was part of project {project}, which makes it again when it's built."
     return (
-        f"Deleted {name}.{lost} Its image, its named volumes and the NAS's folders it used are "
-        f"still there.{again if project else ''}"
+        f"Deleted {name}. Its image, its volumes and the NAS's folders it used are still there."
+        f"{left if volumes else ''}{again if project else ''}"
     )

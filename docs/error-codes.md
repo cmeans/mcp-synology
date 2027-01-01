@@ -260,9 +260,7 @@ needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's
 have. The user can do the last three in Package Center.
 
 The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
-`get_container_log`, and for an image that has no tag. `list_image_tags` does on any version when
-the image has more tags than DSM can list, as nginx and postgres do: the registry's own page
-shows them.
+`get_container_log`, and for an image that has no tag.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -903,7 +901,9 @@ installed.
 The container tools report `unavailable` when Container Manager (Docker on DSM 7.1) isn't running
 or is still starting, and `search_image_registry` and `list_image_tags` when the NAS got no answer
 from the registry: check its internet connection and DNS settings, then try again.
-`control_container`, `delete_container`, `create_container` and `edit_container` report it too when
+`list_image_tags` also reports it when DSM couldn't list the tags of an image the registry has. DSM
+can't for one with more than about 1,000, as nginx and postgres have: the registry's own page shows
+them. For one with fewer, try again in a few minutes. `control_container`, `delete_container`, `create_container` and `edit_container` report it too when
 Docker refused (its reason is in the message), the container has to be stopped first, or DSM left
 out a setting it had accepted (the message names it), and `pull_container_image` when a download failed, with
 the reason Container Manager's events give. A registry's download limit (`toomanyrequests`) takes

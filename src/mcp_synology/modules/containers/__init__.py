@@ -197,10 +197,9 @@ MODULE_INFO = ModuleInfo(
             name="delete_container",
             description=(
                 "Delete one stopped container, with what it wrote inside itself; this can't "
-                "be undone. Refuses one that isn't stopped. Its image, named volumes and the "
-                "NAS folders it used stay. Volumes without a name go with it: if it has any, "
-                "a first call names them and deletes nothing. Ask the user before deleting. "
-                "Needs a DSM administrator account."
+                "be undone. Refuses one that isn't stopped. Its image, its volumes and the NAS "
+                "folders it used stay. Ask the user before deleting. Needs a DSM administrator "
+                "account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

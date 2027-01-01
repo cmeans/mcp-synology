@@ -122,7 +122,8 @@ async def test_an_image_with_too_many_tags_for_dsm(name: str) -> None:
     nas.instead["Registry tags"] = err(1052)
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
     error = await nas.error(list_image_tags, name)
-    assert error["code"] == "not_supported" and "1,000" in error["message"]
+    assert error["code"] == "unavailable" and "1,000" in error["message"]
+    assert not error["retryable"] and "try again" in error["suggestion"]
 
 
 async def test_an_image_the_registry_doesnt_show() -> None:
