@@ -105,7 +105,7 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Container.Resource get` | none | `cpu` (percent) and `memory` (bytes) of every container. |
 | `Container.Log get` | 7.2 and later: `name, from, to, level, keyword, sort_dir, limit, offset`; 7.1: `name, date, sort_dir, limit, offset` | Every one is required (**114**); unused ones are empty strings, not null. A line over 16 KiB comes in pieces. |
 | `Container.Log get_date_list` | `name` | Days with lines. |
-| `Image list` | `limit=-1, offset=0, show_dsm=false` | An image without a name is listed on 7.1 only. One whose tag moved to another image is listed on 7.2 and later too, with the tag `<none>`. |
+| `Image list` | `limit=-1, offset=0, show_dsm=false` | An image without a name is listed on 7.1. 7.2 and later list one only if it was downloaded and its tag then moved to another image, with the tag `<none>`; one made or imported on the NAS isn't listed. |
 | `Image get` | 7.2 and later: `identity`; 7.1: `image, tag` | |
 | `Network list` | none | Names stopped containers too. |
 | `Network create` | `name, enable_ipv6, disable_masquerade`; with a subnet `subnet, gateway, iprange`; with IPv6 `ipv6_subnet, ipv6_gateway, ipv6_iprange` | See "Networks". |
@@ -165,9 +165,9 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 Verified on all four versions, 2027-01-01.
 
 - **No tool updates an image with its containers.** DSM's own update (`upgrade_start`, 7.2 and later) makes every container of the image again and doesn't say what that loses, such as the restart rule `unless-stopped`, links, other names on a network, and the data in a volume without a name.
-- **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
+- **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. When another image was built on it, only the name goes, and DSM doesn't say so. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
 - **A prune deletes every image no container uses**, tagged or not, not only those without a name. An image in use that has several names can lose any but one, also the one its container was made with.
-- **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-` and `:` as `(` (`localhost:5000/app:1` is `localhost(5000-app(1).syno.tar`), and `-1` after it when that's taken. A folder that isn't there is **117**. Too little space is **3320** at once, with the bytes needed in `errors.minSize`. The file has its name from the start and grows, so it isn't whole before the export ends. Neither an export nor an import takes `/home` (**117**, **120**): the tools point to `/homes/<user>/...`.
+- **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-` and `:` as `(` (`localhost:5000/app:1` is `localhost(5000-app(1).syno.tar`), and `-1` after it when that's taken. A folder that isn't there is **117**. Too little space is **3320** at once, with the bytes needed in `errors.minSize`. The file has its name from the start and grows, so it isn't whole before the export ends. An export that fails later, in a folder DSM can't write in or with a file name that would be too long, makes `pull_status` answer **1004** without a reason; the event log says it failed, and no file is left. Neither an export nor an import takes `/home` (**117**, **120**): the tools point to `/homes/<user>/...`.
 - **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**. It goes on when the call is cut off.
 
 ### Making a container
@@ -183,7 +183,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A command** is one string that DSM splits. `cmd` alone keeps what's quoted; with `cmd_v2`, which Container Manager's page sends too, 7.2 and later split inside quotes (`sh -c 'echo "a  b"'` runs `echo a`) or make no container of some backslashes, and say success. 7.1 refuses `$`, `;`, `>`, `=` and others outside quotes (**1304**). So the tool takes the command as a list, one item for each argument, and puts each in single quotes.
 - **A port given twice:** of two NAS ports for one port of the container, DSM keeps the last; one NAS port for two fails at the start. Both are refused before anything is made. The same number for TCP and UDP is fine.
 - **Ports with the NAS's own network** are ignored: the tool refuses the two together.
-- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list doesn't show an image without a name, so the tool answers `not_found` (QA, 2026-12-31).
+- The image is made of its name and tag, so an untagged one goes by its ID. That works on 7.1; from 7.2.2 on, DSM's list shows an image without a name only if it was downloaded, so for any other the tool answers `not_found` (QA, 2026-12-31).
 
 ### Editing a container
 
@@ -347,7 +347,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 |---|---|---|---|---|
 | `image` | string | Yes | — | `repository:tag`, a repository with one tag or a `latest` one, or an ID |
 
-`Image list` to find it, `Image get`, and `Container list`. 7.1 takes `image` and `tag`, later versions `identity`. 7.1 lists an image with no tag as `<none>` and refuses to show it (1202, verified), so the tool returns `not_supported`; later versions don't list one. On 7.1, Used by goes by name, so after a tag moves to a newer image the container still counts as that one's.
+`Image list` to find it, `Image get`, and `Container list`. 7.1 takes `image` and `tag`, later versions `identity`. 7.1 lists an image with no tag as `<none>` and refuses to show it (1202, verified), so the tool returns `not_supported`; later versions list one only if it was downloaded. On 7.1, Used by goes by name, so after a tag moves to a newer image the container still counts as that one's.
 
 ### 7. `search_image_registry`
 

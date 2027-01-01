@@ -45,6 +45,7 @@ FILES = "SYNO.FileStation.List"
 _POLL = 1.0
 _RESERVE = 10.0  # kept back for the read after an export
 _NO_TASK = 117
+_FAILED = 1004  # a task's end, without a reason
 _IN_USE = 1400  # DSM 7.1's, for a tag
 _BAD_FILE = 1403
 _NO_SPACE = 3320
@@ -141,6 +142,12 @@ class ImageCall(ContainerCall):
             except SynologyError as e:
                 if e.code == _NO_TASK:
                     return True
+                if e.code == _FAILED:
+                    self.refuse(
+                        f"DSM couldn't finish {self.name}, and gives no reason.",
+                        "list_container_events may show why. DSM may not be able to write in the "
+                        "folder, or the image's name may be too long for a file.",
+                    )
                 self._unread(why(e), False)
             except httpx.TransportError as e:
                 self._unread(why(e), True)

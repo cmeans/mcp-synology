@@ -221,7 +221,9 @@ async def test_an_exports_file_name(repository: str, tag: str, file: str) -> Non
     assert text == f"Exported {repository}:{tag} to: /docker/{file}."
 
 
-@pytest.mark.parametrize("other", ["free(1).syno.tar", "app-latest-x(2).syno.tar"])
+@pytest.mark.parametrize(
+    "other", ["free(1).syno.tar", "app-latest-x(2).syno.tar", "app(latest-2).syno.tar"]
+)
 async def test_a_failed_export_isnt_another_ones_file(other: str) -> None:
     nas = Images()
     nas.steps = [lambda: nas.files.append(other) or err(117)]
@@ -235,6 +237,10 @@ async def test_an_export_that_failed() -> None:
     nas.steps = [err(117)]  # the task is gone
     error = await nas.error(export_container_image, "app", "/docker")
     assert "no new .syno.tar file in /docker" in error["message"]
+    nas.steps = [err(1004)]
+    error = await nas.error(export_container_image, "app", "/docker")
+    assert "couldn't finish the export of app:latest" in error["message"]
+    assert error["code"] == "unavailable" and "list_container_events" in error["suggestion"]
     said = json.dumps({"message": "No such image: app:latest"})
     nas.instead["Image export"] = err(1202)
     nas.instead["Image export"]["error"]["errors"] = {"errors": said}

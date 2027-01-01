@@ -694,6 +694,12 @@ async def test_images_deleted_exported_imported(
         assert file in text, text
         text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
         assert "(1-0)-1.syno.tar" in text, text
+        long = f"vt/{'a' * 200}:{'b' * 100}"  # too long for a file's name
+        assert docker(f"tag busybox:1.37.0 {long}")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await export_container_image(client, long, "/docker/vt-images")
+        docker(f"rmi {long}")
+        assert "couldn't finish the export" in _error(exc)["message"], exc.value
         assert docker("tag busybox:1.37.0 localhost:5000/vt_a:1")[0] == 0
         text = await export_container_image(client, "localhost:5000/vt_a:1", "/docker/vt-images")
         assert text.endswith(": /docker/vt-images/localhost(5000-vt_a(1).syno.tar."), text
