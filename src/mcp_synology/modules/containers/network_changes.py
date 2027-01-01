@@ -102,17 +102,17 @@ def _failure(reply: dict[str, Any]) -> str:
     return ""
 
 
-def _range(call: NetworkCall, param: str, text: str, version: int, least: int = 4) -> _Range:
+def _range(call: NetworkCall, param: str, text: str, version: int) -> _Range:
     try:
         found = ipaddress.ip_network(text.strip())
     except ValueError:
         found = None
-    if found is None or found.version != version or found.num_addresses < least:
+    if found is None or found.version != version or found.num_addresses < 4:
         example = "172.30.5.0/24" if version == 4 else "fd00:5::/64"
         call.bad(
             param,
             text,
-            f"that isn't a range of IPv{version} addresses that can be used here.",
+            f"that isn't a range of IPv{version} addresses, at least 4 of them.",
             f"Give its first address and its length, such as {example}.",
         )
     return found
@@ -195,7 +195,7 @@ async def _settings(call: NetworkCall, wanted: NewNetwork) -> dict[str, Any]:
             "iprange": "",
         }
         if wanted.ip_range is not None:
-            part = _range(call, "ip_range", wanted.ip_range, 4, least=1)
+            part = _range(call, "ip_range", wanted.ip_range, 4)
             if not part.subnet_of(subnet):  # type: ignore[arg-type]  # both IPv4
                 call.bad(
                     "ip_range",
@@ -242,10 +242,10 @@ async def create_container_network(client: DsmClient, wanted: NewNetwork) -> str
             f"DSM accepted it, but there's no network {call.name}.",
             "Look with list_container_networks and list_container_events.",
         )
-    for key in ("subnet", "gateway", "iprange"):
+    for key, param in (("subnet", "subnet"), ("gateway", "gateway"), ("iprange", "ip_range")):
         if sent.get(key) and made.get(key) != sent[key]:
             call.refuse(
-                f"{call.name} was created, but its {key} is {made.get(key) or 'not set'}, not "
+                f"{call.name} was created, but its {param} is {made.get(key) or 'not set'}, not "
                 f"{sent[key]}.",
                 "Ask the user whether to keep it, or delete it with delete_container_network.",
             )
@@ -289,7 +289,11 @@ async def change_container_network(
         return f"{name} was {action}ed, but it's gone now. Look with list_container_events."
     left = ", ".join(as_dict(as_dict(details.get("NetworkSettings")).get("Networks")))
     done = f"Connected {name} to" if action == "connect" else f"Disconnected {name} from"
-    lines = [f"{done} {call.name}.", f"Its networks now: {left}." if left else _NO_NETWORK]
+    lines = [f"{done} {call.name}."]
+    if left:
+        lines.append(f"Its networks now: {left}.")
+    elif action == "disconnect":
+        lines.append(_NO_NETWORK)
     labels = as_dict(as_dict(details.get("Config")).get("Labels"))
     if project := labels.get("com.docker.compose.project"):
         lines.append(f"It's part of project {project}, whose next build undoes this.")

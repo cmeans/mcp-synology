@@ -169,6 +169,7 @@ async def test_a_subnet_always_goes_with_a_gateway() -> None:
         ({"subnet": "172.30.5.0/24", "gateway": "first"}, "gateway"),
         ({"subnet": "172.30.5.0/24", "gateway": "fd00::1"}, "gateway"),
         ({"subnet": "172.30.5.0/24", "ip_range": "10.1.1.0/24"}, "ip_range"),
+        ({"subnet": "172.30.5.0/24", "ip_range": "172.30.5.1/32"}, "ip_range"),  # the gateway
         ({"ipv6_subnet": "172.30.5.0/24"}, "ipv6_subnet"),
         ({"ipv6_subnet": "fd00:5::/64", "ipv6_gateway": "fd00:6::1"}, "ipv6_gateway"),
     ],
@@ -203,7 +204,7 @@ async def test_a_network_dsm_refuses(code: int, message: str, words: str) -> Non
     [
         ("subnet", "172.21.0.0/16", "its subnet is 172.21.0.0/16, not 172.30.5.0/24"),
         ("gateway", "172.30.5.7", "its gateway is 172.30.5.7, not 172.30.5.1"),
-        ("iprange", "", "its iprange is not set, not 172.30.5.9/32"),
+        ("iprange", "", "its ip_range is not set, not 172.30.5.8/30"),
         ("enable_ipv6", False, "but without IPv6"),
     ],
 )
@@ -216,7 +217,7 @@ async def test_a_network_made_otherwise_than_asked(key: str, value: Any, words: 
         return {"success": True}
 
     nas.instead["Network create"] = other
-    wanted = NewNetwork("mine", "172.30.5.0/24", None, "172.30.5.9/32", "fd00:5::/64")
+    wanted = NewNetwork("mine", "172.30.5.0/24", None, "172.30.5.8/30", "fd00:5::/64")
     error = await nas.error(create_container_network, wanted)
     assert "mine was created, but" in error["message"] and words in error["message"]
 
