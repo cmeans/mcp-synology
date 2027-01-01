@@ -73,6 +73,9 @@ def docker_message(error: SynologyError) -> str:
 class ContainerCall:
     """One write tool's call on one container."""
 
+    api = CONTAINER
+    look = "get_container"  # the tool that shows what the call is on
+
     def __init__(
         self, client: DsmClient, operation: str, details: dict[str, Any] | None = None
     ) -> None:
@@ -136,20 +139,20 @@ class ContainerCall:
             raise
         return as_dict(as_dict(reply).get("details"))
 
-    async def send(self, method: str, params: dict[str, Any], *, post_form: bool = False) -> None:
-        """The change itself. DSM's refusals are raised."""
+    async def send(self, method: str, params: dict[str, Any], *, post_form: bool = False) -> Any:
+        """The change itself, and DSM's answer. Its refusals are raised."""
         wait = self.deadline.left() - _RESERVE
         call = raw_ask(
             self.client,
             self.operation,
-            CONTAINER,
+            self.api,
             method,
             params,
             read_timeout=wait,
             post_form=post_form,
         )
         try:
-            await self.deadline.cut(call, wait)
+            return await self.deadline.cut(call, wait)
         except httpx.TransportError as e:
             if never_sent(e):
                 raise  # the server's own "unavailable"
@@ -159,7 +162,7 @@ class ContainerCall:
             self.refuse(
                 f"the NAS hasn't answered yet ({why(e)}). It goes on without this call, so it may "
                 f"still be at work on {self.name}, or be done.{allowed}",
-                "Look at it with get_container in a minute, before trying again.",
+                f"Look at it with {self.look} in a minute, before trying again.",
                 ErrorCode.TIMEOUT,
             )
 
@@ -171,7 +174,7 @@ class ContainerCall:
         self.refuse(
             f"DSM accepted it, but {self.name} couldn't be read afterward "
             f"({reason.rstrip('.')}), so how it ended isn't known.",
-            "Look at it with get_container before trying again.",
+            f"Look at it with {self.look} before trying again.",
             ErrorCode.TIMEOUT if timeout else ErrorCode.UNAVAILABLE,
         )
 

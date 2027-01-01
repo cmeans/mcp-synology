@@ -1,8 +1,8 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-11 READ tools: containers, their logs, images, the registry, networks and projects. 5 WRITE tools:
-start, stop, restart and delete a container, download an image, and, once `allow_create` is on,
-create and edit a container (docs/specs/containers-module-spec.md).
+11 READ tools: containers, their logs, images, the registry, networks and projects. 8 WRITE tools:
+start, stop, restart and delete a container, download an image, make, change and delete a network,
+and, once `allow_create` is on, create and edit a container (docs/specs/containers-module-spec.md).
 """
 
 from typing import TYPE_CHECKING
@@ -31,6 +31,8 @@ _ANNO_ADDS = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
+_ANNO_NEW = ToolAnnotations(read_only_hint=False, destructive_hint=False)
+
 
 class ContainersSettings(ModuleSettings):
     """Container Manager module settings."""
@@ -56,6 +58,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Image", min_version=1),
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Network.Interface", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
@@ -215,6 +218,40 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_ADDS,
+        ),
+        ToolInfo(
+            name="create_container_network",
+            description=(
+                "Make a Docker network on the NAS, a bridge network: containers on it reach "
+                "each other by name, and those on other networks don't reach them. Refuses a "
+                "range that overlaps the NAS's own network. It changes no container: "
+                "change_container_network puts one on it, or create_container's network. "
+                "Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_NEW,
+        ),
+        ToolInfo(
+            name="change_container_network",
+            description=(
+                "Connect one container to a Docker network, or disconnect it, while it runs "
+                "or not. Its other networks and its open ports stay. Disconnecting can cut it "
+                "off from the containers it works with: ask the user first. One on the host "
+                "network, or on none, can't be connected to another. Needs a DSM "
+                "administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="delete_container_network",
+            description=(
+                "Delete one Docker network. Refuses one that any container uses, stopped ones "
+                "too, since those couldn't start without it, and Docker's own (bridge, host). "
+                "Ask the user before deleting. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
         ),
         ToolInfo(
             name="create_container",

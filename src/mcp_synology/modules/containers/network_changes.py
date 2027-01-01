@@ -1,0 +1,307 @@
+"""create_container_network, change_container_network and delete_container_network.
+
+DSM says success of a network it made otherwise than asked, of one over the NAS's own LAN, and of
+a delete that deleted nothing, so each call checks first and reads back
+(docs/specs/containers-module-spec.md, "Networks")."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
+
+from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
+from mcp_synology.core.errors import ErrorCode, SynologyError
+from mcp_synology.core.formatting import error_response, escape_nas_text, synology_error_response
+from mcp_synology.modules.containers.control import ContainerCall, docker_message
+from mcp_synology.modules.containers.helpers import NETWORK, ask, pick, raw_ask
+
+if TYPE_CHECKING:
+    from mcp_synology.core.client import DsmClient
+
+Action = Literal["connect", "disconnect"]
+_Range = ipaddress.IPv4Network | ipaddress.IPv6Network
+_INTERFACES = "SYNO.Core.Network.Interface"
+_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")  # DSM takes any, a slash or a space too
+# Docker's own. `none` isn't in DSM's list, and `default` is another word for `bridge`.
+_BUILT_IN = ("bridge", "host", "none", "default")
+_TAKEN = 1800
+
+
+@dataclass
+class NewNetwork:
+    """A network to make, as the caller described it."""
+
+    name: str
+    subnet: str | None = None
+    gateway: str | None = None
+    ip_range: str | None = None
+    ipv6_subnet: str | None = None
+    ipv6_gateway: str | None = None
+    masquerade: bool = True
+
+
+class NetworkCall(ContainerCall):
+    """One write tool's call on one network."""
+
+    api = NETWORK
+    look = "list_container_networks"
+
+    async def list(self) -> list[dict[str, Any]]:
+        reply = await self.deadline.cut(ask(self.client, self.operation, NETWORK, "list"))
+        return dicts(as_dict(reply).get("network"))
+
+    async def choose(self, network: str) -> dict[str, Any]:
+        found = pick(self.operation, "network", "network", network, await self.list())
+        self.name = str(found.get("name"))
+        return found
+
+    async def now(self) -> dict[str, Any] | None:
+        reply = await self.deadline.cut(raw_ask(self.client, self.operation, NETWORK, "list"))
+        listed = dicts(as_dict(reply).get("network"))
+        return next((n for n in listed if n.get("name") == self.name), None)
+
+    def bad(self, param: str, value: object, reason: str, suggestion: str) -> NoReturn:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{self.operation} failed: {reason} Nothing was changed.",
+            retryable=False,
+            param=param,
+            value=value,
+            suggestion=suggestion,
+        )
+
+    def docker_refused(self, error: SynologyError) -> NoReturn:
+        said = docker_message(error) or _failure(as_dict(error.details))
+        if not said:
+            synology_error_response(self.operation, error)
+        self.refuse(
+            f"Docker refused: {said.rstrip('.')}.",
+            "Tell the user Docker's reason. list_container_networks shows the networks.",
+        )
+
+
+def _failure(reply: dict[str, Any]) -> str:
+    """Docker's reason for the first of ``failed``, JSON in a string."""
+    for failed in dicts(reply.get("failed")):
+        text = str(failed.get("errMsg") or "")
+        try:
+            return str(as_dict(escape_nas_text(json.loads(text))).get("message") or text)
+        except ValueError:
+            return text or "no reason given"
+    return ""
+
+
+def _range(call: NetworkCall, param: str, text: str, version: int) -> _Range:
+    try:
+        found = ipaddress.ip_network(text.strip())
+    except ValueError:
+        found = None
+    if found is None or found.version != version or found.num_addresses < 4:
+        example = "172.30.5.0/24" if version == 4 else "fd00:5::/64"
+        call.bad(
+            param,
+            text,
+            f"that isn't a range of IPv{version} addresses a network can have.",
+            f"Give its first address and its length, such as {example}.",
+        )
+    return found
+
+
+def _gateway(call: NetworkCall, param: str, text: str | None, subnet: _Range) -> str:
+    """The one asked for, or the first address, as Docker picks. DSM drops a subnet that comes
+    without one, and says success."""
+    if text is None:
+        return str(subnet[1])
+    try:
+        found = ipaddress.ip_address(text.strip())
+    except ValueError:
+        found = None
+    if found is None or found not in subnet or found in (subnet[0], subnet[-1]):
+        call.bad(
+            param,
+            text,
+            f"that isn't an address in {subnet}.",
+            f"Leave it out for {subnet[1]}, or give another address in the subnet.",
+        )
+    return str(found)
+
+
+async def _refuse_overlap(call: NetworkCall, wanted: NewNetwork, subnet: _Range) -> None:
+    """Docker checks its own networks only: over the NAS's LAN, answers to the computers there
+    could go to the containers' network instead."""
+    if not subnet.is_private:
+        call.bad(
+            "subnet",
+            wanted.subnet,
+            f"{subnet} isn't a private range, so the NAS couldn't reach the real computers there.",
+            "Use a free range within 172.16.0.0/12, 10.0.0.0/8 or 192.168.0.0/16.",
+        )
+    reply = await call.deadline.cut(ask(call.client, call.operation, _INTERFACES, "list"))
+    for lan in dicts(reply):
+        try:
+            own = ipaddress.ip_network(f"{lan.get('ip')}/{lan.get('mask')}", strict=False)
+        except ValueError:  # not connected: no address
+            continue
+        if subnet.overlaps(own):
+            call.bad(
+                "subnet",
+                wanted.subnet,
+                f"{subnet} overlaps the NAS's own network {own} ({lan.get('ifname')}), which "
+                "could cut the NAS off from it.",
+                "Use a range nothing else uses, or leave subnet out and Docker picks one.",
+            )
+
+
+async def _settings(call: NetworkCall, wanted: NewNetwork) -> dict[str, Any]:
+    """DSM's form of the network, each range checked."""
+    sent: dict[str, Any] = {
+        "name": wanted.name,
+        "enable_ipv6": wanted.ipv6_subnet is not None,
+        "disable_masquerade": not wanted.masquerade,
+    }
+    for param, needs in (
+        ("gateway", "subnet"),
+        ("ip_range", "subnet"),
+        ("ipv6_gateway", "ipv6_subnet"),
+    ):
+        value = getattr(wanted, param)
+        if value is not None and getattr(wanted, needs) is None:
+            call.bad(param, value, f"{param} needs {needs}.", f"Give {needs} too, or neither.")
+    if wanted.subnet is not None:
+        subnet = _range(call, "subnet", wanted.subnet, 4)
+        await _refuse_overlap(call, wanted, subnet)
+        sent |= {
+            "subnet": str(subnet),
+            "gateway": _gateway(call, "gateway", wanted.gateway, subnet),
+            "iprange": "",
+        }
+        if wanted.ip_range is not None:
+            part = _range(call, "ip_range", wanted.ip_range, 4)
+            if not part.subnet_of(subnet):  # type: ignore[arg-type]  # both IPv4
+                call.bad(
+                    "ip_range",
+                    wanted.ip_range,
+                    f"it isn't within {subnet}.",
+                    "Give a part of the subnet, or leave it out.",
+                )
+            sent["iprange"] = str(part)
+    if wanted.ipv6_subnet is not None:
+        six = _range(call, "ipv6_subnet", wanted.ipv6_subnet, 6)
+        sent |= {
+            "ipv6_subnet": str(six),
+            "ipv6_gateway": _gateway(call, "ipv6_gateway", wanted.ipv6_gateway, six),
+            "ipv6_iprange": "",
+        }
+    return sent
+
+
+async def create_container_network(client: DsmClient, wanted: NewNetwork) -> str:
+    call = NetworkCall(client, "Create container network")
+    wanted.name = call.name = wanted.name.strip()
+    if not _NAME.fullmatch(wanted.name):
+        call.bad(
+            "name",
+            wanted.name,
+            "that name can't be used.",
+            "Use letters (a to z), digits, `_`, `.` and `-`, starting with a letter or digit.",
+        )
+    taken = {str(n.get("name")) for n in await call.list()}
+    if wanted.name in taken or wanted.name in _BUILT_IN:
+        call.bad(
+            "name", wanted.name, f"there's already a network {wanted.name}.", "Use another name."
+        )
+    sent = await _settings(call, wanted)
+    try:
+        await call.send("create", {k: json.dumps(v) for k, v in sent.items()})
+    except SynologyError as e:
+        if e.code == _TAKEN:
+            call.bad("name", wanted.name, "that name was taken just now.", "Use another name.")
+        call.docker_refused(e)
+    made = await call.after()
+    if made is None:
+        call.refuse(
+            f"DSM accepted it, but there's no network {call.name}.",
+            "Look with list_container_networks and list_container_events.",
+        )
+    for key in ("subnet", "gateway", "iprange"):
+        if sent.get(key) and made.get(key) != sent[key]:
+            call.refuse(
+                f"{call.name} was created, but its {key} is {made.get(key) or 'not set'}, not "
+                f"{sent[key]}.",
+                "Ask the user whether to keep it, or delete it with delete_container_network.",
+            )
+    six = f" and {sent['ipv6_subnet']}" if wanted.ipv6_subnet else ""
+    return (
+        f"Created network {call.name}: {made.get('subnet')}{six}, gateway {made.get('gateway')}. "
+        "No container is on it yet: change_container_network connects one."
+    )
+
+
+async def change_container_network(
+    client: DsmClient, container: str, network: str, action: Action
+) -> str:
+    operation = f"{action.capitalize()} container"
+    found = ContainerCall(client, operation)
+    await found.find(container)
+    call = NetworkCall(client, operation)
+    call.deadline = found.deadline
+    name, on = found.name, name_in(await call.choose(network), found.name)
+    if on == (action == "connect"):
+        return f"{name} is {'already' if on else 'not'} on {call.name}. Nothing was changed."
+    try:
+        # Not `set`, which takes every other container off the network.
+        await call.send(action, {"network": dsm_str(call.name), "containers": json.dumps([name])})
+    except SynologyError as e:
+        call.docker_refused(e)
+    now = await call.after()
+    if now is None or name_in(now, name) == on:
+        call.refuse(
+            f"DSM accepted it, but {name} is {'still' if on else 'not'} on {call.name}.",
+            "Look with list_container_networks and list_container_events.",
+        )
+    found.look = call.look
+    details = as_dict(await found.after() or {})
+    left = ", ".join(as_dict(as_dict(details.get("NetworkSettings")).get("Networks")))
+    done = f"Connected {name} to" if action == "connect" else f"Disconnected {name} from"
+    lines = [f"{done} {call.name}.", f"Its networks now: {left or 'none, so nothing reaches it'}."]
+    labels = as_dict(as_dict(details.get("Config")).get("Labels"))
+    if project := labels.get("com.docker.compose.project"):
+        lines.append(f"It's part of project {project}, whose next build undoes this.")
+    return " ".join(lines)
+
+
+def name_in(network: dict[str, Any], container: str) -> bool:
+    names = network.get("containers")
+    return isinstance(names, list) and container in names
+
+
+async def delete_container_network(client: DsmClient, network: str) -> str:
+    call = NetworkCall(client, "Delete container network")
+    found = await call.choose(network)
+    if call.name in _BUILT_IN:
+        call.bad("network", network, f"{call.name} is Docker's own network.", "Leave it there.")
+    if users := found.get("containers"):
+        # Docker itself refuses only for a running one; a stopped one could never start again.
+        call.refuse(
+            f"{call.name} is still used by {', '.join(map(str, users))}, running or not. Nothing "
+            "was deleted.",
+            "Ask the user. change_container_network disconnects each one first.",
+        )
+    try:
+        reply = await call.send("remove", {"networks": json.dumps([{"name": call.name}])})
+    except SynologyError as e:
+        call.docker_refused(e)
+    if said := _failure(as_dict(reply)):
+        call.refuse(
+            f"Docker refused: {said.rstrip('.')}.",
+            "Tell the user Docker's reason. list_container_networks shows who uses it.",
+        )
+    if await call.after() is not None:
+        call.refuse(
+            f"DSM accepted it, but {call.name} is still there.",
+            "Something may have made it again: look with list_container_events.",
+        )
+    return f"Deleted network {call.name}. No container was on it."
