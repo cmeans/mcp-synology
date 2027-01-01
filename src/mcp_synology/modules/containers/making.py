@@ -23,6 +23,7 @@ from mcp_synology.core.sizes import parse_human_size
 from mcp_synology.modules.containers.control import (
     DOWN,
     ContainerCall,
+    container_code,
     docker_message,
     refused,
     started_reply,
@@ -517,6 +518,8 @@ async def _changed_anyway(call: ContainerCall, before: dict[str, str]) -> str:
 async def _edit_refused(
     call: ContainerCall, error: SynologyError, name: str, before: dict[str, str]
 ) -> NoReturn:
+    if not container_code(error):
+        synology_error_response(call.operation, error)
     changed = await _changed_anyway(call, before)
     if error.code in _NAME_TAKEN:
         _name_taken(call, name, changed)

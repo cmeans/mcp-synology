@@ -552,7 +552,31 @@ async def test_a_name_thats_taken() -> None:
         error = await nas.error(edit_container, "web", Edit(name, "64MiB"))
         assert (error["code"], error["param"]) == ("invalid_parameter", "new_name")
         assert "Nothing was changed" in error["message"]
+        assert ("already a container named" in error["message"]) == (taken in name)
     assert not nas.sent
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "words"),
+    [
+        (504, "unavailable", "HTTP 504"),
+        (502, "unavailable", "HTTP 502"),
+        (err(119), "session_expired", ""),
+        (err(117), "dsm_error", "117"),
+    ],
+)
+async def test_an_edit_dsm_didnt_refuse_isnt_called_refused(
+    answer: Any, code: str, words: str
+) -> None:
+    """A proxy's 504: DSM may have done it, or be about to."""
+    nas = Editor()
+    nas.instead["Container set"] = answer
+    error = await nas.error(edit_container, "web", Edit(memory_limit="64MiB"))
+    assert error["code"] == code and words in error["message"]
+    assert "refused" not in error["message"] and "Nothing was changed" not in error["message"]
+    if isinstance(answer, int):
+        assert not error["retryable"]
+        assert "may still have applied" in error["suggestion"]
 
 
 @pytest.mark.parametrize(
@@ -595,6 +619,20 @@ async def test_a_refused_edit_says_what_dsm_changed(answer: dict[str, Any]) -> N
     nas.instead["Container set"] = unread
     error = await nas.error(edit_container, "web", Edit("late", "64MiB"))
     assert "Other settings may have changed" in error["message"]
+    nas = Editor()
+    nas.instead["Container set"] = lambda _: (
+        nas.instead.update({"Container get": err(105)}),
+        answer,
+    )[1]
+    error = await nas.error(edit_container, "web", Edit("late", "64MiB"))
+    assert "Other settings may have changed" in error["message"]
+
+
+async def test_a_refusal_without_a_reason_gives_its_code() -> None:
+    nas = Editor()
+    nas.instead["Container set"] = refused(1201)
+    error = await nas.error(edit_container, "web", Edit(memory_limit="64MiB"))
+    assert "without a reason (code 1201). Nothing was changed." in error["message"]
 
 
 async def test_two_limits_that_round_to_the_same_text() -> None:
