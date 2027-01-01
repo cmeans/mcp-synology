@@ -86,6 +86,16 @@ async def test_searching_the_registry() -> None:
     nas = Nas()
     nas.instead["Registry search"] = ok(nas.reply("Registry search"))
     assert "linuxserver/nginx" not in await nas.run(search_image_registry, "nginx", limit=1)
+    nas.instead["Registry search"] = ok(nas.reply("Registry search"))
+    assert "None is named" not in await nas.run(search_image_registry, "library/NGINX", limit=50)
+    assert "None is named" not in await nas.run(search_image_registry, "web server", limit=50)
+    found = nas.reply("Registry search")
+    found["data"] = [i for i in found["data"] if i["name"] != "nginx"]
+    nas.instead["Registry search"] = ok(found)
+    text = await nas.run(search_image_registry, "nginx", limit=50)
+    assert text.endswith(
+        "None is named exactly 'nginx': the search can leave out one that's there."
+    )
     nas.instead["Registry search"] = ok({"data": [], "total": 0})
     assert "no image that matches. It can leave out" in await nas.run(search_image_registry, "zz")
     assert (await nas.error(search_image_registry, " "))["code"] == "invalid_parameter"
@@ -135,7 +145,12 @@ async def test_an_image_the_registrys_search_doesnt_show(name: str) -> None:
     error = await nas.error(list_image_tags, name)
     assert error["code"] == "unavailable" and not error["retryable"]
     assert "There may be no such image, or it has more than about 1,000 tags" in error["message"]
-    assert "the registry has" not in error["message"]
+    assert "can leave out one that's there." in error["message"]
+    assert "the registry has" not in error["message"] and "DSM looks only" not in error["message"]
+    assert "website" in error["suggestion"] and "try again" in error["suggestion"]
+    assert "search_image_registry" not in error["suggestion"]
+    message = (await nas.error(list_image_tags, "ghcr.io/a/b"))["message"]
+    assert message.endswith("chosen in Container Manager, not at ghcr.io.")
 
 
 async def test_a_name_with_a_tag() -> None:

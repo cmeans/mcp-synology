@@ -142,6 +142,8 @@ async def test_the_registry(admin_client: Any) -> None:
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nosuch/zzzq")
     assert "There may be no such image" in _error(exc)["message"]
+    with pytest.raises(ToolError, match="not at ghcr.io"):
+        await list_image_tags(client, "ghcr.io/linuxcontainers/alpine")
     # Whether or not the search shows nginx, which Docker Hub's often doesn't. It's DSM's own limit:
     # if this starts to work, the description and the spec can drop it.
     with pytest.raises(ToolError) as exc:

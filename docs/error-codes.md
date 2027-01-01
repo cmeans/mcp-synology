@@ -315,7 +315,9 @@ Common causes:
   wasn't searched, the package may exist: fix the reason it gives first. `control_package`,
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
-  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find.
+  lists the ones there are. `create_container` also gives it for a folder DSM doesn't find,
+  and `pull_container_image` when the registry says there's no such image or tag, or that it needs
+  a login.
 - For Surveillance Station tools: a camera ID this account doesn't see in
   `list_cameras` (checked before any call: Surveillance Station would answer an
   unknown camera with an empty list or an invented row; `valid` lists the IDs), or

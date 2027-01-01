@@ -244,7 +244,14 @@ async def search_image_registry(client: DsmClient, query: str, limit: int = 20) 
     table = format_table(["Image", "Official", "Stars", "Downloads", "Description"], rows)
     total = reply.get("total")
     head = f"The first {len(found)} of {_number(total)} images found at {found[0].get('registry')}."
-    return "\n".join([head, "", table])
+    lines = [head, "", table]
+    exact = wanted.removeprefix("library/").casefold()
+    if " " not in exact and all(str(i.get("name")).casefold() != exact for i in found):
+        lines += [
+            "",
+            f"None is named exactly {exact!r}: the search can leave out one that's there.",
+        ]
+    return "\n".join(lines)
 
 
 async def list_image_tags(
@@ -264,7 +271,7 @@ async def list_image_tags(
         )
     reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)})
     if reply is None:
-        # DSM says the same of each cause. A search that fails too means no way to the registry,
+        # DSM says the same of each cause. A search that fails too is taken for no way there,
         # but Docker Hub's often leaves out an image that's there: not showing it means nothing.
         same = {name, name.removeprefix("library/")}
         found = dicts((await _search(client, operation, name, MAX_FOUND)).get("data"))
@@ -279,16 +286,24 @@ async def list_image_tags(
                 suggestion="Look at the image's page on the registry's website for its tags. If "
                 "it has fewer, try again in a few minutes.",
             )
+        host = name.partition("/")[0]
+        elsewhere = (
+            f" DSM looks only in the registry chosen in Container Manager, not at {host}."
+            if "/" in name and ("." in host or ":" in host)
+            else ""
+        )
         error_response(
             ErrorCode.UNAVAILABLE,
             f"{operation} failed: DSM couldn't list the tags of {name!r}, and doesn't say why. "
             "There may be no such image, or it has more than about 1,000 tags, which DSM can't "
-            "list, or the registry failed just then. The registry's search doesn't show it, but that can leave out one that's there.",
+            "list, or the registry failed just then. The registry's search doesn't show it, but "
+            f"that can leave out one that's there.{elsewhere}",
             retryable=False,
             param="image",
             value=image,
-            suggestion="Look for the image's page on the registry's website: it shows whether the "
-            "name is right, and the tags. Don't take another image of a similar name instead.",
+            suggestion="Look for the image's page on its registry's website: it shows whether the "
+            "name is right, and the tags. If it has fewer, try again in a few minutes. Don't take "
+            "another image of a similar name instead.",
         )
     tags = [str(t.get("tag")) for t in dicts(reply)]
     match = [t for t in tags if (contains or "").casefold() in t.casefold()]
