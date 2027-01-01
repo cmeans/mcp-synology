@@ -239,12 +239,18 @@ def test_a_copy_closed_before_its_reply(session: Callable[[], Session], nas: Nas
     assert nas.count(source) == 20_000
 
 
-def test_a_move_closed_before_its_reply(session: Callable[[], Session], nas: Nas) -> None:
+@pytest.mark.parametrize("tool", ["move_files", "restore_from_recycle_bin"])
+def test_a_move_closed_before_its_reply(
+    tool: str, session: Callable[[], Session], nas: Nas
+) -> None:
     """To another shared folder, where a move copies: stopped with the files split between the
     two, and none lost. Within one shared folder it's a rename, done at once."""
-    source, dest = nas.tree("/writable/close-src", 60), nas.folder("/testshare/close-dst")
+    bin_ = "/#recycle" if tool == "restore_from_recycle_bin" else ""
+    source = nas.tree(f"/writable{bin_}/close-src", 60)
+    dest = nas.folder("/testshare/close-dst")
     one = session()
-    one.start("move_files", paths=[source], dest_folder=dest)
+    share = {"share": "writable"} if bin_ else {}
+    one.start(tool, paths=[source], dest_folder=dest, **share)
     one.until_sent("SYNO.FileStation.CopyMove/status")
     _until(lambda: nas.count(dest) > 0, "the first file moved", 20)
     one.end("eof")
