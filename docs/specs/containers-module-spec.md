@@ -559,7 +559,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 | `image` | string | Yes | — | `repository:tag`, or an ID with one name |
 | `folder` | string | Yes | — | NAS folder for the file |
 
-`Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. Of several, it's the one that starts with the image's name. One that outlasts the call is left to go on.
+`Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. Only one that starts with the image's name counts: without it the tool refuses, and of several it names each and says one may not be whole. One that outlasts the call is left to go on.
 
 ### 19. `import_container_image`
 

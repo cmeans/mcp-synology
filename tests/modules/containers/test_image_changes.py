@@ -1,5 +1,5 @@
 """Deleting, exporting and importing images. What DSM answers is as captured on the
-vdsm versions (probes c32 to c44, 2027-01-01)."""
+vdsm versions (probes c32 to c46, 2027-01-01)."""
 
 from __future__ import annotations
 
@@ -200,6 +200,18 @@ async def test_two_exports_at_once() -> None:
     nas.steps = [done]
     text = await nas.run(export_container_image, "ghcr.io/vt/app", "/docker")
     assert text == f"Exported ghcr.io/vt/app:latest to: /docker/{mine}."
+    again = "ghcr-io-vt-app(latest)-1.syno.tar"
+    nas.files, nas.steps = [], [lambda: nas.files.extend([mine, again]) or ok({})]
+    text = await nas.run(export_container_image, "ghcr.io/vt/app", "/docker")
+    assert "One of these files is this export" in text and mine in text and again in text
+
+
+@pytest.mark.parametrize("other", ["free(1).syno.tar", "app-latest-x(2).syno.tar"])
+async def test_a_failed_export_isnt_another_ones_file(other: str) -> None:
+    nas = Images()
+    nas.steps = [lambda: nas.files.append(other) or err(117)]
+    error = await nas.error(export_container_image, "app", "/docker")
+    assert "none of the new files in /docker has the image's name" in error["message"]
 
 
 async def test_an_export_that_failed() -> None:
@@ -216,6 +228,10 @@ async def test_an_export_that_failed() -> None:
     nas.instead["Image export"]["error"]["errors"] = {"errors": "", "minSize": 1048576}
     error = await nas.error(export_container_image, "app", "/docker")
     assert "enough space for it in /docker. It needs 1 MiB. Nothing was" in error["message"]
+    assert error["code"] == "disk_full"
+    nas.instead["Image export"]["error"]["errors"] = {"errors": ""}
+    error = await nas.error(export_container_image, "app", "/docker")
+    assert "enough space for it in /docker. Nothing was" in error["message"]
     nas.instead["Image export"] = err(117)
     assert "117" in (await nas.error(export_container_image, "app", "/docker"))["message"]
     nas.instead[FILES] = err(408)
@@ -239,7 +255,7 @@ async def test_importing(version: str) -> None:
     text = await nas.run(import_container_image, "/docker/a.tar")
     assert text == (
         "Imported:\n  new:1\n  new:2\nNow the file's image, not the one it was before: free:1.\n"
-        "The image from before is still there, and containers made from it stay on it."
+        "What a name stood for before is still on the NAS, and containers made from it stay on it."
     )
     assert nas.sent["import"] == "/docker/a.tar"
     nas.instead["Image import"] = {"success": True}
@@ -273,6 +289,13 @@ async def test_paths_that_arent(path: str) -> None:
         assert error["code"] == "invalid_parameter" and nas.seen == []
 
 
+async def test_a_folder_in_the_homes_share() -> None:
+    nas = Images()
+    nas.instead["Image import"] = lambda q: nas.sent.update(q) or {"success": True}
+    await nas.run(import_container_image, "/homes/jane/a.tar")
+    assert json.loads(nas.sent["path"]) == "/homes/jane/a.tar"
+
+
 # --- what every one does when DSM stops answering ----------------------------------
 
 ALL: list[tuple[Any, tuple[str, ...], str]] = [
@@ -289,7 +312,7 @@ async def test_no_answer(tool: Any, arguments: tuple[str, ...], method: str) -> 
     nas.instead[f"Image {method}"] = httpx.ReadTimeout("x")
     error = await nas.error(tool, *arguments)
     assert error["code"] == "timeout" and "goes on without this call" in error["message"]
-    assert ("list_files" in error["suggestion"]) == (method == "export")
+    assert ("list_container_events" in error["suggestion"]) == (method == "export")
     nas.instead[f"Image {method}"] = err(105)
     assert (await nas.error(tool, *arguments))["code"] == "permission_denied"
 

@@ -57,7 +57,11 @@ _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 _PORT = re.compile(r"(\d{1,5}):(\d{1,5})(?:/(tcp|udp))?")
 _VARIABLE = re.compile(r"[^\s=\x00]+")
 _ON_A_VOLUME = re.compile(r"/volume\d+(/.+)")
-_HOME = re.compile(r"/home(?:/|$)", re.IGNORECASE)
+# DSM's containers don't take it: each user sees their own folder under that name.
+HOME = re.compile(r"/home(?:/|$)", re.IGNORECASE)
+HOME_ADVICE = (
+    "Use the folder's place in the homes share, /homes/<user name>/... (ask the user for the name)."
+)
 _LEAST_MEMORY = 6 * 1024**2  # Docker's; DSM 7.2 and later raise a lower one without saying so
 _NO_RESTART = (None, "", "no")
 _WORDS = {
@@ -187,14 +191,13 @@ def _volume(entry: str) -> _Volume:
                 "other.",
                 f"Start it with the shared folder, probably {on_volume[1]}.",
             )
-        if _HOME.match(path):
+        if HOME.match(path):
             _refuse(
                 "volumes",
                 entry,
                 "DSM leaves /home out of a container: each user sees their own folder under "
                 "that name.",
-                "Use the folder's place in the homes share, /homes/<user name>/... (ask the user "
-                "for the name).",
+                HOME_ADVICE,
             )
         source = path
     elif not _NAME.fullmatch(source):

@@ -37,6 +37,7 @@ from mcp_synology.modules.containers.images import (
     tags_of,
     users_of,
 )
+from mcp_synology.modules.containers.making import HOME, HOME_ADVICE
 
 if TYPE_CHECKING:
     from mcp_synology.core.client import DsmClient
@@ -257,12 +258,11 @@ def _nas_path(call: ImageCall, path: str, param: str, example: str) -> str:
             param=param,
             value=path,
         )
-    if re.match(r"/home(?:/|$)", path, re.IGNORECASE):
+    if HOME.match(path):
         call.refuse(
             "Container Manager doesn't take /home: each user sees their own folder under that "
             "name.",
-            "Use the folder's place in the homes share, /homes/<user name>/... (ask the user for "
-            "the name).",
+            HOME_ADVICE,
             ErrorCode.INVALID_PARAMETER,
             param=param,
             value=path,
@@ -276,7 +276,7 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
     found, tag = await call.choose(image, await call.images())
     before = await call.files(path, "folder")
     what, where = call.name, shown(path)
-    call.name, call.look = f"the export of {what}", "list_files"
+    call.name, call.look = f"the export of {what}", "list_container_events"
     params = {
         "repo": dsm_str(str(found.get("repository"))),
         "tag": dsm_str(tag),
@@ -299,8 +299,8 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
     if not await call.follow("pull_status", str(started.get("task_id") or "")):
         return (
             f"The NAS is still writing {what} to a {_SUFFIX} file in {where}. It goes on "
-            "without this call, and can't be stopped from here. Don't use the file before "
-            "list_container_events shows the export."
+            "without this call, and can't be stopped from here. The file is there before it's "
+            "whole: don't use it before list_container_events shows this export."
         )
     try:
         new = sorted(await call.files(path, "folder") - before)
@@ -314,10 +314,25 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
             f"The export has ended, but there's no new {_SUFFIX} file in {where}.",
             "list_container_events may show why.",
         )
-    # Another export into the folder may have made one at the same time.
-    start = re.sub(r"[/.]", "-", f"{found.get('repository')}({tag})")
-    new = [n for n in new if n.startswith(start)] or new
-    return path_list(f"Exported {what} to", [shown(f"{path}/{n}") for n in new])
+    # Another export into the folder may have made one at the same time. DSM writes "-" for some
+    # characters of the image's name.
+    name = "".join(
+        re.escape(c) if c.isalnum() or c in "()" else f"[{re.escape(c)}-]"
+        for c in f"{found.get('repository')}({tag})"
+    )
+    mine = [shown(f"{path}/{n}") for n in new if re.match(name, n)]
+    if not mine:
+        call.refuse(
+            f"The export has ended, but none of the new files in {where} has the image's name.",
+            "Another export may have made them. list_container_events may show what happened.",
+        )
+    if len(mine) > 1:
+        return path_list(
+            f"Exported {what}. One of these files is this export, and another export of it may "
+            "still be writing the other",
+            mine,
+        )
+    return path_list(f"Exported {what} to", mine)
 
 
 async def import_container_image(client: DsmClient, file: str) -> str:
@@ -347,7 +362,8 @@ async def import_container_image(client: DsmClient, file: str) -> str:
     if moved:
         parts.append(path_list("Now the file's image, not the one it was before", moved))
         parts.append(
-            "The image from before is still there, and containers made from it stay on it."
+            "What a name stood for before is still on the NAS, and containers made from it stay "
+            "on it."
         )
     ids = {str(i.get("id")) for i in had}
     if not parts and any(str(i.get("id")) not in ids for i in images):

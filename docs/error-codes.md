@@ -636,7 +636,7 @@ never retries it automatically, to avoid duplicate downloads).
 network tools, `pull_container_image` and the other tools that change images report `timeout`
 when the NAS hasn't answered yet. It finishes what it started without the call: look with
 `get_container`, `list_container_networks`, `list_container_images` or, for an export,
-`list_files` before trying again.
+`list_container_events` before trying again: its file is there before it's whole.
 
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with

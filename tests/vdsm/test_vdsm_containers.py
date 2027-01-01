@@ -669,7 +669,15 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
         docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")
 
 
-_ALPINE = "ghcr.io/linuxcontainers/alpine"
+_OTHER = "vt-other:1"
+
+
+def _make_other(docker: Callable[[str], tuple[int, str]]) -> None:
+    """A second image, made on the NAS: a download can take longer than a test waits."""
+    docker("rm -f vt-maker")
+    assert docker("run --name vt-maker busybox:1.37.0 touch /other")[0] == 0
+    assert docker(f"commit vt-maker {_OTHER}")[0] == 0
+    assert docker("rm vt-maker")[0] == 0
 
 
 async def test_images_deleted_exported_imported(
@@ -692,8 +700,8 @@ async def test_images_deleted_exported_imported(
         assert text == "Imported: ghcr.io/vt/app:1.0.", text
         assert "had its image already" in await import_container_image(client, file)
         # A name that's taken moves to the file's image.
-        assert docker(f"pull -q {_ALPINE}:3.18")[0] == 0
-        assert docker(f"tag {_ALPINE}:3.18 ghcr.io/vt/app:1.0")[0] == 0
+        _make_other(docker)
+        assert docker(f"tag {_OTHER} ghcr.io/vt/app:1.0")[0] == 0
         moved = await import_container_image(client, file)
         assert moved.startswith("Now the file's image") and "vt/app:1.0" in moved, moved
         for path in ("junk.tar", "gone.tar"):
@@ -703,16 +711,16 @@ async def test_images_deleted_exported_imported(
         with pytest.raises(ToolError) as exc:
             await export_container_image(client, "busybox:1.37.0", "/docker/vt-nofolder")
         assert _error(exc)["param"] == "folder", exc.value
-        assert docker(f"create --name vt-uses {_ALPINE}:3.18 true")[0] == 0
+        assert docker(f"create --name vt-uses {_OTHER} true")[0] == 0
         with pytest.raises(ToolError) as exc:
-            await delete_container_image(client, f"{_ALPINE}:3.18")
+            await delete_container_image(client, f"{_OTHER}")
         assert "is used by vt-uses" in _error(exc)["message"], exc.value
         docker("rm vt-uses")
-        text = await delete_container_image(client, f"{_ALPINE}:3.18")
-        assert text == f"Deleted {_ALPINE}:3.18.", text
+        text = await delete_container_image(client, f"{_OTHER}")
+        assert text == f"Deleted {_OTHER}.", text
     finally:
         docker("rm -f vt-uses")
-        docker(f"rmi {_ALPINE}:3.18 ghcr.io/vt/app:1.0")
+        docker(f"rmi {_OTHER} ghcr.io/vt/app:1.0")
         script(f"rm -r {folder}")
 
 
@@ -736,14 +744,14 @@ async def test_unused_images_deleted(
         assert "busybox:1.37.0" in kept, kept
         for n, image in enumerate(i for i in kept if "<none>" not in i):
             assert docker(f"create --name vt-keep{n} {image} true")[0] == 0
-        assert docker(f"pull -q {_ALPINE}:3.18")[0] == 0
-        assert docker(f"tag {_ALPINE}:3.18 vt-unused:1")[0] == 0
+        _make_other(docker)
+        assert docker(f"tag {_OTHER} vt-unused:1")[0] == 0
         text = await delete_unused_images(client)
-        assert "vt-unused:1" in text and f"{_ALPINE}:3.18" in text, text
+        assert "vt-unused:1" in text and f"{_OTHER}" in text, text
         assert "busybox:1.37.0" not in text, text
         assert "busybox:1.37.0" in script(listed)[1]
         assert "no unused image" in await delete_unused_images(client)
     finally:
         names = script("echo; docker ps -a --format '{{.Names}}'")[1].split()
         docker("rm -fv " + " ".join(n for n in names if n.startswith("vt-keep")))
-        docker(f"rmi {_ALPINE}:3.18 vt-unused:1")
+        docker(f"rmi {_OTHER} vt-unused:1")
