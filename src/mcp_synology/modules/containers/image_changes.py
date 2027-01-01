@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -51,6 +50,7 @@ _BAD_FILE = 1403
 _NO_SPACE = 3320
 _NO_FILE = 408  # File Station's
 _SUFFIX = ".syno.tar"
+_IN_A_FILE = str.maketrans("/.:", "--(")  # DSM's file name for repository:tag, before a ")"
 
 
 def _names(image: dict[str, Any]) -> list[str]:
@@ -314,22 +314,19 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
             f"The export has ended, but there's no new {_SUFFIX} file in {where}.",
             "list_container_events may show why.",
         )
-    # Another export into the folder may have made one at the same time. DSM writes "-" for some
-    # characters of the image's name.
-    name = "".join(
-        re.escape(c) if c.isalnum() or c in "()" else f"[{re.escape(c)}-]"
-        for c in f"{found.get('repository')}({tag})"
-    )
-    mine = [shown(f"{path}/{n}") for n in new if re.match(name, n)]
+    # Another export into the folder may have made one at the same time.
+    name = what.translate(_IN_A_FILE) + ")"
+    mine = [shown(f"{path}/{n}") for n in new if n.startswith(name)]
     if not mine:
         call.refuse(
             f"The export has ended, but none of the new files in {where} has the image's name.",
             "Another export may have made them. list_container_events may show what happened.",
+            valid=[shown(f"{path}/{n}") for n in new],
         )
     if len(mine) > 1:
         return path_list(
-            f"Exported {what}. One of these files is this export, and another export of it may "
-            "still be writing the other",
+            f"Exported {what}. One of these files is this export. Another export may still be "
+            "writing the rest",
             mine,
         )
     return path_list(f"Exported {what} to", mine)

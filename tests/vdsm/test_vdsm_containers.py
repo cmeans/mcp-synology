@@ -694,6 +694,9 @@ async def test_images_deleted_exported_imported(
         assert file in text, text
         text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
         assert "(1-0)-1.syno.tar" in text, text
+        assert docker("tag busybox:1.37.0 localhost:5000/vt_a:1")[0] == 0
+        text = await export_container_image(client, "localhost:5000/vt_a:1", "/docker/vt-images")
+        assert text.endswith(": /docker/vt-images/localhost(5000-vt_a(1).syno.tar."), text
         text = await delete_container_image(client, "ghcr.io/vt/app:1.0")
         assert "still there as" in text and "busybox:1.37.0" in text, text
         text = await import_container_image(client, file)
@@ -713,14 +716,14 @@ async def test_images_deleted_exported_imported(
         assert _error(exc)["param"] == "folder", exc.value
         assert docker(f"create --name vt-uses {_OTHER} true")[0] == 0
         with pytest.raises(ToolError) as exc:
-            await delete_container_image(client, f"{_OTHER}")
+            await delete_container_image(client, _OTHER)
         assert "is used by vt-uses" in _error(exc)["message"], exc.value
         docker("rm vt-uses")
-        text = await delete_container_image(client, f"{_OTHER}")
+        text = await delete_container_image(client, _OTHER)
         assert text == f"Deleted {_OTHER}.", text
     finally:
-        docker("rm -f vt-uses")
-        docker(f"rmi {_OTHER} ghcr.io/vt/app:1.0")
+        docker("rm -f vt-uses vt-maker")
+        docker(f"rmi {_OTHER} ghcr.io/vt/app:1.0 localhost:5000/vt_a:1")
         script(f"rm -r {folder}")
 
 
@@ -747,11 +750,12 @@ async def test_unused_images_deleted(
         _make_other(docker)
         assert docker(f"tag {_OTHER} vt-unused:1")[0] == 0
         text = await delete_unused_images(client)
-        assert "vt-unused:1" in text and f"{_OTHER}" in text, text
+        assert "vt-unused:1" in text and _OTHER in text, text
         assert "busybox:1.37.0" not in text, text
         assert "busybox:1.37.0" in script(listed)[1]
         assert "no unused image" in await delete_unused_images(client)
     finally:
         names = script("echo; docker ps -a --format '{{.Names}}'")[1].split()
         docker("rm -fv " + " ".join(n for n in names if n.startswith("vt-keep")))
+        docker("rm -f vt-maker")
         docker(f"rmi {_OTHER} vt-unused:1")

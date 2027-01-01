@@ -206,12 +206,28 @@ async def test_two_exports_at_once() -> None:
     assert "One of these files is this export" in text and mine in text and again in text
 
 
+@pytest.mark.parametrize(
+    ("repository", "tag", "file"),  # as DSM wrote them
+    [
+        ("ghcr.io/some/thing", "1.0_x", "ghcr-io-some-thing(1-0_x).syno.tar"),
+        ("localhost:5000/vt_a", "1", "localhost(5000-vt_a(1).syno.tar"),
+    ],
+)
+async def test_an_exports_file_name(repository: str, tag: str, file: str) -> None:
+    nas = Images()
+    nas.images[0] |= {"repository": repository, "tags": [tag]}
+    nas.steps = [lambda: nas.files.append(file) or ok({})]
+    text = await nas.run(export_container_image, f"{repository}:{tag}", "/docker")
+    assert text == f"Exported {repository}:{tag} to: /docker/{file}."
+
+
 @pytest.mark.parametrize("other", ["free(1).syno.tar", "app-latest-x(2).syno.tar"])
 async def test_a_failed_export_isnt_another_ones_file(other: str) -> None:
     nas = Images()
     nas.steps = [lambda: nas.files.append(other) or err(117)]
     error = await nas.error(export_container_image, "app", "/docker")
     assert "none of the new files in /docker has the image's name" in error["message"]
+    assert error["valid"] == [f"/docker/{other}"]
 
 
 async def test_an_export_that_failed() -> None:
