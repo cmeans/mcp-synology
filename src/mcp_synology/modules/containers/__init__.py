@@ -236,9 +236,10 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Connect one container to a Docker network, or disconnect it, while it runs "
                 "or not. Its other networks stay, and its open ports as long as it's on one. "
-                "Disconnecting can cut it off from the containers it works with: ask the user "
-                "first. One made with the network `host` or `none` can't be connected to "
-                "another. Needs a DSM administrator account."
+                "Disconnecting can cut it off from the containers it works with, and connecting it "
+                "again doesn't bring back its other names there (such as a project's service "
+                "name) or a fixed address: ask the user first. One made with the network "
+                "`host` or `none` can't be connected to another. Needs a DSM administrator account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

@@ -15,7 +15,13 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import error_response, escape_nas_text, synology_error_response
-from mcp_synology.modules.containers.control import ContainerCall, container_code, docker_message
+from mcp_synology.modules.containers.control import (
+    ContainerCall,
+    container_code,
+    docker_message,
+    labels_of,
+    project_note,
+)
 from mcp_synology.modules.containers.helpers import NETWORK, ask, pick, raw_ask
 
 if TYPE_CHECKING:
@@ -51,20 +57,24 @@ class NetworkCall(ContainerCall):
 
     api = NETWORK
     look = "list_container_networks"
+    same = 0  # how many networks have the name: two made at one moment both get it
 
     async def list(self) -> list[dict[str, Any]]:
         reply = await self.deadline.cut(ask(self.client, self.operation, NETWORK, "list"))
         return dicts(as_dict(reply).get("network"))
 
     async def choose(self, network: str) -> dict[str, Any]:
-        found = pick(self.operation, "network", "network", network, await self.list())
+        listed = await self.list()
+        found = pick(self.operation, "network", "network", network, listed)
         self.name = str(found.get("name"))
+        self.same = sum(n.get("name") == self.name for n in listed)
         return found
 
     async def now(self) -> dict[str, Any] | None:
         reply = await self.deadline.cut(raw_ask(self.client, self.operation, NETWORK, "list"))
-        listed = dicts(as_dict(reply).get("network"))
-        return next((n for n in listed if n.get("name") == self.name), None)
+        named = [n for n in dicts(as_dict(reply).get("network")) if n.get("name") == self.name]
+        self.same = len(named)
+        return named[0] if named else None
 
     def bad(self, param: str, value: object, reason: str, suggestion: str) -> NoReturn:
         error_response(
@@ -74,6 +84,14 @@ class NetworkCall(ContainerCall):
             param=param,
             value=value,
             suggestion=suggestion,
+        )
+
+    def refuse_twins(self, done: str) -> NoReturn:
+        """DSM deletes by name only, and Docker refuses a name two networks have."""
+        self.refuse(
+            f"there are {self.same} networks named {self.name}{done}.",
+            "Tell the user. DSM can't tell them apart: over SSH, `sudo docker network ls` shows "
+            "their IDs, and `sudo docker network rm <ID>` deletes one.",
         )
 
     def docker_refused(self, error: SynologyError) -> NoReturn:
@@ -242,6 +260,8 @@ async def create_container_network(client: DsmClient, wanted: NewNetwork) -> str
             f"DSM accepted it, but there's no network {call.name}.",
             "Look with list_container_networks and list_container_events.",
         )
+    if call.same > 1:
+        call.refuse_twins(": another was made at the same moment")
     for key, param in (("subnet", "subnet"), ("gateway", "gateway"), ("iprange", "ip_range")):
         if sent.get(key) and made.get(key) != sent[key]:
             call.refuse(
@@ -294,10 +314,40 @@ async def change_container_network(
         lines.append(f"Its networks now: {left}.")
     elif action == "disconnect":
         lines.append(_NO_NETWORK)
-    labels = as_dict(as_dict(details.get("Config")).get("Labels"))
-    if project := labels.get("com.docker.compose.project"):
-        lines.append(f"It's part of project {project}, whose next build undoes this.")
-    return " ".join(lines)
+    if action == "disconnect":
+        lines += _not_coming_back(found.details, call.name)
+    else:
+        service = str(labels_of(details).get("com.docker.compose.service") or "")
+        if service and service != name and service not in _other_names(details, call.name):
+            lines.append(f"Containers there don't find it as {service}, its service name.")
+    return " ".join(lines + project_note(details))
+
+
+def _on(details: dict[str, Any], network: str) -> dict[str, Any]:
+    """The container's side of one of its networks."""
+    networks = as_dict(as_dict(details.get("NetworkSettings")).get("Networks"))
+    return as_dict(networks.get(network))
+
+
+def _other_names(details: dict[str, Any], network: str) -> list[str]:
+    """What else other containers there find it as. Docker adds the start of its ID itself."""
+    names = _on(details, network).get("Aliases")
+    own = str(details.get("Name") or "").strip("/")
+    return [
+        str(n)
+        for n in (names if isinstance(names, list) else [])
+        if n != own and not str(details.get("Id") or "").startswith(str(n))
+    ]
+
+
+def _not_coming_back(before: dict[str, Any], network: str) -> list[str]:
+    """DSM connects by name alone, so what else the connection had is gone for good."""
+    lost = []
+    if names := _other_names(before, network):
+        lost.append(f"its other names there ({', '.join(names)})")
+    if fixed := as_dict(_on(before, network).get("IPAMConfig")).get("IPv4Address"):
+        lost.append(f"its fixed address {fixed}")
+    return [f"Connecting it again won't bring back {' or '.join(lost)}."] if lost else []
 
 
 def name_in(network: dict[str, Any], container: str) -> bool:
@@ -310,6 +360,8 @@ async def delete_container_network(client: DsmClient, network: str) -> str:
     found = await call.choose(network)
     if call.name in _BUILT_IN:
         call.bad("network", network, f"{call.name} is Docker's own network.", "Leave it there.")
+    if call.same > 1:
+        call.refuse_twins(". Nothing was deleted")
     if users := found.get("containers"):
         # Docker itself refuses only for a running one; a stopped one could never start again.
         call.refuse(

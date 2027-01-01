@@ -8,6 +8,8 @@ Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_containers.py --dsm-vers
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import ipaddress
 import json
 from typing import TYPE_CHECKING, Any
@@ -75,6 +77,27 @@ def docker(
             f"{_DOCKER} {command}",
             sudo=True,
             timeout=60,
+        )
+
+    return run
+
+
+@pytest.fixture(scope="module")
+def script(
+    vdsm_container: VirtualDsmContainer, dsm_version: str, containers_ready: None
+) -> Callable[[str], tuple[int, str]]:
+    """Runs a shell script on the NAS as root, whatever its quotes: its exit code and output."""
+    password = str(load_golden_meta(dsm_version).get("admin_password", ""))
+
+    def run(text: str) -> tuple[int, str]:
+        packed = base64.b64encode(f"PATH=$PATH:/usr/local/bin; {text}".encode()).decode()
+        return ssh_exec(
+            vdsm_container.host,
+            vdsm_container.ssh_port,
+            password,
+            f"sh -c 'echo {packed} | base64 -d | sh'",
+            sudo=True,
+            timeout=120,
         )
 
     return run
@@ -396,6 +419,78 @@ async def test_a_network(admin_client: Any, docker: Callable[[str], tuple[int, s
     finally:
         docker("rm -f mcp-net-c")
         docker("network rm mcp-net-a mcp-net-b mcp-net-d")
+
+
+_SHOP = """\
+version: '3'
+services:
+  db:
+    image: busybox:1.37.0
+    command: sleep 9999
+    container_name: mcpshop-db
+    networks: {default: {ipv4_address: 172.31.9.77}}
+  web:
+    image: busybox:1.37.0
+    command: sleep 9999
+    container_name: mcpshop-web
+networks: {default: {ipam: {config: [{subnet: 172.31.9.0/24}]}}}
+"""
+
+
+async def test_a_projects_container_off_its_network_and_back(
+    admin_client: Any,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """What the replies say of it: Docker forgets the service name and the fixed address, an
+    ordinary build leaves the container alone, and a cleaned project's makes it again."""
+    client, db, net = admin_client[0], "mcpshop-db", "mcpshop_default"
+    folder = "/volume1/testshare/mcpshop"
+    compose = f"docker-compose -p mcpshop -f {folder}/docker-compose.yml"
+
+    def shell(command: str) -> None:
+        code, out = script(command)
+        assert code == 0, out
+
+    def found() -> bool:
+        return docker("exec mcpshop-web ping -c 1 -W 2 db")[0] == 0
+
+    shell(f"mkdir -p {folder} && cat > {folder}/docker-compose.yml <<'END'\n{_SHOP}END")
+    try:
+        shell(f"{compose} up -d")
+        made = _inspect(docker, db)["Id"]
+        assert found()
+        reply = await change_container_network(client, db, net, "disconnect")
+        lost = "won't bring back its other names there (db) or its fixed address 172.31.9.77."
+        assert lost in reply, reply
+        assert "part of project mcpshop: this lasts until" in reply
+        reply = await change_container_network(client, db, net, "connect")
+        assert "Containers there don't find it as db, its service name." in reply, reply
+        assert not found()
+        shell(f"{compose} up -d")
+        assert _inspect(docker, db)["Id"] == made and not found()
+        shell(f"{compose} down && {compose} up -d")
+        assert _inspect(docker, db)["Id"] != made and found()
+    finally:
+        script(f"{compose} down; rm -rf {folder}")
+
+
+async def test_two_networks_of_one_name(
+    admin_client: Any, script: Callable[[str], tuple[int, str]]
+) -> None:
+    name = "mcp-net-twin"
+    try:  # at one moment, as two calls of the tool could
+        async with asyncio.TaskGroup() as both:
+            for _ in range(2):
+                params = {"name": f'"{name}"', "enable_ipv6": "false"}
+                params["disable_masquerade"] = "false"
+                both.create_task(
+                    admin_client[0].request("SYNO.Docker.Network", "create", 1, params)
+                )
+        with pytest.raises(ToolError, match=f"2 networks named {name}. Nothing was deleted"):
+            await delete_container_network(admin_client[0], name)
+    finally:
+        script(f"docker network ls -q -f name={name} | xargs -r docker network rm")
 
 
 async def test_a_container_is_edited(

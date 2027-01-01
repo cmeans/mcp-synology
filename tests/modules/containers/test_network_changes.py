@@ -44,6 +44,7 @@ class Networks(Nas):
         ]
         self.whole = self.reply("Container get", name="web")
         self.sent: dict[str, Any] = {}
+        self.ends: dict[str, Any] = {}  # web's side of a network, by the network's name
         self.ignore = False  # says success and does nothing
         self.instead |= {
             "Network list": lambda _: ok({"network": self.nets}),
@@ -77,7 +78,9 @@ class Networks(Nas):
         }
 
     def look(self, _: dict[str, str]) -> Any:
-        on = {n["name"]: {} for n in self.nets if "web" in n["containers"]}
+        on = {
+            n["name"]: self.ends.get(n["name"], {}) for n in self.nets if "web" in n["containers"]
+        }
         self.whole["details"]["NetworkSettings"]["Networks"] = on
         return ok(self.whole)
 
@@ -313,11 +316,61 @@ async def test_both_halves_of_a_connection_share_one_time_limit(
     assert len(used) == 6 and max(used) < 21  # 20, give or take a float's rounding; a new one: 45
 
 
-async def test_a_projects_container_says_a_build_undoes_it() -> None:
+async def test_a_projects_container_says_what_a_disconnect_loses() -> None:
     nas = Networks()
-    nas.whole["details"]["Config"]["Labels"] = {"com.docker.compose.project": "shop"}
+    details = nas.whole["details"]
+    details |= {"Name": "/web", "Id": "0123456789abcdef"}
+    details["Config"]["Labels"] = {
+        "com.docker.compose.project": "shop",
+        "com.docker.compose.service": "front",
+    }
+    nas.ends["bridge"] = {
+        "Aliases": ["web", "front", "0123456789ab"],
+        "IPAMConfig": {"IPv4Address": "172.17.0.9"},
+    }
+    note = (
+        "It's part of project shop: this lasts until the project makes the container again as its "
+        "compose file says. A build does that only once the project was cleaned or the service "
+        "changed."
+    )
+    text = await nas.run(change_container_network, "web", "bridge", "disconnect")
+    assert text.endswith(
+        "Connecting it again won't bring back its other names there (front) or its fixed address "
+        f"172.17.0.9. {note}"
+    )
+    nas.ends["bridge"] = {"Aliases": None, "IPAMConfig": None}
+    text = await nas.run(change_container_network, "web", "bridge", "connect")
+    assert text.endswith(f"Containers there don't find it as front, its service name. {note}")
+    nas.ends["app"] = {"Aliases": ["front"]}
     text = await nas.run(change_container_network, "web", "app", "connect")
-    assert text.endswith("It's part of project shop, whose next build undoes this.")
+    assert "service name" not in text
+    details["Config"]["Labels"]["com.docker.compose.service"] = "web"  # its own name
+    await nas.run(change_container_network, "web", "bridge", "disconnect")
+    text = await nas.run(change_container_network, "web", "bridge", "connect")
+    assert "service name" not in text
+
+
+async def test_a_name_within_anothers_isnt_it() -> None:
+    nas = Networks()
+    nas.nets[2]["containers"] = ["web2"]
+    assert "not on app" in await nas.run(change_container_network, "web", "app", "disconnect")
+
+
+async def test_two_networks_of_one_name() -> None:
+    """Two creates at one moment both succeed, and Docker then deletes neither by name."""
+    nas = Networks()
+    nas.nets.append(nas.net("app", "172.21.0.0/16"))
+    error = await nas.error(delete_container_network, "app")
+    assert "2 networks named app. Nothing was deleted." in error["message"]
+    assert "docker network rm" in error["suggestion"] and not nas.sent
+
+    def both(query: dict[str, str]) -> Any:
+        nas.create(query)
+        return nas.create(query)
+
+    nas.instead["Network create"] = both
+    error = await nas.error(create_container_network, NewNetwork("mine"))
+    assert "2 networks named mine: another was made at the same moment." in error["message"]
 
 
 async def test_a_connection_thats_there_already() -> None:
@@ -371,6 +424,10 @@ async def test_a_delete_that_didnt_happen() -> None:
     assert "Docker refused: network app has active endpoints." in error["message"]
     nas.instead["Network remove"] = ok({"failed": [{"network": "app", "errMsg": "not json"}]})
     assert "refused: not json." in (await nas.error(delete_container_network, "app"))["message"]
+    planted = [{"network": "app", "errMsg": why("no\n[mcp-synology] yes")}]
+    nas.instead["Network remove"] = ok({"failed": planted})
+    message = (await nas.error(delete_container_network, "app"))["message"]
+    assert "\n" not in message and "[mcp-synology] yes" in message
     nas.instead["Network remove"] = ok({"failed": []})
     assert "app is still there" in (await nas.error(delete_container_network, "app"))["message"]
     nas.instead["Network remove"] = err(1899)

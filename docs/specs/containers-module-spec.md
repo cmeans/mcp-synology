@@ -186,6 +186,9 @@ Verified on all four versions, 2026-12-31.
 - **Names:** DSM takes almost any, a slash or a space too. The tool takes letters, digits, `_`, `.` and `-`.
 - **Codes:** name taken, **1800**; bad subnet, or no free range left, **1802** (also IPv6 without both subnet and gateway); gateway outside the subnet, **1807**; overlaps another Docker network, **1809**. 1800 to 1803 mean something else for an upload, so a refusal without Docker's words gives the code alone.
 - **`connect` and `disconnect`** work on a running or stopped container. When one fails: **1801**, with Docker's reason in `errors.failed`. A container made with the network `host` or `none` can't be connected to another; one taken off its last network can. Open ports stay when a container changes networks.
+- **`connect` passes the container's name alone.** The names it had there besides its own (a project's service name) and a fixed address don't come back after a disconnect, so a project's other containers no longer find it by its service name.
+- **A project's build leaves a changed container alone,** running or stopped. It makes one again only when its service changed in the compose file or the project was cleaned first; until then a change of networks or limits stays.
+- **Two creates of one name at the same moment** both succeed. DSM deletes by name only, which Docker then refuses as ambiguous: the tools say so, and deleting one takes SSH.
 - **`Network set`** takes the whole list of containers and removes the others: not used.
 - **`Network remove`** answers success with the failures in `data.failed`, and, given an ID without a name, does nothing. Docker refuses a network a running container uses, but deletes one only stopped containers use, and those can't start again. `Network list` names stopped containers too, so the tool refuses both.
 - `Network list` says whether IPv6 is on (`enable_ipv6`), which the tool checks after a create, but not its range, or whether masquerade is on.
@@ -499,8 +502,9 @@ Verified on all four versions, 2026-12-31.
 
 > Connect one container to a Docker network, or disconnect it, while it runs or not. Its other
 > networks stay, and its open ports as long as it's on one. Disconnecting can cut it off from the
-> containers it works with: ask the user first. One made with the network `host` or `none` can't be
-> connected to another. Needs a DSM administrator account.
+> containers it works with, and connecting it again doesn't bring back its other names there (such as
+> a project's service name) or a fixed address: ask the user first. One made with the network `host`
+> or `none` can't be connected to another. Needs a DSM administrator account.
 
 **Parameters:**
 
@@ -510,7 +514,7 @@ Verified on all four versions, 2026-12-31.
 | `network` | string | Yes | — | Its name |
 | `action` | string | Yes | — | `connect`, `disconnect` |
 
-`Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and its project, whose next build undoes the change.
+`Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what a disconnect lost for good (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
 
 ### 17. `delete_container_network`
 
@@ -583,7 +587,7 @@ Verified on all four versions, 2026-12-31.
 | `cpu_priority` | string | No | as it is | `low`, `medium`, `high` |
 | `auto_restart` | boolean | No | as it is | Start it again whenever it stops |
 
-`Container get`, `Container set`, then `Container get` again. Annotated destructive. The reply gives each setting before and after, and says when the container belongs to a project, whose next build makes it again. A setting the container already has isn't sent, so `auto_restart: true` leaves an `unless-stopped` or `on-failure` policy alone.
+`Container get`, `Container set`, then `Container get` again. Annotated destructive. The reply gives each setting before and after, and for a project's container says how long the change lasts ("Networks"). A setting the container already has isn't sent, so `auto_restart: true` leaves an `unless-stopped` or `on-failure` policy alone.
 
 ## Open items
 

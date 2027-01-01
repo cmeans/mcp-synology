@@ -77,6 +77,22 @@ def docker_message(error: SynologyError) -> str:
         return ""
 
 
+def labels_of(details: dict[str, Any]) -> dict[str, Any]:
+    return as_dict(as_dict(details.get("Config")).get("Labels"))
+
+
+def project_note(details: dict[str, Any]) -> list[str]:
+    """How long a change to a project's container lasts: an ordinary build leaves it alone."""
+    project = labels_of(details).get("com.docker.compose.project")
+    if not project:
+        return []
+    return [
+        f"It's part of project {project}: this lasts until the project makes the container again "
+        "as its compose file says. A build does that only once the project was cleaned or the "
+        "service changed."
+    ]
+
+
 class ContainerCall:
     """One write tool's call on one container."""
 
@@ -351,8 +367,7 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
     # Not one another container uses, or that was mounted by its 64-digit name.
     lost = f" Docker usually deletes its unnamed volumes too ({', '.join(volumes)})."
     lost = lost if volumes else ""
-    labels = as_dict(as_dict(call.details.get("Config")).get("Labels"))
-    project = labels.get("com.docker.compose.project")
+    project = labels_of(call.details).get("com.docker.compose.project")
     again = f" It was part of project {project}, which makes it again when it's built."
     return (
         f"Deleted {name}.{lost} Its image, its named volumes and the NAS's folders it used are "

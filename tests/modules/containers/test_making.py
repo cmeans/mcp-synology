@@ -642,8 +642,12 @@ async def test_two_limits_that_round_to_the_same_text() -> None:
     assert "Memory limit: 1.5 GiB (1572864000 bytes) -> 1.5 GiB" in text.splitlines()
 
 
-async def test_a_projects_container_says_a_build_undoes_it() -> None:
+async def test_a_projects_container_says_how_long_it_lasts() -> None:
     nas = Editor()
     nas.details["Config"]["Labels"] = {"com.docker.compose.project": "shop"}
     text = await nas.run(edit_container, "web", Edit(auto_restart=True))
-    assert text.endswith("It's part of project shop, whose next build undoes this.")
+    assert text.endswith(
+        "It's part of project shop: this lasts until the project makes the container again as its "
+        "compose file says. A build does that only once the project was cleaned or the service "
+        "changed."
+    )
