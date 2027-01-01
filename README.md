@@ -530,7 +530,7 @@ Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec
 
 - **Interactive setup**: guided configuration that creates your config, stores credentials, handles 2FA, and prints the JSON for your MCP client
 - **Permission tiers**: READ or WRITE per module, enforced at tool registration. Tiers control what the server can do on the NAS. Tools that write on this machine (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) are annotated as destructive so your client can confirm them, and so is every WRITE tool except `create_folder`, `rename`, `upload_photos`, `create_download`, `pause_download`, `resume_download` and `share_snapshot`. A read-only connection tells the model which tools it withholds and how to enable them, so the model doesn't claim the server can't do it
-- **Long operations keep running**: a large delete, copy, move or recycle-bin restore reports progress while the call waits, and if it's still running when the wait ends (30 s by default) the NAS keeps working on it: the reply gives a handle for `file_task`, which checks on it, lists running operations or stops one. See [File Station](#file-station). Photos' `copy_photos`, `move_photos`, `delete_photos` and `delete_photo_folders` also hand off, after `task_timeout` (default 30 s, up to 600), with a `photos:<id>` handle for `photo_task`
+- **Long operations keep running**: a large delete, copy, move or recycle-bin restore reports progress while the call waits, and if it's still running when the wait ends (30 s by default) the NAS keeps working on it: the reply gives a handle for `file_task`, which checks on it, lists running operations or stops one. See [File Station](#file-station), and [what happens if you close the session](#what-happens-if-you-close-the-session). Photos' `copy_photos`, `move_photos`, `delete_photos` and `delete_photo_folders` also hand off, after `task_timeout` (default 30 s, up to 600), with a `photos:<id>` handle for `photo_task`
 - **Local path confinement**: tools that read or write files on this machine use only the folders you list, by default your Downloads folder. See [Local paths](#local-paths)
 - **Text from the NAS is data**: see [below](#text-from-the-nas-is-data)
 - **2FA support**: auto-detected; device token bootstrap with automatic silent re-auth
@@ -546,6 +546,26 @@ File names, folder and album names, descriptions and a download's title may have
 - a tool call is refused when it carries such characters (except a Photos description and Download Station's URIs, which are escaped wherever they're shown), an argument the tool doesn't take, or text the MCP SDK would turn into something else. The MCP layer's own type checks never quote the value sent, and an unknown argument's name is never repeated, except a renamed parameter's old name, from the server's own table; a tool's own refusal may quote what it refused, after the character check, so it can't start a line of its own.
 
 Wording isn't filtered: whether a model acts on planted text is up to the model, and each release candidate's live test plants some in names and descriptions to check. Nor does the server see inside the files it downloads: a document's text, or an image with written instructions or a QR code, reaches the model through the client's own file reading, unlabeled; a download that saved a file says in its reply that the contents are data, not instructions. And `create_download` is a way off the NAS to any host: a model steered by planted text could put something private into a source URI, so give Download Station `permission: read` where you don't need new downloads, and use a read-only connection where you don't need writes at all (the client's own tools, such as a web fetch, are outside this server). [docs/prompt-injection.md](docs/prompt-injection.md) has each guard, why it exists and its tests.
+
+## What happens if you close the session
+
+**Wait for the reply before you close your AI app.** The server stops with the app, and what the NAS was doing at that moment ends in one of these ways:
+
+| While this is running | If you close the app before the reply |
+|---|---|
+| Deleting | The delete stops. What it had already deleted stays deleted. |
+| Copying | The copy stops. What it had already copied stays at the destination, and the source is untouched. |
+| Moving or restoring | Within one shared folder it's usually done at once. To another one it stops partway: some files have moved and the rest are where they were. None are lost. |
+| Any of these, with several files or folders in one request | The one in progress stops as above. The ones after it aren't started. |
+| Uploading a file | Nothing is added to the NAS. A file it would have replaced stays as it was. |
+| Downloading a file to this computer | Nothing is saved. A file it would have replaced stays as it was. |
+| Installing or updating a package | The NAS finishes the package it's on. Other packages that the same request would install after it aren't started: ask for it again in a new session. |
+| Downloading a container image | The NAS finishes the download. |
+| Creating a container | The container may be there, started or not. Look with `list_containers` before you create it again. |
+
+**After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running. In a request with several files or folders, the ones the reply lists as not started stay that way.
+
+**If the app crashes or is forced to quit,** the server can't stop anything. A delete, copy, move or restore in progress then runs to its end on the NAS, and the files or folders after it aren't started. A download can leave an unfinished file named `.mcp-synology-….part` in the folder it was saving to, which you can delete.
 
 ## Configuration
 

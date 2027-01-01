@@ -141,7 +141,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for in the registry chosen in Container Manager. The host goes in `registry`, `https://docker.io` for Docker Hub, and the name DSM then lists has it in front, but for Docker Hub's. An image from the chosen registry is listed with that one's host. A `registry` DSM can't use is **1050**.
 - **A failure is 1202, or `finished`** like a success (no build for the NAS's processor; on 7.1 also an image its Docker can't unpack). The reason is only in Container Manager's events (`Failed to pull image [...]`, once `[null]`), and on 7.1 not for every 1202: the newest one is read before and after, so an older reason isn't taken for this one. So `finished` counts as a success only when the image is there with a new ID; otherwise a new failure event decides, and without one the reply says that nothing newer arrived. When the events can't be read, before or after, it isn't known. Its text is English on a NAS set to German too (7.1 and 7.4.1). It doesn't always name the image, so the error says it may be another download's.
 - **Any other error of a status read** says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known. Off the internet a download fails with 1202.
-- **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled.
+- **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled. The same goes for the session's end, by a close or a crash (vdsm, all four versions, 2026-12-31).
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.
 
@@ -476,7 +476,7 @@ Container Manager's own page makes any other change by creating a second contain
 | `auto_restart` | boolean | No | false | Start it again whenever it stops |
 | `start` | boolean | No | true | Start it once it's made |
 
-`Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice.
+`Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice. The start is a request of its own, and nothing takes a container back, so a session that ends during the call, by a close or a crash, can leave it created but not started, or running (vdsm, all four versions, 2026-12-31).
 
 ### 16. `edit_container`
 
