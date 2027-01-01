@@ -392,6 +392,9 @@ what this section covers (#752).
 Common causes:
 
 - A filename contains a forbidden character: `/ \ : * ? " < > |`.
+- `list_image_tags` was given a name that starts with a registry's address. For Docker Hub, leave
+  out `docker.io/`: `library/hello-world`. DSM lists tags only from the registry chosen in
+  Container Manager.
 - `list_files` was given a file, not a folder: "… is a file, not a folder". Use `get_file_info` for a file, or list its parent folder.
 - `search_files` was given a file as its folder: "… is a file, not a folder". Search the folder that holds it, or use `get_file_info` for the file itself (#517).
 - The `new_name` argument to `rename`, or `upload_file`'s `filename`, contains `/`

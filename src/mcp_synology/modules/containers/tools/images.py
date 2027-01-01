@@ -48,7 +48,7 @@ def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
             NumberIsText,
             Field(
                 description=(
-                    "The image's name in the registry without a tag, such as `mariadb` or "
+                    "The image's name without a tag or registry address, such as `mariadb` or "
                     "`nginx/nginx-ingress`."
                 )
             ),

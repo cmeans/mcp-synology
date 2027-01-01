@@ -19,6 +19,7 @@ from mcp_synology.core.formatting import (
 from mcp_synology.core.paging import check_range
 from mcp_synology.modules.containers.helpers import (
     HIDDEN,
+    HUB,
     IMAGE,
     REGISTRY,
     ask,
@@ -31,6 +32,7 @@ from mcp_synology.modules.containers.helpers import (
     raw_ask,
     read_containers,
     refuse_empty,
+    split_host,
 )
 
 if TYPE_CHECKING:
@@ -251,9 +253,11 @@ async def search_image_registry(client: DsmClient, query: str, limit: int = 20) 
     lines = [head, "", table]
     exact = wanted.removeprefix("library/").casefold()
     if " " not in exact and all(str(i.get("name")).casefold() != exact for i in found):
+        more = " A higher limit shows more of them." if limit < MAX_FOUND else ""
         lines += [
             "",
-            f"None is named exactly {exact!r}: the search can leave out one that's there.",
+            f"None of these is named exactly {exact!r}, but it may still be in the registry: the "
+            f"search can miss an image that's there.{more}",
         ]
     return "\n".join(lines)
 
@@ -263,7 +267,7 @@ async def list_image_tags(
 ) -> str:
     operation = "List image tags"
     check_range(operation, "limit", limit, 1, MAX_TAGS)
-    name = refuse_empty(operation, "image", image)
+    name = refuse_empty(operation, "image", image).removeprefix("https://")
     if ":" in name.rpartition("/")[2]:
         error_response(
             ErrorCode.INVALID_PARAMETER,
@@ -273,21 +277,24 @@ async def list_image_tags(
             value=image,
             suggestion="Leave out the colon and what follows it; contains looks for a tag.",
         )
-    host, slash, _ = name.partition("/")
-    elsewhere = bool(slash) and ("." in host or ":" in host)
-    # DSM doesn't see a registry's host as one: 1052, or 101 on 7.1 and for one with a port.
-    failed = (_REMOTE_FAILED, 101) if elsewhere else (_REMOTE_FAILED,)
+    host, there = split_host(name)
+    # DSM takes a registry's host for a part of the name, and fails: 1052, or 101 on 7.1 for a name
+    # of three parts, and on all for a host with a port.
+    failed = (_REMOTE_FAILED, 101) if host else (_REMOTE_FAILED,)
     reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)}, failed)
-    if reply is None and elsewhere:
+    if reply is None and host:
         error_response(
             ErrorCode.INVALID_PARAMETER,
-            f"{operation} failed: DSM looks for {name!r} in the registry chosen in Container "
-            f"Manager, not at {host}, and couldn't list its tags.",
+            f"{operation} failed: image is a name without a registry's address ({host}). DSM looks "
+            "in the registry chosen in Container Manager, which is Docker Hub unless it was "
+            "changed.",
             retryable=False,
             param="image",
             value=image,
-            suggestion=f"If {host} is the chosen registry, leave it out of the name. Otherwise "
-            "the tags are on that registry's website.",
+            suggestion=f"For Docker Hub (docker.io), the default registry, use {there}."
+            if host.lower() in HUB
+            else f"If {host} is the registry chosen there, use {there}. Otherwise DSM can't list "
+            f"its tags: look for the image's page on {host}'s website.",
         )
     if reply is None:
         # DSM says the same of each cause. A search that fails too is taken for no way there,

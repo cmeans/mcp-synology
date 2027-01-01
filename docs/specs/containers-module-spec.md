@@ -336,7 +336,7 @@ Verified on all four versions, 2026-12-31.
 | `query` | string | Yes | — | Words |
 | `limit` | integer | No | 20 | 1–50 |
 
-`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total. When `query` is one word and no image listed has exactly that name, the reply says so, and that the search can leave out one that's there.
+`Registry search`. DSM ignores `offset`, so there's no paging: the reply gives the total. When `query` is one word and no image listed has exactly that name, the reply says that it may still be there: the search can miss one, or `limit` cut it off.
 
 ### 8. `list_image_tags`
 
@@ -351,11 +351,11 @@ Verified on all four versions, 2026-12-31.
 
 | Name | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `image` | string | Yes | — | Name without a tag |
+| `image` | string | Yes | — | Name without a tag or the registry's address |
 | `contains` | string | No | null | Text a tag must hold, in any case |
 | `limit` | integer | No | 50 | 1–500 |
 
-`Registry tags`, which has no paging. A name that starts with a registry's host (`docker.io/library/hello-world`) fails on every version, with 1052, or 101 on 7.1 and for a host with a port: that's `invalid_parameter`, and the error says to leave the host out. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
+`Registry tags`, which has no paging. A name that starts with a registry's address (`docker.io/library/hello-world`) fails on every version: with 1052, or 101 on 7.1 for a name of three parts and on all for an address with a port. That's `invalid_parameter`, and the error gives the name to use for Docker Hub, or for the registry if it's the chosen one. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
 
 ### 9. `list_container_networks`
 
