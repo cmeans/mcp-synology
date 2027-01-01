@@ -224,9 +224,9 @@ MODULE_INFO = ModuleInfo(
             description=(
                 "Make a Docker network on the NAS, a bridge network: containers on it reach "
                 "each other by name, and those on other networks reach them only through "
-                "ports open on the NAS. Refuses a range that overlaps the NAS's own network. "
-                "It changes no container: change_container_network puts one on it, or "
-                "create_container's network. Needs a DSM administrator account."
+                "ports open on the NAS. Refuses an IPv4 range that overlaps the NAS's own "
+                "network. It changes no container: change_container_network puts one on it, "
+                "or create_container's network. Needs a DSM administrator account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_NEW,
@@ -237,8 +237,8 @@ MODULE_INFO = ModuleInfo(
                 "Connect one container to a Docker network, or disconnect it, while it runs "
                 "or not. Its other networks stay, and its open ports as long as it's on one. "
                 "Disconnecting can cut it off from the containers it works with: ask the user "
-                "first. One on the host network, or on none, can't be connected to another. "
-                "Needs a DSM administrator account."
+                "first. One made with the network `host` or `none` can't be connected to "
+                "another. Needs a DSM administrator account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

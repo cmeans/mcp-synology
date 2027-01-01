@@ -3,9 +3,9 @@
 Each test starts the real ``mcp-synology serve`` as an MCP client does, begins one call, waits
 until the work is under way (the server's debug log names each DSM request), and ends the
 session: ``eof`` is the client closing the server's stdin, as on a normal quit; ``kill`` is
-SIGKILL, as in a crash, where the server can't send another request. Then the NAS itself is
-read, over SSH or from a new session. README.md's "What happens if you close the session" says
-the same to users: change both together.
+SIGKILL of the server, as when the computer loses power, so it can't send another request. Then
+the NAS itself is read, over SSH or from a new session. README.md's "What happens if you close
+the session" says the same to users: change both together.
 
 Run with: uv run pytest -m vdsm -v tests/vdsm/test_vdsm_session_close.py --dsm-version 7.2.2
 """
@@ -206,7 +206,7 @@ def _until(check: Callable[[], bool], what: str, within: float = 120) -> None:
 
 @pytest.mark.parametrize("how", ["eof", "kill"])
 def test_a_delete_of_two_folders(how: str, session: Callable[[], Session], nas: Nas) -> None:
-    """A close stops the folder being deleted where it is; after a crash the NAS finishes that
+    """A close stops the folder being deleted where it is; after a kill the NAS finishes that
     one. The next one isn't started either way."""
     first, second = nas.tree("/writable/close-1", 300), nas.tree("/writable/close-2", 2, 5)
     one = session()
@@ -263,7 +263,7 @@ def test_a_move_closed_before_its_reply(
 
 @pytest.mark.parametrize("how", ["eof after the hand-off", "kill"])
 def test_a_copy_that_goes_on(how: str, session: Callable[[], Session], nas: Nas) -> None:
-    """A handed-off copy, or one whose server crashed, runs on, and a new session finds it."""
+    """A handed-off copy, or one whose server was killed, runs on, and a new session finds it."""
     source, dest = nas.tree("/writable/close-src", 150), nas.folder("/writable/close-dst")
     one = session()
     one.start("copy_files", paths=[source], dest_folder=dest)
@@ -288,7 +288,7 @@ def test_a_copy_that_goes_on(how: str, session: Callable[[], Session], nas: Nas)
 def test_a_download_to_this_computer(
     how: str, session: Callable[[], Session], nas: Nas, tmp_path: Path
 ) -> None:
-    """Nothing under the file's own name; a crash leaves the unfinished temporary file."""
+    """Nothing under the file's own name; a kill leaves the unfinished temporary file."""
     folder = nas.folder("/writable/close-down")
     nas.run(f"truncate -s 3G /volume1{folder}/big.bin && chmod 666 /volume1{folder}/big.bin")
     local = tmp_path / "local"

@@ -32,7 +32,7 @@ from typing import Any
 import pytest
 import yaml
 
-from mcp_synology.modules import PermissionTier
+from mcp_synology.modules import PermissionTier, default_annotations
 from mcp_synology.modules.filestation import TRANSFER_TIMEOUT
 from mcp_synology.modules.filestation.runtime import FileStationRuntime
 from mcp_synology.server.registry import _MODULE_REGISTRY
@@ -308,3 +308,18 @@ def test_pypi_description_links_go_to_files_at_the_release_tag(pypi_description:
     for link in rewritten:
         path = link.removeprefix(_TAG_URL).split("#", 1)[0]
         assert (_ROOT / path).exists(), link
+
+
+def test_the_tools_that_arent_destructive_are_named() -> None:
+    """Clients may run one of these without asking."""
+    match = re.search(r"so is every WRITE tool except (.+?)\. A read-only connection", README)
+    assert match, "the sentence on destructive tools is missing or reworded"
+    write = PermissionTier.WRITE
+    mild = {
+        tool.name
+        for module in _MODULE_REGISTRY.values()
+        for tool in module.MODULE_INFO.tools
+        if tool.permission_tier is write
+        and not (tool.annotations or default_annotations(write)).destructive_hint
+    }
+    assert set(re.findall(r"`([a-z_]+)`", match[1])) == mild

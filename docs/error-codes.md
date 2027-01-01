@@ -251,7 +251,7 @@ Another camera, or another action, may work: `get_camera` shows what each camera
 
 Containers: `control_container` reports it for starting a paused container, which DSM can't resume
 (a restart starts its program again from the beginning), or stopping one that Docker removes once it
-stops (`--rm`), and it and `delete_container` for a
+stops (`--rm`), and it, `delete_container`, `edit_container` and `change_container_network` for a
 container that belongs to a DSM package, which is looked after in Package Center.
 
 Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do

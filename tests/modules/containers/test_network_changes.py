@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from mcp_synology.core import deadline
+from mcp_synology.modules.containers import control
 from mcp_synology.modules.containers.network_changes import (
     NewNetwork,
     change_container_network,
@@ -84,6 +85,7 @@ class Networks(Nas):
         self.sent = {k: json.loads(v) for k, v in query.items()}
         made = self.net(self.sent["name"], self.sent.get("subnet") or "172.20.0.0/16")
         made |= {k: self.sent[k] for k in ("gateway", "iprange") if self.sent.get(k)}
+        made["enable_ipv6"] = self.sent["enable_ipv6"]
         if not self.ignore:
             self.nets.append(made)
         return {"success": True}
@@ -153,6 +155,9 @@ async def test_a_subnet_always_goes_with_a_gateway() -> None:
         ({"subnet": "fd00::/64"}, "subnet"),
         ({"subnet": "172.30.5.0/31"}, "subnet"),
         ({"subnet": "8.8.8.0/24"}, "subnet"),
+        ({"subnet": "127.0.0.0/24"}, "subnet"),
+        ({"subnet": "169.254.0.0/16"}, "subnet"),
+        ({"subnet": "240.0.0.0/8"}, "subnet"),
         ({"subnet": "192.168.0.0/16"}, "subnet"),  # the NAS's own is 192.168.1.0/24
         ({"subnet": "192.168.1.128/25"}, "subnet"),
         ({"gateway": "172.30.5.1"}, "gateway"),
@@ -193,17 +198,39 @@ async def test_a_network_dsm_refuses(code: int, message: str, words: str) -> Non
     assert words in error["message"]
 
 
-async def test_a_network_made_otherwise_than_asked() -> None:
+@pytest.mark.parametrize(
+    ("key", "value", "words"),
+    [
+        ("subnet", "172.21.0.0/16", "its subnet is 172.21.0.0/16, not 172.30.5.0/24"),
+        ("gateway", "172.30.5.7", "its gateway is 172.30.5.7, not 172.30.5.1"),
+        ("iprange", "", "its iprange is not set, not 172.30.5.9/32"),
+        ("enable_ipv6", False, "but without IPv6"),
+    ],
+)
+async def test_a_network_made_otherwise_than_asked(key: str, value: Any, words: str) -> None:
     nas = Networks()
 
     def other(query: dict[str, str]) -> Any:
         nas.create(query)
-        nas.nets[-1]["subnet"] = "172.21.0.0/16"
+        nas.nets[-1][key] = value
         return {"success": True}
 
     nas.instead["Network create"] = other
-    error = await nas.error(create_container_network, NewNetwork("mine", "172.30.5.0/24"))
-    assert "mine was created, but its subnet is 172.21.0.0/16" in error["message"]
+    wanted = NewNetwork("mine", "172.30.5.0/24", None, "172.30.5.9/32", "fd00:5::/64")
+    error = await nas.error(create_container_network, wanted)
+    assert "mine was created, but" in error["message"] and words in error["message"]
+
+
+@pytest.mark.parametrize("lan", [[], {"interfaces": []}, [{"ifname": "eth0", "ip": ""}]])
+async def test_a_subnet_that_cant_be_checked_is_refused(lan: Any) -> None:
+    nas = Networks()
+    nas.instead[LAN] = ok(lan)
+    error = await nas.error(create_container_network, NewNetwork("mine", "192.168.1.0/24"))
+    assert "can't be checked" in error["message"] and "create" not in nas.methods
+    await nas.run(create_container_network, NewNetwork("mine"))
+
+
+async def test_a_network_that_isnt_there_afterward() -> None:
     nas = Networks()
     nas.ignore = True
     error = await nas.error(create_container_network, NewNetwork("mine"))
@@ -219,7 +246,50 @@ async def test_connecting_and_disconnecting(version: str) -> None:
     text = await nas.run(change_container_network, "web", "bridge", "disconnect")
     assert text == "Disconnected web from bridge. Its networks now: app."
     text = await nas.run(change_container_network, "web", "app", "disconnect")
-    assert text.endswith("Its networks now: none, so nothing reaches it.")
+    assert text.endswith(
+        "It's on no network now, so nothing reaches it until it's connected to one."
+    )
+
+
+async def test_the_look_after_a_connection() -> None:
+    nas = Networks()
+
+    def then(answer: Any) -> Any:
+        def connect(query: dict[str, str]) -> Any:
+            nas.instead["Container get"] = answer
+            return nas.connect(query)
+
+        return connect
+
+    nas.instead["Network connect"] = then(err(1301))
+    text = await nas.run(change_container_network, "web", "app", "connect")
+    assert text == "web was connected, but it's gone now. Look with list_container_events."
+    nas = Networks()
+    nas.instead["Network connect"] = then(err(1899))
+    error = await nas.error(change_container_network, "web", "app", "connect")
+    assert "DSM accepted it" in error["message"]
+    assert "list_container_networks" in error["suggestion"]
+
+
+async def test_both_halves_of_a_connection_share_one_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Looking for the container takes most of the call; the change gets what's left."""
+    made: list[deadline.CallDeadline] = []
+    used: list[float] = []
+
+    class Counted(deadline.CallDeadline):
+        def __init__(self, seconds: float | None = None) -> None:
+            super().__init__(20.0 if not made else 45.0)
+            made.append(self)
+
+        async def cut(self, *args: Any, **kwargs: Any) -> Any:
+            used.append(self.left())
+            return await super().cut(*args, **kwargs)
+
+    monkeypatch.setattr(control, "CallDeadline", Counted)
+    await Networks().run(change_container_network, "web", "app", "connect")
+    assert len(used) == 6 and max(used) <= 20
 
 
 async def test_a_projects_container_says_a_build_undoes_it() -> None:

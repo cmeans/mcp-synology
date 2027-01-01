@@ -24,10 +24,13 @@ if TYPE_CHECKING:
 Action = Literal["connect", "disconnect"]
 _Range = ipaddress.IPv4Network | ipaddress.IPv6Network
 _INTERFACES = "SYNO.Core.Network.Interface"
+# Python's `is_private` has more: the NAS's own 127.0.0.0/8, link-local and reserved ranges.
+_PRIVATE = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")  # DSM takes any, a slash or a space too
 # Docker's own. `none` isn't in DSM's list, and `default` is another word for `bridge`.
 _BUILT_IN = ("bridge", "host", "none", "default")
 _TAKEN = 1800
+_NO_NETWORK = "It's on no network now, so nothing reaches it until it's connected to one."
 
 
 @dataclass
@@ -99,17 +102,17 @@ def _failure(reply: dict[str, Any]) -> str:
     return ""
 
 
-def _range(call: NetworkCall, param: str, text: str, version: int) -> _Range:
+def _range(call: NetworkCall, param: str, text: str, version: int, least: int = 4) -> _Range:
     try:
         found = ipaddress.ip_network(text.strip())
     except ValueError:
         found = None
-    if found is None or found.version != version or found.num_addresses < 4:
+    if found is None or found.version != version or found.num_addresses < least:
         example = "172.30.5.0/24" if version == 4 else "fd00:5::/64"
         call.bad(
             param,
             text,
-            f"that isn't a range of IPv{version} addresses a network can have.",
+            f"that isn't a range of IPv{version} addresses that can be used here.",
             f"Give its first address and its length, such as {example}.",
         )
     return found
@@ -137,19 +140,21 @@ def _gateway(call: NetworkCall, param: str, text: str | None, subnet: _Range) ->
 async def _refuse_overlap(call: NetworkCall, wanted: NewNetwork, subnet: _Range) -> None:
     """Docker checks its own networks only: over the NAS's LAN, answers to the computers there
     could go to the containers' network instead."""
-    if not subnet.is_private:
+    if not any(subnet.subnet_of(p) for p in _PRIVATE):  # type: ignore[arg-type]  # both IPv4
         call.bad(
             "subnet",
             wanted.subnet,
-            f"{subnet} isn't a private range, so the NAS couldn't reach the real computers there.",
+            f"{subnet} isn't within the ranges for private networks.",
             "Use a free range within 172.16.0.0/12, 10.0.0.0/8 or 192.168.0.0/16.",
         )
     reply = await call.deadline.cut(ask(call.client, call.operation, _INTERFACES, "list"))
+    checked = False
     for lan in dicts(reply):
         try:
             own = ipaddress.ip_network(f"{lan.get('ip')}/{lan.get('mask')}", strict=False)
         except ValueError:  # not connected: no address
             continue
+        checked = True
         if subnet.overlaps(own):
             call.bad(
                 "subnet",
@@ -158,6 +163,12 @@ async def _refuse_overlap(call: NetworkCall, wanted: NewNetwork, subnet: _Range)
                 "could cut the NAS off from it.",
                 "Use a range nothing else uses, or leave subnet out and Docker picks one.",
             )
+    if not checked:
+        call.refuse(
+            "DSM didn't say which addresses the NAS itself has, so whether the subnet overlaps "
+            "its network can't be checked. Nothing was changed.",
+            "Leave subnet out, and Docker picks a range.",
+        )
 
 
 async def _settings(call: NetworkCall, wanted: NewNetwork) -> dict[str, Any]:
@@ -184,7 +195,7 @@ async def _settings(call: NetworkCall, wanted: NewNetwork) -> dict[str, Any]:
             "iprange": "",
         }
         if wanted.ip_range is not None:
-            part = _range(call, "ip_range", wanted.ip_range, 4)
+            part = _range(call, "ip_range", wanted.ip_range, 4, least=1)
             if not part.subnet_of(subnet):  # type: ignore[arg-type]  # both IPv4
                 call.bad(
                     "ip_range",
@@ -238,6 +249,11 @@ async def create_container_network(client: DsmClient, wanted: NewNetwork) -> str
                 f"{sent[key]}.",
                 "Ask the user whether to keep it, or delete it with delete_container_network.",
             )
+    if sent["enable_ipv6"] and not made.get("enable_ipv6"):
+        call.refuse(
+            f"{call.name} was created, but without IPv6.",
+            "Ask the user whether to keep it, or delete it with delete_container_network.",
+        )
     six = f" and {sent['ipv6_subnet']}" if wanted.ipv6_subnet else ""
     return (
         f"Created network {call.name}: {made.get('subnet')}{six}, gateway {made.get('gateway')}. "
@@ -268,10 +284,12 @@ async def change_container_network(
             "Look with list_container_networks and list_container_events.",
         )
     found.look = call.look
-    details = as_dict(await found.after() or {})
+    details = await found.after()
+    if details is None:
+        return f"{name} was {action}ed, but it's gone now. Look with list_container_events."
     left = ", ".join(as_dict(as_dict(details.get("NetworkSettings")).get("Networks")))
     done = f"Connected {name} to" if action == "connect" else f"Disconnected {name} from"
-    lines = [f"{done} {call.name}.", f"Its networks now: {left or 'none, so nothing reaches it'}."]
+    lines = [f"{done} {call.name}.", f"Its networks now: {left}." if left else _NO_NETWORK]
     labels = as_dict(as_dict(details.get("Config")).get("Labels"))
     if project := labels.get("com.docker.compose.project"):
         lines.append(f"It's part of project {project}, whose next build undoes this.")

@@ -146,7 +146,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - **A registry's host in the name isn't seen as one:** `ghcr.io/x/y` is looked for in the registry chosen in Container Manager. The host goes in `registry`, `https://docker.io` for Docker Hub, and the name DSM then lists has it in front, but for Docker Hub's. An image from the chosen registry is listed with that one's host. A `registry` DSM can't use is **1050**.
 - **A failure is 1202, or `finished`** like a success (no build for the NAS's processor; on 7.1 also an image its Docker can't unpack). The reason is only in Container Manager's events (`Failed to pull image [...]`, once `[null]`), and on 7.1 not for every 1202: the newest one is read before and after, so an older reason isn't taken for this one. So `finished` counts as a success only when the image is there with a new ID; otherwise a new failure event decides, and without one the reply says that nothing newer arrived. When the events can't be read, before or after, it isn't known. Its text is English on a NAS set to German too (7.1 and 7.4.1). It doesn't always name the image, so the error says it may be another download's.
 - **Any other error of a status read** says nothing about the download, and neither does a task that's gone: only a new image ID decides, or the reply says it isn't known. Off the internet a download fails with 1202.
-- **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled. The same goes for the session's end, by a close or a crash (vdsm, all four versions, 2026-12-31).
+- **Nothing stops a download:** there's no such method. One that outlasts the call goes on, and the list of images shows it once it's done. So nothing is cleaned up when a call is canceled. The same goes for the session's end, whether the server stops or is killed (vdsm, all four versions, 2026-12-31).
 - **A tag that has moved** is downloaded again under the same name. Containers made from the old image keep it.
 - `library/x` is listed as `x`.
 
@@ -182,13 +182,13 @@ Container Manager's own page makes any other change by creating a second contain
 Verified on all four versions, 2026-12-31.
 
 - **A subnet without a gateway is dropped,** with success: Docker then picks a range of its own. The tool always sends a gateway, the first address unless another is given.
-- **DSM accepts a subnet over the NAS's own network,** a public one, and an IP range outside the subnet. The tool refuses all three; `Core.Network.Interface list` gives the NAS's addresses and masks. It can't know of networks beyond the NAS's own.
+- **DSM accepts a subnet over the NAS's own network,** a public one, and an IP range outside the subnet. The tool refuses all three for IPv4, and takes a subnet only within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. It doesn't check an IPv6 range; `Core.Network.Interface list` gives the NAS's IPv4 addresses and masks, and without any the tool refuses the subnet, since it can't check it. It can't know of networks beyond the NAS's own.
 - **Names:** DSM takes almost any, a slash or a space too. The tool takes letters, digits, `_`, `.` and `-`.
 - **Codes:** name taken, **1800**; bad subnet, or no free range left, **1802** (also IPv6 without both subnet and gateway); gateway outside the subnet, **1807**; overlaps another Docker network, **1809**. 1800 to 1803 mean something else for an upload, so a refusal without Docker's words gives the code alone.
-- **`connect` and `disconnect`** work on a running or stopped container. When one fails: **1801**, with Docker's reason in `errors.failed`. A container on the `host` or `none` network can't be connected to another. Open ports stay when a container changes networks.
+- **`connect` and `disconnect`** work on a running or stopped container. When one fails: **1801**, with Docker's reason in `errors.failed`. A container made with the network `host` or `none` can't be connected to another; one taken off its last network can. Open ports stay when a container changes networks.
 - **`Network set`** takes the whole list of containers and removes the others: not used.
 - **`Network remove`** answers success with the failures in `data.failed`, and, given an ID without a name, does nothing. Docker refuses a network a running container uses, but deletes one only stopped containers use, and those can't start again. `Network list` names stopped containers too, so the tool refuses both.
-- `Network list` doesn't give the IPv6 subnet, or whether masquerade is on.
+- `Network list` says whether IPv6 is on (`enable_ipv6`), which the tool checks after a create, but not its range, or whether masquerade is on.
 
 ## Tools
 
@@ -473,7 +473,7 @@ Verified on all four versions, 2026-12-31.
 **Tool description (LLM-facing):**
 
 > Make a Docker network on the NAS, a bridge network: containers on it reach each other by name, and
-> those on other networks reach them only through ports open on the NAS. Refuses a range that
+> those on other networks reach them only through ports open on the NAS. Refuses an IPv4 range that
 > overlaps the NAS's own network. It changes no container: change_container_network puts one on it,
 > or create_container's network. Needs a DSM administrator account.
 
@@ -499,7 +499,7 @@ Verified on all four versions, 2026-12-31.
 
 > Connect one container to a Docker network, or disconnect it, while it runs or not. Its other
 > networks stay, and its open ports as long as it's on one. Disconnecting can cut it off from the
-> containers it works with: ask the user first. One on the host network, or on none, can't be
+> containers it works with: ask the user first. One made with the network `host` or `none` can't be
 > connected to another. Needs a DSM administrator account.
 
 **Parameters:**

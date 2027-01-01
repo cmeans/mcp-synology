@@ -514,7 +514,7 @@ modules:
 
 **Changes.** `control_container` says how the container is a moment later, so one that stops again at once shows. It won't stop a container set up to be removed once it stops (`--rm`), since that deletes it. `delete_container` deletes a stopped container only; if it keeps data in volumes without a name, which go with it, it names them first and deletes nothing until you agree. `pull_container_image` downloads an image, or the newest build of a tag; containers made from the older one keep using it until they're made again. A download can't be stopped from here.
 
-**Networks.** `create_container_network` makes a Docker network, whose containers reach each other by name. Docker picks its range of addresses unless you give one, and a range over the NAS's own network is refused. `change_container_network` connects a container to a network or disconnects it, and `delete_container_network` deletes a network no container uses, running or stopped.
+**Networks.** `create_container_network` makes a Docker network, whose containers reach each other by name. Docker picks its range of addresses unless you give one, and an IPv4 range over the NAS's own network is refused. `change_container_network` connects a container to a network or disconnects it, and `delete_container_network` deletes a network no container uses, running or stopped.
 
 **Creating.** `create_container` makes a container from an image on the NAS, with its ports, NAS folders, variables, command, network and limits. DSM leaves out a folder it can't use without saying so, so the tool checks each one first, then reads the container back, and starts it only when its folders, ports, variables and command are there. It never makes a privileged container. `edit_container` changes a container's name, memory limit, CPU priority and automatic restart; on DSM 7.1 the container has to be stopped. The tools can't change anything else of a container: make another and delete the old one.
 
@@ -531,7 +531,7 @@ Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec
 ## Features
 
 - **Interactive setup**: guided configuration that creates your config, stores credentials, handles 2FA, and prints the JSON for your MCP client
-- **Permission tiers**: READ or WRITE per module, enforced at tool registration. Tiers control what the server can do on the NAS. Tools that write on this machine (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) are annotated as destructive so your client can confirm them, and so is every WRITE tool except `create_folder`, `rename`, `upload_photos`, `create_download`, `pause_download`, `resume_download` and `share_snapshot`. A read-only connection tells the model which tools it withholds and how to enable them, so the model doesn't claim the server can't do it
+- **Permission tiers**: READ or WRITE per module, enforced at tool registration. Tiers control what the server can do on the NAS. Tools that write on this machine (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) are annotated as destructive so your client can confirm them, and so is every WRITE tool except `create_folder`, `rename`, `upload_photos`, `create_download`, `pause_download`, `resume_download`, `share_snapshot`, `pull_container_image` and `create_container_network`. A read-only connection tells the model which tools it withholds and how to enable them, so the model doesn't claim the server can't do it
 - **Long operations keep running**: a large delete, copy, move or recycle-bin restore reports progress while the call waits, and if it's still running when the wait ends (30 s by default) the NAS keeps working on it: the reply gives a handle for `file_task`, which checks on it, lists running operations or stops one. See [File Station](#file-station), and [what happens if you close the session](#what-happens-if-you-close-the-session). Photos' `copy_photos`, `move_photos`, `delete_photos` and `delete_photo_folders` also hand off, after `task_timeout` (default 30 s, up to 600), with a `photos:<id>` handle for `photo_task`
 - **Local path confinement**: tools that read or write files on this machine use only the folders you list, by default your Downloads folder. See [Local paths](#local-paths)
 - **Text from the NAS is data**: see [below](#text-from-the-nas-is-data)
@@ -567,7 +567,7 @@ Wording isn't filtered: whether a model acts on planted text is up to the model,
 
 **After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running. In a request with several files or folders, the ones the reply lists as not started stay that way.
 
-**If the app crashes or is forced to quit,** the server can't stop anything. A delete, copy, move or restore in progress then runs to its end on the NAS, and the files or folders after it aren't started. A download can leave an unfinished file named `.mcp-synology-….part` in the folder it was saving to, which you can delete.
+**If the app crashes or you force it to quit,** the server usually notices and stops as in the table. If the server itself is ended too, because the computer loses power or everything on it is ended at once, it can't stop anything: a delete, copy, move or restore in progress then runs to its end on the NAS, and the files or folders after it aren't started. A download can leave an unfinished file named `.mcp-synology-….part` in the folder it was saving to, which you can delete.
 
 ## Configuration
 
@@ -608,7 +608,7 @@ modules:
   packages:
     enabled: true          # read by default (permission: write adds installs, updates, start/stop and uninstalls); all but the list needs a DSM administrator account
   containers:
-    enabled: true          # read-only here (permission: write adds start, stop, delete and image downloads); needs a DSM administrator account
+    enabled: true          # read-only here (permission: write adds start, stop, delete, image downloads and networks; with settings: allow_create: true also creating and editing containers); needs a DSM administrator account
 ```
 
 ### Connection and HTTPS

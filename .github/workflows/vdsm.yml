@@ -49,7 +49,7 @@ jobs:
     # Non-blocking while the job stabilizes. Promote to required check
     # after the job is green on main for several consecutive runs.
     continue-on-error: true
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -256,7 +256,7 @@ jobs:
         # Step budget below the job's, so a hung suite still leaves time to
         # print pytest's summary path and upload logs (#107 was cancelled
         # at the job timeout with neither).
-        timeout-minutes: 30
+        timeout-minutes: 40
         # tests/vdsm must be on the command line: --dsm-version is defined in
         # tests/vdsm/conftest.py, which pytest only loads early enough to register
         # options when the directory is given. It collects the same tests as
