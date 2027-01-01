@@ -79,7 +79,7 @@ modules:
     enabled: true  # needs a DSM administrator account for changes, updates, the catalog and the full list
     permission: write  # install, update, start, stop and uninstall packages
   containers:
-    enabled: true  # Container Manager (Docker on DSM 7.1); read-only here (permission: write adds start, stop, delete and image downloads); needs a DSM administrator account
+    enabled: true  # Container Manager (Docker on DSM 7.1); read-only here (permission: write adds start, stop, delete and image downloads; with settings: allow_create: true also creating and editing containers); needs a DSM administrator account
 
 logging:
   level: debug

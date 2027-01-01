@@ -49,7 +49,7 @@ def _writes_registered(module: ModuleType, allowed: set[str]) -> bool:
 
 
 def _module_plan(config: AppConfig) -> _ModulePlan:
-    """Each enabled, known module with its config and the tools its permission allows."""
+    """Each enabled, known module with its config and the tools its tier and settings allow."""
     plan: _ModulePlan = []
     for mod_name, mod_config in config.modules.items():
         if not mod_config.enabled:
@@ -64,7 +64,7 @@ def _module_plan(config: AppConfig) -> _ModulePlan:
                 mod_name,
                 module,
                 mod_config,
-                filter_tools_by_permission(module.MODULE_INFO.tools, tier),
+                filter_tools_by_permission(module.MODULE_INFO.tools, tier, mod_config.settings),
             )
         )
     return plan

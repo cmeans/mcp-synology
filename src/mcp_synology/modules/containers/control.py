@@ -39,7 +39,7 @@ _GONE = (117, 1301)  # DSM's codes for a container it doesn't know
 _OTHERS_NETWORK = 1307
 # A start Docker refused: a missing network is 1301 or 1810, without its reason.
 _NOT_STARTED = (1004, 1301, 1810)
-_DOWN = frozenset({"exited", "created", "dead"})
+DOWN = frozenset({"exited", "created", "dead"})
 # Kept back from the call for the read after it.
 _RESERVE = 8.0
 # How long a program gets to fail before its state is read.
@@ -60,7 +60,14 @@ def never_sent(error: httpx.TransportError) -> bool:
     return isinstance(error, _NOT_SENT) or during_relogin(error)
 
 
-def _message(error: SynologyError) -> str:
+def container_code(error: SynologyError) -> bool:
+    """Whether DSM refused the change with a code of its container APIs, which start at 1000. An
+    HTTP error or an expired session may not be a refusal, and DSM's common codes (under 1000)
+    have their text in ``core/errors.py``."""
+    return error.code is not None and error.code >= 1000
+
+
+def docker_message(error: SynologyError) -> str:
     """Docker's own words: DSM gives them as JSON in a string."""
     text = as_dict(error.details).get("errors")
     try:
@@ -70,15 +77,18 @@ def _message(error: SynologyError) -> str:
         return ""
 
 
-class _Call:
+class ContainerCall:
     """One write tool's call on one container."""
 
-    def __init__(self, client: DsmClient, operation: str) -> None:
+    def __init__(
+        self, client: DsmClient, operation: str, details: dict[str, Any] | None = None
+    ) -> None:
         self.client = client
         self.operation = operation
         self.deadline = CallDeadline()
         self.name = ""
-        self.details: dict[str, Any] = {}
+        self.details = details or {}
+        self.names: set[str] = set()  # every container's, once one is found
 
     def refuse(
         self,
@@ -99,6 +109,7 @@ class _Call:
         """The container the caller means, as it is now."""
         listed = await self.deadline.cut(read_containers(self.client, self.operation))
         found = pick(self.operation, "container", "container", container, listed)
+        self.names = {str(c.get("name")) for c in listed}
         self.name = str(found.get("name"))
         params = {"name": dsm_str(self.name)}
         reply = as_dict(
@@ -108,7 +119,7 @@ class _Call:
         if as_dict(reply.get("profile")).get("is_package"):
             self.refuse(
                 f"{self.name} belongs to a DSM package, which looks after it. Nothing was changed.",
-                "Ask the user to start, stop or remove that package in Package Center instead.",
+                "Ask the user to manage that package in Package Center instead.",
                 ErrorCode.NOT_SUPPORTED,
             )
 
@@ -134,10 +145,18 @@ class _Call:
             raise
         return as_dict(as_dict(reply).get("details"))
 
-    async def send(self, method: str, params: dict[str, Any]) -> None:
+    async def send(self, method: str, params: dict[str, Any], *, post_form: bool = False) -> None:
         """The change itself. DSM's refusals are raised."""
         wait = self.deadline.left() - _RESERVE
-        call = raw_ask(self.client, self.operation, CONTAINER, method, params, read_timeout=wait)
+        call = raw_ask(
+            self.client,
+            self.operation,
+            CONTAINER,
+            method,
+            params,
+            read_timeout=wait,
+            post_form=post_form,
+        )
         try:
             await self.deadline.cut(call, wait)
         except httpx.TransportError as e:
@@ -166,14 +185,14 @@ class _Call:
         )
 
 
-async def _refused(call: _Call, error: SynologyError, starts: bool = False) -> NoReturn:
+async def refused(call: ContainerCall, error: SynologyError, starts: bool = False) -> NoReturn:
     if error.code == _OTHERS_NETWORK:
         call.refuse(
             f"{call.name} uses another container's network, and that one isn't running or is gone.",
             "get_container names it under Networks. Start that one first, then this one. "
             "If it's gone, this one has to be made again in Container Manager.",
         )
-    said, state = _message(error), ""
+    said, state = docker_message(error), ""
     try:
         now = await call.now()
     except (SynologyError, httpx.TransportError, ToolError):
@@ -196,7 +215,7 @@ async def _refused(call: _Call, error: SynologyError, starts: bool = False) -> N
     )
 
 
-def _keep_if_a_stop_deletes(call: _Call) -> None:
+def _keep_if_a_stop_deletes(call: ContainerCall) -> None:
     """Refuses the stop of a container Docker would then remove."""
     if call.removes_itself():
         volumes = _unnamed_volumes(call.details)
@@ -209,10 +228,10 @@ def _keep_if_a_stop_deletes(call: _Call) -> None:
         )
 
 
-def _already(call: _Call, action: Action) -> str:
+def _already(call: ContainerCall, action: Action) -> str:
     """What to say when there's nothing to do. A paused container can't be started: refused."""
     before, state = state_word(call.details), docker_state(call.details)
-    if action == "stop" and before in _DOWN:
+    if action == "stop" and before in DOWN:
         return f"{call.name} is already stopped: {state}. Nothing was changed."
     if action == "stop":
         _keep_if_a_stop_deletes(call)
@@ -230,8 +249,8 @@ def _already(call: _Call, action: Action) -> str:
     return ""
 
 
-def _stopped(call: _Call, now: dict[str, Any]) -> str:
-    if state_word(now) not in _DOWN:
+def _stopped(call: ContainerCall, now: dict[str, Any]) -> str:
+    if state_word(now) not in DOWN:
         call.refuse(
             f"DSM accepted it, but {call.name} is {docker_state(now)}.",
             "Something may have started it again: ask the user, or look with "
@@ -255,23 +274,32 @@ def _started(done: str, now: dict[str, Any]) -> str:
     )
 
 
+def _gone(call: ContainerCall, done: str) -> str:
+    reason = ": it was set up to be removed once it stops" if call.removes_itself() else ""
+    return f"{done}. It's gone now{reason}."
+
+
+async def started_reply(call: ContainerCall, done: str) -> str:
+    """How it is a moment after a start."""
+    await asyncio.sleep(_SETTLE)
+    now = await call.after()
+    return _gone(call, done) if now is None else _started(done, now)
+
+
 async def control_container(client: DsmClient, container: str, action: Action) -> str:
-    call = _Call(client, f"{action.capitalize()} container")
+    call = ContainerCall(client, f"{action.capitalize()} container")
     await call.find(container)
     if text := _already(call, action):
         return text
     try:
         await call.send(action, {"name": dsm_str(call.name)})
     except SynologyError as e:
-        await _refused(call, e, starts=action != "stop")
-    if action != "stop":
-        await asyncio.sleep(_SETTLE)
-    now = await call.after()
+        await refused(call, e, starts=action != "stop")
     done = f"{_DONE[action]} {call.name}"
-    if now is None:
-        reason = ": it was set up to be removed once it stops" if call.removes_itself() else ""
-        return f"{done}. It's gone now{reason}."
-    return _stopped(call, now) if action == "stop" else _started(done, now)
+    if action != "stop":
+        return await started_reply(call, done)
+    now = await call.after()
+    return _gone(call, done) if now is None else _stopped(call, now)
 
 
 def _unnamed_volumes(details: dict[str, Any]) -> list[str]:
@@ -285,10 +313,10 @@ def _unnamed_volumes(details: dict[str, Any]) -> list[str]:
 
 
 async def delete_container(client: DsmClient, container: str, delete_volumes: bool = False) -> str:
-    call = _Call(client, "Delete container")
+    call = ContainerCall(client, "Delete container")
     await call.find(container)
     name, state = call.name, docker_state(call.details)
-    if state_word(call.details) not in _DOWN:
+    if state_word(call.details) not in DOWN:
         _keep_if_a_stop_deletes(call)  # rather than advise a stop
         call.refuse(
             f"{name} isn't stopped: {state}. Nothing was deleted.",
@@ -310,7 +338,7 @@ async def delete_container(client: DsmClient, container: str, delete_volumes: bo
         params = {"name": dsm_str(name), "force": "false", "preserve_profile": "false"}
         await call.send("delete", params)
     except SynologyError as e:
-        await _refused(call, e)
+        await refused(call, e)
     now = await call.after()
     if now is not None and state_word(now) != "removing":
         call.refuse(

@@ -121,6 +121,10 @@ class ToolInfo:
     # A display name for clients, where the name alone is ambiguous next to another
     # module's tool (Photos' photo_folder beside File Station's create_folder).
     title: str | None = None
+    # A true-or-false setting of the module, off by default, that serves this tool besides its
+    # tier: for what a user should turn on knowingly, such as making containers (#268). Declare
+    # it `StrictBool`: only a real `true` counts.
+    setting: str | None = None
 
 
 class Instructions(Protocol):
@@ -229,9 +233,16 @@ def default_annotations(tier: PermissionTier) -> ToolAnnotations:
 def filter_tools_by_permission(
     tools: list[ToolInfo],
     tier: PermissionTier,
+    settings: Mapping[str, Any] | None = None,
 ) -> set[str]:
-    """Return tool names that are allowed at the given permission tier."""
-    return {t.name for t in tools if t.permission_tier <= tier}
+    """Return tool names that are allowed at the given permission tier, by the module's
+    ``settings`` as the config gives them."""
+    on = {name for name, value in (settings or {}).items() if value is True}
+    return {
+        t.name
+        for t in tools
+        if t.permission_tier <= tier and (t.setting is None or t.setting in on)
+    }
 
 
 def validate_api_requirements(

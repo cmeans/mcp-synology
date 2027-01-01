@@ -59,7 +59,10 @@ _URI_PARAMS = frozenset({"uri", "url"})
 
 
 # passphrase: a Photos share link's secret (its URL is /mo/sharing/<passphrase>).
-_SENSITIVE_PARAMS = frozenset({"passwd", "password", "_sid", "device_id", "otp_code", "passphrase"})
+# profile: a container's settings, whose environment variables hold passwords (#268).
+_SENSITIVE_PARAMS = frozenset(
+    {"passwd", "password", "_sid", "device_id", "otp_code", "passphrase", "profile"}
+)
 
 
 def _log_safe(

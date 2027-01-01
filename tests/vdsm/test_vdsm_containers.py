@@ -15,7 +15,11 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.modules.containers.containers import get_container, list_containers
-from mcp_synology.modules.containers.control import control_container, delete_container
+from mcp_synology.modules.containers.control import (
+    ContainerCall,
+    control_container,
+    delete_container,
+)
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -23,6 +27,12 @@ from mcp_synology.modules.containers.images import (
     search_image_registry,
 )
 from mcp_synology.modules.containers.logs import get_container_log, list_container_events
+from mcp_synology.modules.containers.making import (
+    Edit,
+    Wanted,
+    create_container,
+    edit_container,
+)
 from mcp_synology.modules.containers.networks import list_container_networks
 from mcp_synology.modules.containers.projects import (
     get_container_project,
@@ -228,6 +238,172 @@ async def test_a_start_that_fails(
         assert f"Deleted {name}." in await delete_container(client, name)
     finally:
         docker(f"rm -f {name}")
+
+
+def _inspect(docker: Callable[[str], tuple[int, str]], name: str) -> dict[str, Any]:
+    code, text = docker(f"inspect {name}")
+    assert code == 0, text
+    found: dict[str, Any] = json.loads(text[text.index("{") : text.rindex("}") + 1])
+    return found
+
+
+async def test_a_container_is_made(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-made"
+    wanted = Wanted(
+        image="busybox:1.37.0",
+        name=name,
+        command=["sh", "-c", """echo "a  b" 'c' $GREETING > /new/said; sleep 9999"""],
+        environment=["GREETING=héllo wörld=1", "EMPTY="],
+        ports=["18210:80", "18211:80/udp"],
+        volumes=["/writable:/data:ro", "/Writable/:/x//../new/", "mcp-kept:/kept"],
+        memory_limit="64MiB",
+        cpu_priority="low",
+        auto_restart=True,
+    )
+    try:
+        text = await create_container(client, wanted)
+        assert text == f"Created {name} from busybox:1.37.0 and started it: running."
+        # Twice: the first line follows sudo's prompt, and ssh_exec drops it.
+        assert "a  b c héllo wörld=1" in docker(f"exec {name} cat /data/said /data/said")[1]
+        host = _inspect(docker, name)["HostConfig"]
+        assert (host["Memory"], host["CpuShares"]) == (64 * 1024**2, 10)
+        assert host["RestartPolicy"]["Name"] == "always"
+        assert not host["Privileged"] and not host["CapAdd"]
+        assert set(host["PortBindings"]) == {"80/tcp", "80/udp"}
+        # The spec's codes for a name and a port that are taken.
+        for again, param in (
+            (Wanted(image="busybox:1.37.0", name=name), "name"),
+            (Wanted(image="busybox:1.37.0", name="mcp-two", ports=["18210:80"]), "ports"),
+            (Wanted(image="busybox:1.37.0", name="mcp-two", ports=["5000:80"]), "ports"),
+        ):
+            with pytest.raises(ToolError) as exc:
+                await create_container(client, again)
+            assert _error(exc)["param"] == param, exc.value
+        assert docker("inspect mcp-two")[0] != 0
+    finally:
+        docker(f"exec {name} rm -f /new/said")
+        docker(f"rm -f {name} mcp-two")
+        docker("volume rm mcp-kept")
+
+
+async def test_a_container_that_isnt_made(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client, name = admin_client[0], "mcp-refused"
+    folders = [
+        "/home:/h",
+        "/writable/nosuch:/d",
+        "/var/run/docker.sock:/s",
+        "/etc:/e",
+        "/volume1/writable:/v",
+    ]
+    try:
+        for volume in folders:
+            wanted = Wanted(image="busybox:1.37.0", name=name, volumes=[volume])
+            with pytest.raises(ToolError) as exc:
+                await create_container(client, wanted)
+            assert _error(exc)["param"] == "volumes", exc.value
+        assert docker(f"inspect {name}")[0] != 0
+        # Made, but its program isn't there.
+        wanted = Wanted(
+            image="busybox:1.37.0", name=name, command=["nosuch", "--password", "hunter2"]
+        )
+        with pytest.raises(ToolError) as exc:
+            await create_container(client, wanted)
+        message = _error(exc)["message"]
+        assert f"{name} was created (don't create it again), but its start failed" in message, (
+            message
+        )
+        assert "hunter2" not in message
+    finally:
+        docker(f"rm -f {name}")
+
+
+async def test_a_container_on_the_nas_network(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client = admin_client[0]
+    assert docker("network create mcp-mine")[0] == 0
+    try:
+        for network in ("host", "none", "mcp-mine"):
+            wanted = Wanted(
+                image="busybox:1.37.0", name="mcp-on", command=["sleep", "9999"], network=network
+            )
+            assert "running" in await create_container(client, wanted)
+            assert set(_inspect(docker, "mcp-on")["NetworkSettings"]["Networks"]) == {network}
+            # With our own tools: DSM remembers the name of one that docker itself deletes.
+            await control_container(client, "mcp-on", "stop")
+            assert "Deleted mcp-on" in await delete_container(client, "mcp-on")
+    finally:
+        docker("rm -f mcp-on")
+        docker("network rm mcp-mine")
+
+
+async def test_a_container_is_edited(
+    admin_client: Any,
+    docker: Callable[[str], tuple[int, str]],
+    dsm_version: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, name, new = admin_client[0], "mcp-edit", "mcp-edited"
+    code, text = docker(
+        f"run -d --name {name} --restart on-failure:3 --user 1000 -e A=b -p 18212:80 "
+        "busybox:1.37.0 sleep 9999"
+    )
+    assert code == 0, text
+    try:
+        if dsm_version == "7.1":
+            with pytest.raises(ToolError) as exc:
+                await edit_container(client, name, Edit(new))
+            assert "only a stopped container" in _error(exc)["message"]
+            await control_container(client, name, "stop")
+        text = await edit_container(client, name, Edit(new, "64MiB", "high", True))
+        assert f"Name: {name} -> {new}" in text and "Memory limit: none -> 64 MiB" in text
+        assert "restarts" not in text.lower(), "on-failure is left alone"
+        now = _inspect(docker, new)
+        host = now["HostConfig"]
+        assert (host["Memory"], host["CpuShares"]) == (64 * 1024**2, 90)
+        assert host["RestartPolicy"] == {"Name": "on-failure", "MaximumRetryCount": 3}
+        assert now["Config"]["User"] == "1000" and "A=b" in now["Config"]["Env"]
+        assert "80/tcp" in host["PortBindings"]
+        assert "always" in await _policy(client, new)
+        if dsm_version == "7.1":
+            assert "64 MiB -> none" in await edit_container(client, new, Edit(memory_limit="0"))
+        else:
+            with pytest.raises(ToolError) as exc:
+                await edit_container(client, new, Edit(memory_limit="0"))
+            assert _error(exc)["param"] == "memory_limit"
+        await edit_container(client, new, Edit(name))  # the name alone
+        assert docker(f"create --name {new} busybox:1.37.0 true")[0] == 0
+        before = _inspect(docker, name)["HostConfig"]
+        with pytest.raises(ToolError) as exc:
+            await edit_container(client, name, Edit(new, "128MiB"))
+        assert _error(exc)["param"] == "new_name", exc.value
+        assert "Nothing was changed" in _error(exc)["message"]
+        assert _inspect(docker, name)["HostConfig"] == before
+        find = ContainerCall.find
+
+        async def too_early(call: ContainerCall, container: str) -> None:
+            await find(call, container)
+            call.names.clear()
+
+        # As when the name is taken in between: DSM applies the rest, then refuses the name.
+        monkeypatch.setattr(ContainerCall, "find", too_early)
+        with pytest.raises(ToolError) as exc:
+            await edit_container(client, name, Edit(new, "128MiB"))
+        assert _error(exc)["param"] == "new_name", exc.value
+        assert "-> 128 MiB" in _error(exc)["message"], exc.value
+        assert _inspect(docker, name)["HostConfig"]["Memory"] == 128 * 1024**2
+    finally:
+        docker(f"rm -f {name} {new}")
+
+
+async def _policy(client: Any, name: str) -> str:
+    """Off, then on again, which DSM makes `always`."""
+    assert "on-failure -> no" in await edit_container(client, name, Edit(auto_restart=False))
+    return await edit_container(client, name, Edit(auto_restart=True))
 
 
 async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, str]]) -> None:

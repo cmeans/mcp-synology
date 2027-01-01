@@ -108,6 +108,10 @@ Container Manager.
 Stopping, restarting or deleting a container affects everyone who uses what it runs: say so and
 get the user's yes first.
 
+PERMISSIONS:
+Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
+- containers withholds create_container, edit_container here. To enable them, the user sets `allow_create: true` under `settings:` for containers in the mcp-synology config.
+
 LOCAL MACHINE:
 This MCP server runs on the user's Linux machine.
 Home directory: /home/snapshot

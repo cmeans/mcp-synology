@@ -326,6 +326,130 @@
     }
   },
   {
+    "name": "create_container",
+    "description": "Make a container from an image already on the NAS (pull_container_image downloads one), and start it. It can read or change every NAS folder in volumes, whatever its program does: first show the user the image, ports, folders and network, and get their yes. Keep an app's data in a NAS folder: what a container writes elsewhere is lost with it. It never makes a privileged one. To change the ports, folders or variables of a container, make another with the new settings, and delete the old one once the user agrees. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "An image on the NAS, as list_container_images shows it, with its tag: `mariadb:11`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The new container's name.",
+          "type": "string"
+        },
+        "ports": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Ports to open on the NAS, each as `<NAS port>:<container port>`, such as `8080:80`; `/udp` after it for UDP. Without one, only other containers reach it."
+        },
+        "volumes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "NAS folders it may use, each as `<folder>:<path in the container>`, such as `/docker/app:/config`; `:ro` after it for read only. The folder starts with a shared folder and must exist. A name in place of the folder (`appdata:/data`) is a volume Docker keeps."
+        },
+        "environment": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Environment variables, each as `NAME=value`, with no line breaks. Which ones an image takes is in its documentation."
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "What to run instead of the image's own command, one item for each argument: `[\"sh\", \"-c\", \"echo $HOME\"]`, with no line breaks. Usually left out."
+        },
+        "network": {
+          "default": "bridge",
+          "description": "A network from list_container_networks. `host` gives it the NAS's own network, with everything on it; `none` gives it none.",
+          "type": "string"
+        },
+        "memory_limit": {
+          "default": "0",
+          "description": "The most memory it may use, such as `512MiB` or `2GiB`; `0` for no limit.",
+          "type": "string"
+        },
+        "cpu_priority": {
+          "default": "medium",
+          "description": "Its share of the CPU when the NAS is busy.",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        },
+        "auto_restart": {
+          "default": false,
+          "description": "Start it again whenever it stops by itself, and after the NAS or Docker restarts.",
+          "type": "boolean"
+        },
+        "start": {
+          "default": true,
+          "description": "Start it once it's made.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "image",
+        "name"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "edit_container",
+    "description": "Change a container's name, memory limit, CPU priority, or whether it restarts by itself; anything left out stays as it is. On DSM 7.1 it has to be stopped first. A low memory limit can make its program fail. This tool can't change an existing container's image, command, ports, folders, variables or network: see create_container. Ask the user first. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "description": "The container's name, as list_containers shows it, or its ID.",
+          "type": "string"
+        },
+        "new_name": {
+          "type": "string",
+          "description": "Its new name."
+        },
+        "memory_limit": {
+          "type": "string",
+          "description": "The most memory it may use, such as `512MiB` or `2GiB`; `0` for no limit. From DSM 7.2 on, a limit it has can be changed but not taken off."
+        },
+        "cpu_priority": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string",
+          "description": "Its share of the CPU when the NAS is busy."
+        },
+        "auto_restart": {
+          "type": "boolean",
+          "description": "Start it again whenever it stops by itself, and after the NAS or Docker restarts."
+        }
+      },
+      "required": [
+        "container"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "list_downloads",
     "description": "List download tasks in the Download Station queue. Returns a table with id, title, type (bt/http/ftp/nzb), status, size, progress%, download and upload speed, ETA, and completion time. Paged (25 by default); the footer gives the true total and the next offset. A status filter or sort covers the whole queue, not just one page: sort_by=completed with limit=1 gives the most recently finished task. Accounts that are not Download Station managers see only their own tasks (the output says so), so an empty list does not mean the NAS is idle.\n\nThis is the 'Snapshot NAS' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection.",
     "inputSchema": {

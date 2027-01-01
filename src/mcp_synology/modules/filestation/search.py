@@ -22,6 +22,7 @@ from mcp_synology.core.formatting import (
     synology_error_response,
 )
 from mcp_synology.core.nas_paths import BIN_IS, bin_index, normalize_path
+from mcp_synology.core.sizes import parse_human_size
 from mcp_synology.core.task_start import start_task
 from mcp_synology.modules.filestation.helpers import (
     doesnt_exist_text,
@@ -29,7 +30,6 @@ from mcp_synology.modules.filestation.helpers import (
     folder_kind,
     matches_pattern,
     missing_paths_suggestion,
-    parse_human_size,
     parse_mtime,
     task_request,
 )

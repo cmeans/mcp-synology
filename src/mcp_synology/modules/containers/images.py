@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 MAX_FOUND = 50
 MAX_TAGS = 500
 _REMOTE_FAILED = 1052  # any failure at the registry: no such image, no connection, ...
-_UNTAGGED = "<none>"
+UNTAGGED = "<none>"
 
 
 async def read_images(client: DsmClient, operation: str) -> list[dict[str, Any]]:
@@ -89,7 +89,7 @@ async def list_container_images(client: DsmClient) -> str:
     rows = []
     for image in images:
         row = [
-            str(image.get("repository") or _UNTAGGED),
+            str(image.get("repository") or UNTAGGED),
             ", ".join(tags_of(image)) or "—",
             short_id(image),
             _size(image),
@@ -107,11 +107,11 @@ async def list_container_images(client: DsmClient) -> str:
     return "\n".join(lines)
 
 
-def _pick_image(
-    operation: str, wanted: str, images: list[dict[str, Any]]
+def pick_image(
+    operation: str, wanted: str, images: list[dict[str, Any]], otherwise: str = ""
 ) -> tuple[dict[str, Any], str]:
     """The image ``wanted`` names (``repository:tag``, a repository with one tag or a ``latest``
-    one, or an ID), and its tag."""
+    one, or an ID), and its tag. ``otherwise``: what else to do when there's none."""
     for image in images:
         tags = tags_of(image)
         repository = image.get("repository")
@@ -119,7 +119,7 @@ def _pick_image(
             if wanted == f"{repository}:{tag}":
                 return image, tag
         if is_id(wanted, image.get("id")):
-            return image, tags[0] if tags else _UNTAGGED
+            return image, tags[0] if tags else UNTAGGED
     same = [(i, t) for i in images if i.get("repository") == wanted for t in tags_of(i)]
     for image, tag in same:
         if len(same) == 1 or tag == "latest":
@@ -127,17 +127,17 @@ def _pick_image(
     known = [f"{i.get('repository')}:{t}" for i, t in same] or [
         f"{i.get('repository')}:{t}" for i in images for t in tags_of(i)
     ]
-    not_found(operation, "image", "image", wanted, known)
+    not_found(operation, "image", "image", wanted, known, otherwise)
 
 
 async def get_container_image(client: DsmClient, image: str) -> str:
     operation = "Get container image"
     wanted = refuse_empty(operation, "image", image)
     images = await read_images(client, operation)
-    found, tag = _pick_image(operation, wanted, images)
+    found, tag = pick_image(operation, wanted, images)
     repository = str(found.get("repository"))
     if is_71(client):
-        if tag == _UNTAGGED:
+        if tag == UNTAGGED:
             error_response(
                 ErrorCode.NOT_SUPPORTED,
                 f"{operation} failed: DSM 7.1's Docker can't show an image that has no tag.",
