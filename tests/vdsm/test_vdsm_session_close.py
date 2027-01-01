@@ -246,6 +246,8 @@ def test_a_move_closed_before_its_reply(
     """To another shared folder, where a move copies: stopped with the files split between the
     two, and none lost. Within one shared folder it's a rename, done at once."""
     bin_ = "/#recycle" if tool == "restore_from_recycle_bin" else ""
+    if bin_ and not nas.exists(f"/writable{bin_}"):  # else later tests find the bin on
+        nas.created.append(f"/volume1/writable{bin_}")
     source = nas.tree(f"/writable{bin_}/close-src", 60)
     dest = nas.folder("/testshare/close-dst")
     one = session()
@@ -264,7 +266,8 @@ def test_a_move_closed_before_its_reply(
 @pytest.mark.parametrize("how", ["eof after the hand-off", "kill"])
 def test_a_copy_that_goes_on(how: str, session: Callable[[], Session], nas: Nas) -> None:
     """A handed-off copy, or one whose server was killed, runs on, and a new session finds it."""
-    source, dest = nas.tree("/writable/close-src", 150), nas.folder("/writable/close-dst")
+    # Enough files for a fast disk to be still at it when the new session looks.
+    source, dest = nas.tree("/writable/close-src", 300), nas.folder("/writable/close-dst")
     one = session()
     one.start("copy_files", paths=[source], dest_folder=dest)
     if how == "kill":

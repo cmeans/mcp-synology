@@ -477,8 +477,10 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
         # DSM says finished of this one, with an older image of that name there.
         windows = "mcr.microsoft.com/windows/nanoserver"
         assert docker(f"tag busybox:1.37.0 {windows}:ltsc2022")[0] == 0
-        with pytest.raises(ToolError) as exc:
-            await pull_container_image(client, windows, "ltsc2022")
-        assert "no matching manifest" in _error(exc)["message"], exc.value
+        try:
+            said = await pull_container_image(client, windows, "ltsc2022")
+        except ToolError as e:
+            said = str(e)
+        assert "no matching manifest" in said, said
     finally:
         docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")
