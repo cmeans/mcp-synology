@@ -1,8 +1,9 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-12 READ tools: containers, their logs, images, registries, networks and projects. 11 WRITE tools:
-start, stop, restart and delete a container, download an image, add, choose and delete a registry,
-make, change and delete a network, and, once `allow_create` is on, create and edit a container
+12 READ tools: containers, their logs, images, registries, networks and projects. 15 WRITE tools:
+start, stop, restart and delete a container, download, delete, export and import images, add,
+choose and delete a registry, make, change and delete a network, and, once `allow_create` is on,
+create and edit a container
 (docs/specs/containers-module-spec.md).
 """
 
@@ -229,6 +230,48 @@ MODULE_INFO = ModuleInfo(
             annotations=_ANNO_ADDS,
         ),
         ToolInfo(
+            name="delete_container_image",
+            description=(
+                "Delete one image from the NAS, or only its name when it has others. DSM refuses "
+                "one a container uses, stopped ones too. Ask the user first. Needs a DSM "
+                "administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="delete_unused_images",
+            description=(
+                "Delete every image no container uses, also ones kept on purpose for later and "
+                "ones without a name, which list_container_images may leave out. An image in use "
+                "under several names can lose any but one of them. Show the user the list first "
+                "(Used by) and get their yes. Not on DSM 7.1. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="export_container_image",
+            description=(
+                "Write an image on the NAS to a .syno.tar file in a folder there, to keep or to "
+                "import on another NAS. It never replaces a file. Needs a DSM administrator "
+                "account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_NEW,
+        ),
+        ToolInfo(
+            name="import_container_image",
+            description=(
+                "Add the images in a file on the NAS, one that export_container_image or "
+                "`docker save` made. A name the NAS has already moves to the file's image: ask "
+                "the user first. Only import a file the user trusts. Needs a DSM administrator "
+                "account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
             name="add_image_registry",
             description=(
                 "Add a registry to Container Manager, such as quay.io. It isn't used until "
@@ -334,6 +377,7 @@ def register(ctx: "RegisterContext") -> None:
     """Register the container tools allowed for this connection."""
     from mcp_synology.modules.containers.tools import (
         containers,
+        image_changes,
         images,
         logs,
         making,
@@ -346,6 +390,16 @@ def register(ctx: "RegisterContext") -> None:
 
     registrar = ToolRegistrar(ctx, MODULE_INFO)
     rt = ModuleRuntime(ctx, None)
-    for area in (containers, logs, images, registries, networks, projects, writes, making):
+    for area in (
+        containers,
+        logs,
+        images,
+        image_changes,
+        registries,
+        networks,
+        projects,
+        writes,
+        making,
+    ):
         area.register(rt, registrar)
     registrar.serve()

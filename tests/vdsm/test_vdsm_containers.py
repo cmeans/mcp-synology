@@ -23,6 +23,12 @@ from mcp_synology.modules.containers.control import (
     control_container,
     delete_container,
 )
+from mcp_synology.modules.containers.image_changes import (
+    delete_container_image,
+    delete_unused_images,
+    export_container_image,
+    import_container_image,
+)
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -661,3 +667,109 @@ async def test_downloads(admin_client: Any, docker: Callable[[str], tuple[int, s
             pytest.fail(said)  # #1052: the reply says what DSM told of it
     finally:
         docker(f"rmi {image}:latest mcr.microsoft.com/windows/nanoserver:ltsc2022")
+
+
+_OTHER = "vt-other:1"
+
+
+def _make_other(docker: Callable[[str], tuple[int, str]]) -> None:
+    """A second image, made on the NAS: a download can take longer than a test waits."""
+    docker("rm -f vt-maker")
+    assert docker("run --name vt-maker busybox:1.37.0 touch /other")[0] == 0
+    assert docker(f"commit vt-maker {_OTHER}")[0] == 0
+    assert docker("rm vt-maker")[0] == 0
+
+
+async def test_images_deleted_exported_imported(
+    admin_client: Any,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    client, folder = admin_client[0], "/volume1/docker/vt-images"
+    assert script(f"mkdir -p {folder} && echo junk > {folder}/junk.tar")[0] == 0
+    assert docker("tag busybox:1.37.0 ghcr.io/vt/app:1.0")[0] == 0
+    long = f"vt/{'a' * 200}:{'b' * 100}"  # too long for a file's name
+    try:
+        text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
+        file = "/docker/vt-images/ghcr-io-vt-app(1-0).syno.tar"
+        assert file in text, text
+        text = await export_container_image(client, "ghcr.io/vt/app:1.0", "/docker/vt-images")
+        assert "(1-0)-1.syno.tar" in text, text
+        assert docker(f"tag busybox:1.37.0 {long}")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await export_container_image(client, long, "/docker/vt-images")
+        assert "couldn't finish the export" in _error(exc)["message"], exc.value
+        assert docker("tag busybox:1.37.0 localhost:5000/vt_a:1")[0] == 0
+        text = await export_container_image(client, "localhost:5000/vt_a:1", "/docker/vt-images")
+        assert text.endswith(": /docker/vt-images/localhost(5000-vt_a(1).syno.tar."), text
+        text = await delete_container_image(client, "ghcr.io/vt/app:1.0")
+        assert "still there as" in text and "busybox:1.37.0" in text, text
+        text = await import_container_image(client, file)
+        assert text == "Imported: ghcr.io/vt/app:1.0.", text
+        assert "had its image already" in await import_container_image(client, file)
+        # A name that's taken moves to the file's image.
+        _make_other(docker)
+        assert docker(f"tag {_OTHER} ghcr.io/vt/app:1.0")[0] == 0
+        moved = await import_container_image(client, file)
+        assert moved.startswith("Now the file's image") and "vt/app:1.0" in moved, moved
+        for path in ("junk.tar", "gone.tar"):
+            with pytest.raises(ToolError) as exc:
+                await import_container_image(client, f"/docker/vt-images/{path}")
+            assert _error(exc)["code"] == "not_found", exc.value
+        with pytest.raises(ToolError) as exc:
+            await export_container_image(client, "busybox:1.37.0", "/docker/vt-nofolder")
+        assert _error(exc)["param"] == "folder", exc.value
+        assert docker(f"create --name vt-uses {_OTHER} true")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await delete_container_image(client, _OTHER)
+        assert "is used by vt-uses" in _error(exc)["message"], exc.value
+        docker("rm vt-uses")
+        # Made with another name of the image, which is gone since. The container's name is a new
+        # one: DSM's list leaves out a name used again right away, for a moment.
+        assert docker(f"tag {_OTHER} vt-alias:1")[0] == 0
+        assert docker("create --name vt-second vt-alias:1 true")[0] == 0
+        assert docker("rmi vt-alias:1")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await delete_container_image(client, _OTHER)
+        assert "is used by vt-second" in _error(exc)["message"], exc.value
+        docker("rm vt-second")
+        text = await delete_container_image(client, _OTHER)
+        assert text == f"Deleted {_OTHER}.", text
+    finally:
+        docker("rm -f vt-uses vt-second vt-maker")
+        docker(f"rmi {_OTHER} vt-alias:1 ghcr.io/vt/app:1.0 localhost:5000/vt_a:1 {long}")
+        script(f"rm -r {folder}")
+
+
+async def test_unused_images_deleted(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    client = admin_client[0]
+    # The empty line first: sudo's prompt takes the first one with it.
+    listed = "echo; docker images --format '{{.Repository}}:{{.Tag}}'"
+    if dsm_version == "7.1":
+        with pytest.raises(ToolError) as exc:
+            await delete_unused_images(client)
+        assert _error(exc)["code"] == "not_supported"
+        return
+    try:
+        # The NAS's other images are kept by a container each.
+        kept = script(listed)[1].split()
+        assert "busybox:1.37.0" in kept, kept
+        for n, image in enumerate(i for i in kept if "<none>" not in i):
+            assert docker(f"create --name vt-keep{n} {image} true")[0] == 0
+        _make_other(docker)
+        assert docker(f"tag {_OTHER} vt-unused:1")[0] == 0
+        text = await delete_unused_images(client)
+        assert "vt-unused:1" in text and _OTHER in text, text
+        assert "busybox:1.37.0" not in text, text
+        assert "busybox:1.37.0" in script(listed)[1]
+        assert "no unused image" in await delete_unused_images(client)
+    finally:
+        names = script("echo; docker ps -a --format '{{.Names}}'")[1].split()
+        docker("rm -fv " + " ".join(n for n in names if n.startswith("vt-keep")))
+        docker("rm -f vt-maker")
+        docker(f"rmi {_OTHER} vt-unused:1")

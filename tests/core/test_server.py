@@ -2324,7 +2324,8 @@ class TestInstructionComments:
 # withheld, with the setting they need.
 # +234 by the container network tools (#268): a read-tier connection lists the three as withheld.
 # +432 by the registry tools (#268): a read-tier connection lists the three WRITE tools as withheld.
-PAYLOAD_BUDGET_CHARS = 91_706
+# +282 by the image tools (#268): a read-tier connection lists the four WRITE tools as withheld.
+PAYLOAD_BUDGET_CHARS = 91_988
 
 
 class TestPayloadBudget:

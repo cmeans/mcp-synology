@@ -62,7 +62,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 | [Package Center](#package-center) | `packages` | 3 · Partial | 4 · Partial | Any; changes, the full list, updates and the catalog need an administrator | 7.1 – 7.4.1 |
-| [Container Manager](#container-manager) | `containers` | 12 · Most | 11 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
+| [Container Manager](#container-manager) | `containers` | 12 · Most | 15 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -73,7 +73,7 @@ What's not covered, in short (each module's section has the full list):
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 - **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
-- **Container Manager:** nothing that creates or changes a project, or deletes an image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
+- **Container Manager:** nothing that creates or changes a project, or makes containers again from a newer image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
 
 ## Quick start
 
@@ -490,10 +490,10 @@ Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md)
 
 ### Container Manager
 
-See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download images, choose the registry they come from, make and delete networks, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
+See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download, delete, export and import images, choose the registry they come from, make and delete networks, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
 
 - **READ:** `list_containers`, `get_container`, `get_container_log`, `list_container_events`, `list_container_images`, `get_container_image`, `search_image_registry`, `list_image_tags`, `list_image_registries`, `list_container_networks`, `list_container_projects`, `get_container_project`
-- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `add_image_registry`, `choose_image_registry`, `delete_image_registry`, `create_container_network`, `change_container_network`, `delete_container_network`; with `allow_create: true`, `create_container` and `edit_container` too
+- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `delete_container_image`, `delete_unused_images`, `export_container_image`, `import_container_image`, `add_image_registry`, `choose_image_registry`, `delete_image_registry`, `create_container_network`, `change_container_network`, `delete_container_network`; with `allow_create: true`, `create_container` and `edit_container` too
 
 ```yaml
 modules:
@@ -514,6 +514,8 @@ modules:
 
 **Changes.** `control_container` says how the container is a moment later, so one that stops again at once shows. It won't stop a container set up to be removed once it stops (`--rm`), since that deletes it. `delete_container` deletes a stopped container only, and keeps its volumes: DSM leaves even those nobody named, and the reply says which those are. `pull_container_image` downloads an image, or the newest build of a tag; containers made from the older one keep using it until they're made again. A download can't be stopped from here.
 
+**Images.** `delete_container_image` deletes one image, and `delete_unused_images` every one no container uses. `export_container_image` writes an image to a `.syno.tar` file in a NAS folder, and `import_container_image` adds the images in such a file. Deleting the unused needs DSM 7.2 or later. Containers stay on their image when a newer one is downloaded: Container Manager's Update button makes them again from it, and can drop some of their settings.
+
 **Registries.** `list_image_registries` shows the registries Container Manager knows and which one is chosen. `add_image_registry` adds one, `choose_image_registry` makes it the one images come from, for everyone on the NAS, and says whether a search there works, and `delete_image_registry` deletes one that isn't chosen. The tools never take a registry's login: enter it in Container Manager, under Registry > Settings. DSM can't search some registries or list their tags, such as `ghcr.io` without a login, but `pull_container_image` still downloads a public image from there by its full name. Others may give no search results, such as `quay.io`.
 
 **Networks.** `create_container_network` makes a Docker network, whose containers reach each other by name. Docker picks its range of addresses unless you give one, and an IPv4 range over the NAS's own network is refused. `change_container_network` connects a container to a network or disconnects it, and `delete_container_network` deletes a network no container uses, running or stopped. A container taken off a network and connected again is found there by its own name only: a project's service name, or a fixed address, comes back when the project makes the container again.
@@ -526,14 +528,14 @@ modules:
 
 **DSM versions:** 7.1 – 7.4.1. DSM 7.1's Docker package has no projects, no filters for a container's log, and doesn't say which images have an update.
 
-**Not covered:** creating or changing projects; privileged containers; deleting, importing or exporting images; a registry's login, which you enter in Container Manager; a registry's mirror, or changing a registry already there; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
+**Not covered:** creating or changing projects; privileged containers; exporting or importing a container; a registry's login, which you enter in Container Manager; a registry's mirror, or changing a registry already there; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
 
 Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec.md).
 
 ## Features
 
 - **Interactive setup**: guided configuration that creates your config, stores credentials, handles 2FA, and prints the JSON for your MCP client
-- **Permission tiers**: READ or WRITE per module, enforced at tool registration. Tiers control what the server can do on the NAS. Tools that write on this machine (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) are annotated as destructive so your client can confirm them, and so is every WRITE tool except `create_folder`, `rename`, `upload_photos`, `create_download`, `pause_download`, `resume_download`, `share_snapshot`, `pull_container_image`, `add_image_registry` and `create_container_network`. A read-only connection tells the model which tools it withholds and how to enable them, so the model doesn't claim the server can't do it
+- **Permission tiers**: READ or WRITE per module, enforced at tool registration. Tiers control what the server can do on the NAS. Tools that write on this machine (`download_file`, `download_photos`, `get_camera_image`, `download_recording`) are annotated as destructive so your client can confirm them, and so is every WRITE tool except `create_folder`, `rename`, `upload_photos`, `create_download`, `pause_download`, `resume_download`, `share_snapshot`, `pull_container_image`, `export_container_image`, `add_image_registry` and `create_container_network`. A read-only connection tells the model which tools it withholds and how to enable them, so the model doesn't claim the server can't do it
 - **Long operations keep running**: a large delete, copy, move or recycle-bin restore reports progress while the call waits, and if it's still running when the wait ends (30 s by default) the NAS keeps working on it: the reply gives a handle for `file_task`, which checks on it, lists running operations or stops one. See [File Station](#file-station), and [what happens if you close the session](#what-happens-if-you-close-the-session). Photos' `copy_photos`, `move_photos`, `delete_photos` and `delete_photo_folders` also hand off, after `task_timeout` (default 30 s, up to 600), with a `photos:<id>` handle for `photo_task`
 - **Local path confinement**: tools that read or write files on this machine use only the folders you list, by default your Downloads folder. See [Local paths](#local-paths)
 - **Text from the NAS is data**: see [below](#text-from-the-nas-is-data)
@@ -564,7 +566,7 @@ Wording isn't filtered: whether a model acts on planted text is up to the model,
 | Uploading a file | Nothing is added to the NAS. A file it would have replaced stays as it was. |
 | Downloading a file to this computer | Nothing is saved. A file it would have replaced stays as it was. |
 | Installing or updating a package | The NAS finishes the package it's on. Other packages that the same request would install after it aren't started: ask for it again in a new session. |
-| Downloading a container image | The NAS finishes the download. |
+| Downloading, exporting or importing a container image | The NAS finishes it. |
 | Creating a container | The container may be there, started or not. Look with `list_containers` before you create it again. |
 
 **After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station) and [Synology Photos](#synology-photos)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running, and `photo_task` does for Synology Photos. In a request with several files or folders, the ones the reply lists as not started stay that way.
@@ -610,7 +612,7 @@ modules:
   packages:
     enabled: true          # read by default (permission: write adds installs, updates, start/stop and uninstalls); all but the list needs a DSM administrator account
   containers:
-    enabled: true          # read-only here (permission: write adds start, stop, delete, image downloads, registries and networks; with settings: allow_create: true also creating and editing containers); needs a DSM administrator account
+    enabled: true          # read-only here (permission: write adds start, stop, delete, images, registries and networks; with settings: allow_create: true also creating and editing containers); needs a DSM administrator account
 ```
 
 ### Connection and HTTPS
