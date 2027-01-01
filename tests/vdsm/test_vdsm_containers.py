@@ -48,6 +48,12 @@ from mcp_synology.modules.containers.projects import (
     list_container_projects,
 )
 from mcp_synology.modules.containers.pulling import pull_container_image
+from mcp_synology.modules.containers.registries import (
+    add_image_registry,
+    choose_image_registry,
+    delete_image_registry,
+    list_image_registries,
+)
 from tests.vdsm.golden_image import load_golden_meta
 from tests.vdsm.ssh import ssh_exec
 
@@ -153,6 +159,49 @@ async def test_the_registry(admin_client: Any) -> None:
     with pytest.raises(ToolError) as exc:
         await list_image_tags(client, "nginx")
     assert _error(exc)["code"] == "unavailable" and "1,000" in str(exc.value), exc.value
+
+
+async def test_another_registry(
+    admin_client: Any, docker: Callable[[str], tuple[int, str]]
+) -> None:
+    client = admin_client[0]
+    made = {
+        "vt-quay": "https://quay.io/",
+        "vt-ghcr": "https://ghcr.io",
+        "vt-none": "https://x.invalid",
+    }
+    try:
+        for name, url in made.items():
+            text = await add_image_registry(client, name, url)
+            assert text.startswith(f"Added registry {name} ({url.rstrip('/')})"), text
+            assert "still come from Docker Hub" in text
+        with pytest.raises(ToolError, match="a registry has that name"):
+            await add_image_registry(client, "VT-QUAY", "https://quay.io")
+        text = await choose_image_registry(client, "vt-quay")
+        assert "Before, it was Docker Hub." in text and "found nothing" in text, text
+        assert "glibc" in await list_image_tags(client, "prometheus/busybox")
+        with pytest.raises(ToolError, match="choose_image_registry"):
+            await delete_image_registry(client, "vt-quay")
+        text = await choose_image_registry(client, "vt-ghcr")
+        assert "can't search it" in text and "goes back to vt-quay" in text, text
+        image = "ghcr.io/linuxcontainers/alpine"  # the advice: its full name works all the same
+        assert f"Downloaded {image}:latest." in await pull_container_image(client, image)
+        for tool in (search_image_registry, list_image_tags):
+            with pytest.raises(ToolError, match="can't use the registry chosen"):
+                await tool(client, "linuxserver/plex")
+        assert "Check its address" in await choose_image_registry(client, "vt-none")
+        text = await choose_image_registry(client, "Docker Hub")
+        assert text.endswith("Before, it was vt-none."), text
+        for name in made:
+            assert f"Deleted registry {name}" in await delete_image_registry(client, name)
+        assert "vt-" not in await list_image_registries(client)
+        with pytest.raises(ToolError, match="Container Manager's own"):
+            await delete_image_registry(client, "Docker Hub")
+    finally:
+        # Whatever failed above: the other tests need Docker Hub.
+        for method, name in [("using", "Docker Hub"), *(("delete", n) for n in made)]:
+            await client.request("SYNO.Docker.Registry", method, 1, {"name": json.dumps(name)})
+        docker("rmi ghcr.io/linuxcontainers/alpine:latest")
 
 
 async def test_a_container(admin_client: Any, vdsm_containers: str) -> None:

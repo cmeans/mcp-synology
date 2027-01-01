@@ -38,7 +38,7 @@ can't be given by path: pass its ID.
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
 - photos is read-only here. Withheld: photo_album, photo_share_link, photo_folder, tag_photos, edit_photo, edit_person, photo_request, merge_people, delete_photo_albums, upload_photos, copy_photos, move_photos, photo_task, delete_photos, delete_photo_folders. To enable them, the user sets `permission: write` for photos in the mcp-synology config.
-- The containers module (19 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
+- The containers module (23 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The filestation module (15 tools) is not enabled. The user can add `filestation` under `modules:` in the mcp-synology config.
 - The packages module (7 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for changes, updates, the catalog and the full list).
