@@ -146,11 +146,9 @@ async def test_an_image_the_registrys_search_doesnt_show(name: str) -> None:
     assert error["code"] == "unavailable" and not error["retryable"]
     assert "There may be no such image, or it has more than about 1,000 tags" in error["message"]
     assert "can leave out one that's there." in error["message"]
-    assert "the registry has" not in error["message"] and "DSM looks only" not in error["message"]
+    assert "the registry has" not in error["message"]
     assert "website" in error["suggestion"] and "try again" in error["suggestion"]
     assert "search_image_registry" not in error["suggestion"]
-    message = (await nas.error(list_image_tags, "ghcr.io/a/b"))["message"]
-    assert message.endswith("chosen in Container Manager, not at ghcr.io.")
 
 
 async def test_a_name_with_a_tag() -> None:
@@ -159,7 +157,18 @@ async def test_a_name_with_a_tag() -> None:
     assert error["code"] == "invalid_parameter"
 
 
+@pytest.mark.parametrize("code", [1052, 101])
+@pytest.mark.parametrize("name", ["ghcr.io/a/b", "localhost:5000/a"])
+async def test_tags_of_a_name_with_a_registrys_host(name: str, code: int) -> None:
+    nas = Nas()
+    nas.instead["Registry tags"] = err(code)
+    error = await nas.error(list_image_tags, name)
+    host = name.partition("/")[0]
+    assert error["code"] == "invalid_parameter" and f"not at {host}," in error["message"]
+    assert f"If {host} is the chosen registry, leave it out" in error["suggestion"]
+
+
 async def test_another_registry_error_is_dsms_own() -> None:
     nas = Nas()
     nas.instead["Registry tags"] = err(101)
-    assert (await nas.error(list_image_tags, "ghcr.io/a/b"))["code"] != "not_found"
+    assert (await nas.error(list_image_tags, "a/b/c"))["code"] == "dsm_error"

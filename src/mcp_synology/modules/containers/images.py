@@ -193,13 +193,17 @@ def _unreachable(operation: str) -> NoReturn:
 
 
 async def _ask_registry(
-    client: DsmClient, operation: str, method: str, params: dict[str, Any]
+    client: DsmClient,
+    operation: str,
+    method: str,
+    params: dict[str, Any],
+    failed: tuple[int, ...] = (_REMOTE_FAILED,),
 ) -> Any:
-    """A call DSM passes on to the registry; None when that failed there."""
+    """A call DSM passes on to the registry; None when that failed there, by the codes `failed`."""
     try:
         return await raw_ask(client, operation, REGISTRY, method, params)
     except SynologyError as e:
-        if e.code == _REMOTE_FAILED:
+        if e.code in failed:
             return None
         synology_error_response(operation, e)
     except httpx.ReadTimeout:
@@ -269,7 +273,22 @@ async def list_image_tags(
             value=image,
             suggestion="Leave out the colon and what follows it; contains looks for a tag.",
         )
-    reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)})
+    host, slash, _ = name.partition("/")
+    elsewhere = bool(slash) and ("." in host or ":" in host)
+    # DSM doesn't see a registry's host as one: 1052, or 101 on 7.1 and for one with a port.
+    failed = (_REMOTE_FAILED, 101) if elsewhere else (_REMOTE_FAILED,)
+    reply = await _ask_registry(client, operation, "tags", {"repo": dsm_str(name)}, failed)
+    if reply is None and elsewhere:
+        error_response(
+            ErrorCode.INVALID_PARAMETER,
+            f"{operation} failed: DSM looks for {name!r} in the registry chosen in Container "
+            f"Manager, not at {host}, and couldn't list its tags.",
+            retryable=False,
+            param="image",
+            value=image,
+            suggestion=f"If {host} is the chosen registry, leave it out of the name. Otherwise "
+            "the tags are on that registry's website.",
+        )
     if reply is None:
         # DSM says the same of each cause. A search that fails too is taken for no way there,
         # but Docker Hub's often leaves out an image that's there: not showing it means nothing.
@@ -286,18 +305,12 @@ async def list_image_tags(
                 suggestion="Look at the image's page on the registry's website for its tags. If "
                 "it has fewer, try again in a few minutes.",
             )
-        host = name.partition("/")[0]
-        elsewhere = (
-            f" DSM looks only in the registry chosen in Container Manager, not at {host}."
-            if "/" in name and ("." in host or ":" in host)
-            else ""
-        )
         error_response(
             ErrorCode.UNAVAILABLE,
             f"{operation} failed: DSM couldn't list the tags of {name!r}, and doesn't say why. "
             "There may be no such image, or it has more than about 1,000 tags, which DSM can't "
             "list, or the registry failed just then. The registry's search doesn't show it, but "
-            f"that can leave out one that's there.{elsewhere}",
+            "that can leave out one that's there.",
             retryable=False,
             param="image",
             value=image,

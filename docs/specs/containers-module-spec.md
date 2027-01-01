@@ -355,7 +355,7 @@ Verified on all four versions, 2026-12-31.
 | `contains` | string | No | null | Text a tag must hold, in any case |
 | `limit` | integer | No | 50 | 1–500 |
 
-`Registry tags`, which has no paging. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
+`Registry tags`, which has no paging. A name that starts with a registry's host (`docker.io/library/hello-world`) fails on every version, with 1052, or 101 on 7.1 and for a host with a port: that's `invalid_parameter`, and the error says to leave the host out. After a **1052** the tool searches for the name, and takes a search that fails too for no way to the registry. Otherwise the error is `unavailable` and gives the possible causes, since DSM gives none (`hello-world` failed once, on 7.1): more than about 1,000 tags, a passing failure, or, when the search doesn't show the image, no such image. Docker Hub's search often leaves out an image that's there (`nginx`, `postgres`, `redis` and `linuxserver/plex` in about half the tries on 2027-01-01, the first two also when asked without a NAS), so the tool never says an image isn't there.
 
 ### 9. `list_container_networks`
 
