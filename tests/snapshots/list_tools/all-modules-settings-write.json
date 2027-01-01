@@ -339,7 +339,7 @@
       "type": "object",
       "properties": {
         "image": {
-          "description": "The image as `repository:tag`, as list_container_images shows it.",
+          "description": "The image as `repository:tag`, or the ID of one without a tag.",
           "type": "string"
         }
       },

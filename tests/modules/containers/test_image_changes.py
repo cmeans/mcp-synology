@@ -188,6 +188,20 @@ async def test_exporting(version: str) -> None:
     assert nas.sent["export"] == {"repo": "app", "tag": "latest", "path": "/docker"}
 
 
+async def test_two_exports_at_once() -> None:
+    nas = Images()
+    nas.images[0]["repository"] = "ghcr.io/vt/app"
+    mine, other = "ghcr-io-vt-app(latest).syno.tar", "free(1).syno.tar"
+
+    def done() -> Any:
+        nas.files += [other, mine]
+        return ok({"finished": None})
+
+    nas.steps = [done]
+    text = await nas.run(export_container_image, "ghcr.io/vt/app", "/docker")
+    assert text == f"Exported ghcr.io/vt/app:latest to: /docker/{mine}."
+
+
 async def test_an_export_that_failed() -> None:
     nas = Images()
     nas.steps = [err(117)]  # the task is gone
@@ -198,6 +212,10 @@ async def test_an_export_that_failed() -> None:
     nas.instead["Image export"]["error"]["errors"] = {"errors": said}
     error = await nas.error(export_container_image, "app", "/docker")
     assert "Docker refused: No such image: app:latest." in error["message"]
+    nas.instead["Image export"] = err(3320)
+    nas.instead["Image export"]["error"]["errors"] = {"errors": "", "minSize": 1048576}
+    error = await nas.error(export_container_image, "app", "/docker")
+    assert "enough space for it in /docker. It needs 1 MiB. Nothing was" in error["message"]
     nas.instead["Image export"] = err(117)
     assert "117" in (await nas.error(export_container_image, "app", "/docker"))["message"]
     nas.instead[FILES] = err(408)
@@ -220,7 +238,8 @@ async def test_importing(version: str) -> None:
     nas.instead["Image import"] = load
     text = await nas.run(import_container_image, "/docker/a.tar")
     assert text == (
-        "Imported:\n  new:1\n  new:2\nNow the file's image, not the one it was before: free:1."
+        "Imported:\n  new:1\n  new:2\nNow the file's image, not the one it was before: free:1.\n"
+        "The image from before is still there, and containers made from it stay on it."
     )
     assert nas.sent["import"] == "/docker/a.tar"
     nas.instead["Image import"] = {"success": True}
@@ -241,7 +260,9 @@ async def test_importing(version: str) -> None:
     assert "101" in (await nas.error(import_container_image, "/docker/a.tar"))["message"]
 
 
-@pytest.mark.parametrize("path", ["", "docker/a", "/docker/../a", "/docker//a", "/docker/a\n"])
+@pytest.mark.parametrize(
+    "path", ["", "docker/a", "/home", "/Home/a", "/docker/../a", "/docker//a", "/docker/a\n"]
+)
 async def test_paths_that_arent(path: str) -> None:
     nas = Images()
     for tool, arguments in (
@@ -287,6 +308,7 @@ async def test_unread_afterward(
     nas.instead[f"Image {method}"] = then
     error = await nas.error(tool, *arguments)
     assert "couldn't be read afterward" in error["message"], error
+    assert (error["code"] == "timeout") == isinstance(answer, httpx.ReadTimeout), error
 
 
 @pytest.mark.parametrize("answer", [httpx.ReadTimeout("x"), err(1202), 502, err(105)])

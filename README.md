@@ -566,7 +566,7 @@ Wording isn't filtered: whether a model acts on planted text is up to the model,
 | Uploading a file | Nothing is added to the NAS. A file it would have replaced stays as it was. |
 | Downloading a file to this computer | Nothing is saved. A file it would have replaced stays as it was. |
 | Installing or updating a package | The NAS finishes the package it's on. Other packages that the same request would install after it aren't started: ask for it again in a new session. |
-| Downloading a container image | The NAS finishes the download. |
+| Downloading, exporting or importing a container image | The NAS finishes it. |
 | Creating a container | The container may be there, started or not. Look with `list_containers` before you create it again. |
 
 **After a reply that gives a handle, you can close the app.** A large delete, copy, move or restore gets one when it's still running after 30 seconds, unless you changed that wait (see [File Station](#file-station) and [Synology Photos](#synology-photos)), and the NAS then carries on without the app. Ask about it in a new session: `file_task` lists what's still running, and `photo_task` does for Synology Photos. In a request with several files or folders, the ones the reply lists as not started stay that way.

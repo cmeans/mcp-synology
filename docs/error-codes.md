@@ -260,7 +260,8 @@ needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's
 have. The user can do the last three in Package Center.
 
 The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
-`get_container_log`, and for an image that has no tag.
+`get_container_log`, for `delete_unused_images`, and for an image that has no tag;
+`export_container_image` needs a tag on every version.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -596,7 +597,8 @@ codes, `(DSM error 1100): … (DSM error 416)`, and the second, the cause, is
 what this section covers (#752).
 
 Maps to DSM error 416 (volume full) and 415 (quota exceeded). For
-`download_file`, this also covers local ENOSPC.
+`download_file`, this also covers local ENOSPC. `export_container_image` gives it for
+Container Manager's error 3320, before it writes anything: the message has the size needed.
 
 A copy or move that runs out of space part-way leaves what it already wrote at the
 destination, and DSM doesn't report how much: a copy stopped by a 20 GB quota left
@@ -632,9 +634,9 @@ never retries it automatically, to avoid duplicate downloads).
 
 `create_container`, `edit_container`, `control_container`, `delete_container`, the container
 network tools, `pull_container_image` and the other tools that change images report `timeout`
-when the NAS
-hasn't answered yet. It finishes what it started without the call: look with `get_container`,
-`list_container_networks` or `list_container_images` before trying again.
+when the NAS hasn't answered yet. It finishes what it started without the call: look with
+`get_container`, `list_container_networks`, `list_container_images` or, for an export,
+`list_files` before trying again.
 
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with

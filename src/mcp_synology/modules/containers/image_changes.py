@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -46,6 +47,7 @@ _RESERVE = 10.0  # kept back for the read after an export
 _NO_TASK = 117
 _IN_USE = 1400  # DSM 7.1's, for a tag
 _BAD_FILE = 1403
+_NO_SPACE = 3320
 _NO_FILE = 408  # File Station's
 _SUFFIX = ".syno.tar"
 
@@ -205,7 +207,8 @@ async def delete_container_image(client: DsmClient, image: str) -> str:
             call.refuse(
                 f"{call.name} is used by {', '.join(users) or 'a container'}, and a stopped "
                 "container counts too. Nothing was deleted.",
-                "Ask the user whether the container can go: delete_container deletes it.",
+                "It can go once no container uses it. delete_container deletes one: ask the user "
+                "first.",
             )
         given = f" (code {code})" if code else ""
         call.refuse(
@@ -254,6 +257,16 @@ def _nas_path(call: ImageCall, path: str, param: str, example: str) -> str:
             param=param,
             value=path,
         )
+    if re.match(r"/home(?:/|$)", path, re.IGNORECASE):
+        call.refuse(
+            "Container Manager doesn't take /home: each user sees their own folder under that "
+            "name.",
+            "Use the folder's place in the homes share, /homes/<user name>/... (ask the user for "
+            "the name).",
+            ErrorCode.INVALID_PARAMETER,
+            param=param,
+            value=path,
+        )
     return check_parts(path, param, f"Write it out from the shared folder: {example}.")
 
 
@@ -272,6 +285,14 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
     try:
         started = as_dict(await call.send("export", params))
     except SynologyError as e:
+        if e.code == _NO_SPACE:
+            size = as_dict(e.details).get("minSize")
+            needs = f" It needs {format_size(size)}." if isinstance(size, int) else ""
+            call.refuse(
+                f"there isn't enough space for it in {where}.{needs} Nothing was written.",
+                "Ask the user for a folder on another volume, or to make room.",
+                ErrorCode.DISK_FULL,
+            )
         if not (said := docker_message(e)):
             synology_error_response(call.operation, e)
         call.refuse(f"Docker refused: {said.rstrip('.')}.", "Tell the user Docker's reason.")
@@ -285,14 +306,17 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
         new = sorted(await call.files(path, "folder") - before)
     except (httpx.TransportError, ToolError):
         call.refuse(
-            f"DSM says the export is done, but {where} couldn't be read afterward.",
+            f"The export has ended, but {where} couldn't be read afterward.",
             "Look there for the file before trying again.",
         )
     if not new:
         call.refuse(
-            f"DSM says the export is done, but there's no new {_SUFFIX} file in {where}.",
-            "list_container_events may show why. The volume may be full.",
+            f"The export has ended, but there's no new {_SUFFIX} file in {where}.",
+            "list_container_events may show why.",
         )
+    # Another export into the folder may have made one at the same time.
+    start = re.sub(r"[/.]", "-", f"{found.get('repository')}({tag})")
+    new = [n for n in new if n.startswith(start)] or new
     return path_list(f"Exported {what} to", [shown(f"{path}/{n}") for n in new])
 
 
@@ -322,6 +346,9 @@ async def import_container_image(client: DsmClient, file: str) -> str:
     parts = [path_list("Imported", new)] if new else []
     if moved:
         parts.append(path_list("Now the file's image, not the one it was before", moved))
+        parts.append(
+            "The image from before is still there, and containers made from it stay on it."
+        )
     ids = {str(i.get("id")) for i in had}
     if not parts and any(str(i.get("id")) not in ids for i in images):
         return "Imported an image without a name. list_container_images shows its ID."

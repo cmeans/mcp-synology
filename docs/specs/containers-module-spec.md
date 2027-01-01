@@ -167,8 +167,8 @@ Verified on all four versions, 2027-01-01.
 - **No tool updates an image with its containers.** DSM's own update (`upgrade_start`, 7.2 and later) makes every container of the image again and doesn't say what that loses, such as the restart rule `unless-stopped`, links, other names on a network, and the data in a volume without a name.
 - **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
 - **A prune deletes every image no container uses**, tagged or not, not only those without a name. An image in use that has several names can lose any but one, also the one its container was made with.
-- **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-`, and `-1` after it when that's taken. A folder that isn't there is **117**.
-- **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**.
+- **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-`, and `-1` after it when that's taken. A folder that isn't there is **117**. Too little space is **3320** at once, with the bytes needed in `errors.minSize`. The file has its name from the start and grows, so it isn't whole before the export ends. Neither an export nor an import takes `/home` (**117**, **120**): the tools point to `/homes/<user>/...`.
+- **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**. It goes on when the call is cut off.
 
 ### Making a container
 
@@ -524,7 +524,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 
 | Name | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `image` | string | Yes | — | `repository:tag`, or an ID with one name |
+| `image` | string | Yes | — | `repository:tag`, or an ID with one name at most (none: 7.2 and later) |
 
 `Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers. When the image has another name, only the given one goes.
 
@@ -559,7 +559,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 | `image` | string | Yes | — | `repository:tag`, or an ID with one name |
 | `folder` | string | Yes | — | NAS folder for the file |
 
-`Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. One that outlasts the call is left to go on.
+`Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. Of several, it's the one that starts with the image's name. One that outlasts the call is left to go on.
 
 ### 19. `import_container_image`
 

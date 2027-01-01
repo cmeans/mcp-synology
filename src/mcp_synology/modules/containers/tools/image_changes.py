@@ -24,7 +24,12 @@ ImageName = Annotated[
 
 def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
     @registrar.tool("delete_container_image")
-    async def tool_delete_container_image(image: ImageName) -> str:
+    async def tool_delete_container_image(
+        image: Annotated[
+            NumberIsText,
+            Field(description="The image as `repository:tag`, or the ID of one without a tag."),
+        ],
+    ) -> str:
         return await delete_container_image(await rt.client(), image)
 
     @registrar.tool("delete_unused_images")

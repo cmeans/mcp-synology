@@ -717,9 +717,14 @@ async def test_images_deleted_exported_imported(
 
 
 async def test_unused_images_deleted(
-    admin_client: Any, dsm_version: str, docker: Callable[[str], tuple[int, str]]
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
 ) -> None:
     client = admin_client[0]
+    # The empty line first: sudo's prompt takes the first one with it.
+    listed = "echo; docker images --format '{{.Repository}}:{{.Tag}}'"
     if dsm_version == "7.1":
         with pytest.raises(ToolError) as exc:
             await delete_unused_images(client)
@@ -727,7 +732,8 @@ async def test_unused_images_deleted(
         return
     try:
         # The NAS's other images are kept by a container each.
-        kept = docker("images --format {{.Repository}}:{{.Tag}}")[1].split()
+        kept = script(listed)[1].split()
+        assert "busybox:1.37.0" in kept, kept
         for n, image in enumerate(i for i in kept if "<none>" not in i):
             assert docker(f"create --name vt-keep{n} {image} true")[0] == 0
         assert docker(f"pull -q {_ALPINE}:3.18")[0] == 0
@@ -735,9 +741,9 @@ async def test_unused_images_deleted(
         text = await delete_unused_images(client)
         assert "vt-unused:1" in text and f"{_ALPINE}:3.18" in text, text
         assert "busybox:1.37.0" not in text, text
-        assert "busybox:1.37.0" in docker("images --format {{.Repository}}:{{.Tag}}")[1]
+        assert "busybox:1.37.0" in script(listed)[1]
         assert "no unused image" in await delete_unused_images(client)
     finally:
-        names = docker("ps -a --format {{.Names}}")[1].split()
+        names = script("echo; docker ps -a --format '{{.Names}}'")[1].split()
         docker("rm -fv " + " ".join(n for n in names if n.startswith("vt-keep")))
         docker(f"rmi {_ALPINE}:3.18 vt-unused:1")
