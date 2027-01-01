@@ -485,7 +485,7 @@ Verified on all four versions, 2026-12-31.
 | `subnet` | string | No | Docker picks | `172.30.5.0/24`; private ranges only, at least 4 addresses |
 | `gateway` | string | No | the first address | In `subnet` |
 | `ip_range` | string | No | all of it | Part of `subnet`, at least 4 addresses |
-| `ipv6_subnet` | string | No | no IPv6 | `fd00:5::/64` |
+| `ipv6_subnet` | string | No | no IPv6 | `fd00:5::/64`, at least 4 addresses |
 | `ipv6_gateway` | string | No | the first address | In `ipv6_subnet` |
 | `masquerade` | boolean | No | true | Go out under the NAS's address |
 
