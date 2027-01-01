@@ -168,7 +168,7 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 - `enable_restart_policy` makes the policy `always` or `no`.
 - **A memory limit** of 0 takes it off on 7.1. On 7.2 and later DSM says success and keeps the old one: the tool refuses it. DSM sets the swap limit to twice the memory limit.
 - On 7.1 a new name alone fails (**1202**, "EOF"): the tool sends the memory limit along with it, and that alone sets the swap limit too.
-- A name another container has gives **1306**, after DSM has applied the other settings (all four versions). So the tool refuses such a name before it sends anything, and after any refusal reads the container back and says what changed.
+- A name another container has gives **1306**, after DSM has applied the other settings (all four versions). So the tool refuses such a name before it sends anything, and after a refusal with one of the container APIs' codes (1000 and up) reads the container back and says what changed. Any other failure (HTTP, session, login, DSM's common codes) keeps its own error: it may not be a refusal.
 
 Container Manager's own page makes any other change by creating a second container from the first one's settings.
 

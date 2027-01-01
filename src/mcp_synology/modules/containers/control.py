@@ -61,8 +61,9 @@ def never_sent(error: httpx.TransportError) -> bool:
 
 
 def container_code(error: SynologyError) -> bool:
-    """Whether DSM refused the change with a code of its container APIs. Anything else (an HTTP
-    error, a session, a login) has its own advice, and may not be a refusal at all."""
+    """Whether DSM refused the change with a code of its container APIs, which start at 1000. An
+    HTTP error or an expired session may not be a refusal, and DSM's common codes (under 1000)
+    have their text in ``core/errors.py``."""
     return error.code is not None and error.code >= 1000
 
 
