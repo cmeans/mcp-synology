@@ -526,7 +526,7 @@ Verified on all four versions, 2026-12-31 and 2027-01-01.
 |---|---|---|---|---|
 | `image` | string | Yes | — | `repository:tag`, or an ID with one name at most (none: 7.2 and later) |
 
-`Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers. When the image has another name, only the given one goes.
+`Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers (on 7.1 only those made with the same name of the image). When the image has another name, only the given one goes.
 
 ### 17. `delete_unused_images`
 

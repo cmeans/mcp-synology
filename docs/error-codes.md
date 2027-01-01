@@ -924,8 +924,8 @@ registry tools report it when DSM refused the change or it doesn't show afterwar
 `delete_image_registry` when the registry is the chosen one.
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network. `delete_container_image` reports it when
-a container uses the image, and `export_container_image` when no file with
-the image's name appeared.
+a container uses the image, and `export_container_image` when DSM says
+the export failed, or no file with the image's name appeared.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,
