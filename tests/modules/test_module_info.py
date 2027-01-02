@@ -21,7 +21,10 @@ INFOS = {name: module.MODULE_INFO for name, module in _MODULE_REGISTRY.items()}
 
 def _parameters(module: str) -> set[str]:
     """Every parameter of the module's tools."""
-    config = make_test_config(modules={module: {"enabled": True, "permission": "admin"}})
+    settings = {t.setting: True for t in INFOS[module].tools if t.setting}
+    config = make_test_config(
+        modules={module: {"enabled": True, "permission": "admin", "settings": settings}}
+    )
     tools: Any = create_server(config)._tool_manager  # type: ignore[attr-defined]
     return {p for t in tools.list_tools() for p in inspect.signature(t.fn).parameters}
 

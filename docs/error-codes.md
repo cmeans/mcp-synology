@@ -252,7 +252,8 @@ Another camera, or another action, may work: `get_camera` shows what each camera
 Containers: `control_container` reports it for starting a paused container, which DSM can't resume
 (a restart starts its program again from the beginning), or stopping one that Docker removes once it
 stops (`--rm`), and it, `delete_container`, `edit_container` and `change_container_network` for a
-container that belongs to a DSM package, which is looked after in Package Center.
+container that belongs to a DSM package, which is looked after in Package Center. The tools that
+change a project report it for a package's project.
 
 Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do
 or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
@@ -317,7 +318,7 @@ Common causes:
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
   lists the ones there are. `create_container` also gives it for a folder DSM doesn't find,
-  `export_container_image` too, and `pull_container_image` when the registry says there's no such
+  `create_container_project` and `export_container_image` too, and `pull_container_image` when the registry says there's no such
   image or tag, or that it needs a login. `import_container_image` gives it for a file that isn't
   there or holds no image, which DSM doesn't tell apart.
 - For Surveillance Station tools: a camera ID this account doesn't see in

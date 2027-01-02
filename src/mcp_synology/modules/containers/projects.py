@@ -31,17 +31,43 @@ _MEANS = {
     "RUNNING": "running",
     "STOPPED": "stopped",
     "WARNING": "partly running",
+    "BUILDING": "being built",
     "CREATED": "created, not built yet",
     "BUILD_FAILED": "its last build failed",
 }
 
 
-def _status(project: dict[str, Any]) -> str:
+def status_of(project: dict[str, Any]) -> str:
     status = str(project.get("status") or "unknown")
     return _MEANS.get(status, status)
 
 
-async def _read(client: DsmClient, operation: str) -> list[dict[str, Any]]:
+def containers_table(project: dict[str, Any]) -> str:
+    """The project's containers and their states, as ``Project get`` has them; empty for none."""
+    rows = []
+    for c in dicts(project.get("containers")):
+        config = as_dict(c.get("Config"))
+        service = as_dict(config.get("Labels")).get("com.docker.compose.service")
+        rows.append(
+            [
+                str(c.get("Name") or "—").removeprefix("/"),
+                str(service or "—"),
+                str(config.get("Image") or "—"),
+                docker_state(c),
+            ]
+        )
+    return format_table(["Container", "Service", "Image", "State"], sorted(rows)) if rows else ""
+
+
+def output_lines(log: str) -> list[str]:
+    """What a build, start or stop printed, without a mount's options."""
+    # Core writes a line break in a reply as the two characters `\\n` (#604), as a program can:
+    # both split the line here.
+    lines = log_without_mount_options(log).split("\\n")
+    return [text for x in lines if (text := plain(x, _LINE).strip())]
+
+
+async def read_projects(client: DsmClient, operation: str) -> list[dict[str, Any]]:
     if CONTAINER in client.apis and is_71(client):
         error_response(
             ErrorCode.NOT_SUPPORTED,
@@ -55,7 +81,7 @@ async def _read(client: DsmClient, operation: str) -> list[dict[str, Any]]:
 
 
 async def list_container_projects(client: DsmClient) -> str:
-    projects = await _read(client, "List container projects")
+    projects = await read_projects(client, "List container projects")
     if not projects:
         return "There are no container projects on this NAS."
     rows = []
@@ -64,7 +90,7 @@ async def list_container_projects(client: DsmClient) -> str:
         rows.append(
             [
                 str(p.get("name")),
-                _status(p),
+                status_of(p),
                 str(len(ids)) if isinstance(ids, list) else "—",
                 str(p.get("share_path") or p.get("path") or "—"),
             ]
@@ -75,38 +101,23 @@ async def list_container_projects(client: DsmClient) -> str:
 
 async def get_container_project(client: DsmClient, project: str) -> str:
     operation = "Get container project"
-    listed = pick(operation, "project", "project", project, await _read(client, operation))
+    listed = pick(operation, "project", "project", project, await read_projects(client, operation))
     params = {"id": dsm_str(str(listed.get("id")))}
     more = as_dict(await ask(client, operation, PROJECT, "get", params))
     containers = dicts(more.get("containers"))
     labels = [as_dict(as_dict(c.get("Config")).get("Labels")) for c in containers]
     files = {str(f) for x in labels if (f := x.get("com.docker.compose.project.config_files"))}
     pairs = [
-        ("Status", _status(more)),
+        ("Status", status_of(more)),
         ("Folder", str(more.get("share_path") or more.get("path") or "—")),
         ("Compose file", ", ".join(sorted(files))),
         ("Made by a DSM package", "yes" if more.get("is_package") else ""),
     ]
     lines = [format_key_value([(k, v) for k, v in pairs if v], str(more.get("name")))]
-    if containers:
-        rows = [
-            [
-                str(c.get("Name") or "—").removeprefix("/"),
-                str(x.get("com.docker.compose.service") or "—"),
-                str(as_dict(c.get("Config")).get("Image") or "—"),
-                docker_state(c),
-            ]
-            for c, x in zip(containers, labels, strict=True)
-        ]
-        lines += ["", format_table(["Container", "Service", "Image", "State"], sorted(rows))]
-    else:
-        lines += ["", "It has no containers."]
+    lines += ["", containers_table(more) or "It has no containers."]
     try:
         log = str(await raw_ask(client, operation, PROJECT, "log", params) or "")
-        log = log_without_mount_options(log)
-        # Core writes a line break in a reply as the two characters `\n` (#604), as a
-        # program can: both split the line here.
-        output = [text for x in log.split("\\n") if (text := plain(x, _LINE).strip())]
+        output = output_lines(log)
         if output:
             cut = f", the last {_LOG_LINES} lines" if len(output) > _LOG_LINES else ""
             lines += ["", f"Output of its last build, start or stop{cut}:"]

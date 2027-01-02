@@ -62,7 +62,7 @@ Each module covers one DSM package. A module loads only when it's listed under `
 | [Storage](#storage) | `storage` | 11 · Most | 3 · Partial | Admin only | 7.1 – 7.4.1 |
 | [Surveillance Station](#surveillance-station) | `surveillance` | 9 · Partial | 1 · Partial | Any with the Surveillance Station application privilege; all but `get_surveillance_info` and `get_home_mode` need a Surveillance Station privilege profile | 7.1.1 (Surveillance Station 9.3.0) |
 | [Package Center](#package-center) | `packages` | 3 · Partial | 4 · Partial | Any; changes, the full list, updates and the catalog need an administrator | 7.1 – 7.4.1 |
-| [Container Manager](#container-manager) | `containers` | 12 · Most | 15 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
+| [Container Manager](#container-manager) | `containers` | 12 · Most | 20 · Partial | Admin only | 7.1 – 7.4.1 (projects: 7.2+) |
 
 What's not covered, in short (each module's section has the full list):
 
@@ -73,7 +73,7 @@ What's not covered, in short (each module's section has the full list):
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 - **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
-- **Container Manager:** nothing that creates or changes a project, or makes containers again from a newer image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
+- **Container Manager:** nothing that makes containers again from a newer image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
 
 ## Quick start
 
@@ -490,10 +490,10 @@ Spec: [`docs/specs/packages-module-spec.md`](docs/specs/packages-module-spec.md)
 
 ### Container Manager
 
-See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download, delete, export and import images, choose the registry they come from, make and delete networks, and, if you allow it, create containers. On DSM 7.1 it works with the Docker package.
+See the Docker containers, images, networks and projects on the NAS, find out why a container stopped, search the image registry, start, stop and delete containers, download, delete, export and import images, choose the registry they come from, make and delete networks, start, stop and delete projects, and, if you allow it, create containers and projects. On DSM 7.1 it works with the Docker package.
 
 - **READ:** `list_containers`, `get_container`, `get_container_log`, `list_container_events`, `list_container_images`, `get_container_image`, `search_image_registry`, `list_image_tags`, `list_image_registries`, `list_container_networks`, `list_container_projects`, `get_container_project`
-- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `delete_container_image`, `delete_unused_images`, `export_container_image`, `import_container_image`, `add_image_registry`, `choose_image_registry`, `delete_image_registry`, `create_container_network`, `change_container_network`, `delete_container_network`; with `allow_create: true`, `create_container` and `edit_container` too
+- **WRITE:** `control_container` (start, stop or restart), `delete_container`, `pull_container_image`, `delete_container_image`, `delete_unused_images`, `export_container_image`, `import_container_image`, `add_image_registry`, `choose_image_registry`, `delete_image_registry`, `create_container_network`, `change_container_network`, `delete_container_network`, `control_compose_project` (start, stop or restart), `delete_container_project`; with `allow_create: true`, `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project` too
 
 ```yaml
 modules:
@@ -508,7 +508,7 @@ modules:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `allow_create` | `false` | Serves `create_container` and `edit_container`, with `permission: write`. A container can be given any shared folder of the NAS, and its program can then read or change everything there, whatever File Station would allow. |
+| `allow_create` | `false` | Serves `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project`, with `permission: write`. A container, a project's too, can be given any shared folder of the NAS, and its program can then read or change everything there, whatever File Station would allow. |
 
 **Tools.** Start with `list_containers`: every container with its image, state, exit code, CPU and memory. `get_container` gives one in full: its ports, the NAS folders it can read or change, its networks, limits, privileges and processes. `get_container_log` shows what it printed, and `list_container_events` what was done in Container Manager, and by whom. `list_container_images` and `get_container_image` cover the images on the NAS; `search_image_registry` and `list_image_tags` the registry the NAS gets them from, Docker Hub unless you chose another. `list_container_projects` and `get_container_project` cover projects (Docker Compose).
 
@@ -522,13 +522,15 @@ modules:
 
 **Creating.** `create_container` makes a container from an image on the NAS, with its ports, NAS folders, variables, command, network and limits. DSM leaves out a folder it can't use without saying so, so the tool checks each one first, then reads the container back, and starts it only when its folders, ports, variables and command are there. It never makes a privileged container. `edit_container` changes a container's name, memory limit, CPU priority and automatic restart; on DSM 7.1 the container has to be stopped. The tools can't change anything else of a container: make another and delete the old one.
 
-**Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, a failed mount without its options, and a project's compose file by its location only. A container's log, Container Manager's events and a project's build output are otherwise shown as they are, so they can hold passwords. A password you give `create_container` in a variable passes through your AI assistant, as everything you type to it does.
+**Projects (Docker Compose, DSM 7.2 and later).** `create_container_project` makes a project from a compose file you give it, or from the one already in the folder, and builds it. It doesn't write over a file unless told to. A compose file can ask for anything Docker can do, a privileged container too. `edit_container_project` replaces the whole compose file, and `build_container_project` applies the file as it is on the NAS; with `remake` it deletes the project's containers and makes them all again. DSM checks a compose file only when it's built, and the reply gives its reason when that fails. A long build goes on after the reply, and can't be stopped from here. `control_compose_project` starts, stops or restarts a project. `delete_container_project` deletes it with its containers, and keeps its folder, images and volumes.
+
+**Passwords.** DSM hands out environment variables and compose files with the passwords in them. The tools don't pass those on: variables and labels are shown by name, commands without their arguments, a failed mount without its options, and a project's compose file by its location only. A container's log, Container Manager's events and a project's build output are otherwise shown as they are, so they can hold passwords. A password you give `create_container` in a variable, or a project in its compose file, passes through your AI assistant, as everything you type to it does.
 
 **Accounts.** An administrator account: DSM refuses any other, and the tools return `permission_denied`.
 
 **DSM versions:** 7.1 – 7.4.1. DSM 7.1's Docker package has no projects, no filters for a container's log, and doesn't say which images have an update.
 
-**Not covered:** creating or changing projects; privileged containers; exporting or importing a container; a registry's login, which you enter in Container Manager; a registry's mirror, or changing a registry already there; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
+**Not covered:** making a privileged container other than through a project; a project's web portal; exporting or importing a container; a registry's login, which you enter in Container Manager; a registry's mirror, or changing a registry already there; resuming a paused container, which DSM can't do. DSM can't list the tags of an image that has more than about 1,000, which many well-known ones have.
 
 Spec: [`docs/specs/containers-module-spec.md`](docs/specs/containers-module-spec.md).
 
@@ -612,7 +614,7 @@ modules:
   packages:
     enabled: true          # read by default (permission: write adds installs, updates, start/stop and uninstalls); all but the list needs a DSM administrator account
   containers:
-    enabled: true          # read-only here (permission: write adds start, stop, delete, images, registries and networks; with settings: allow_create: true also creating and editing containers); needs a DSM administrator account
+    enabled: true          # read-only here (permission: write adds start, stop, delete, images, registries and networks; with settings: allow_create: true also creating and editing containers and projects); needs a DSM administrator account
 ```
 
 ### Connection and HTTPS

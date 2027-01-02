@@ -258,7 +258,7 @@ async def delete_unused_images(client: DsmClient) -> str:
 # --- export and import -------------------------------------------------------------
 
 
-def _nas_path(call: ImageCall, path: str, param: str, example: str) -> str:
+def nas_path(call: ContainerCall, path: str, param: str, example: str) -> str:
     refuse_empty(call.operation, param, path)  # a path is taken exactly, spaces and all
     if not path.startswith("/"):
         call.refuse(
@@ -282,7 +282,7 @@ def _nas_path(call: ImageCall, path: str, param: str, example: str) -> str:
 
 async def export_container_image(client: DsmClient, image: str, folder: str) -> str:
     call = ImageCall(client, "Export container image")
-    path = _nas_path(call, folder, "folder", "/docker/images")
+    path = nas_path(call, folder, "folder", "/docker/images")
     found, tag = await call.choose(image, await call.images())
     before = await call.files(path, "folder")
     what, where = call.name, shown(path)
@@ -344,7 +344,7 @@ async def export_container_image(client: DsmClient, image: str, folder: str) -> 
 
 async def import_container_image(client: DsmClient, file: str) -> str:
     call = ImageCall(client, "Import container image")
-    path = _nas_path(call, file, "file", "/docker/images/app.tar")
+    path = nas_path(call, file, "file", "/docker/images/app.tar")
     call.name = "the import"
     had = await call.images()
     before = _every_name(had)

@@ -1,9 +1,9 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-12 READ tools: containers, their logs, images, registries, networks and projects. 15 WRITE tools:
-start, stop, restart and delete a container, download, delete, export and import images, add,
-choose and delete a registry, make, change and delete a network, and, once `allow_create` is on,
-create and edit a container
+12 READ tools: containers, their logs, images, registries, networks and projects. 20 WRITE tools:
+start, stop, restart and delete a container or a project, download, delete, export and import
+images, add, choose and delete a registry, make, change and delete a network, and, once
+`allow_create` is on, create and edit a container, and create, edit and build a project
 (docs/specs/containers-module-spec.md).
 """
 
@@ -39,9 +39,11 @@ _ANNO_NEW = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 class ContainersSettings(ModuleSettings):
     """Container Manager module settings."""
 
-    # Serve create_container and edit_container, besides `permission: write` (maintainer,
-    # 2026-12-30): a container can be given any shared folder of the NAS, whatever File Station
-    # would allow. Strict: a security switch is only ever `true` or `false`.
+    # Serve the tools that create or change a container or a project, besides `permission: write`
+    # (maintainer, 2026-12-30): a container can be given any shared folder of the NAS, whatever
+    # File Station would allow. A project's build too: it takes the compose file as it is on the
+    # NAS, which File Station's tools can write. Strict: a security switch is only ever `true`
+    # or `false`.
     allow_create: StrictBool = False
 
 
@@ -339,6 +341,30 @@ MODULE_INFO = ModuleInfo(
             annotations=_ANNO_DESTRUCTIVE,
         ),
         ToolInfo(
+            name="control_compose_project",
+            description=(
+                "Start, stop or restart all containers of a Container Manager project (Docker "
+                "Compose), and say how each is afterward. A start uses the containers as they "
+                "were built: a changed compose file takes build_container_project. For one "
+                "container use control_container. Ask the user before a stop or restart. DSM 7.2 "
+                "and later. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
+            name="delete_container_project",
+            description=(
+                "Delete a Container Manager project (Docker Compose): stops and deletes its "
+                "containers and its network. Its folder, compose file, images and volumes stay. "
+                "What a container wrote anywhere else is lost: show the user the project's "
+                "containers and get their yes first. DSM 7.2 and later. Needs a DSM administrator "
+                "account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+        ),
+        ToolInfo(
             name="create_container",
             description=(
                 "Make a container from an image already on the NAS (pull_container_image "
@@ -368,8 +394,51 @@ MODULE_INFO = ModuleInfo(
             annotations=_ANNO_DESTRUCTIVE,
             setting="allow_create",
         ),
+        ToolInfo(
+            name="create_container_project",
+            description=(
+                "Make a Container Manager project from a compose file (Docker Compose), and build "
+                "it: download its images, then make and start its containers. Give the file's "
+                "text, or leave it out to use the one already in the folder. Its containers can "
+                "read or change every NAS folder the file gives them, and it can make a privileged "
+                "one: first show the user the file and the folder, and get their yes. DSM 7.2 and "
+                "later. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+            setting="allow_create",
+        ),
+        ToolInfo(
+            name="edit_container_project",
+            description=(
+                "Replace the whole compose file of a Container Manager project (Docker Compose), "
+                "and build it, which makes the containers that changed again. The tools don't "
+                "show the old file, so nothing in it is kept unless the new text has it: get the "
+                "whole text from the user, show them what will change, and get their yes. DSM 7.2 "
+                "and later. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+            setting="allow_create",
+        ),
+        ToolInfo(
+            name="build_container_project",
+            description=(
+                "Build a Container Manager project (Docker Compose) from the compose file in its "
+                "folder: downloads images that are missing, makes containers that are new or "
+                "changed, and starts them all. With remake, its containers are deleted first and "
+                "all made again. What a container wrote outside its volumes and NAS folders is "
+                "lost when it's made again: ask the user first. DSM 7.2 and later. Needs a DSM "
+                "administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
+            setting="allow_create",
+        ),
     ],
     discovery_tools=("list_containers", "search_image_registry"),
+    # Never echoed: it can hold passwords.
+    free_text_parameters=frozenset({"compose"}),
 )
 
 
@@ -382,6 +451,7 @@ def register(ctx: "RegisterContext") -> None:
         logs,
         making,
         networks,
+        project_changes,
         projects,
         registries,
         writes,
@@ -398,6 +468,7 @@ def register(ctx: "RegisterContext") -> None:
         registries,
         networks,
         projects,
+        project_changes,
         writes,
         making,
     ):
