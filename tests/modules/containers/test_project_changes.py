@@ -208,7 +208,7 @@ async def test_neither_a_text_nor_a_file() -> None:
 
 @pytest.mark.parametrize(
     ("code", "kind", "param"),
-    [(2100, "not_found", "folder"), (2102, "already_exists", "name")]
+    [(2100, "not_found", "folder"), (2101, "not_found", "folder"), (2102, "already_exists", "name")]
     + [(2103, "already_exists", "folder")],
 )
 async def test_a_refused_create(code: int, kind: str, param: str) -> None:

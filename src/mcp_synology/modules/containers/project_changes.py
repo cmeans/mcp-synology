@@ -227,7 +227,8 @@ async def _file_there(call: ProjectCall, folder: str) -> str:
 
 
 def _create_refused(call: ProjectCall, error: SynologyError, folder: str) -> NoReturn:
-    if error.code == _NO_FOLDER:
+    # 2101 until the NAS has its first project. Nothing else could be busy: it's a new one.
+    if error.code in (_NO_FOLDER, _BUSY):
         call.refuse(
             f"DSM doesn't find the folder {folder!r} on the NAS. Nothing was created.",
             "Start with a shared folder, such as /docker/shop. If the folder isn't there yet, ask "
