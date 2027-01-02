@@ -1,4 +1,4 @@
-"""The tools of ``containers/image_changes.py``."""
+"""The tools of ``containers/image_changes.py`` and ``image_updates.py``."""
 
 from typing import TYPE_CHECKING, Annotated
 
@@ -10,6 +10,7 @@ from mcp_synology.modules.containers.image_changes import (
     export_container_image,
     import_container_image,
 )
+from mcp_synology.modules.containers.image_updates import update_container_image
 from mcp_synology.modules.params import NumberIsText
 
 if TYPE_CHECKING:
@@ -23,6 +24,10 @@ ImageName = Annotated[
 
 
 def register(rt: "ModuleRuntime[None]", registrar: "ToolRegistrar") -> None:
+    @registrar.tool("update_container_image")
+    async def tool_update_container_image(image: ImageName) -> str:
+        return await update_container_image(await rt.client(), image)
+
     @registrar.tool("delete_container_image")
     async def tool_delete_container_image(
         image: Annotated[

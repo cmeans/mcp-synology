@@ -91,6 +91,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "delete_container": {"container": "a"},
     "pull_container_image": {"image": "a"},
     "delete_container_image": {"image": "a"},
+    "update_container_image": {"image": "a"},
     "delete_unused_images": {},
     "export_container_image": {"image": "a", "folder": "/docker"},
     "import_container_image": {"file": "/docker/a.tar"},

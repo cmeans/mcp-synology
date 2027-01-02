@@ -6,7 +6,7 @@
 
 ## Scope
 
-Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 20 WRITE tools.
+Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 21 WRITE tools.
 
 - **Creating or changing** a container or a project, a project's build included, needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there. A project's compose file can also ask for a privileged container, which can take over the NAS.
 - **Not covered:** a privileged container, extra capabilities, devices or links, but for what a project's compose file asks for; changing the image, ports, folders or variables of an existing one; a registry's login or mirror, or changing one already there; a container's export and import; uploading an image file from this machine (`upload_file` puts it on the NAS first); a project's service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
@@ -29,11 +29,12 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Network.Interface", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Service.PortInfo", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
     ],
-    tools=[...],  # the 12 READ and 20 WRITE tools below
+    tools=[...],  # the 12 READ and 21 WRITE tools below
     discovery_tools=("list_containers", "search_image_registry"),
     free_text_parameters=frozenset({"compose"}),
 )
@@ -127,6 +128,8 @@ All JSON format, all v1. GET, the changes too, since the parameters are short an
 | `Image pull_start` | `repository, tag`; for another registry `registry` (`https://<host>`) | Gives a `task_id`. |
 | `Image delete` | `images=[{repository, tags}]`, or on 7.2 and later `[{identity}]` | 7.1: success, and a code for each tag. |
 | `Image prune` | none | 7.2 and later. |
+| `Image upgrade_start` | `repository` | 7.2 and later. Gives a `task_id`. |
+| `Image upgrade_status` | `task_id` | `finished` is null once the task is gone, however it ended. |
 | `Image export` | `repo, tag, path` (a folder) | Gives a `task_id` for `pull_status`. |
 | `Image import` | `path` (a file) | Answers when it's done. |
 | `Image pull_status` | `task_id` | `downloaded` is in MiB. `repository` has the host of the registry it comes from (`docker.io/`, `quay.io/`). Once it has said `finished` or failed, the task is gone (**117**). |
@@ -169,11 +172,26 @@ Verified on all four versions, 2026-12-31, unless it says otherwise.
 
 Verified on all four versions, 2027-01-01.
 
-- **No tool updates an image with its containers.** DSM's own update (`upgrade_start`, 7.2 and later) makes every container of the image again and doesn't say what that loses, such as the restart rule `unless-stopped`, links, other names on a network, and the data in a volume without a name.
 - **A delete** that can't be done is **1004** on 7.2 and later, for an image that's in use or isn't there, without a reason; 7.1 gives **1400** or **1401** for the tag. One of several names can go while a container uses the image. When another image was built on it, only the name goes, and the image leaves the list; DSM doesn't say so. An image without a tag goes by `identity`, its ID (7.2 and later); 7.1 can't delete one.
 - **A prune deletes every image no container uses**, tagged or not, not only those without a name. An image in use that has several names can lose any but one, also the one its container was made with.
 - **An export** is `<repository>(<tag>).syno.tar`, with `/` and `.` as `-` and `:` as `(` (`localhost:5000/app:1` is `localhost(5000-app(1).syno.tar`), and `-1` after it when that's taken. A folder that isn't there is **117**. Too little space is **3320** at once, with the bytes needed in `errors.minSize`. The file has its name from the start and grows, so it isn't whole before the export ends. An export that fails later, in a folder DSM can't write in or with a file name that would be too long, makes `pull_status` answer **1004** without a reason; the event log says it failed, and no file is left. Neither an export nor an import takes `/home` (**117**, **120**): the tools point to `/homes/<user>/...`.
 - **An import** takes a `docker save` file too, gzipped or with several images. Anything else, or no file, is **1403**; a folder, **117**. It goes on when the call is cut off.
+
+### Updating an image
+
+Verified on 7.2.2, 7.3.2 and 7.4.1, all alike, 2027-01-01 (#1057). DSM 7.1 has no update.
+
+- **What can be updated:** a repository's `latest` only, once DSM's own daily job has marked it (`upgradable`). On 7.4.1 that job marked images from Docker Hub only, not from `ghcr.io` or `quay.io`. For any other image, and after a download of the same one, `upgrade_start` gives a task that does nothing; the mark stays until the next daily job.
+- **The task** (`PULLING_IMAGE`, then `UPGRADING_CONTAINERS`) ends the same way after a success, a failure or no work, and can't be stopped. Only the image IDs of the containers tell how it went, so the tool reads them again.
+- **Every container with the image's ID is stopped and made again**, and started if it ran. One made under another tag or by ID is made again from the old image. DSM then deletes the old image (verified on 7.2.2, 7.3.2 and 7.4.1, 2027-01-02). One other tag in its repository goes with it (`mariadb:10.5` beside `mariadb:latest`). The image stays, with all its tags, when it has two or more others, when another repository has a name for it too, or when a container is still on it. The tool compares the names before and after, and says which went.
+- **DSM keeps a file of each container's settings by its name**, with the container's ID, and leaves it there when Docker removes the container. One that Docker makes later with that name fails to update: DSM can't stop the ID in the file, and leaves the container stopped on the old image. `Container get` writes the file anew, so the tool's look at every container before an update prevents that (verified with and without it, on all three versions).
+- **DSM doesn't say what a container loses:** files changed inside it; the data in a volume without a name; the restart rules `unless-stopped` and `on-failure` (`always` stays, and `edit_container` with `auto_restart` false and then true sets it, which the refusal says); other names on its network, such as a project's service name; a fixed MAC address; a swap limit other than twice its memory limit; its being paused; a link on a network the user made, which is only in that connection's own settings. With `--rm` it's gone. One that is linked to another on the default network isn't started again, and one that links to it can't start any more. One on two networks, or with the NAS's own hostname (`--uts host`), stays on the old image. One that shares its network or processes is stopped, and one that shares its IPC can't be started again. One whose copy from an update that failed (`<name>.syno.bak`) is still there is stopped, and stays on the old image.
+- **So the tool updates only when every setting is known to be kept** (`image_updates.py`, `_HOST` and `_CONFIG`). It refuses for each loss above, and for any other setting that has a value and wasn't measured, by Docker's name for it. A CPU limit (`NanoCpus`), a disk priority (`BlkioWeight`) and a limit on processes (`PidsLimit`) are three: they can't be set on vdsm, or don't show there. Docker sets no swap limit (-1) for a container with a memory limit on a kernel that doesn't count swap; the tool refuses that too, as it can't tell it from one the user chose. vdsm's kernel counts swap. A setting goes on the list only after it was seen to be set before an update, and the same after it, on all three versions. So do the settings of a connection to a network. An image that declares a folder for data, as redis does, keeps what's in a named volume or a NAS folder there.
+- **A port that's taken on DSM's own list** leaves a container on the old image, and stopped if it ran (verified, 2027-01-02). `SYNO.Core.Service.PortInfo` `load` gives the list: the NAS's services (those that are off too, such as Telnet), and every container DSM made or started, by name. Such a container stays on it while it's stopped, when it was renamed (by its old name) or when Docker removed it, until DSM deletes it. Who has the port open doesn't matter: one held by a container only Docker ever started isn't on the list, and doesn't stop the update. The address doesn't matter either, but the protocol does (`all` is both). Two containers of the image with one port fail too, as the first one made again goes on the list. So the tool refuses for a port that's on the list for anything but the container itself, and for one that two of the containers have. Of a range (`8000-8010`), DSM seems to look at the first port only; the tool refuses for any.
+- **What changes all the same:** a container without a CPU priority gets medium (50 shares), a port Docker picks is picked again, as at any start, and what the old image set stays.
+- **What the old image set stays with the container, and only what it left empty comes from the new one** (verified with five images, and a sixth on 7.4.1, 2027-01-02): the entry point, the user, the working folder, the stop signal, and each variable and label by its name. The command comes from the new image only when the old one set neither an entry point nor a command: Docker adds none to a container that has an entry point, so traefik 1.7's kept none. So nginx's `NGINX_VERSION` keeps the old number, and a container of an image that had no user gets the new image's (grafana's 472), which may not be able to write in its folders. A command the new image doesn't have any more leaves the container stopped, or restarting over and over with `always`: mariadb 10.5's `mysqld` (now `mariadbd`), traefik 1.7's `/traefik`. DSM doesn't say how the new image starts before it has downloaded it, so the tool can't refuse. It reads `Image get` of both images, names the containers that still start as the old image did where the new one doesn't, and says it's the likely reason when one of them isn't running.
+- **A project's container** is refused. `pull_container_image` and then `build_container_project` put it on the new image (verified). Other containers of the image stay on the old one then, and this tool can't update them any more, since DSM's update finds nothing newer. DSM's mark stays until its next daily job.
+- **`Container list` leaves out a container made again under its old name** for about 0.3 seconds, and an update takes it all the same. So the tool reads the list twice, 2 seconds apart, and checks each container either one has. It looks a second time after the update too, before it says that a container is gone.
 
 ### Making a container
 
@@ -536,7 +554,28 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image list` and the newest failure's event, `Image pull_start`, `Image pull_status` every second, then `Image list` again: a new ID is a success, and otherwise the newest failure's event decides. A download that outlasts the call is left to go on. No such image or tag is `not_found`; a download limit is `unavailable` and not retryable.
 
-### 16. `delete_container_image`
+### 16. `update_container_image`
+
+**Permission tier:** WRITE
+
+**Tool description (LLM-facing):**
+
+> Update a Docker Hub image tagged latest to the newer one list_container_images marks under
+> Update. DSM stops and makes again every container that uses it, and files changed inside them are
+> lost; the old image usually goes, and can take another tag of it along, which the reply names.
+> They keep the old image's command, so after a big version step one may not start. Refuses when a
+> container would lose more, or has a port that's taken or a setting DSM may not keep. Ask the user
+> first. Not on DSM 7.1. Needs a DSM administrator account.
+
+**Parameters:**
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `image` | string | Yes | — | `repository:tag`, or an ID with one name |
+
+`Image list`, `Container list` twice, `Container get` of every container, `SYNO.Core.Service.PortInfo` `load` when one has a port, `Image get` of the old image, `Image upgrade_start`, `Image upgrade_status` every second, then `Image list` and `Container list` again (twice when a container is missing), and `Image get` of the new image (5 seconds at most for each of the two, as only a note needs them): a container with a new image ID was made again. Nothing is started for an image DSM hasn't marked, when a container would lose something (see "Updating an image"), or when one can't be read, which the error names. When not every container followed, the reply is `unavailable` and names them. An update that outlasts the call is left to go on, and the reply says that a container may not start on the new image.
+
+### 17. `delete_container_image`
 
 **Permission tier:** WRITE
 
@@ -553,7 +592,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image list` and `Container list`, `Image delete`, then `Image list` again. An ID that has several names is refused, with the names. An image in use is `unavailable`, with the containers. When the image has another name, only the given one goes.
 
-### 17. `delete_unused_images`
+### 18. `delete_unused_images`
 
 **Permission tier:** WRITE
 
@@ -568,7 +607,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image prune`. The reply names what went, by DSM's own answer, and the space freed. DSM 7.1 has no such call: `not_supported`.
 
-### 18. `export_container_image`
+### 19. `export_container_image`
 
 **Permission tier:** WRITE
 
@@ -586,7 +625,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image list`, `FileStation.List list` of the folder's `.syno.tar` files, `Image export`, `Image pull_status` every second, then the folder again: the new file is the export, since DSM doesn't name it. Only one that starts with the image's name counts: without it the tool refuses, and of several it names each and says one may not be whole. One that outlasts the call is left to go on.
 
-### 19. `import_container_image`
+### 20. `import_container_image`
 
 **Permission tier:** WRITE
 
@@ -604,7 +643,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image list`, `Image import`, `Image list` again: the reply has the names that are new and those that stand for another image now. A file that isn't there, and one without an image, are `not_found`: DSM doesn't tell them apart.
 
-### 20. `add_image_registry`
+### 21. `add_image_registry`
 
 **Permission tier:** WRITE
 
@@ -624,7 +663,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Registry get`, `Registry create`, `Registry get`. An address with anything but a host, a port and a path, or a name with more than letters, digits, spaces and `.-_()`, is refused and not repeated: it may hold a login. So is a name `choose_image_registry` or `delete_image_registry` doesn't find.
 
-### 21. `choose_image_registry`
+### 22. `choose_image_registry`
 
 **Permission tier:** WRITE
 
@@ -642,7 +681,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Registry get`, `Registry using`, `Registry get`, then `Registry search` for `alpine`, to say whether DSM can use it.
 
-### 22. `delete_image_registry`
+### 23. `delete_image_registry`
 
 **Permission tier:** WRITE
 
@@ -660,7 +699,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Registry get`, `Registry delete`, `Registry get`. Refuses the chosen one, since DSM would choose another by itself.
 
-### 23. `create_container_network`
+### 24. `create_container_network`
 
 **Permission tier:** WRITE
 
@@ -685,7 +724,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Network list`, `Core.Network.Interface list` when a subnet is given, `Network create`, `Network list`.
 
-### 24. `change_container_network`
+### 25. `change_container_network`
 
 **Permission tier:** WRITE
 
@@ -707,7 +746,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Container list` and `get`, `Network list`, `Network connect` or `disconnect`, then `Network list` and `Container get`. Annotated destructive. It refuses a DSM package's container. The reply names the container's networks now, and what connecting it again won't bring back (other names, a fixed address), or that a project's container isn't found by its service name there. For a project's container it says how long the change lasts ("Networks").
 
-### 25. `delete_container_network`
+### 26. `delete_container_network`
 
 **Permission tier:** WRITE
 
@@ -725,7 +764,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Network list`, `Network remove`, `Network list`. Annotated destructive.
 
-### 26. `control_compose_project`
+### 27. `control_compose_project`
 
 **Permission tier:** WRITE
 
@@ -745,7 +784,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Project list` and `get`, the action, then `Project get`. Annotated destructive. A project without containers is refused, and so is one that's being built (`unavailable`). A start or restart reads the containers 2 s later. No answer in time isn't an error: the reply says the NAS goes on, and the status. Nothing is sent when every container already runs (a start) or none does (a stop), or for a start when one is paused.
 
-### 27. `delete_container_project`
+### 28. `delete_container_project`
 
 **Permission tier:** WRITE
 
@@ -764,7 +803,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Project list` and `get`, `Project delete`, then `Project get` to see it gone, and `Container list` for containers DSM left ("Changing projects"), known by the IDs the project listed: each gets `Container stop`, if it runs, and `Container delete`, and the list is read again. Annotated destructive. The reply names the folder and the volumes that stay, and the network when DSM left it: its name may also be another project's, so the user decides. Containers that are still there are an error (`unavailable`) that names them and says the project is deleted. No answer in time is `timeout`, not retryable.
 
-### 28. `create_container`
+### 29. `create_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -795,7 +834,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Image list`, `Network list`, `FileStation.List getinfo` for each folder, `Container create`, `Container get`, `Container start`, then `Container get` again. Everything is checked before anything is made. Annotated destructive, since it can be given folders to change. A refusal of a variable gives its place in the list, never the entry, whose value may be a password. When the start fails or can't be sent, the reply says the container was created. No answer in time is `timeout`, not retryable: a create isn't sent twice. The start is a request of its own, and nothing takes a container back, so a session that ends during the call, by a close or a crash, can leave it created but not started, or running (vdsm, all four versions, 2026-12-31).
 
-### 29. `edit_container`
+### 30. `edit_container`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -819,7 +858,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Container get`, `Container set`, then `Container get` again. Annotated destructive. The reply gives each setting before and after, and for a project's container says how long the change lasts ("Networks"). A setting the container already has isn't sent, so `auto_restart: true` leaves an `unless-stopped` or `on-failure` policy alone.
 
-### 30. `create_container_project`
+### 31. `create_container_project`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -843,7 +882,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Project list`, `Project get_share_info`, `Project create`, then as `build_container_project`. Annotated destructive. A compose file already in the folder is used as it is when `compose` is left out: DSM then gets no `content`, and leaves the file alone. With `compose`, it's `already_exists` unless `replace_file` is true. The compose text is never read back to be written, since core escapes what it reads (#604), and no reply quotes it.
 
-### 31. `edit_container_project`
+### 32. `edit_container_project`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 
@@ -864,7 +903,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 `Project list` and `get`, `Project update`, then as `build_container_project`. Annotated destructive.
 
-### 32. `build_container_project`
+### 33. `build_container_project`
 
 **Permission tier:** WRITE, and the setting `allow_create`
 

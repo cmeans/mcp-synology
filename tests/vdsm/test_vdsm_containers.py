@@ -30,6 +30,7 @@ from mcp_synology.modules.containers.image_changes import (
     export_container_image,
     import_container_image,
 )
+from mcp_synology.modules.containers.image_updates import update_container_image
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -929,6 +930,152 @@ async def test_images_deleted_exported_imported(
         docker("rm -f vt-uses vt-second vt-maker")
         docker(f"rmi {_OTHER} vt-alias:1 ghcr.io/vt/app:1.0 localhost:5000/vt_a:1 {long}")
         script(f"rm -r {folder}")
+
+
+# What DSM runs once a day to mark the images that have an update.
+_CHECKER = "/var/packages/ContainerManager/target/tool/image_upgradable_checker"
+
+
+async def test_an_image_updated_with_its_containers(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    client, latest, name = admin_client[0], "busybox:latest", "vt-upd"
+    if dsm_version == "7.1":
+        with pytest.raises(ToolError) as exc:
+            await update_container_image(client, latest)
+        assert _error(exc)["code"] == "not_supported"
+        return
+
+    def image_of(container: str) -> str:
+        found = script(f"echo; docker inspect -f '{{{{.Image}}}}' {container}")[1].split()
+        return found[-1]
+
+    async def refused(what: str) -> None:
+        with pytest.raises(ToolError) as exc:
+            await update_container_image(client, latest)
+        said = _error(exc)["message"]
+        assert what in said and "Nothing was changed" in said, said
+
+    project = ""
+    try:
+        assert docker("pull -q busybox:1.36.0")[0] == 0
+        assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
+        kept = "--network host --restart always --privileged -e A=b -v /volume1/docker:/d:ro"
+        assert docker(f"run -d --name vt-on {kept} {latest} sleep 9999")[0] == 0
+        assert docker("create --name vt-off -m 64m -p 18095:80 busybox true")[0] == 0
+        old = image_of("vt-on")
+        assert "has found no update" in await update_container_image(client, latest)
+        assert script(_CHECKER)[0] == 0
+        # A project's container is refused, and gets the image by a download and a build.
+        project = f"{name}-p"
+        compose = f"services:\n  a:\n    image: {latest}\n    command: sleep 9999\n"
+        compose += "    stop_grace_period: 1s\n"
+        assert script(f"mkdir -p /volume1/testshare/{project}")[0] == 0
+        await create_container_project(client, project, f"/testshare/{project}", compose)
+        await refused(f"{project}-a-1 is part of project {project}")
+        await pull_container_image(client, "busybox", "latest")
+        await build_container_project(client, project)
+        assert image_of(f"{project}-a-1") != old == image_of("vt-on")
+        await delete_container_project(client, project)
+        project = ""
+        # Back to the older image, which the others were made from.
+        assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
+        assert script(_CHECKER)[0] == 0
+        assert docker("network create vt-net")[0] == 0
+        # DSM keeps the port of one it made on its list, started or not.
+        held = Wanted(image="busybox:1.37.0", name="vt-held", ports=["18096:80"], start=False)
+        await create_container(client, held)
+        for options, what in (
+            ("--network vt-net --link vt-on:db", "vt-odd would lose its links on its network"),
+            ("--restart unless-stopped", "vt-odd would lose its restart rule"),
+            ("-v /data", "vt-odd keeps data in a volume without a name (/data)"),
+            ("--mac-address 02:42:ac:11:00:99", "vt-odd would lose its fixed MAC address"),
+            ("--uts host", "vt-odd uses the NAS's own hostname"),
+            ("--cpuset-mems 0", "DSM isn't known to keep (CpusetMems)"),
+            ("-p 5001:80", "port 5001 of vt-odd for the NAS's own DSM"),
+            ("-p 18095:80", "vt-off and vt-odd both use port 18095"),
+            ("-p 18096:80", "port 18096 of vt-odd for vt-held, so vt-odd"),
+        ):
+            assert docker(f"create --name vt-odd {options} {latest} true")[0] == 0
+            await refused(what)
+            assert docker("rm -v vt-odd")[0] == 0
+        await delete_container(client, "vt-held")  # by DSM, so its port goes off the list
+        assert docker("run -d --name vt-pid --pid container:vt-on busybox:1.36.0 sleep 99")[0] == 0
+        await refused("vt-pid shares vt-on's processes")
+        docker("rm -f vt-pid")
+        # An ordinary one on a user's network, with a port from a range; another links to it.
+        run = f"--init --network vt-net -p 18100-18105:80 {latest} sleep 9999"
+        assert docker(f"run -d --name vt-run {run}")[0] == 0
+        links = "--network vt-net --link vt-run:db busybox:1.37.0 sleep 9999"
+        assert docker(f"run -d --name vt-else {links}")[0] == 0
+        assert docker("exec vt-else ping -c1 db")[0] == 0
+        assert docker("create --name vt-off.syno.bak busybox:1.37.0 true")[0] == 0
+        await refused("vt-off would be left stopped")
+        docker("rm vt-off.syno.bak")
+        # DSM keeps a file for the name of one Docker removed, with its ID. The tool's look at the
+        # next one with that name sets it right, or the update would leave it behind. --init, so
+        # that it stops at once: the update has to end within the call.
+        once = Wanted(image="busybox:1.37.0", name="vt-again", start=False)
+        await create_container(client, once)
+        assert docker("rm vt-again")[0] == 0
+        assert docker(f"run -d --init --name vt-again {latest} sleep 9999")[0] == 0
+        text = await update_container_image(client, latest)
+        assert text.startswith(f"Updated {latest} (now ") and "again from it: " in text, text
+        assert image_of("vt-on") == image_of("vt-off") == image_of("vt-again") != old
+        seen = await get_container(client, "vt-on")
+        assert "always" in seen and "privileged" in seen and "host" in seen, seen
+        assert docker("exec vt-on env")[1].count("A=b") == 1
+        assert "picked a port of vt-run anew" in text, text
+        assert "Its other tag went with it: busybox:1.36.0." in text, text
+        assert docker("restart -t 1 vt-else")[0] == 0
+        assert docker("exec vt-else ping -c1 db")[0] == 0
+        assert "has found no update" in await update_container_image(client, latest)
+    finally:
+        if project:
+            await delete_container_project(client, project)
+        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-held vt-again vt-off.syno.bak")
+        docker("network rm vt-net")
+        docker(f"rmi {latest} busybox:1.36.0")
+        script(f"rm -r /volume1/testshare/{name}-p")
+
+
+async def test_an_update_to_an_image_with_another_command(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """registry 2 starts with a settings file that registry 3 keeps elsewhere, so a container made
+    from the first can't run on the second (QA r1 on #1062)."""
+    if dsm_version == "7.1":
+        pytest.skip("DSM 7.1's Docker can't update an image")
+    client, latest = admin_client[0], "registry:latest"
+    data = "-v vt-data:/var/lib/registry"  # in a volume without a name, it would be lost
+    try:
+        assert docker("pull -q registry:2")[0] == 0
+        assert docker(f"tag registry:2 {latest}")[0] == 0
+        assert docker("tag registry:2 vt-mine:1")[0] == 0  # so the old image stays, tags and all
+        assert docker(f"run -d --name vt-cmd {data} {latest}")[0] == 0
+        assert docker(f"create --name vt-own {data} {latest} /mine.yml")[0] == 0
+        assert script(_CHECKER)[0] == 0
+        try:
+            said = await update_container_image(client, latest)
+        except ToolError as e:  # once Docker has seen it stop
+            said = str(e)
+            assert "The old command is the likely reason vt-cmd isn't running" in said, said
+        was, now = "/etc/docker/registry/config.yml", "/etc/distribution/config.yml"
+        assert f"command ({was}), where the new image has {now}: vt-cmd." in said, said
+        assert "other tag" not in said and "was deleted" not in said, said
+        assert docker("image inspect registry:2 vt-mine:1")[0] == 0
+        seen = script("echo; docker inspect -f '{{json .Config.Cmd}}' vt-cmd vt-own")[1]
+        assert was in seen and "/mine.yml" in seen, seen
+    finally:
+        docker("rm -fv vt-cmd vt-own")
+        docker("volume rm vt-data")
+        docker(f"rmi {latest} registry:2 vt-mine:1")
 
 
 async def test_unused_images_deleted(

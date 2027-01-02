@@ -24,6 +24,7 @@ READS = frozenset(
         "SYNO.Core.Package.Installation/status",
         "SYNO.Core.Package.Server/list",
         "SYNO.Core.Region.NTP/get",
+        "SYNO.Core.Service.PortInfo/load",
         "SYNO.Docker.Container/get",
         "SYNO.Docker.Container/get_process",
         "SYNO.Docker.Container/list",
@@ -179,6 +180,8 @@ WRITES = frozenset(
         "SYNO.Docker.Image/prune",
         "SYNO.Docker.Image/pull_start",
         "SYNO.Docker.Image/pull_status",  # the end of a task can be read only once
+        "SYNO.Docker.Image/upgrade_start",
+        "SYNO.Docker.Image/upgrade_status",  # as pull_status
         "SYNO.Docker.Network/connect",
         "SYNO.Docker.Network/create",
         "SYNO.Docker.Network/disconnect",

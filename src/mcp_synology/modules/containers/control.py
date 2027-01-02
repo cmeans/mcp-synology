@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 Action = Literal["start", "stop", "restart"]
 _DONE = {"start": "Started", "stop": "Stopped", "restart": "Restarted"}
-_GONE = (117, 1301)  # DSM's codes for a container it doesn't know
+GONE = (117, 1301)  # DSM's codes for a container it doesn't know
 _OTHERS_NETWORK = 1307
 # A start Docker refused: a missing network is 1301 or 1810, without its reason.
 _NOT_STARTED = (1004, 1301, 1810)
@@ -159,7 +159,7 @@ class ContainerCall:
                 raw_ask(self.client, self.operation, CONTAINER, "get", params)
             )
         except SynologyError as e:
-            if e.code in _GONE:
+            if e.code in GONE:
                 return None
             raise
         return as_dict(as_dict(reply).get("details"))
@@ -237,7 +237,7 @@ async def refused(call: ContainerCall, error: SynologyError, starts: bool = Fals
 def _keep_if_a_stop_deletes(call: ContainerCall) -> None:
     """Refuses the stop of a container Docker would then remove."""
     if call.removes_itself():
-        volumes = _unnamed_volumes(call.details)
+        volumes = unnamed_volumes(call.details)
         lost = f" and the data in its unnamed volumes ({', '.join(volumes)})" if volumes else ""
         call.refuse(
             f"{call.name} was set up to be removed once it stops: a stop deletes it{lost}. "
@@ -321,7 +321,7 @@ async def control_container(client: DsmClient, container: str, action: Action) -
     return _gone(call, done) if now is None else _stopped(call, now)
 
 
-def _unnamed_volumes(details: dict[str, Any]) -> dict[str, str]:
+def unnamed_volumes(details: dict[str, Any]) -> dict[str, str]:
     """The container's volumes without a name of their own, by where it has them. Docker deletes
     those when it removes a container by itself; DSM's delete leaves them (#1053)."""
     return {
@@ -353,7 +353,7 @@ async def delete_container(client: DsmClient, container: str) -> str:
             f"DSM accepted it, but {name} is still there: {docker_state(now)}.",
             "Something may have made it again: look with list_container_events.",
         )
-    volumes = _unnamed_volumes(call.details)
+    volumes = unnamed_volumes(call.details)
     left = (
         " So is the data in its volumes without a name, which no tool here can delete. Docker "
         f"knows them as: {', '.join(f'{name} (was {path})' for path, name in volumes.items())}."

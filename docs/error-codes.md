@@ -261,8 +261,10 @@ needs its setup pages (MariaDB 10), a beta, or an update of a package Synology's
 have. The user can do the last three in Package Center.
 
 The container tools report `not_supported` on DSM 7.1 for projects, for `contains` and `stream` in
-`get_container_log`, for `delete_unused_images`, and for an image that has no tag;
-`export_container_image` needs a tag on every version.
+`get_container_log`, for `update_container_image` and `delete_unused_images`, and for an image that
+has no tag; `export_container_image` needs a tag on every version. `update_container_image` reports it
+for a tag other than `latest`, and when DSM would drop or may not keep a setting of one of the image's
+containers: the message says which.
 
 File Station: `search_files` refuses a recycle bin, or a folder in one, as `not_supported`
 before searching (#892): DSM's search doesn't search a bin (DSM 7.1.1 on a real NAS answers
@@ -931,9 +933,10 @@ registry tools report it when DSM refused the change or it doesn't show afterwar
 `delete_image_registry` when the registry is the chosen one.
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network. `delete_container_image` reports it when
-a container uses the image, and `export_container_image` when DSM says
-the export failed, or no file with the image's name appeared. The project tools report it when a
-build, start, stop or restart failed (the message has the reason and what runs all the same), the
+a container uses the image, `update_container_image` when the image or its containers didn't all end
+up as they should, or a container couldn't be read, and `export_container_image` when DSM says the
+export failed, or no file with the image's name appeared. The project tools report it when a build,
+start, stop or restart failed (the message has the reason and what runs all the same), the
 project is being built, or it has no containers to start or stop.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other

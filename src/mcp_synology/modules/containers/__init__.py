@@ -1,6 +1,6 @@
 """Container Manager module (Docker on DSM 7.1): MODULE_INFO, register().
 
-12 READ tools: containers, their logs, images, registries, networks and projects. 20 WRITE tools:
+12 READ tools: containers, their logs, images, registries, networks and projects. 21 WRITE tools:
 start, stop, restart and delete a container or a project, download, delete, export and import
 images, add, choose and delete a registry, make, change and delete a network, and, once
 `allow_create` is on, create and edit a container, and create, edit and build a project
@@ -63,6 +63,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Network.Interface", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Service.PortInfo", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),
@@ -230,6 +231,20 @@ MODULE_INFO = ModuleInfo(
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_ADDS,
+        ),
+        ToolInfo(
+            name="update_container_image",
+            description=(
+                "Update a Docker Hub image tagged latest to the newer one list_container_images "
+                "marks under Update. DSM stops and makes again every container that uses it, and "
+                "files changed inside them are lost; the old image usually goes, and can take "
+                "another tag of it along, which the reply names. They keep the old image's "
+                "command, so after a big version step one may not start. Refuses when a container "
+                "would lose more, or has a port that's taken or a setting DSM may not keep. Ask "
+                "the user first. Not on DSM 7.1. Needs a DSM administrator account."
+            ),
+            permission_tier=_WRITE,
+            annotations=_ANNO_DESTRUCTIVE,
         ),
         ToolInfo(
             name="delete_container_image",
