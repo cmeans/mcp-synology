@@ -764,16 +764,19 @@ def listed(name: str, status: str = "running", kind: str = "") -> dict[str, Any]
 async def test_containers_dsm_left_after_a_delete() -> None:
     nas = Projects()
     assert nas.project is not None
-    web = box("web") | {"NetworkSettings": {"Networks": {"shop_default": {}, "proxy": {}}}}
+    web = box("web") | {
+        "NetworkSettings": {"Networks": {"shop_default": {}, "proxy": {}, "shopping": {}}}
+    }
     nas.project["containers"] = [web, box("db", "created")]
     # Another project's, and one with the same name that isn't the project's own.
-    others = [listed("x", kind="other"), listed("web", kind="newer")]
+    others = [listed("x", kind="other")]
     nas.left = [listed("db", "created"), listed("web"), *others]
-    nas.left[-1]["name"] = "shop-web-1b"
     text = await nas.run(delete_container_project, "shop")
     assert text.startswith("Deleted project shop and its 2 containers.")
-    assert "DSM left its network: shop_default. delete_container_network" in text
+    assert "DSM left the network it used: shop_default. If nothing else" in text
     assert nas.left == others
+    sent = next(s for s in nas.seen if s["api"].endswith("Container") and s["method"] == "delete")
+    assert (sent["force"], sent["preserve_profile"]) == ("false", "false")
     assert sorted(m for m in nas.methods if m in ("stop", "delete")) == ["delete"] * 3 + ["stop"]
 
 
@@ -784,18 +787,34 @@ async def test_nothing_is_left_after_a_delete() -> None:
     assert "network" not in text and nas.methods.count("delete") == 1 and len(nas.left) == 2
 
 
+async def test_a_container_made_again_with_the_same_name_is_kept() -> None:
+    nas = Projects()
+    nas.left = [listed("web", kind="newer")]
+    await nas.run(delete_container_project, "shop")
+    assert len(nas.left) == 1 and "stop" not in nas.methods
+
+
+@pytest.mark.parametrize("answer", [err(1005), httpx.ReadTimeout("")])
 @pytest.mark.parametrize("step", ["stop", "delete"])
-async def test_a_container_that_cant_be_deleted(step: str) -> None:
+async def test_a_container_that_cant_be_deleted(step: str, answer: Any) -> None:
     nas = Projects()
     nas.left = [listed("web")]
-    nas.instead[f"Container {step}"] = err(1005)
+    nas.instead[f"Container {step}"] = answer
     message = (await nas.error(delete_container_project, "shop"))["message"]
     assert "shop is deleted, but these containers of it are still there: shop-web-1" in message
 
 
-async def test_whats_left_cant_be_read() -> None:
+async def test_a_delete_without_an_answer_says_where_to_look() -> None:
     nas = Projects()
-    nas.instead["Container list"] = err(117)
+    nas.instead["Project delete"] = httpx.ReadTimeout("")
+    error = await nas.error(delete_container_project, "shop")
+    assert "list_containers for its containers (shop-web-1)" in error["suggestion"]
+
+
+@pytest.mark.parametrize("answer", [err(117), httpx.ReadTimeout("")])
+async def test_whats_left_cant_be_read(answer: Any) -> None:
+    nas = Projects()
+    nas.instead["Container list"] = answer
     message = (await nas.error(delete_container_project, "shop"))["message"]
     assert "shop is deleted, but" in message and "shop-web-1. They may still be" in message
 
@@ -834,6 +853,7 @@ async def test_a_program_that_ended_isnt_started_again() -> None:
     miscounts(nas, 1, box("web"), box("job", "exited"))
     text = await nas.run(build_container_project, "shop")
     assert "DSM counts this build as failed, though it worked" in text
+    assert "starts the programs again that have ended" in text and "ask the user" in text
     assert nas.methods.count("build") == 1
 
 
@@ -847,7 +867,7 @@ async def test_a_second_build_needs_time(monkeypatch: pytest.MonkeyPatch) -> Non
 
 async def test_a_miscounted_build_that_did_fail() -> None:
     nas = Projects()
-    miscounts(nas, 1, box("web"), log="no such host\nExit Code: 1\n")
+    miscounts(nas, 1, box("web"), log="Exit Code: 0\nno such host\nExit Code: 1\n")
     message = (await nas.error(build_container_project, "shop"))["message"]
     assert "couldn't build shop: no such host." in message and nas.methods.count("build") == 1
 
@@ -873,15 +893,39 @@ async def test_a_paused_container_isnt_started() -> None:
     nas.project["containers"] = [box("web"), box("db", "paused")]
     error = await nas.error(control_compose_project, "shop", "start")
     assert "shop-db-1 is paused" in error["message"] and "start" not in nas.methods
+    for action in ("stop", "restart"):  # DSM does both
+        await nas.run(control_compose_project, "shop", action)
+        nas.project["containers"] = [box("web"), box("db", "paused")]
 
 
-async def test_a_programs_arguments_arent_quoted() -> None:
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ('exec: "/bin/x --p=hunter2": stat /bin/x --p=hunter2', 'exec: "/bin/x": stat /bin/x'),
+        (r'exec: "/bin/x --p=\"hunter2\"": stat /bin/x --p="hunter2"', "stat /bin/x"),
+        (r'exec: "/bin/x --p=hun\\ter2": stat /bin/x --p=hun\ter2', "stat /bin/x"),
+        ('exec: "/bin/x\\t--p=hunter2": stat /bin/x\t--p=hunter2', "stat /bin/x"),
+        ('exec: "/bin/x a\\nhunter2": stat /bin/x a\nhunter2', "stat /bin/x"),
+        ('exec: "PW=hunter2 /bin/x"', 'exec: "(hidden)"'),
+        ('exec: "/bin/no": stat /bin/no', 'exec: "/bin/no": stat /bin/no'),
+    ],
+)
+async def test_a_programs_arguments_arent_quoted(said: str, shown: str) -> None:
+    """As Docker writes them on vdsm (probe c64)."""
     nas = Projects()
-    program = "/bin/x --password=hunter2"
-    nas.fails("build", 2202, f'failed: exec: "{program}": stat {program}: no such file\n')
+    nas.fails("build", 2202, f"process: {said}: no such file or directory: unknown\nExit Code: 1\n")
     error = await nas.error(build_container_project, "shop")
-    assert 'exec: "/bin/x": stat /bin/x: no such file.' in error["message"]
-    assert "hunter2" not in await nas.run(get_container_project, "shop")
+    assert f"{shown}: no such file or directory: unknown." in error["message"]
+    assert "ter2" not in error["message"]
+    text = await nas.run(get_container_project, "shop")
+    assert "ter2" not in text and "no such file" in text
+
+
+async def test_a_program_without_a_reason_hides_the_rest() -> None:
+    nas = Projects()
+    nas.fails("build", 2202, 'exec: "/bin/x a": stat /bin/x a hunter2\nhunter3\n')
+    error = await nas.error(build_container_project, "shop")
+    assert 'exec: "/bin/x": stat /bin/x.' in error["message"] and "hunter" not in error["message"]
 
 
 async def test_an_ended_container_while_its_built_again() -> None:
@@ -909,3 +953,16 @@ async def test_containers_left_without_a_network_of_the_project() -> None:
     nas.left = [listed("web")]
     text = await nas.run(delete_container_project, "shop")
     assert "network" not in text and not nas.left
+
+
+@pytest.mark.parametrize(
+    ("status", "said", "unsaid"),
+    [("BUILD_FAILED", "Once that's fixed", "two compose"), ("RUNNING", "two compose", "fixed")],
+)
+async def test_what_to_do_about_a_miscount(status: str, said: str, unsaid: str) -> None:
+    nas = Projects()
+    assert nas.project is not None
+    nas.project["status"] = status
+    nas.instead["Project stop"] = err(1202)
+    advice = (await nas.error(control_compose_project, "shop", "stop"))["suggestion"]
+    assert said in advice and unsaid not in advice and advice.startswith("control_container stops")

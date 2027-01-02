@@ -56,8 +56,9 @@ def unreadable(operation: str, project: dict[str, Any], error: SynologyError) ->
         f"{operation} failed: the folder of {project.get('name')} isn't there any more: {folder}. "
         "It may have been moved, renamed or deleted.",
         retryable=False,
-        suggestion="Ask the user: with the folder back in its place the project works again. Its "
-        "containers are still there: list_containers shows them, and control_container stops one.",
+        suggestion="Ask the user: with the folder back in its place the project works again, and "
+        "Container Manager can delete the project without it. Its containers are still there: "
+        "list_containers shows them, and control_container stops one.",
     )
 
 

@@ -239,9 +239,9 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 - **The file on the NAS counts.** `Project get` reads it each time and a build uses it, with the folder's `.env`. So whoever can change that file decides what a build makes, and which NAS folders its containers get.
 - **A build goes on when its call is cut off,** or the session is closed. The status is `BUILDING` until it's done, and meanwhile a build, stop, update, clean or delete is **2101**. A stop whose call is cut off goes on too, but the status stays `RUNNING` until it's done.
 - **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. A restart that fails is **2203**.
-- **A build can answer 1202 though it worked:** one that adds a service or changes a `container_name`. Compose's log ends in `Exit Code: 0` and everything runs. DSM's count of the project's containers is off then, as it is after a first build that ended in 2202. Until a build succeeds, a stop, restart or clean is **1202** too (a start is, or **2202**), and **a delete removes only the project**: its containers keep running, and its network stays. The next build sets it right, except in a folder with two compose files (`compose.yaml` and `docker-compose.yml`), where every build is 1202. So a build that worked is reported as one, and built once more if every container runs; and after a delete, the tool looks for the containers the project had, and stops and deletes those that are left.
-- **A project whose folder was moved or deleted** is **2105** to `Project get`, so every tool but the list says that the folder is gone. Back in its place, the project works again.
-- **A start with a paused container** is 2202, and its log has no reason. A restart helps.
+- **A build can answer 1202 though it worked:** one that adds a service or changes a `container_name`. Compose's log ends in `Exit Code: 0` and everything runs. DSM's count of the project's containers is off then, as it is after a build that ended in 2202 and added a container, a first one included. Until a build succeeds, a stop, restart or clean is **1202** too (a start is, or **2202**), and **a delete removes only the project**: its containers keep running, and its network stays. The next build sets it right, except in a folder with two compose files (`compose.yaml` and `docker-compose.yml`), where every build is 1202. So a build that worked is reported as one, and built once more if every container runs (that keeps the containers as they are, but would start an ended program again); and after a delete, the tool looks for the containers the project had, and stops and deletes those that are left.
+- **A project whose folder was moved or deleted** is **2105** to `Project get`, so every tool but the list says that the folder is gone. Back in its place, the project works again. DSM itself still stops, starts and deletes it meanwhile.
+- **A start with a paused container** is 2202, and its log has no reason. A restart, or a stop and then a start, brings it back.
 - **A program that ends at once** is a build's success, with the status `STOPPED`.
 - **A service taken out of the file** keeps running after the build; only the build's output says so. A stop stops it too.
 - **A start** before the first build is **2202**. A start or restart never reads the compose file again: a changed one takes a build. So neither needs `allow_create`.
@@ -751,10 +751,10 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 
 **Tool description (LLM-facing):**
 
-> Delete a Container Manager project (Docker Compose): stops and deletes its containers and its
-> network. Its folder, compose file, images and volumes stay. What a container wrote anywhere else
-> is lost: show the user the project's containers and get their yes first. DSM 7.2 and later. Needs
-> a DSM administrator account.
+> Delete a Container Manager project (Docker Compose): stops and deletes its containers, and its
+> network unless the reply names it as left. Its folder, compose file, images and volumes stay. What
+> a container wrote anywhere else is lost: show the user the project's containers and get their yes
+> first. DSM 7.2 and later. Needs a DSM administrator account.
 
 **Parameters:**
 

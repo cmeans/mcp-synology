@@ -610,7 +610,7 @@
   },
   {
     "name": "delete_container_project",
-    "description": "Delete a Container Manager project (Docker Compose): stops and deletes its containers and its network. Its folder, compose file, images and volumes stay. What a container wrote anywhere else is lost: show the user the project's containers and get their yes first. DSM 7.2 and later. Needs a DSM administrator account.",
+    "description": "Delete a Container Manager project (Docker Compose): stops and deletes its containers, and its network unless the reply names it as left. Its folder, compose file, images and volumes stay. What a container wrote anywhere else is lost: show the user the project's containers and get their yes first. DSM 7.2 and later. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {

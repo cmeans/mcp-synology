@@ -375,10 +375,18 @@ async def test_a_project_dsm_miscounts(
             await control_compose_project(client, f"{name}b", "stop")
         assert "counts as good" in _error(exc)["message"], exc.value
         text = await delete_container_project(client, f"{name}b")
-        assert "and its 2 containers." in text and f"its network: {name}b_default." in text, text
+        assert "and its 2 containers." in text and f"it used: {name}b_default." in text, text
         for service in ("a", "b"):
             await _until_gone(docker, f"{name}b-{service}-1", "container")
         assert "Deleted" in await delete_container_network(client, f"{name}b_default")
+
+        program = one.replace("command: sleep 99", "entrypoint: ['/bin/x --pw=\"hunter2\"']")
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(
+                client, f"{name}b", f"/testshare/{name}/b", program, replace_file=True
+            )
+        assert 'exec: "/bin/x": stat /bin/x: no such file' in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, f"{name}b")
     finally:
         for project in (name, f"{name}b"):
             with contextlib.suppress(ToolError):

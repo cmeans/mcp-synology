@@ -178,11 +178,18 @@ class ProjectCall(ContainerCall):
         table = containers_table(now or {})
         state = f"\n\nIts containers now:\n{table}" if table else ""
         if error.code == _MISCOUNTED and what != "build":
+            bad = as_dict(now).get("status") == "BUILD_FAILED"
+            cause = (
+                "Its last build failed: get_container_project shows why. Once that's fixed,"
+                if bad
+                else "For all of them,"
+            )
+            more = "" if bad else f" {_TWO_FILES}"
             self.refuse(
                 f"DSM doesn't {what} {self.name} as a whole: it has had no build that DSM counts "
                 f"as good since its containers changed.{state}",
-                "Build it with build_container_project (without remake), then try again. "
-                f"{_TWO_FILES} control_container stops or starts one container.",
+                f"control_container stops or starts one container at a time. {cause} build it with "
+                f"build_container_project (without remake), which starts it, then try again.{more}",
             )
         self.refuse(
             f"DSM couldn't {what} {self.name}: "
@@ -232,14 +239,20 @@ class ProjectCall(ContainerCall):
         self.note = (
             "\n\nDSM counts this build as failed, though it worked. Until a build counts, it "
             "doesn't stop, restart or remake the project as a whole. build_container_project "
-            f"usually sets that right. {_TWO_FILES}"
+            "usually sets that right"
         )
+        two = f". {_TWO_FILES}"
         await asyncio.sleep(_SETTLE)
         try:
             containers = dicts(as_dict(await self.now()).get("containers"))
-            if not all(map(is_running, containers)) or not self.deadline.has(
-                _RESERVE + _LEAST_BUILD
-            ):
+            if not all(map(is_running, containers)):
+                self.note += (
+                    ", but starts the programs again that have ended, such as one that does a job "
+                    f"once: ask the user first{two}"
+                )
+                return log
+            self.note += two
+            if not self.deadline.has(_RESERVE + _LEAST_BUILD):
                 return log
             if await self.work("build") is not None:
                 self.note = ""
@@ -481,8 +494,8 @@ async def control_compose_project(client: DsmClient, project: str, action: Proje
         names = ", ".join(_name(c) for c in containers if state_word(c) == "paused")
         call.refuse(
             f"{names} is paused, not stopped, and DSM can't resume it. Nothing was changed.",
-            "restart starts every program of the project again from the beginning: ask the user "
-            "first.",
+            "control_container with restart starts that one's program again from the beginning: "
+            "ask the user first.",
             ErrorCode.NOT_SUPPORTED,
         )
     try:
@@ -562,13 +575,19 @@ async def _remove_what_dsm_left(call: ProjectCall, containers: list[dict[str, An
     )
     if not networks:
         return ""
-    return f" DSM left its network: {', '.join(networks)}. delete_container_network deletes it."
+    return (
+        f" DSM left the network it used: {', '.join(networks)}. If nothing else needs it, ask the "
+        "user whether to delete it (delete_container_network)."
+    )
 
 
 async def delete_container_project(client: DsmClient, project: str) -> str:
     call = ProjectCall(client, "Delete container project")
     await call.find(project)
     containers = dicts(call.details.get("containers"))
+    if containers:  # where to look when DSM doesn't answer: it may delete only the project
+        names = ", ".join(map(_name, containers))
+        call.look = f"list_container_projects, and list_containers for its containers ({names}),"
     try:
         await call.send("delete", call.params)
     except SynologyError as e:
