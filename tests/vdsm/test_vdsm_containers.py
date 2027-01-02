@@ -289,7 +289,7 @@ async def test_a_project_is_made_changed_and_deleted(
         assert "and built it. Status: running." in text, text
         with pytest.raises(ToolError) as exc:
             await create_container_project(client, f"{name}2", where, compose(1))
-        assert "compose.yaml" in _error(exc)["message"]
+        assert "already has a project" in _error(exc)["message"], exc.value
         assert "sleep 99" in script(f"echo; cat {folder}/compose.yaml")[1]
 
         text = await edit_container_project(client, name, compose(97))
@@ -319,7 +319,10 @@ async def test_a_project_is_made_changed_and_deleted(
         assert f"no tool here can delete: {name}_kept." in text, text
         await _until_gone(docker, f"{name}-a-1", "container")
         assert docker(f"volume inspect {name}_kept")[0] == 0
-        # The file that's there, as it is.
+        # The file that's there, kept unless it's to be replaced, then used as it is.
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, name, where, compose(1))
+        assert "compose.yaml" in _error(exc)["message"], exc.value
         text = await create_container_project(client, name, where)
         assert "Status: running" in text, text
         assert script(f"grep -c '# kept' {folder}/compose.yaml")[0] == 0
