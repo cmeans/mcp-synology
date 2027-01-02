@@ -71,6 +71,7 @@ _CONNECTED = frozenset(
         *("IPv6Gateway", "Links", "MacAddress", "NetworkID"),
     }
 )
+_FOR_A_NOTE = 5.0  # seconds at most for a read that only a note needs
 _SHORT_ID = re.compile(r"[0-9a-f]{12}")  # an update leaves the old container's as a name
 _COPY = ".syno.bak"
 _NO_RESTART = (None, "", "no", "always")
@@ -186,6 +187,16 @@ _Start = tuple[list[str], list[str]]  # an entry point, and the command it gets
 def _start(entry: object, command: object) -> _Start:
     first, rest = ([str(w) for w in x] if isinstance(x, list) else [] for x in (entry, command))
     return first, rest
+
+
+_OPTIONS = "options"
+
+
+def _shown(words: list[str]) -> str:
+    """A command's first word, unless it's an option, which can hold a password."""
+    if not words:
+        return "none"
+    return _OPTIONS if words[0].startswith("-") else program(words[0])
 
 
 class _Update(ImageCall):
@@ -332,31 +343,35 @@ class _Update(ImageCall):
         """How an image starts, or None when that can't be read: it's only for a note."""
         try:
             ask = raw_ask(self.client, self.operation, IMAGE, "get", {"identity": dsm_str(image)})
-            found = as_dict(await self.deadline.cut(ask))
+            found = as_dict(await self.deadline.cut(ask, _FOR_A_NOTE))
         except (SynologyError, httpx.TransportError, ToolError):
             return None
         return _start(found.get("entrypoint"), found.get("cmd"))
 
     def _old_starts(self, done: list[str], new: _Start | None) -> tuple[list[str], str]:
         """The containers that start as the old image did, where the new one starts another way;
-        and a note of it. DSM keeps what the old image set, and takes what it left empty from the
-        new one."""
+        and a note of it. DSM keeps what the old image set. An entry point it left empty comes
+        from the new one, and a command only when there was no entry point either."""
         old = self.first
         if old is None or new is None:
             return [], " Whether the new image starts with another command couldn't be read."
-        changed = [part for part in (0, 1) if old[part] and old[part] != new[part]]
-        names = [u for u in done if any(self.starts[u][part] == old[part] for part in changed)]
+        entry = bool(old[0]) and old[0] != new[0]
+        command = any(old) and old[1] != new[1]
+        names = [
+            u
+            for u in done
+            if self.starts[u][0] == old[0] and (entry or (command and self.starts[u][1] == old[1]))
+        ]
         if not names:
             return [], ""
-        part = changed[0]  # mariadb's entry point is the same, and what it runs isn't
-        before, now = program(old[part][0]), program(new[part][0]) if new[part] else "none"
-        other = now if now != before else f"{now} with other arguments"
-        what = f"command ({before}), where the new image has {other}"
-        if before.startswith("-") or now.startswith("-"):  # an option can hold a password
-            what = "options, where the new image has others"
+        part = 0 if entry else 1  # mariadb's entry point is the same, and what it runs isn't
+        before, now = _shown(old[part]), _shown(new[part])
+        if before == now:
+            now = "other options" if now == _OPTIONS else f"{now} with other arguments"
         return names, (
-            f" Still with the old image's {what}: {', '.join(names)}. One may stop because of it: "
-            "list_containers shows whether it still runs."
+            f" Still with the old image's command ({before}), where the new image has {now}: "
+            f"{', '.join(names)}. One may stop because of it: list_containers shows whether it "
+            "still runs."
         )
 
     async def follow(self, task: str) -> bool:
@@ -495,7 +510,9 @@ async def update_container_image(client: DsmClient, image: str) -> str:
         return (
             f"The NAS is still updating {call.name}: it downloads the image, then makes these "
             f"containers again: {', '.join(call.users) or 'none'}. It goes on without this call, "
-            "and can't be stopped from here. When the user asks, list_container_images shows "
-            "which containers use the new image; don't start it again before."
+            "and can't be stopped from here. They keep the old image's command, so one may not "
+            "start on the new image. When the user asks, list_container_images shows which "
+            "containers use the new image, list_containers whether they run, and get_container "
+            "why one doesn't; don't start it again before."
         )
     return await call.result()

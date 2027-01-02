@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -10,6 +11,7 @@ import httpx
 import pytest
 
 from mcp_synology.core import deadline
+from mcp_synology.modules.containers import image_updates
 from mcp_synology.modules.containers.image_updates import update_container_image
 from tests.modules.containers.dsm import NEWER, PORTS, err, ok
 from tests.modules.containers.test_image_changes import NEW, OLD, TASK, Images
@@ -158,6 +160,7 @@ async def test_an_update(version: str) -> None:
     nas.images.append({"repository": "app", "tags": ["1"], "id": OLD})
     text = await nas.run(update_container_image, "app")
     assert text == f"Updated app:latest (now {'b' * 12}). No container uses it."
+    assert not [q for q in nas.seen if q["method"] == "get"]  # no note, so nothing to read for it
 
 
 @pytest.mark.parametrize(
@@ -434,7 +437,17 @@ TRAEFIK = (["/traefik"], []), (["/entrypoint.sh"], ["traefik"])
         (*TRAEFIK, "(/traefik), where the new image has /entrypoint.sh: one, two."),
         (([], ["a", "1"]), ([], ["a", "2"]), "(a), where the new image has a with other arg"),
         ((["a"], ["b"]), (["a"], []), "(b), where the new image has none: one, two."),
-        ((["a"], ["-p=pw1"]), (["a"], ["--p=pw1"]), "options, where the new image has others: one"),
+        (
+            (["a"], ["-p=pw1"]),
+            (["a"], ["--p=pw1"]),
+            "(options), where the new image has other options: o",
+        ),
+        ((["a"], ["-p=pw1"]), (["a"], ["serve"]), "(options), where the new image has serve: one"),
+        ((["a"], ["serve"]), (["a"], ["-p=pw1"]), "(serve), where the new image has options: one"),
+        ((["a"], ["-p=pw1"]), (["a"], []), "(options), where the new image has none: one, two."),
+        # With an entry point, a container doesn't get a command the new image has added.
+        ((["a"], []), (["a"], ["serve"]), "(none), where the new image has serve: one, two."),
+        ((["a"], ["b"]), (["c"], ["d"]), "(a), where the new image has c: one, two."),
     ],
 )
 async def test_an_old_command_on_a_new_image(old: Any, new: Any, said: str) -> None:
@@ -454,19 +467,24 @@ async def test_an_old_command_on_a_new_image(old: Any, new: Any, said: str) -> N
     nas = Updating()
     start(OLD, old)
     start(NEW, new)
-    own = {"Config": {"Entrypoint": ["/mine"], "Cmd": ["run"]}}
-    nas.details = {"one": inherited, "two": own}
+    own = {"Config": {"Entrypoint": ["/mine"], "Cmd": old[1] or None}}
+    nas.details = {"one": inherited, "two": own if old[0] else {"Config": {"Cmd": ["mine"]}}}
+    nas.containers[1]["State"] = {"Status": "running"}
     nas.updates()
     update = nas.steps[-1]
 
     def stops() -> Any:
         reply = update()
-        nas.containers[0]["State"] = {"Status": "exited"}
+        for container in nas.containers:
+            container["State"] = {"Status": "exited"}
         return reply
 
     nas.steps[-1] = stops
     error = await nas.error(update_container_image, "app")
-    assert "not running any more: one." in error["message"] and ": one. One may" in error["message"]
+    assert (
+        "not running any more: one, two." in error["message"]
+        and ": one. One may" in error["message"]
+    )
     assert "likely reason one isn't running" in error["suggestion"]
 
 
@@ -486,12 +504,34 @@ async def test_a_command_of_the_users_own_isnt_named() -> None:
 
 
 @pytest.mark.parametrize("which", [OLD, NEW])
-async def test_an_image_whose_command_isnt_read(which: str) -> None:
+@pytest.mark.parametrize("answer", [err(117), err(102), httpx.ReadTimeout("")])
+async def test_an_image_whose_command_isnt_read(which: str, answer: Any) -> None:
     nas = Updating()
     nas.updates()
-    nas.instead["Image get"] = lambda q: err(117) if which in q["identity"] else ok({})
+    nas.instead["Image get"] = lambda q: answer if which in q["identity"] else ok({})
+    nas.packages(ContainerManager="stop")  # asked after a 102
     text = await nas.run(update_container_image, "app")
     assert text.startswith("Updated app") and "another command couldn't be read" in text
+
+
+async def test_an_image_read_that_hangs_leaves_time_for_the_update(
+    clock: VirtualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ask = image_updates.raw_ask
+
+    async def hangs(client: Any, operation: str, api: str, method: str, params: Any) -> Any:
+        if (api, method) == (image_updates.IMAGE, "get"):
+            await asyncio.sleep(60)
+        return await ask(client, operation, api, method, params)
+
+    monkeypatch.setattr(image_updates, "raw_ask", hangs)
+    nas = Updating()
+    nas.updates()
+    nas.steps = [ok({"finished": False})] * 10 + nas.steps
+    started = clock.now()
+    text = await nas.run(update_container_image, "app")
+    assert text.startswith("Updated app") and "another command couldn't be read" in text
+    assert 20 < clock.now() - started < deadline.CALL_DEADLINE
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -568,6 +608,7 @@ async def test_an_update_that_outlasts_the_call(clock: VirtualClock) -> None:
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
     assert "still updating app:latest" in text and "again: one, two. It goes on" in text
+    assert "keep the old image's command" in text and "list_containers whether they run" in text
     # 10 s are kept for the last reads. Half a second more, as a sum of seconds isn't exact.
     assert 30 < clock.now() - started < deadline.CALL_DEADLINE - 9.5
 
