@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from mcp_synology.core import deadline
+from mcp_synology.core.client import DsmClient
 from mcp_synology.modules.containers import project_changes
 from mcp_synology.modules.containers.project_changes import (
     build_container_project,
@@ -19,6 +20,7 @@ from mcp_synology.modules.containers.project_changes import (
     delete_container_project,
     edit_container_project,
 )
+from mcp_synology.modules.containers.projects import get_container_project
 from tests.modules.containers.dsm import NEWER, Nas, err, ok
 from tests.virtual_clock import VirtualClock
 
@@ -145,6 +147,13 @@ async def test_a_project_is_made_and_built(version: str) -> None:
     assert "shop-web-1" in text and "hunter2" not in text
     assert json.loads(nas.sent["content"]) == COMPOSE
     assert nas.methods == ["list", "get_share_info", "create", "build", "get"]
+    sent = {k: v for k, v in nas.sent.items() if k not in ("name", "share_path", "content")}
+    assert sent == {
+        "enable_service_portal": "false",
+        "service_portal_name": '""',
+        "service_portal_port": "0",
+        "service_portal_protocol": '"http"',
+    }
     assert nas.posted == ["create"]  # a URL would put the file's passwords in the NAS's log
 
 
@@ -202,6 +211,7 @@ async def test_no_compose_text(compose: str) -> None:
 
 async def test_neither_a_text_nor_a_file() -> None:
     nas = Projects()
+    nas.project = None
     error = await nas.error(create_container_project, "shop", "/docker/shop")
     assert error["param"] == "compose" and "create" not in nas.methods
 
@@ -213,6 +223,7 @@ async def test_neither_a_text_nor_a_file() -> None:
 )
 async def test_a_refused_create(code: int, kind: str, param: str) -> None:
     nas = Projects()
+    nas.project = None
     nas.instead["Project create"] = err(code)
     error = await nas.error(create_container_project, "shop", "/docker/shop", COMPOSE)
     assert (error["code"], error["param"]) == (kind, param)
@@ -221,6 +232,7 @@ async def test_a_refused_create(code: int, kind: str, param: str) -> None:
 
 async def test_other_refusals_keep_their_own_error() -> None:
     nas = Projects()
+    nas.project = None
     nas.instead["Project create"] = err(2206)
     assert "2206" in (await nas.error(create_container_project, "a", "/docker/a", "x"))["message"]
     nas.instead["Project get_share_info"] = err(117)
@@ -242,6 +254,55 @@ async def test_a_failed_build_says_the_project_was_made() -> None:
     error = await nas.error(create_container_project, "shop", "/docker/shop", COMPOSE)
     assert "shop was created (don't create it again), but its build" in error["message"]
     assert "DSM couldn't build shop: no such host." in error["message"]
+
+
+@pytest.mark.parametrize(
+    ("name", "folder", "param"),
+    [("shop", "/docker/other", "name"), ("other", "/docker/shop/", "folder")],
+)
+async def test_another_projects_name_or_folder(name: str, folder: str, param: str) -> None:
+    """Before the file's check, whose advice would be to write over that project's file."""
+    nas = Projects()
+    nas.file = "compose.yaml"
+    error = await nas.error(create_container_project, name, folder, COMPOSE, True)
+    assert (error["code"], error["param"]) == ("already_exists", param)
+    assert nas.methods == ["list"]
+
+
+PARSING = "parsing /volume1/docker/shop/compose.yaml: "
+ENV = "failed to read /volume1/docker/shop/.env: "
+
+
+@pytest.mark.parametrize(
+    ("log", "reason"),
+    [
+        (
+            f"{PARSING}invalid interpolation format for services.web.environment.PW.\n"
+            "You may need to escape any $ with another $.\nhunter2${x\nhunter3\n",
+            "invalid interpolation format for services.web.environment.PW",
+        ),
+        (f"{PARSING}yaml: unknown anchor 'hunter2' referenced\n", "unknown anchor (value hidden)"),
+        (
+            f"up\n{ENV}line 3: unterminated quoted value 'hunter2\nB=hunter3\n",
+            "line 3: unterminated quoted value (value hidden)",
+        ),
+        (f'{ENV}Invalid template: "${{hunter2"\n', "Invalid template: (value hidden)"),
+    ],
+)
+async def test_a_broken_value_isnt_quoted(log: str, reason: str) -> None:
+    """As Compose prints them on vdsm (probes c55, c56)."""
+    nas = Projects()
+    nas.fails("build", 2201, log)
+    error = await nas.error(build_container_project, "shop")
+    assert f"{reason}." in error["message"] and "hunter" not in json.dumps(error)
+    text = await nas.run(get_container_project, "shop")
+    assert "hunter" not in text and "(value hidden)" in text
+
+
+async def test_a_program_cant_hide_the_rest_of_the_output() -> None:
+    nas = Projects()
+    nas.fails("build", 2201, "#5 You may need to escape any $ with another $.\nno such host\n")
+    assert "no such host" in (await nas.error(build_container_project, "shop"))["message"]
 
 
 async def test_the_debug_log_masks_the_file(caplog: pytest.LogCaptureFixture) -> None:
@@ -299,9 +360,21 @@ async def test_a_failure_whose_state_cant_be_read() -> None:
 
 async def test_a_service_no_longer_in_the_file_is_named() -> None:
     nas = Projects()
-    nas.log = 'msg="Found orphan containers ([shop-b-1 shop-c-1]) for this project."\n' + UP
+    # The second line is a program's own, as a Dockerfile's `echo` prints it.
+    nas.log = (
+        'msg="Found orphan containers ([shop-b-1 shop-c-1]) for this project."\n'
+        f"#5 Found orphan containers ([prod-db vault]) for this project\n{UP}"
+    )
+
+    def build(_: dict[str, str]) -> Any:
+        assert nas.project is not None
+        nas.project["containers"] = [box("web"), box("b"), box("c")]
+        return ok({"log": nas.log})
+
+    nas.instead["Project build"] = build
     text = await nas.run(build_container_project, "shop")
     assert "No longer in the compose file, but still there: shop-b-1, shop-c-1." in text
+    assert "prod-db" not in text and "vault" not in text
 
 
 async def test_a_build_that_outlasts_the_call() -> None:
@@ -316,6 +389,46 @@ async def test_a_build_that_outlasts_the_call() -> None:
     text = await nas.run(build_container_project, "shop")
     assert "hasn't finished building shop yet; its status is: being built" in text
     assert nas.methods.count("build") == 1
+
+
+async def test_a_build_that_outlasts_the_call_and_cant_be_read() -> None:
+    nas = Projects()
+
+    def build(_: dict[str, str]) -> Any:
+        nas.instead["Project get"] = httpx.ReadTimeout("")
+        return httpx.ReadTimeout("")
+
+    nas.instead["Project build"] = build
+    text = await nas.run(build_container_project, "shop")
+    assert "hasn't finished building shop yet; its status couldn't be read" in text
+
+
+async def test_a_build_leaves_time_for_the_read_after_it() -> None:
+    """A build the NAS never answers is given up with time left for the rest."""
+    nas = Projects()
+    given: list[float] = []
+    request = DsmClient.request
+
+    async def noted(self: DsmClient, api: str, method: str, *args: Any, **named: Any) -> Any:
+        if method == "build":
+            given.append(named["read_timeout"])
+        return await request(self, api, method, *args, **named)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(DsmClient, "request", noted)
+        await nas.run(build_container_project, "shop")
+    assert given == [pytest.approx(deadline.CALL_DEADLINE - 8.0, abs=0.5)]
+
+
+async def test_a_program_that_ends_within_two_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    nas = Projects()
+
+    async def pause(seconds: float) -> None:
+        assert seconds == 2.0 and nas.project is not None
+        nas.project |= {"status": "STOPPED", "containers": [box("web", "exited", 1)]}
+
+    monkeypatch.setattr(project_changes.asyncio, "sleep", pause)
+    assert "exited (code 1)" in await nas.run(build_container_project, "shop")
 
 
 async def test_a_build_that_was_never_sent_is_an_error() -> None:
@@ -338,11 +451,48 @@ async def test_remake_out_of_time() -> None:
     assert "hasn't finished removing the containers of shop" in text and "build" not in nas.methods
 
 
-async def test_remake_that_leaves_no_time_to_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(project_changes, "_LEAST_BUILD", 1000.0)
+# A step before the build, and what each tool then says was done.
+STEPS: list[tuple[Any, tuple[Any, ...], str]] = [
+    (create_container_project, ("shop", "/docker/shop", COMPOSE), "Created project shop"),
+    (edit_container_project, ("shop", COMPOSE), "Replaced the compose file of shop"),
+    (build_container_project, ("shop", True), "Removed the containers of shop"),
+]
+
+
+def before(tool: Any) -> Projects:
     nas = Projects()
-    text = await nas.run(build_container_project, "shop", remake=True)
-    assert "isn't built yet" in text and "build" not in nas.methods
+    if tool is create_container_project:
+        nas.project = None
+    return nas
+
+
+@pytest.mark.parametrize(("tool", "arguments", "done"), STEPS)
+async def test_no_time_left_to_build(
+    tool: Any, arguments: tuple[Any, ...], done: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project_changes, "_LEAST_BUILD", 1000.0)
+    nas = before(tool)
+    text = await nas.run(tool, *arguments)
+    assert text.startswith(done) and "isn't built yet" in text and "build" not in nas.methods
+
+
+@pytest.mark.parametrize(("tool", "arguments", "done"), STEPS)
+async def test_the_build_after_a_step_never_reaches_the_nas(
+    tool: Any, arguments: tuple[Any, ...], done: str
+) -> None:
+    nas = before(tool)
+    nas.instead["Project build"] = httpx.ConnectError("no route")
+    error = await nas.error(tool, *arguments)
+    assert "but its build failed: the NAS couldn't be reached (no route)" in error["message"]
+    assert error["retryable"] is False and "build_container_project" in error["suggestion"]
+
+
+@pytest.mark.parametrize(("tool", "arguments", "done"), STEPS)
+async def test_another_build_after_a_step(tool: Any, arguments: tuple[Any, ...], done: str) -> None:
+    nas = before(tool)
+    nas.instead["Project build"] = err(2101)
+    message = (await nas.error(tool, *arguments))["message"]
+    assert "is being built" in message and "Nothing was changed" not in message
 
 
 async def test_remake_refused() -> None:
@@ -358,12 +508,36 @@ async def test_remake_refused() -> None:
 
 @pytest.mark.parametrize(("action", "done"), [("start", "Started"), ("restart", "Restarted")])
 async def test_started(action: Any, done: str) -> None:
-    text = await Projects().run(control_compose_project, "shop", action)
+    nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box("web"), box("db", "exited")]
+    text = await nas.run(control_compose_project, "shop", action)
     assert text.startswith(f"{done} shop. Status: running.")
+
+
+@pytest.mark.parametrize(
+    ("action", "states", "word"),
+    [("start", ("running", "running"), "started"), ("stop", ("exited", "created"), "stopped")],
+)
+async def test_nothing_to_do(action: Any, states: tuple[str, ...], word: str) -> None:
+    nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box(f"c{k}", s) for k, s in enumerate(states)]
+    text = await nas.run(control_compose_project, "shop", action)
+    assert text == f"shop is already {word}. Nothing was changed." and action not in nas.methods
+
+
+async def test_a_stop_that_didnt() -> None:
+    nas = Projects()
+    nas.instead["Project stop"] = ok({"log": UP})
+    error = await nas.error(control_compose_project, "shop", "stop")
+    assert "these aren't stopped: shop-web-1 (running)" in error["message"]
 
 
 async def test_a_program_that_ends_at_once() -> None:
     nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box("web", "exited")]
 
     def start(_: dict[str, str]) -> Any:
         assert nas.project is not None
@@ -388,11 +562,11 @@ async def test_a_stop_that_outlasts_the_call() -> None:
     assert "hasn't finished stopping shop yet; its status is: running" in text
 
 
-async def test_dsm_wont_stop_it_after_a_failed_build() -> None:
+async def test_dsm_wont_stop_one_never_built_without_an_error() -> None:
     nas = Projects()
     nas.instead["Project stop"] = err(1202)
     error = await nas.error(control_compose_project, "shop", "stop")
-    assert "can't stop shop after a build that failed" in error["message"]
+    assert "never built without an error, as shop wasn't" in error["message"]
     assert "shop-web-1" in error["message"] and "control_container" in error["suggestion"]
 
 
@@ -455,7 +629,7 @@ async def test_a_packages_project(tool: Any, more: tuple[Any, ...], call: str) -
     assert call not in nas.methods
 
 
-@pytest.mark.parametrize(("tool", "more", "call"), [c for c in CHANGES if c[2] not in ("update",)])
+@pytest.mark.parametrize(("tool", "more", "call"), CHANGES)
 async def test_gone_in_between(tool: Any, more: tuple[Any, ...], call: str) -> None:
     nas = Projects()
     nas.instead[f"Project {call}"] = err(2104)
@@ -466,6 +640,8 @@ async def test_gone_in_between(tool: Any, more: tuple[Any, ...], call: str) -> N
 @pytest.mark.parametrize("action", ["start", "stop"])
 async def test_gone_afterward(reply: Any, action: Any) -> None:
     nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box("web"), box("db", "exited")]
 
     def answer(_: dict[str, str]) -> Any:
         nas.project = None
@@ -474,6 +650,12 @@ async def test_gone_afterward(reply: Any, action: Any) -> None:
     nas.instead[f"Project {action}"] = answer
     error = await nas.error(control_compose_project, "shop", action)
     assert error["code"] == "not_found"
+
+
+async def test_gone_before_the_change() -> None:
+    nas = Projects()
+    nas.instead["Project get"] = err(2104)
+    assert (await nas.error(build_container_project, "shop"))["code"] == "not_found"
 
 
 async def test_a_project_that_cant_be_read() -> None:

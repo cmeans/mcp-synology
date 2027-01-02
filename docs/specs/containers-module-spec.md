@@ -8,8 +8,8 @@
 
 Container Manager, or the Docker package on DSM 7.1 (#268). 12 READ tools and 20 WRITE tools.
 
-- **Creating or changing** a container or a project, a project's build included, needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there.
-- **Not covered:** a privileged container, extra capabilities, devices, links to other containers; changing the image, ports, folders or variables of an existing one; a registry's login or mirror, or changing one already there; a container's export and import; uploading an image file from this machine (`upload_file` puts it on the NAS first); a project's service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
+- **Creating or changing** a container or a project, a project's build included, needs a second setting besides `permission: write`: `allow_create`, off by default (maintainer, 2026-12-30). A container can be given any shared folder of the NAS, whatever File Station would allow, and can then read or change anything there. A project's compose file can also ask for a privileged container, which can take over the NAS.
+- **Not covered:** a privileged container, extra capabilities, devices or links, but for what a project's compose file asks for; changing the image, ports, folders or variables of an existing one; a registry's login or mirror, or changing one already there; a container's export and import; uploading an image file from this machine (`upload_file` puts it on the NAS first); a project's service portal; `Container stats` (missing on 7.1, where `Container.Resource get` works as on the rest).
 
 ## Module Metadata
 
@@ -238,10 +238,11 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 - **Names** are `a` to `z`, digits, `-` and `_`, starting with a letter or digit (**2206** otherwise), but DSM takes an empty one too. A taken name is **2102**, a folder that has a project **2103**. A folder that isn't there is **2100**, and so is a path through `/home` or with `..`; until the NAS has its first project it's **2101** instead.
 - **The file on the NAS counts.** `Project get` reads it each time and a build uses it, with the folder's `.env`. So whoever can change that file decides what a build makes, and which NAS folders its containers get.
 - **A build goes on when its call is cut off,** or the session is closed. The status is `BUILDING` until it's done, and meanwhile a build, stop, update, clean or delete is **2101**. A stop whose call is cut off goes on too, but the status stays `RUNNING` until it's done.
-- **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. A stop or restart is **1202** from then on, though containers run.
+- **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. Until a project has had one build without an error, a stop or restart is **1202**, though containers may run; after one, both work whatever later builds did. A restart that fails is **2203**.
 - **A program that ends at once** is a build's success, with the status `STOPPED`.
 - **A service taken out of the file** keeps running after the build; only the build's output says so. A stop stops it too.
-- **A start** before the first build is **2202**.
+- **A start** before the first build is **2202**. A start or restart never reads the compose file again: a changed one takes a build. So neither needs `allow_create`.
+- **Compose quotes a value it can't read,** which can be a password: one with a broken `${`, one that starts with `*`, and, from `.env`, one with a quote that isn't closed. The tools hide what follows, in a build's reason and in `get_container_project`. The other errors tried name the key, the line or a port, or give the text a `${NAME?text}` asks for. Container Manager's events only say that a build failed.
 - **A clean** stops and removes the project's containers and network, and keeps the project. **A delete** removes the project too. Its folder and compose file stay, and so do its volumes, both after a clean and after a delete: a volume with a name is used again by the next build, one without a name isn't, and a new one is made.
 
 ## Tools
@@ -738,7 +739,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 | `project` | string | Yes | — | Name, or DSM's ID |
 | `action` | string | Yes | — | `start`, `stop`, `restart` |
 
-`Project list` and `get`, the action, then `Project get`. Annotated destructive. A project without containers is refused, and so is one that's being built (`unavailable`). A start or restart reads the containers 2 s later. No answer in time isn't an error: the reply says the NAS goes on, and the status.
+`Project list` and `get`, the action, then `Project get`. Annotated destructive. A project without containers is refused, and so is one that's being built (`unavailable`). A start or restart reads the containers 2 s later. No answer in time isn't an error: the reply says the NAS goes on, and the status. Nothing is sent when every container already runs (a start) or none does (a stop).
 
 ### 27. `delete_container_project`
 
@@ -878,7 +879,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 | `project` | string | Yes | — | Name, or DSM's ID |
 | `remake` | boolean | No | false | Delete its containers first |
 
-`Project list` and `get`, with `remake` `Project clean`, then `Project build`, and `Project get` 2 s later. Annotated destructive. It needs `allow_create` since a build takes the compose file as it is on the NAS, which File Station's tools can write. A build that outlasts the call goes on, and the reply says so. One that fails gives the last line of `Project log`, and the containers with their states. Services no longer in the file are named from the build's output.
+`Project list` and `get`, with `remake` `Project clean`, then `Project build`, and `Project get` 2 s later. Annotated destructive. It needs `allow_create` since a build takes the compose file as it is on the NAS, which File Station's tools can write. A build that outlasts the call goes on, and the reply says so. One that fails gives the last line of `Project log`, and the containers with their states. Services no longer in the file are named from the build's output, if the project has such a container: a program can print the same line.
 
 ## Open items
 

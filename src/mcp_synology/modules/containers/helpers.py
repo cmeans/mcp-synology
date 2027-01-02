@@ -275,6 +275,20 @@ def log_without_mount_options(log: str) -> str:
     return ", data: ".join(shown)
 
 
+# Compose's errors that end in a value of the compose file or of `.env`, which can be a password and
+# run over several lines. Only after the error's own start, so a program's output can't set it off.
+_QUOTED_VALUE = re.compile(
+    r"((?:^|\\n)(?:parsing|failed to read) /.*?(?:with another \$\.|unterminated quoted value|"
+    r"Invalid template:|unknown anchor)).*",
+    re.DOTALL,
+)
+
+
+def log_without_values(log: str) -> str:
+    """A build's log without the value a broken one is quoted in."""
+    return _QUOTED_VALUE.sub(r"\1 (value hidden)", log)
+
+
 def docker_error(details: dict[str, Any], error: str = "") -> str:
     """Why Docker couldn't start it, or ``error``, what it said of another call. Docker quotes
     the program it ran, which is the whole command when that was given as one string, arguments

@@ -302,9 +302,14 @@ async def test_a_project_is_made_changed_and_deleted(
         with pytest.raises(ToolError) as exc:
             await edit_container_project(client, name, "services:\n  a:\n    imagee: x\n")
         assert "imagee" in _error(exc)["message"], exc.value
+        # After one good build, a stop still works.
+        assert "Stopped" in await control_compose_project(client, name, "stop")
         with pytest.raises(ToolError) as exc:
-            await control_compose_project(client, name, "stop")
-        assert "after a build that failed" in _error(exc)["message"], exc.value
+            await edit_container_project(
+                client, name, compose(95).replace("sleep 95", '"sleep hunter2${x"')
+            )
+        assert "invalid interpolation format" in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, name)
         await edit_container_project(client, name, compose(96), build=False)
         before = _inspect(docker, f"{name}-a-1")["Id"]
         assert "Status: running" in await build_container_project(client, name, remake=True)

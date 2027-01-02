@@ -331,7 +331,7 @@ Each key is a module name (`system`, `filestation`, `photos`, `downloadstation`,
 
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
-| `allow_create` | `bool` | No | `false` | Serve `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project`, besides `permission: write` (#268). A container, a project's too, can be given any shared folder of the NAS, whatever File Station would allow. Only `true` or `false`: a quoted value is a config error. |
+| `allow_create` | `bool` | No | `false` | Serve `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project`, besides `permission: write` (#268). A container, a project's too, can be given any shared folder of the NAS, whatever File Station would allow. A project's compose file can also ask for a privileged container, which can take over the NAS. Only `true` or `false`: a quoted value is a config error. |
 
 ### `logging` Object
 

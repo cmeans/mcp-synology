@@ -73,7 +73,7 @@ What's not covered, in short (each module's section has the full list):
 - **Storage:** the WRITE tools manage share snapshots only (no data scrubbing, S.M.A.R.T. tests, hot spares, storage settings or TRIM); no iSCSI LUNs and SAN Manager, Hyper Backup or Task Scheduler. Never anything that wipes disks or changes a pool's layout.
 - **Surveillance Station:** the one WRITE tool points a pan/tilt camera; no camera settings, recording, Home Mode, zoom or patrol changes; no alerts list or live streams, and no Central Management System.
 - **Package Center:** no packages from other sources, no betas, no packages that need their setup pages (MariaDB 10), and no settings.
-- **Container Manager:** nothing that makes containers again from a newer image; no privileged containers; the values of environment variables and the text of compose files aren't shown.
+- **Container Manager:** nothing that makes containers again from a newer image; `create_container` makes no privileged container, though a project's compose file can ask for one; the values of environment variables and the text of compose files aren't shown.
 
 ## Quick start
 
@@ -508,7 +508,7 @@ modules:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `allow_create` | `false` | Serves `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project`, with `permission: write`. A container, a project's too, can be given any shared folder of the NAS, and its program can then read or change everything there, whatever File Station would allow. |
+| `allow_create` | `false` | Serves `create_container`, `edit_container`, `create_container_project`, `edit_container_project` and `build_container_project`, with `permission: write`. A container, a project's too, can be given any shared folder of the NAS, and its program can then read or change everything there, whatever File Station would allow. A project's compose file can also ask for a privileged container, which can take over the NAS. |
 
 **Tools.** Start with `list_containers`: every container with its image, state, exit code, CPU and memory. `get_container` gives one in full: its ports, the NAS folders it can read or change, its networks, limits, privileges and processes. `get_container_log` shows what it printed, and `list_container_events` what was done in Container Manager, and by whom. `list_container_images` and `get_container_image` cover the images on the NAS; `search_image_registry` and `list_image_tags` the registry the NAS gets them from, Docker Hub unless you chose another. `list_container_projects` and `get_container_project` cover projects (Docker Compose).
 

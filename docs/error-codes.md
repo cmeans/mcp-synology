@@ -363,6 +363,10 @@ destination is occupied and the caller did not opt in to overwriting (or, for
 `create_folder`, asked for a new folder with `force_parent=false`, or a file is
 already there).
 
+`create_container_project` gives it when the name or the folder already has a project, or when the
+folder has a compose file and `compose` was given too: leave `compose` out to use that file, or set
+`replace_file` once the user agrees to lose it.
+
 Fix:
 
 - For `upload_file`, `download_file`, copy, and move: pass `overwrite=true` to
@@ -637,7 +641,9 @@ never retries it automatically, to avoid duplicate downloads).
 network tools, `pull_container_image` and the other tools that change images report `timeout`
 when the NAS hasn't answered yet. It finishes what it started without the call: look with
 `get_container`, `list_container_networks`, `list_container_images` or, for an export,
-`list_container_events` before trying again: its file is there before it's whole.
+`list_container_events` before trying again: its file is there before it's whole. Creating, editing or
+deleting a project reports it too: look with `get_container_project`. A project's build, start or stop
+that takes longer isn't an error: the reply says it goes on.
 
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with
@@ -926,7 +932,9 @@ registry tools report it when DSM refused the change or it doesn't show afterwar
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network. `delete_container_image` reports it when
 a container uses the image, and `export_container_image` when DSM says
-the export failed, or no file with the image's name appeared.
+the export failed, or no file with the image's name appeared. The project tools report it when a
+build, start, stop or restart failed (the message has the reason and what runs all the same), the
+project is being built, or it has no containers to start or stop.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

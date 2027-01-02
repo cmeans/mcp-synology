@@ -17,8 +17,15 @@ from mcp_synology.core.display import shown
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import synology_error_response
-from mcp_synology.modules.containers.control import ContainerCall, never_sent
-from mcp_synology.modules.containers.helpers import PROJECT, pick, raw_ask
+from mcp_synology.modules.containers.control import DOWN, ContainerCall, never_sent
+from mcp_synology.modules.containers.helpers import (
+    PROJECT,
+    docker_state,
+    pick,
+    raw_ask,
+    state_word,
+    why,
+)
 from mcp_synology.modules.containers.image_changes import nas_path
 from mcp_synology.modules.containers.projects import (
     containers_table,
@@ -37,8 +44,8 @@ _LEAST_BUILD = 5.0  # a build is only started with this long for DSM to take it
 _SETTLE = 2.0  # how long a program gets to fail before its state is read
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _NO_FOLDER, _BUSY, _NAME_TAKEN, _FOLDER_TAKEN, _UNKNOWN = 2100, 2101, 2102, 2103, 2104
-_FAILED = (2201, 2202)
-_NOT_AFTER_A_FAILURE = 1202
+_FAILED = (2201, 2202, 2203)
+_NEVER_BUILT = 1202  # a stop or restart before the first build without an error
 _LEFT_RUNNING = re.compile(r"Found orphan containers \(\[([^\]]*)\]\)")
 _UNNAMED = re.compile(r"[0-9a-f]{64}")
 _EXAMPLE = "/docker/shop"
@@ -53,6 +60,7 @@ class ProjectCall(ContainerCall):
     def __init__(self, client: DsmClient, operation: str) -> None:
         super().__init__(client, operation)
         self.params: dict[str, Any] = {}
+        self.step = ""  # what this call did already, before the build
 
     async def projects(self) -> list[dict[str, Any]]:
         return await self.deadline.cut(read_projects(self.client, self.operation))
@@ -64,7 +72,9 @@ class ProjectCall(ContainerCall):
             now = await self.now()
         except SynologyError as e:
             synology_error_response(self.operation, e)
-        self.details = now or found
+        if now is None:
+            self.gone()
+        self.details = now
         if self.details.get("is_package"):
             self.refuse(
                 f"{self.name} belongs to a DSM package, which looks after it. Nothing was changed.",
@@ -91,9 +101,10 @@ class ProjectCall(ContainerCall):
         return as_dict(reply)
 
     def busy(self) -> NoReturn:
+        nothing = "" if self.step else " Nothing was changed."
         self.refuse(
-            f"{self.name} is being built, and DSM takes no other change until that's done. "
-            "Nothing was changed.",
+            f"{self.name} is being built, and DSM takes no other change until that's done."
+            f"{nothing}",
             "Look at it with get_container_project, and try again once it's built.",
         )
 
@@ -131,50 +142,58 @@ class ProjectCall(ContainerCall):
             )
         except (SynologyError, httpx.TransportError, ToolError):
             return ""
-        lines = [x for x in output_lines(str(log or "")) if not x.startswith("Exit Code:")]
+        skip = ("Exit Code:", "You may need to escape any $")
+        lines = [x for x in output_lines(str(log or "")) if not x.startswith(skip)]
         return lines[-1].rstrip(".") if lines else ""
 
     async def failed(self, error: SynologyError, what: str) -> NoReturn:
         """A refused build, start, stop or restart: why, and what runs all the same."""
-        if error.code not in (*_FAILED, _NOT_AFTER_A_FAILURE):
+        if error.code not in (*_FAILED, _NEVER_BUILT):
             synology_error_response(self.operation, error)
-        why = await self.reason() if error.code in _FAILED else ""
+        reason = await self.reason() if error.code in _FAILED else ""
         try:
             now = await self.now()
         except (SynologyError, httpx.TransportError, ToolError):
             now = None
         table = containers_table(now or {})
         state = f"\n\nIts containers now:\n{table}" if table else ""
-        if error.code == _NOT_AFTER_A_FAILURE:
+        if error.code == _NEVER_BUILT:
             self.refuse(
-                f"DSM can't {what} {self.name} after a build that failed.{state}",
+                f"DSM doesn't {what} a project that was never built without an error, as "
+                f"{self.name} wasn't.{state}",
                 "build_container_project tries the build again once its cause is fixed. "
                 "control_container stops one of its containers.",
             )
         self.refuse(
             f"DSM couldn't {what} {self.name}: "
-            f"{why or f'it gives no reason (code {error.code})'}.{state}",
+            f"{reason or f'it gives no reason (code {error.code})'}.{state}",
             "Tell the user the reason. get_container_project shows all that was printed. A "
             "problem in the compose file is fixed with edit_container_project.",
         )
 
     async def still_at_it(self, what: str) -> str:
         """The reply when time ran out. DSM has no call that stops the work."""
-        now = await self.after()
-        if now is None:
-            self.gone()
+        try:
+            now = await self.now()
+        except (SynologyError, httpx.TransportError, ToolError):
+            status = "its status couldn't be read"
+        else:
+            if now is None:
+                self.gone()
+            status = f"its status is: {status_of(now)}"
         return (
-            f"The NAS hasn't finished {what} {self.name} yet; its status is: {status_of(now)}. It "
-            "goes on without this call and can't be stopped from here. Don't start it again: "
-            "look with get_container_project in a minute."
+            f"{self.step}The NAS hasn't finished {what} {self.name} yet; {status}. It goes on "
+            "without this call and can't be stopped from here. Don't start it again: look with "
+            "get_container_project in a minute."
         )
 
     async def outcome(self, done: str) -> str:
-        """How the containers are a moment after a start."""
+        """How the containers are a moment after a start, kept in ``details``."""
         await asyncio.sleep(_SETTLE)
         now = await self.after()
         if now is None:
             self.gone()
+        self.details = now
         table = containers_table(now)
         lines = [f"{done}. Status: {status_of(now)}."]
         if now.get("status") not in ("RUNNING", "BUILDING"):
@@ -182,18 +201,32 @@ class ProjectCall(ContainerCall):
         return "\n".join([*lines, "", table] if table else lines)
 
     async def build(self, done: str) -> str:
+        if self.step and not self.deadline.has(_RESERVE + _LEAST_BUILD):
+            return (
+                f"{self.step}That took most of this call's time, so it isn't built yet: "
+                "build_container_project does it."
+            )
         try:
             log = await self.work("build")
+        except httpx.TransportError as e:  # never sent
+            if not self.step:
+                raise  # the server's own "unavailable"
+            self.refuse(
+                f"the NAS couldn't be reached ({why(e)}). It isn't built.",
+                "Build it with build_container_project.",
+            )
         except SynologyError as e:
             await self.failed(e, "build")
         if log is None:
             return await self.still_at_it("building")
         text = await self.outcome(done)
-        if left := _LEFT_RUNNING.search(log):
-            names = ", ".join(left[1].split())
+        # A program can print such a line too, so only the project's own containers count.
+        said = {n for found in _LEFT_RUNNING.findall(log) for n in found.split()}
+        own = [str(c.get("Name")).removeprefix("/") for c in dicts(self.details.get("containers"))]
+        if left := sorted(said.intersection(own)):
             text += (
-                f"\n\nNo longer in the compose file, but still there: {names}. Ask the user "
-                "whether to stop and delete them (control_container, delete_container)."
+                f"\n\nNo longer in the compose file, but still there: {', '.join(left)}. Ask the "
+                "user whether to stop and delete them (control_container, delete_container)."
             )
         return text
 
@@ -226,11 +259,31 @@ async def _file_there(call: ProjectCall, folder: str) -> str:
     return str(reply.get("compose_path") or "").rpartition("/")[2] or "a compose file"
 
 
+def _name_taken(call: ProjectCall) -> NoReturn:
+    call.refuse(
+        f"there's already a project named {call.name}. Nothing was created.",
+        "Use another name, or change that one with edit_container_project.",
+        ErrorCode.ALREADY_EXISTS,
+        param="name",
+        value=call.name,
+    )
+
+
+def _folder_taken(call: ProjectCall, folder: str) -> NoReturn:
+    call.refuse(
+        f"the folder {shown(folder)} already has a project. Nothing was created.",
+        "Use another folder. list_container_projects shows which project has it.",
+        ErrorCode.ALREADY_EXISTS,
+        param="folder",
+        value=folder,
+    )
+
+
 def _create_refused(call: ProjectCall, error: SynologyError, folder: str) -> NoReturn:
     # 2101 until the NAS has its first project. Nothing else could be busy: it's a new one.
     if error.code in (_NO_FOLDER, _BUSY):
         call.refuse(
-            f"DSM doesn't find the folder {folder!r} on the NAS. Nothing was created.",
+            f"DSM doesn't find the folder {shown(folder)} on the NAS. Nothing was created.",
             "Start with a shared folder, such as /docker/shop. If the folder isn't there yet, ask "
             "the user whether to make it (File Station's create_folder, or DSM).",
             ErrorCode.NOT_FOUND,
@@ -238,21 +291,9 @@ def _create_refused(call: ProjectCall, error: SynologyError, folder: str) -> NoR
             value=folder,
         )
     if error.code == _NAME_TAKEN:
-        call.refuse(
-            f"there's already a project named {call.name}. Nothing was created.",
-            "Use another name, or change that one with edit_container_project.",
-            ErrorCode.ALREADY_EXISTS,
-            param="name",
-            value=call.name,
-        )
+        _name_taken(call)
     if error.code == _FOLDER_TAKEN:
-        call.refuse(
-            f"the folder {shown(folder)} already has a project. Nothing was created.",
-            "Use another folder. list_container_projects shows which project has it.",
-            ErrorCode.ALREADY_EXISTS,
-            param="folder",
-            value=folder,
-        )
+        _folder_taken(call, folder)
     synology_error_response(call.operation, error)
 
 
@@ -277,7 +318,12 @@ async def create_container_project(
     path = nas_path(call, folder, "folder", _EXAMPLE)
     if compose is not None:
         _check_compose(call, compose)
-    await call.projects()  # DSM 7.1 has none, and its answers to the rest don't say so
+    listed = await call.projects()  # DSM 7.1 has none: refused here
+    if any(p.get("name") == call.name for p in listed):
+        _name_taken(call)
+    # Before the file's check, which would offer to write over the other project's file.
+    if any(str(p.get("share_path")).rstrip("/") == path.rstrip("/") for p in listed):
+        _folder_taken(call, path)
     there = await _file_there(call, path)
     if compose is None and not there:
         call.refuse(
@@ -316,6 +362,7 @@ async def create_container_project(
     call.operation = (
         f"Create container project: {call.name} was created (don't create it again), but its build"
     )
+    call.step = f"{done}. "
     return await call.build(f"{done} and built it")
 
 
@@ -330,6 +377,8 @@ async def edit_container_project(
     except SynologyError as e:
         if e.code == _BUSY:
             call.busy()
+        if e.code == _UNKNOWN:
+            call.gone()
         synology_error_response(call.operation, e)
     done = f"Replaced the compose file of {call.name}"
     if not build:
@@ -337,6 +386,7 @@ async def edit_container_project(
     call.operation = (
         f"Edit container project: the compose file of {call.name} was replaced, but its build"
     )
+    call.step = f"{done}. "
     return await call.build(f"{done} and built it")
 
 
@@ -351,11 +401,7 @@ async def build_container_project(client: DsmClient, project: str, remake: bool 
         if cleaned is None:
             text = await call.still_at_it("removing the containers of")
             return f"{text} Build it once they're gone."
-        if not call.deadline.has(_RESERVE + _LEAST_BUILD):
-            return (
-                f"Removed the containers of {call.name}, which took most of this call's time. It "
-                "isn't built yet: call build_container_project again, without remake."
-            )
+        call.step = f"Removed the containers of {call.name}. "
         call.operation = (
             f"Build container project: the containers of {call.name} were removed, but its build"
         )
@@ -365,11 +411,17 @@ async def build_container_project(client: DsmClient, project: str, remake: bool 
 async def control_compose_project(client: DsmClient, project: str, action: ProjectAction) -> str:
     call = ProjectCall(client, f"{action.capitalize()} container project")
     await call.find(project)
-    if not dicts(call.details.get("containers")):
+    containers = dicts(call.details.get("containers"))
+    states = {state_word(c) for c in containers}
+    if not containers:
         call.refuse(
             f"{call.name} has no containers to {action}. Nothing was changed.",
             "build_container_project makes them, and starts them.",
         )
+    if action == "start" and states == {"running"}:
+        return f"{call.name} is already started. Nothing was changed."
+    if action == "stop" and states <= DOWN:
+        return f"{call.name} is already stopped. Nothing was changed."
     try:
         log = await call.work(action)
     except SynologyError as e:
@@ -381,6 +433,14 @@ async def control_compose_project(client: DsmClient, project: str, action: Proje
     now = await call.after()
     if now is None:
         call.gone()
+    up = [c for c in dicts(now.get("containers")) if state_word(c) not in DOWN]
+    if up:
+        names = ", ".join(f"{str(c.get('Name')).removeprefix('/')} ({docker_state(c)})" for c in up)
+        call.refuse(
+            f"DSM accepted it, but these aren't stopped: {names}.",
+            "Something may have started them again: ask the user, or look with "
+            "list_container_events.",
+        )
     return f"Stopped {call.name}. Its containers now:\n\n{containers_table(now)}"
 
 

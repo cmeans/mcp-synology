@@ -16,6 +16,7 @@ from mcp_synology.modules.containers.helpers import (
     docker_state,
     is_71,
     log_without_mount_options,
+    log_without_values,
     pick,
     plain,
     raw_ask,
@@ -60,10 +61,10 @@ def containers_table(project: dict[str, Any]) -> str:
 
 
 def output_lines(log: str) -> list[str]:
-    """What a build, start or stop printed, without a mount's options."""
+    """What a build, start or stop printed, without a mount's options or a broken value."""
     # Core writes a line break in a reply as the two characters `\\n` (#604), as a program can:
     # both split the line here.
-    lines = log_without_mount_options(log).split("\\n")
+    lines = log_without_values(log_without_mount_options(log)).split("\\n")
     return [text for x in lines if (text := plain(x, _LINE).strip())]
 
 
