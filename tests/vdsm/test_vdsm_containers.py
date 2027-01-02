@@ -380,6 +380,16 @@ async def test_a_project_dsm_miscounts(
             await _until_gone(docker, f"{name}b-{service}-1", "container")
         assert "Deleted" in await delete_container_network(client, f"{name}b_default")
 
+        variable = one.replace("sleep 99", "PW=hunter2 /bin/x")
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(
+                client, f"{name}b", f"/testshare/{name}/b", variable, replace_file=True
+            )
+        assert 'exec: "(hidden)"' in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container(client, f"{name}b-a-1")
+        await delete_container_project(client, f"{name}b")
+        docker(f"network rm {name}b_default")
+
         program = one.replace("command: sleep 99", "entrypoint: ['/bin/x --pw=\"hunter2\"']")
         with pytest.raises(ToolError) as exc:
             await create_container_project(
@@ -392,6 +402,7 @@ async def test_a_project_dsm_miscounts(
             with contextlib.suppress(ToolError):
                 await delete_container_project(client, project)
         docker(f"rm -f {name}-holder")
+        docker(f"network rm {name}b_default")  # DSM leaves it after a build that failed
 
 
 async def test_a_project_build_that_outlasts_the_call(

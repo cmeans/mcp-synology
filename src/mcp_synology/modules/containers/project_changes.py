@@ -236,22 +236,21 @@ class ProjectCall(ContainerCall):
         log = await self.printed()
         if output_lines(log)[-1:] != ["Exit Code: 0"]:
             return None
-        self.note = (
+        note = (
             "\n\nDSM counts this build as failed, though it worked. Until a build counts, it "
             "doesn't stop, restart or remake the project as a whole. build_container_project "
             "usually sets that right"
         )
-        two = f". {_TWO_FILES}"
+        self.note = (
+            f"{note}, but starts the programs again that have ended, such as one that does a job "
+            f"once: ask the user first. {_TWO_FILES}"
+        )
         await asyncio.sleep(_SETTLE)
         try:
             containers = dicts(as_dict(await self.now()).get("containers"))
             if not all(map(is_running, containers)):
-                self.note += (
-                    ", but starts the programs again that have ended, such as one that does a job "
-                    f"once: ask the user first{two}"
-                )
                 return log
-            self.note += two
+            self.note = f"{note}. {_TWO_FILES}"
             if not self.deadline.has(_RESERVE + _LEAST_BUILD):
                 return log
             if await self.work("build") is not None:
@@ -494,7 +493,7 @@ async def control_compose_project(client: DsmClient, project: str, action: Proje
         names = ", ".join(_name(c) for c in containers if state_word(c) == "paused")
         call.refuse(
             f"{names} is paused, not stopped, and DSM can't resume it. Nothing was changed.",
-            "control_container with restart starts that one's program again from the beginning: "
+            "control_container with restart starts its program again from the beginning: "
             "ask the user first.",
             ErrorCode.NOT_SUPPORTED,
         )

@@ -14,6 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_synology.core import deadline
 from mcp_synology.core.client import DsmClient
 from mcp_synology.modules.containers import project_changes
+from mcp_synology.modules.containers.helpers import docker_error, program
 from mcp_synology.modules.containers.project_changes import (
     build_container_project,
     control_compose_project,
@@ -778,7 +779,7 @@ async def test_containers_dsm_left_after_a_delete() -> None:
         "NetworkSettings": {"Networks": {"shop_default": {}, "proxy": {}, "shopping": {}}}
     }
     nas.project["containers"] = [web, box("db", "created")]
-    # Another project's, and one with the same name that isn't the project's own.
+    # Another project's.
     others = [listed("x", kind="other")]
     nas.left = [listed("db", "created"), listed("web"), *others]
     text = await nas.run(delete_container_project, "shop")
@@ -867,6 +868,20 @@ async def test_a_program_that_ended_isnt_started_again() -> None:
     assert nas.methods.count("build") == 1
 
 
+async def test_a_worked_build_that_cant_be_read_at_first() -> None:
+    nas = Projects()
+    miscounts(nas, 1, box("web"))
+    reads: list[str] = []
+
+    def get(query: dict[str, str]) -> Any:
+        reads.append("get")
+        return httpx.ReadTimeout("") if len(reads) == 2 else nas.get(query)
+
+    nas.instead["Project get"] = get
+    text = await nas.run(build_container_project, "shop")
+    assert "ask the user first. If that doesn't help" in text and nas.methods.count("build") == 1
+
+
 async def test_a_second_build_needs_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(project_changes, "_LEAST_BUILD", 1000.0)
     nas = Projects()
@@ -917,6 +932,11 @@ async def test_a_paused_container_isnt_started() -> None:
         ('exec: "/bin/x\\t--p=hunter2": stat /bin/x\t--p=hunter2', "stat /bin/x"),
         ('exec: "/bin/x a\\nhunter2": stat /bin/x a\nhunter2', "stat /bin/x"),
         ('exec: "PW=hunter2 /bin/x"', 'exec: "(hidden)"'),
+        ('exec: "PW=hunter2"', 'exec: "(hidden)"'),
+        ('exec: "/bin/a=b": stat /bin/a=b', 'exec: "/bin/a=b": stat /bin/a=b'),
+        # A stray character may be the cause, so it stays.
+        ('exec: " /bin/x": stat  /bin/x', 'exec: " /bin/x": stat  /bin/x'),
+        (r'exec: "/bin/x\r": stat /bin/x', r'exec: "/bin/x\r": stat /bin/x'),
         ('exec: "/bin/no": stat /bin/no', 'exec: "/bin/no": stat /bin/no'),
     ],
 )
@@ -976,3 +996,11 @@ async def test_what_to_do_about_a_miscount(status: str, said: str, unsaid: str) 
     nas.instead["Project stop"] = err(1202)
     advice = (await nas.error(control_compose_project, "shop", "stop"))["suggestion"]
     assert said in advice and unsaid not in advice and advice.startswith("control_container stops")
+
+
+@pytest.mark.parametrize("command", ["PW=hunter2", "PW=hunter2 /bin/x --go"])
+def test_a_variable_before_a_containers_program_is_hidden(command: str) -> None:
+    """Docker takes it for the program, and names it in a container's error too."""
+    error = docker_error({"Path": command}, f'exec: "{command}": stat {command}: no such file')
+    assert error == 'exec: "(hidden)": stat (hidden): no such file'
+    assert program(command) == "(hidden)" and program("/bin/a=b c") == "/bin/a=b"
