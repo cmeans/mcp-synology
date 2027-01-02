@@ -207,6 +207,7 @@ class _Update(ImageCall):
         self.users: list[str] = []
         self.before: dict[str, dict[str, Any]] = {}
         self.old = ""
+        self.tags: list[str] = []  # the old image's other names
         self.ports: list[str] = []  # the containers that may get another port
         self.starts: dict[str, _Start] = {}  # each container's command
         self.first: _Start | None = None  # the old image's
@@ -422,6 +423,8 @@ class _Update(ImageCall):
                 "Look at them with list_containers.",
             )
         new = await self.start_of(str(now.get("id"))) if self.users else None
+        left = {n for i in images for n in image_names(i)}
+        self.tags = [t for t in self.tags if t not in left]  # those that went with it
         return self._told(now, after, any(i.get("id") == self.old for i in images), new)
 
     def _told(
@@ -466,6 +469,11 @@ class _Update(ImageCall):
             notes += f" Docker picked a port of {', '.join(ports)} anew: get_container shows it."
         if not there and not kept:
             notes += " The old image was deleted."
+        if self.tags:
+            notes += (
+                f" Its other tags went with it: {', '.join(self.tags)}. pull_container_image "
+                "downloads one again."
+            )
         if bad:
             self.refuse(
                 f"the image {self.name} was updated, but not every container followed: "
@@ -478,8 +486,11 @@ class _Update(ImageCall):
 async def update_container_image(client: DsmClient, image: str) -> str:
     call = _Update(client)
     call.needs_72()
-    found, tag = await call.choose(image, await call.images())
+    images = await call.images()
+    found, tag = await call.choose(image, images)
     call.old = str(found.get("id"))
+    same = [n for i in images if i.get("id") == call.old for n in image_names(i)]
+    call.tags = [n for n in same if n != call.name]
     if tag != "latest":
         call.refuse(
             f"DSM only updates images with the tag latest, not {call.name}. Nothing was changed.",
@@ -507,12 +518,13 @@ async def update_container_image(client: DsmClient, image: str) -> str:
     except SynologyError as e:
         synology_error_response(call.operation, e)
     if not await call.follow(str(started.get("task_id") or "")):
+        tags = f" The old image's other tags may go too: {', '.join(call.tags)}."
         return (
             f"The NAS is still updating {call.name}: it downloads the image, then makes these "
             f"containers again: {', '.join(call.users) or 'none'}. It goes on without this call, "
             "and can't be stopped from here. They keep the old image's command, so one may not "
-            "start on the new image. When the user asks, list_container_images shows which "
-            "containers use the new image, list_containers whether they run, and get_container "
-            "why one doesn't; don't start it again before."
+            f"start on the new image.{tags if call.tags else ''} When the user asks, "
+            "list_container_images shows which containers use the new image, list_containers "
+            "whether they run, and get_container why one doesn't; don't start it again before."
         )
     return await call.result()

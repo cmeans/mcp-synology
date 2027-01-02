@@ -1022,6 +1022,7 @@ async def test_an_image_updated_with_its_containers(
         assert "always" in seen and "privileged" in seen and "host" in seen, seen
         assert docker("exec vt-on env")[1].count("A=b") == 1
         assert "picked a port of vt-run anew" in text, text
+        assert "Its other tags went with it: busybox:1.36.0." in text, text
         assert docker("restart -t 1 vt-else")[0] == 0
         assert docker("exec vt-else ping -c1 db")[0] == 0
         assert "has found no update" in await update_container_image(client, latest)
@@ -1049,6 +1050,7 @@ async def test_an_update_to_an_image_with_another_command(
     try:
         assert docker("pull -q registry:2")[0] == 0
         assert docker(f"tag registry:2 {latest}")[0] == 0
+        assert docker("tag registry:2 vt-mine:1")[0] == 0  # so the old image stays, tags and all
         assert docker(f"run -d --name vt-cmd {data} {latest}")[0] == 0
         assert docker(f"create --name vt-own {data} {latest} /mine.yml")[0] == 0
         assert script(_CHECKER)[0] == 0
@@ -1059,12 +1061,14 @@ async def test_an_update_to_an_image_with_another_command(
             assert "The old command is the likely reason vt-cmd isn't running" in said, said
         was, now = "/etc/docker/registry/config.yml", "/etc/distribution/config.yml"
         assert f"command ({was}), where the new image has {now}: vt-cmd." in said, said
+        assert "other tags" not in said and "was deleted" not in said, said
+        assert docker("image inspect registry:2 vt-mine:1")[0] == 0
         seen = script("echo; docker inspect -f '{{json .Config.Cmd}}' vt-cmd vt-own")[1]
         assert was in seen and "/mine.yml" in seen, seen
     finally:
         docker("rm -fv vt-cmd vt-own")
         docker("volume rm vt-data")
-        docker(f"rmi {latest} registry:2")
+        docker(f"rmi {latest} registry:2 vt-mine:1")
 
 
 async def test_unused_images_deleted(

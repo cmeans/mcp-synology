@@ -156,8 +156,11 @@ async def test_an_update(version: str) -> None:
     assert nas.sent["upgrade_start"] == {"repository": "app"}
     nas = Updating(version)
     nas.containers = []
+    nas.images += [
+        {"repository": "app", "tags": ["1"], "id": OLD},
+        {"repository": "mine", "tags": ["keep"], "id": OLD},
+    ]
     nas.updates()
-    nas.images.append({"repository": "app", "tags": ["1"], "id": OLD})
     text = await nas.run(update_container_image, "app")
     assert text == f"Updated app:latest (now {'b' * 12}). No container uses it."
     assert not [q for q in nas.seen if q["method"] == "get"]  # no note, so nothing to read for it
@@ -425,6 +428,19 @@ async def test_a_restart_rule_can_be_changed_first(rule: str) -> None:
     assert "press Update" not in error["suggestion"]
 
 
+async def test_the_old_images_other_tags_go_with_it() -> None:
+    nas = Updating()
+    nas.images[0]["tags"] = ["latest", "1", "1.0"]
+    nas.updates()
+    text = await nas.run(update_container_image, "app")
+    assert "old image was deleted. Its other tags went with it: app:1, app:1.0. pull_co" in text
+    nas = Updating()
+    nas.images[0]["tags"] = ["latest", "1"]
+    nas.steps = [ok({"finished": False})]
+    text = await nas.run(update_container_image, "app")
+    assert "other tags may go too: app:1. When the user asks" in text
+
+
 # mariadb 10.5's and traefik 1.7's, and the ones their images have now (QA r1 on #1062).
 MARIADB = (["docker-entrypoint.sh"], ["mysqld"]), (["docker-entrypoint.sh"], ["mariadbd"])
 TRAEFIK = (["/traefik"], []), (["/entrypoint.sh"], ["traefik"])
@@ -608,6 +624,7 @@ async def test_an_update_that_outlasts_the_call(clock: VirtualClock) -> None:
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
     assert "still updating app:latest" in text and "again: one, two. It goes on" in text
+    assert "other tags" not in text
     assert "keep the old image's command" in text and "list_containers whether they run" in text
     # 10 s are kept for the last reads. Half a second more, as a sum of seconds isn't exact.
     assert 30 < clock.now() - started < deadline.CALL_DEADLINE - 9.5
