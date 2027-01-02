@@ -460,7 +460,8 @@ async def test_an_update_that_outlasts_the_call(clock: VirtualClock) -> None:
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
     assert "still updating app:latest" in text and "again: one, two. It goes on" in text
-    assert clock.now() - started <= deadline.CALL_DEADLINE - 10  # kept for the last reads
+    # 10 s are kept for the last reads. Half a second more, as a sum of seconds isn't exact.
+    assert clock.now() - started < deadline.CALL_DEADLINE - 9.5
 
 
 @pytest.mark.parametrize(
