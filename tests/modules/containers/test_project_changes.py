@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_synology.core import deadline
 from mcp_synology.core.client import DsmClient
@@ -21,6 +22,7 @@ from mcp_synology.modules.containers.project_changes import (
     edit_container_project,
 )
 from mcp_synology.modules.containers.projects import get_container_project
+from mcp_synology.server.arguments import _refuse_forging_arguments
 from tests.modules.containers.dsm import NEWER, Nas, err, ok
 from tests.virtual_clock import VirtualClock
 
@@ -261,7 +263,15 @@ async def test_other_refusals_keep_their_own_error() -> None:
     ):
         nas = Projects()
         nas.instead[f"Project {call}"] = err(117)
-        assert "117" in (await nas.error(tool, "shop", *more))["message"]
+        message = (await nas.error(tool, "shop", *more))["message"]
+        assert "117" in message and "couldn't" not in message
+
+
+def test_a_compose_file_may_have_line_breaks() -> None:
+    """Every other argument with one is refused before its tool is called (#604)."""
+    _refuse_forging_arguments({"project": "shop", "compose": COMPOSE})
+    with pytest.raises(ToolError):
+        _refuse_forging_arguments({"project": "shop\n"})
 
 
 async def test_a_failed_build_says_the_project_was_made() -> None:
