@@ -85,7 +85,7 @@ DSM's own codes mislead: an unknown container is **117** from `Container get` an
 - Labels: names only, but for the project's name and service. Compose's own are left out.
 - A command line can hold a password in forms no pattern finds (`--password x`, `sh -c '...'`): the program's name only, for processes too. Docker's own start error quotes that program, which is the whole command when it was given as one string (verified, with quotes, line breaks and no-break spaces in it): it's cut to the name there as well.
 - A volume that mounts a share on another NAS has its password in the mount's options, and Docker's error quotes them when the mount fails: on 7.1 in full, on 7.2 and later with `password=` masked but not `pass=` or `user=name%password` (verified). The options are left out, in `get_container`, the events and a project's output.
-- Not hidden: a container's log, Container Manager's events and a project's build output, beyond a failed mount's options and what `core/redaction.py` finds. The instructions say they can hold passwords.
+- Not hidden: a container's log, Container Manager's events and a project's build output, beyond a failed mount's options, a broken value that Compose quotes ("Changing projects") and what `core/redaction.py` finds. The instructions say they can hold passwords.
 - The compose file: its path, never its text.
 
 Core never logs a reply's body.
@@ -242,7 +242,8 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 - **A program that ends at once** is a build's success, with the status `STOPPED`.
 - **A service taken out of the file** keeps running after the build; only the build's output says so. A stop stops it too.
 - **A start** before the first build is **2202**. A start or restart never reads the compose file again: a changed one takes a build. So neither needs `allow_create`.
-- **Compose quotes a value it can't read,** which can be a password: one with a broken `${`, one that starts with `*`, and, from `.env`, one with a quote that isn't closed. The tools hide what follows, in a build's reason and in `get_container_project`. The other errors tried name the key, the line or a port, or give the text a `${NAME?text}` asks for. Container Manager's events only say that a build failed.
+- **Compose quotes a value it can't read,** which can be a password: one with a broken `${`, one that starts with `*`, and, from `.env`, one with a quote that isn't closed or a line whose name has a character it can't have (`DB+PASS=...`, or the second line of a value). The tools hide what follows, in a build's reason and in `get_container_project`. The other errors tried name the key, the line or a port, or give the text a `${NAME?text}` asks for. Container Manager's events only say that a build failed.
+- **A variable that isn't set** is left blank and the build goes on, with a warning in its log. So `pa$word` in a value becomes `pa`: a `$` is written `$$`. The build's reply says so, without the name, which can be part of a password; the log names it.
 - **A clean** stops and removes the project's containers and network, and keeps the project. **A delete** removes the project too. Its folder and compose file stay, and so do its volumes, both after a clean and after a delete: a volume with a name is used again by the next build, one without a name isn't, and a new one is made.
 
 ## Tools

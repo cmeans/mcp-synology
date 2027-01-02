@@ -310,6 +310,15 @@ async def test_a_project_is_made_changed_and_deleted(
             )
         assert "invalid interpolation format" in _error(exc)["message"], exc.value
         assert "hunter2" not in str(exc.value) + await get_container_project(client, name)
+        assert script(f"echo 'DB+PASS=hunter2' > {folder}/.env")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await edit_container_project(client, name, compose(95))
+        assert "(value hidden)" in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, name)
+        assert script(f"echo 'OK=1' > {folder}/.env")[0] == 0
+        unset = compose(95).replace("sleep 95", '"sleep 95$hunter2"')
+        text = await edit_container_project(client, name, unset)
+        assert "it was left blank" in text and "hunter2" not in text, text
         await edit_container_project(client, name, compose(96), build=False)
         before = _inspect(docker, f"{name}-a-1")["Id"]
         assert "Status: running" in await build_container_project(client, name, remake=True)

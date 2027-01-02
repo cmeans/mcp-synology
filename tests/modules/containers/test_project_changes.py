@@ -287,6 +287,10 @@ ENV = "failed to read /volume1/docker/shop/.env: "
             "line 3: unterminated quoted value (value hidden)",
         ),
         (f'{ENV}Invalid template: "${{hunter2"\n', "Invalid template: (value hidden)"),
+        (
+            f'{ENV}line 2: unexpected character "/" in variable name "hunter2/abc+def"\n',
+            'line 2: unexpected character "/" in variable name (value hidden)',
+        ),
     ],
 )
 async def test_a_broken_value_isnt_quoted(log: str, reason: str) -> None:
@@ -301,8 +305,57 @@ async def test_a_broken_value_isnt_quoted(log: str, reason: str) -> None:
 
 async def test_a_program_cant_hide_the_rest_of_the_output() -> None:
     nas = Projects()
-    nas.fails("build", 2201, "#5 You may need to escape any $ with another $.\nno such host\n")
-    assert "no such host" in (await nas.error(build_container_project, "shop"))["message"]
+    for line in ("You may need to escape any $ with another $.", "parsing /x unknown anchor"):
+        nas.fails("build", 2201, f"#5 {line}\nno such host\n")
+        assert "no such host" in (await nas.error(build_container_project, "shop"))["message"]
+
+
+async def test_a_variable_that_isnt_set() -> None:
+    """As DSM logs it for ``pa$hunter2`` in a value (probe c58). The name can be a password's."""
+    nas = Projects()
+    nas.log = (
+        'time="2027-01-02T01:47:39Z" level=warning msg="The \\"hunter2\\" variable is not set. '
+        f'Defaulting to a blank string."\n{UP}'
+    )
+    text = await nas.run(build_container_project, "shop")
+    assert "it was left blank" in text and "written $$" in text and "hunter2" not in text
+
+
+async def test_a_start_after_a_failed_build() -> None:
+    """DSM leaves the status at the failure, though every container runs (probe c54)."""
+    nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box("web", "exited")]
+
+    def start(_: dict[str, str]) -> Any:
+        assert nas.project is not None
+        nas.project |= {"status": "BUILD_FAILED", "containers": [box("web")]}
+        return ok({"log": UP})
+
+    nas.instead["Project start"] = start
+    text = await nas.run(control_compose_project, "shop", "start")
+    assert "last build failed" in text and "get_container_log" not in text
+
+
+async def test_a_restart_that_failed() -> None:
+    nas = Projects()
+    nas.fails("restart", 2203, "port is already allocated\n")
+    error = await nas.error(control_compose_project, "shop", "restart")
+    assert "DSM couldn't restart shop: port is already allocated." in error["message"]
+
+
+@pytest.mark.parametrize("state", ["restarting", "paused"])
+async def test_a_stop_that_left_one_up(state: str) -> None:
+    nas = Projects()
+
+    def stop(_: dict[str, str]) -> Any:
+        assert nas.project is not None
+        nas.project["containers"] = [box("web", state)]
+        return ok({"log": UP})
+
+    nas.instead["Project stop"] = stop
+    error = await nas.error(control_compose_project, "shop", "stop")
+    assert "these aren't stopped: shop-web-1" in error["message"]
 
 
 async def test_the_debug_log_masks_the_file(caplog: pytest.LogCaptureFixture) -> None:
@@ -488,6 +541,16 @@ async def test_the_build_after_a_step_never_reaches_the_nas(
 
 
 @pytest.mark.parametrize(("tool", "arguments", "done"), STEPS)
+async def test_the_build_after_a_step_outlasts_the_call(
+    tool: Any, arguments: tuple[Any, ...], done: str
+) -> None:
+    nas = before(tool)
+    nas.instead["Project build"] = httpx.ReadTimeout("")
+    text = await nas.run(tool, *arguments)
+    assert text.startswith(done) and "hasn't finished building" in text
+
+
+@pytest.mark.parametrize(("tool", "arguments", "done"), STEPS)
 async def test_another_build_after_a_step(tool: Any, arguments: tuple[Any, ...], done: str) -> None:
     nas = before(tool)
     nas.instead["Project build"] = err(2101)
@@ -656,6 +719,7 @@ async def test_gone_before_the_change() -> None:
     nas = Projects()
     nas.instead["Project get"] = err(2104)
     assert (await nas.error(build_container_project, "shop"))["code"] == "not_found"
+    assert "build" not in nas.methods
 
 
 async def test_a_project_that_cant_be_read() -> None:

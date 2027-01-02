@@ -45,6 +45,7 @@ _SETTLE = 2.0  # how long a program gets to fail before its state is read
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _NO_FOLDER, _BUSY, _NAME_TAKEN, _FOLDER_TAKEN, _UNKNOWN = 2100, 2101, 2102, 2103, 2104
 _FAILED = (2201, 2202, 2203)
+_BLANK = "variable is not set. Defaulting to a blank string"
 _NEVER_BUILT = 1202  # a stop or restart before the first build without an error
 _LEFT_RUNNING = re.compile(r"Found orphan containers \(\[([^\]]*)\]\)")
 _UNNAMED = re.compile(r"[0-9a-f]{64}")
@@ -196,7 +197,9 @@ class ProjectCall(ContainerCall):
         self.details = now
         table = containers_table(now)
         lines = [f"{done}. Status: {status_of(now)}."]
-        if now.get("status") not in ("RUNNING", "BUILDING"):
+        # By the containers: after a failed build, a good start leaves the status at that failure.
+        ended = any(state_word(c) != "running" for c in dicts(now.get("containers")))
+        if ended and now.get("status") != "BUILDING":
             lines.append("get_container_log shows why a container ended.")
         return "\n".join([*lines, "", table] if table else lines)
 
@@ -220,6 +223,12 @@ class ProjectCall(ContainerCall):
         if log is None:
             return await self.still_at_it("building")
         text = await self.outcome(done)
+        if _BLANK in log:
+            text += (
+                "\n\nA variable the compose file uses isn't set, so it was left blank. If a $ is "
+                "part of a value, such as a password, it's written $$ there. "
+                "get_container_project names the variable."
+            )
         # A program can print such a line too, so only the project's own containers count.
         said = {n for found in _LEFT_RUNNING.findall(log) for n in found.split()}
         own = [str(c.get("Name")).removeprefix("/") for c in dicts(self.details.get("containers"))]

@@ -279,7 +279,7 @@ def log_without_mount_options(log: str) -> str:
 # run over several lines. Only after the error's own start, so a program's output can't set it off.
 _QUOTED_VALUE = re.compile(
     r"((?:^|\\n)(?:parsing|failed to read) /.*?(?:with another \$\.|unterminated quoted value|"
-    r"Invalid template:|unknown anchor)).*",
+    r"Invalid template:|unknown anchor|in variable name)).*",
     re.DOTALL,
 )
 
