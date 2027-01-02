@@ -1007,7 +1007,7 @@ async def test_an_image_updated_with_its_containers(
         await refused("vt-pid shares vt-on's processes")
         docker("rm -f vt-pid")
         # An ordinary one on a user's network, with a port from a range; another links to it.
-        run = f"--network vt-net -p 18100-18105:80 {latest} sleep 9999"
+        run = f"--init --network vt-net -p 18100-18105:80 {latest} sleep 9999"
         assert docker(f"run -d --name vt-run {run}")[0] == 0
         links = "--network vt-net --link vt-run:db busybox:1.37.0 sleep 9999"
         assert docker(f"run -d --name vt-else {links}")[0] == 0
@@ -1016,11 +1016,12 @@ async def test_an_image_updated_with_its_containers(
         await refused("vt-off would be left stopped")
         docker("rm vt-off.syno.bak")
         # DSM keeps a file for the name of one Docker removed, with its ID. The tool's look at the
-        # next one with that name sets it right, or the update would leave it behind.
+        # next one with that name sets it right, or the update would leave it behind. --init, so
+        # that it stops at once: the update has to end within the call.
         once = Wanted(image="busybox:1.37.0", name="vt-again", start=False)
         await create_container(client, once)
         assert docker("rm vt-again")[0] == 0
-        assert docker(f"run -d --name vt-again {latest} sleep 9999")[0] == 0
+        assert docker(f"run -d --init --name vt-again {latest} sleep 9999")[0] == 0
         text = await update_container_image(client, latest)
         assert text.startswith(f"Updated {latest} (now ") and "again from it: " in text, text
         assert image_of("vt-on") == image_of("vt-off") == image_of("vt-again") != old
