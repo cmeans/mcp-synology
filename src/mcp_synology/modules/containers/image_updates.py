@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_synology.core.dsm_values import as_dict, dsm_str
+from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import synology_error_response
 from mcp_synology.modules.containers.control import GONE, labels_of, unnamed_volumes
@@ -42,12 +42,13 @@ _NO_TASK = 117
 _RELISTED = 2.0
 
 # Docker's own names for what DSM keeps, whatever it's set to; a setting with a rule of its own
-# (`_losses`) is here too. Add one only after measuring it.
+# (`_losses`) is here too. Add one only after measuring it, and seeing that it was really set
+# before the update: vdsm's kernel drops some, such as BlkioWeight, with only a warning.
 _HOST = (
-    "Annotations AutoRemove Binds BlkioWeight CapAdd CapDrop CgroupParent CgroupnsMode ConsoleSize "
+    "Annotations AutoRemove Binds CapAdd CapDrop CgroupParent CgroupnsMode ConsoleSize "
     "CpuShares CpusetCpus DeviceCgroupRules Devices Dns DnsOptions DnsSearch ExtraHosts GroupAdd "
     "Init IpcMode Links LogConfig MaskedPaths Memory MemoryReservation MemorySwap MemorySwappiness "
-    "Mounts NetworkMode OomKillDisable OomScoreAdj PidMode PidsLimit PortBindings Privileged "
+    "Mounts NetworkMode OomKillDisable OomScoreAdj PidMode PortBindings Privileged "
     "PublishAllPorts ReadonlyPaths ReadonlyRootfs RestartPolicy Runtime SecurityOpt ShmSize "
     "StorageOpt Sysctls Tmpfs UTSMode Ulimits UsernsMode VolumesFrom"
 )
@@ -60,7 +61,16 @@ _KEPT_HOST, _KEPT_CONFIG = frozenset(_HOST.split()), frozenset(_CONFIG.split())
 # What an image sets by itself, which a container only repeats.
 _IMAGES_OWN = frozenset({"OnBuild", "Shell", "ArgsEscaped"})
 _FIXED_IP = frozenset({"IPv4Address", "IPv6Address"})
+# What a container's connection to a network has of its own accord while it runs.
+_CONNECTED = frozenset(
+    {
+        *("Aliases", "DNSNames", "EndpointID", "Gateway", "GlobalIPv6Address"),
+        *("GlobalIPv6PrefixLen", "GwPriority", "IPAMConfig", "IPAddress", "IPPrefixLen"),
+        *("IPv6Gateway", "Links", "MacAddress", "NetworkID"),
+    }
+)
 _SHORT_ID = re.compile(r"[0-9a-f]{12}")  # an update leaves the old container's as a name
+_COPY = ".syno.bak"
 _NO_RESTART = (None, "", "no", "always")
 _SHARED = {"NetworkMode": "network", "PidMode": "processes", "IpcMode": "memory (IPC)"}
 
@@ -77,7 +87,7 @@ def _unknown(settings: dict[str, Any], kept: Iterable[str]) -> list[str]:
     return sorted(k for k, v in settings.items() if v and k not in kept)
 
 
-def _network_losses(name: str, details: dict[str, Any], project: object) -> list[str]:
+def _network_losses(name: str, details: dict[str, Any]) -> list[str]:
     config = as_dict(details.get("Config"))
     networks = as_dict(as_dict(details.get("NetworkSettings")).get("Networks"))
     found = []
@@ -87,13 +97,28 @@ def _network_losses(name: str, details: dict[str, Any], project: object) -> list
     ends = [as_dict(n) for n in networks.values()]
     names = {str(a) for end in ends for a in end.get("Aliases") or []} - own
     others = sorted(n for n in names if not _SHORT_ID.fullmatch(n))
-    if others and not project:
+    if others and not _project(details):
         found.append(f"{name} would lose its other names on its network ({', '.join(others)})")
+    if links := [str(x) for end in ends for x in end.get("Links") or []]:
+        found.append(f"{name} would lose its links on its network ({', '.join(links)})")
     unknown = [k for end in ends for k in _unknown(as_dict(end.get("IPAMConfig")), _FIXED_IP)]
-    unknown += ["DriverOpts" for end in ends if end.get("DriverOpts")]
+    unknown += [k for end in ends for k in _unknown(end, _CONNECTED)]
     if unknown:
         found.append(_not_measured(name, unknown))
     return found
+
+
+def _project(details: dict[str, Any]) -> str:
+    return str(labels_of(details).get("com.docker.compose.project") or "")
+
+
+def _picks_a_port(details: dict[str, Any]) -> bool:
+    """Whether Docker picks one of its ports on the NAS, which it does anew at each start."""
+    host = as_dict(details.get("HostConfig"))
+    bound = [b for ports in as_dict(host.get("PortBindings")).values() for b in dicts(ports)]
+    return bool(host.get("PublishAllPorts")) or any(
+        b.get("HostPort") in (None, "", "0") for b in bound
+    )
 
 
 def _not_measured(name: str, settings: list[str]) -> str:
@@ -120,19 +145,28 @@ def _lost(details: dict[str, Any], host: dict[str, Any], config: dict[str, Any])
 
 
 def _losses(name: str, reply: dict[str, Any]) -> list[str]:
-    """Why DSM can't be trusted to make this container again as it is."""
+    """Why DSM can't be trusted to make this container, not a package's, again as it is."""
     details = as_dict(reply.get("details"))
     host, config = as_dict(details.get("HostConfig")), as_dict(details.get("Config"))
-    if as_dict(reply.get("profile")).get("is_package"):
-        return [f"{name} belongs to a DSM package, which looks after it"]
-    project = labels_of(details).get("com.docker.compose.project")
-    found = [f"{name} is part of project {project}, and would lose its name there"] * bool(project)
-    found += [f"{name} {what}" for what in _lost(details, host, config)]
-    found += _network_losses(name, details, project)
+    found = [f"{name} {what}" for what in _lost(details, host, config)]
+    found += _network_losses(name, details)
     unknown = _unknown(host, _KEPT_HOST) + _unknown(config, _KEPT_CONFIG | _IMAGES_OWN)
     if unknown:
         found.append(_not_measured(name, unknown))
     return found
+
+
+_PACKAGE = "A package's container is updated with the package, in Package Center."
+_PROJECT = (
+    "For a project's container, use pull_container_image and then build_container_project (it "
+    "needs allow_create). Containers outside the project then stay on the old image, and this "
+    "tool can't update them any more. Container Manager may go on showing an update until DSM "
+    "looks again, within a day: don't call this again for it."
+)
+_OTHER = (
+    "For what's named outside a project or package, the user can make the container again without "
+    "that setting first, or press Update in Container Manager and accept what's named here."
+)
 
 
 class _Update(ImageCall):
@@ -143,6 +177,7 @@ class _Update(ImageCall):
         self.users: list[str] = []
         self.before: dict[str, dict[str, Any]] = {}
         self.old = ""
+        self.ports: list[str] = []  # the containers that may get another port
 
     async def _read(self, name: str) -> dict[str, Any] | None:
         """A container's details, or None when it's gone by now."""
@@ -177,21 +212,36 @@ class _Update(ImageCall):
         self.users = [u for u in self.users if u in replies]
         ids = {str(as_dict(replies[u].get("details")).get("Id")): u for u in self.users}
         problems: list[str] = []
+        projects, packages = [], []
         for name, reply in replies.items():
+            details = as_dict(reply.get("details"))
             if name in self.users:
+                if as_dict(reply.get("profile")).get("is_package"):
+                    packages.append(f"{name} belongs to a DSM package, which looks after it")
+                    continue
+                if project := _project(details):
+                    projects.append(
+                        f"{name} is part of project {project}, and would lose its name there"
+                    )
+                if f"{name}{_COPY}" in self.before:
+                    problems.append(
+                        f"{name}{_COPY}, DSM's copy of {name} from an update that failed, is still "
+                        f"there, so {name} would be left stopped"
+                    )
+                self.ports += [name] * _picks_a_port(details)
                 image = str(self.before[name].get("image"))
                 if _full(image) != _full(self.name):
                     problems.append(f"{name} was made from {image}, and would stay on the old one")
                 problems += _losses(name, reply)
-            problems += self._leans_on(name, as_dict(reply.get("details")), ids)
-        if problems:
+            problems += self._leans_on(name, details, ids)
+        if found := [*packages, *projects, *problems]:
+            advice = {_PACKAGE: packages, _PROJECT: projects, _OTHER: problems}
             self.refuse(
-                f"DSM makes every container of the image again, and {'; '.join(problems)}. "
+                f"DSM makes every container of the image again, and {'; '.join(found)}. "
                 "Nothing was changed.",
-                "Tell the user what stands in the way. A project's container gets the new image "
-                "from pull_container_image and then build_container_project; the image's other "
-                "containers stay on the old one. For the rest, the user can change or remake the "
-                "container first, or press Update in Container Manager and lose those settings.",
+                " ".join(
+                    ["Tell the user what stands in the way.", *(a for a in advice if advice[a])]
+                ),
                 ErrorCode.NOT_SUPPORTED,
             )
 
@@ -253,6 +303,9 @@ class _Update(ImageCall):
             )
         try:
             after = {str(c.get("name")): c for c in await self.containers()}
+            if set(self.users) - set(after):  # left out of the list for a moment, or gone
+                await asyncio.sleep(_RELISTED)
+                after = {str(c.get("name")): c for c in await self.containers()}
         except (httpx.TransportError, ToolError):
             self.refuse(
                 f"{self.name} was updated, but its containers couldn't be read afterward.",
@@ -267,7 +320,7 @@ class _Update(ImageCall):
         down = [
             u for u in [*done, *kept] if is_running(self.before[u]) and not is_running(after[u])
         ]
-        left = [n for n in after if n.endswith(".syno.bak") and n not in self.before]
+        left = [n for n in after if n.endswith(_COPY) and n not in self.before]
         wrong = {
             "still on the old image": kept,
             "gone": gone,
@@ -282,6 +335,8 @@ class _Update(ImageCall):
                 "folders and named volumes stay. They keep the variables the old image set, such "
                 "as a version number. One without a CPU priority now has medium."
             )
+        if ports := [u for u in self.ports if u in done]:
+            notes += f" Docker picked a port of {', '.join(ports)} anew: get_container shows it."
         if not there and not kept:
             notes += " The old image was deleted."
         if bad:
@@ -301,17 +356,20 @@ async def update_container_image(client: DsmClient, image: str) -> str:
     if tag != "latest":
         call.refuse(
             f"DSM only updates images with the tag latest, not {call.name}. Nothing was changed.",
-            "pull_container_image downloads a newer build of this tag, or another tag.",
+            "pull_container_image downloads a newer build of this tag, or another tag. Containers "
+            "stay on their image until they're made again.",
             ErrorCode.NOT_SUPPORTED,
             param="image",
             value=image,
         )
     if not found.get("upgradable"):
         host, _ = split_host(str(found.get("repository")))
-        looks = f"It doesn't look for images from {host}" if host else "It looks once a day"
+        looks = f"It isn't known to look for images from {host}" if host else "It looks once a day"
         return (
             f"Container Manager has found no update for {call.name}, so nothing was changed. "
-            f"{looks}. pull_container_image looks now, and leaves containers on the old image."
+            f"{looks}. pull_container_image gets the newest image now, but its containers stay on "
+            "the old one, and after that this tool can't update them: only building a project "
+            "moves the project's own."
         )
     await call.find_users(found)
     await call.refuse_a_loss()

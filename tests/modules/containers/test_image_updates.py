@@ -17,8 +17,10 @@ from tests.virtual_clock import VirtualClock
 
 
 @pytest.fixture(autouse=True)
-async def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    VirtualClock(monkeypatch).patch_module(deadline)
+async def clock(monkeypatch: pytest.MonkeyPatch) -> VirtualClock:
+    virtual = VirtualClock(monkeypatch)
+    virtual.patch_module(deadline)
+    return virtual
 
 
 # What Docker gives for a container with nothing set (7.4.1).
@@ -169,12 +171,18 @@ async def test_settings_dsm_keeps(details: dict[str, Any]) -> None:
         # Never measured, so never assumed.
         ({"HostConfig": {"NanoCpus": 5, "CpuQuota": 1}}, "known to keep (CpuQuota, NanoCpus)"),
         ({"Config": {"NetworkDisabled": True}}, "known to keep (NetworkDisabled)"),
+        ({"HostConfig": {"BlkioWeight": 300, "PidsLimit": 9}}, "keep (BlkioWeight, PidsLimit)"),
         ({"HostConfig": {"SomethingNew": "x"}}, "known to keep (SomethingNew)"),
         (
             {"NetworkSettings": {"Networks": {"n": {"IPAMConfig": {"LinkLocalIPs": ["1"]}}}}},
             "known to keep (LinkLocalIPs)",
         ),
         ({"NetworkSettings": {"Networks": {"n": {"DriverOpts": {"a": "b"}}}}}, "(DriverOpts)"),
+        (
+            {"NetworkSettings": {"Networks": {"n": {"Links": ["db:database"]}}}},
+            "links on its network (db:database)",
+        ),
+        ({"NetworkSettings": {"Networks": {"n": {"New": 1, "Gateway": "1.1.1.1"}}}}, "(New)"),
         ({"HostConfig": {"PidMode": "container:zz"}}, "(another container's processes)"),
     ],
 )
@@ -261,14 +269,14 @@ async def test_one_that_cant_be_read() -> None:
     assert "again from it: one. " in await nas.run(update_container_image, "app")
 
 
-async def test_one_dsm_leaves_out_of_its_list_at_first() -> None:
+async def test_one_dsm_leaves_out_of_its_list_at_first(clock: VirtualClock) -> None:
     nas = Updating()
     nas.details["two"] = {"HostConfig": {"AutoRemove": True}}
-    lists: list[int] = []
+    started = clock.now()
 
     def listed(_: dict[str, str]) -> Any:
-        lists.append(1)
-        return ok({"containers": nas.containers[: len(lists)]})
+        late = clock.now() - started > 0.3
+        return ok({"containers": nas.containers[: 2 if late else 1]})
 
     nas.instead["Container list"] = listed
     assert "two is set up to be removed" in await nas.refusal()
@@ -291,11 +299,64 @@ async def test_an_update_that_failed() -> None:
     assert "117" in (await nas.error(update_container_image, "app"))["message"]
 
 
+async def test_one_dsm_leaves_out_of_its_list_afterward(clock: VirtualClock) -> None:
+    nas = Updating()
+    nas.updates()
+    update = nas.steps[-1]
+    done: list[float] = []
+
+    def then() -> Any:
+        reply = update()
+        done.append(clock.now())
+        return reply
+
+    def listed(_: dict[str, str]) -> Any:
+        early = done and clock.now() - done[0] < 0.3
+        return ok({"containers": nas.containers[: 1 if early else 2]})
+
+    nas.steps[-1], nas.instead["Container list"] = then, listed
+    assert "again from it: one, two." in await nas.run(update_container_image, "app")
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        {"PublishAllPorts": True},
+        {"PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": ""}]}},
+        {"PortBindings": {"80/tcp": [{"HostPort": "8080"}], "81/tcp": [{"HostPort": "0"}]}},
+    ],
+)
+async def test_a_port_docker_picks_is_named(host: dict[str, Any]) -> None:
+    nas = Updating()
+    nas.details["one"] = {"HostConfig": {"PortBindings": {"80/tcp": [{"HostPort": "8080"}]}}}
+    nas.details["two"] = {"HostConfig": host}
+    nas.updates()
+    text = await nas.run(update_container_image, "app")
+    assert "picked a port of two anew" in text
+
+
+async def test_the_advice_fits_what_stands_in_the_way() -> None:
+    def advice(error: dict[str, Any]) -> tuple[bool, ...]:
+        words = ("Package Center", "build_container_project", "press Update")
+        return tuple(w in error["suggestion"] for w in words)
+
+    nas = Updating()
+    nas.packaged = "two"
+    assert advice(await nas.error(update_container_image, "app")) == (True, False, False)
+    nas.details["one"] = {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
+    assert advice(await nas.error(update_container_image, "app")) == (True, True, False)
+    nas.packaged = ""
+    nas.details["two"] = {"HostConfig": {"AutoRemove": True}}
+    assert advice(await nas.error(update_container_image, "app")) == (False, True, True)
+
+
 async def test_what_an_update_leaves_behind() -> None:
     bak = {"name": "one.syno.bak", "image": "x:1", "ImageID": "other"}
     nas = Updating()
-    nas.updates()
     nas.containers.append(bak)
+    assert "is still there, so one would be left stopped" in await nas.refusal()
+    nas.updates()
+    nas.containers[-1] = bak | {"name": "another.syno.bak"}
     assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
     nas = Updating()
     nas.updates()
@@ -320,7 +381,7 @@ async def test_nothing_to_update() -> None:
     assert "has found no update for app:latest" in text and "It looks once a day." in text
     nas.images.append({"repository": "ghcr.io/a/b", "tags": ["latest"], "id": NEW})
     text = await nas.run(update_container_image, "ghcr.io/a/b")
-    assert "It doesn't look for images from ghcr.io." in text
+    assert "It isn't known to look for images from ghcr.io." in text
     error = await nas.error(update_container_image, "free:1")
     assert "only updates images with the tag latest, not free:1" in error["message"]
     nas = Updating("7.1")
@@ -328,11 +389,13 @@ async def test_nothing_to_update() -> None:
     assert error["code"] == "not_supported" and nas.seen == []
 
 
-async def test_an_update_that_outlasts_the_call() -> None:
+async def test_an_update_that_outlasts_the_call(clock: VirtualClock) -> None:
+    started = clock.now()
     nas = Updating()
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
     assert "still updating app:latest" in text and "again: one, two. It goes on" in text
+    assert clock.now() - started <= deadline.CALL_DEADLINE - 10  # kept for the last reads
 
 
 @pytest.mark.parametrize(

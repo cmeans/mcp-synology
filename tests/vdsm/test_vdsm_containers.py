@@ -984,7 +984,9 @@ async def test_an_image_updated_with_its_containers(
         # Back to the older image, which the others were made from.
         assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
         assert script(_CHECKER)[0] == 0
+        assert docker("network create vt-net")[0] == 0
         for options, what in (
+            ("--network vt-net --link vt-on:db", "vt-odd would lose its links on its network"),
             ("--restart unless-stopped", "vt-odd would lose its restart rule"),
             ("-v /data", "vt-odd keeps data in a volume without a name (/data)"),
             ("--mac-address 02:42:ac:11:00:99", "vt-odd would lose its fixed MAC address"),
@@ -997,6 +999,9 @@ async def test_an_image_updated_with_its_containers(
         assert docker("run -d --name vt-pid --pid container:vt-on busybox:1.36.0 sleep 99")[0] == 0
         await refused("vt-pid shares vt-on's processes")
         docker("rm -f vt-pid")
+        assert docker("create --name vt-off.syno.bak busybox:1.37.0 true")[0] == 0
+        await refused("vt-off would be left stopped")
+        docker("rm vt-off.syno.bak")
         text = await update_container_image(client, latest)
         assert text.startswith(f"Updated {latest} (now ") and "again from it: " in text, text
         assert image_of("vt-on") == image_of("vt-off") != old
@@ -1007,7 +1012,8 @@ async def test_an_image_updated_with_its_containers(
     finally:
         if project:
             await delete_container_project(client, project)
-        docker("rm -fv vt-on vt-off vt-odd vt-pid")
+        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-off.syno.bak")
+        docker("network rm vt-net")
         docker(f"rmi {latest} busybox:1.36.0")
         script(f"rm -r /volume1/testshare/{name}-p")
 
