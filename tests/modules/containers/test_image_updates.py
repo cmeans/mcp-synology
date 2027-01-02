@@ -261,6 +261,19 @@ async def test_one_that_cant_be_read() -> None:
     assert "again from it: one. " in await nas.run(update_container_image, "app")
 
 
+async def test_one_dsm_leaves_out_of_its_list_at_first() -> None:
+    nas = Updating()
+    nas.details["two"] = {"HostConfig": {"AutoRemove": True}}
+    lists: list[int] = []
+
+    def listed(_: dict[str, str]) -> Any:
+        lists.append(1)
+        return ok({"containers": nas.containers[: len(lists)]})
+
+    nas.instead["Container list"] = listed
+    assert "two is set up to be removed" in await nas.refusal()
+
+
 async def test_an_update_that_failed() -> None:
     nas = Updating()
     error = await nas.error(update_container_image, "app")
@@ -328,6 +341,7 @@ async def test_an_update_that_outlasts_the_call() -> None:
         (err(117), ""),
         (err(119), "unavailable"),
         (err(1202), "unavailable"),
+        (err(102), "unavailable"),  # the package stopped
         (httpx.ReadTimeout(""), "timeout"),
         (502, "unavailable"),
     ],
@@ -341,6 +355,7 @@ async def test_a_task_that_cant_be_followed(answer: Any, code: str) -> None:
         [nas.made("one", "running")],
     )
     nas.instead["Image upgrade_status"] = answer
+    nas.packages(ContainerManager="stop")  # asked about only after a 102
     error = await nas.error(update_container_image, "app")
     if not code:
         assert "still the same image" in error["message"]

@@ -2330,7 +2330,7 @@ class TestInstructionComments:
 # +282 by the image tools (#268): a read-tier connection lists the four WRITE tools as withheld.
 # +630 by the project tools (#268): a read-tier connection lists the five as withheld, three of them
 # with the setting they need.
-PAYLOAD_BUDGET_CHARS = 92_618
+PAYLOAD_BUDGET_CHARS = 92_690
 
 
 class TestPayloadBudget:

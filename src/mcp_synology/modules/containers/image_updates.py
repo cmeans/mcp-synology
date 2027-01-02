@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 _POLL = 1.0
 _RESERVE = 10.0  # kept back for the reads after the update
 _NO_TASK = 117
+# DSM leaves a container made again under its old name out of its list for about 0.3 seconds.
+_RELISTED = 2.0
 
 # Docker's own names for what DSM keeps, whatever it's set to; a setting with a rule of its own
 # (`_losses`) is here too. Add one only after measuring it.
@@ -159,6 +161,14 @@ class _Update(ImageCall):
             "was changed.",
             f"Look at it with get_container {name}, then try again.",
         )
+
+    async def find_users(self, image: dict[str, Any]) -> None:
+        """Every container there is, and the image's. DSM's update takes one its list leaves out
+        too, so the list is read twice."""
+        listed = await self.containers()
+        await asyncio.sleep(_RELISTED)
+        self.before = {str(c.get("name")): c for c in [*listed, *await self.containers()]}
+        self.users = users_of(image, list(self.before.values()))
 
     async def refuse_a_loss(self) -> None:
         names = list(self.before)
@@ -303,8 +313,7 @@ async def update_container_image(client: DsmClient, image: str) -> str:
             f"Container Manager has found no update for {call.name}, so nothing was changed. "
             f"{looks}. pull_container_image looks now, and leaves containers on the old image."
         )
-    call.before = {str(c.get("name")): c for c in await call.containers()}
-    call.users = users_of(found, list(call.before.values()))
+    await call.find_users(found)
     await call.refuse_a_loss()
     try:
         params = {"repository": dsm_str(str(found.get("repository")))}

@@ -187,7 +187,7 @@ Verified on 7.2.2, 7.3.2 and 7.4.1, all alike, 2027-01-01 (#1057). DSM 7.1 has n
 - **So the tool updates only when every setting is known to be kept** (`image_updates.py`, `_HOST` and `_CONFIG`). It refuses for each loss above, and for any other setting that has a value and wasn't measured, by Docker's name for it. A CPU limit (`NanoCpus`) is one: the vdsm kernel can't set it. A setting goes on the list only after it was compared before and after an update on all three versions.
 - **What changes all the same:** a container without a CPU priority gets medium (50 shares), a port Docker picks is picked again, as at any start, and the old image's variables stay, with only new names added: nginx's `NGINX_VERSION` keeps the old number.
 - **A project's container** is refused. `pull_container_image` and then `build_container_project` put it on the new image (verified). Other containers of the image stay on the old one then, and this tool can't update them any more, since DSM's update finds nothing newer.
-- **Not covered:** `Container list` can leave out, for a moment, a container whose name was used before. Its settings aren't checked then.
+- **`Container list` leaves out a container made again under its old name** for about 0.3 seconds, and an update takes it all the same. So the tool reads the list twice, 2 seconds apart, and checks each container either one has.
 
 ### Making a container
 
@@ -568,7 +568,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 |---|---|---|---|---|
 | `image` | string | Yes | — | `repository:tag`, or an ID with one name |
 
-`Image list` and `Container list`, `Container get` of every container, `Image upgrade_start`, `Image upgrade_status` every second, then both lists again: a container with a new image ID was made again. Nothing is started for an image DSM hasn't marked, when a container would lose something (see "Updating an image"), or when one can't be read, which the error names. When not every container followed, the reply is `unavailable` and names them. An update that outlasts the call is left to go on.
+`Image list`, `Container list` twice, `Container get` of every container, `Image upgrade_start`, `Image upgrade_status` every second, then `Image list` and `Container list` again: a container with a new image ID was made again. Nothing is started for an image DSM hasn't marked, when a container would lose something (see "Updating an image"), or when one can't be read, which the error names. When not every container followed, the reply is `unavailable` and names them. An update that outlasts the call is left to go on.
 
 ### 17. `delete_container_image`
 
