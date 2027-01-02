@@ -342,6 +342,50 @@ async def test_a_project_is_made_changed_and_deleted(
         docker(f"volume rm {name}_kept")
 
 
+async def test_a_project_dsm_miscounts(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """A build that adds a service answers 1202 though it works, and a delete after a first build
+    that failed leaves the containers (QA r1 on #1060)."""
+    if dsm_version == "7.1":
+        pytest.skip("DSM 7.1 has no projects")
+    client, name = admin_client[0], "mcpcount"
+    service = "    image: busybox:1.37.0\n    command: sleep 99\n    stop_grace_period: 1s\n"
+    one, two = f"services:\n  a:\n{service}", f"services:\n  a:\n{service}  b:\n{service}"
+    assert script(f"mkdir -p /volume1/testshare/{name}/b")[0] == 0
+    taken = docker(f"run -d --name {name}-holder -p 18098:80 busybox:1.37.0 sleep 999")
+    assert taken[0] == 0, taken[1]
+    try:
+        await create_container_project(client, name, f"/testshare/{name}", one)
+        text = await edit_container_project(client, name, two)
+        assert "and built it. Status: running." in text and f"{name}-b-1" in text, text
+        assert "counts" not in text, text
+        assert "Stopped" in await control_compose_project(client, name, "stop")
+        assert "DSM left" not in await delete_container_project(client, name)
+
+        port = f"{two}    ports: ['18098:80']\n"
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, f"{name}b", f"/testshare/{name}/b", port)
+        assert "allocated" in _error(exc)["message"], exc.value
+        assert _inspect(docker, f"{name}b-a-1")["State"]["Running"]
+        with pytest.raises(ToolError) as exc:
+            await control_compose_project(client, f"{name}b", "stop")
+        assert "counts as good" in _error(exc)["message"], exc.value
+        text = await delete_container_project(client, f"{name}b")
+        assert "and its 2 containers." in text and f"its network: {name}b_default." in text, text
+        for service in ("a", "b"):
+            await _until_gone(docker, f"{name}b-{service}-1", "container")
+        assert "Deleted" in await delete_container_network(client, f"{name}b_default")
+    finally:
+        for project in (name, f"{name}b"):
+            with contextlib.suppress(ToolError):
+                await delete_container_project(client, project)
+        docker(f"rm -f {name}-holder")
+
+
 async def test_a_project_build_that_outlasts_the_call(
     admin_client: Any,
     dsm_version: str,

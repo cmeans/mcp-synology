@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
+from mcp_synology.core.display import shown
 from mcp_synology.core.dsm_values import as_dict, dicts, dsm_str
 from mcp_synology.core.errors import ErrorCode, SynologyError
-from mcp_synology.core.formatting import error_response, format_key_value, format_table
+from mcp_synology.core.formatting import (
+    error_response,
+    format_key_value,
+    format_table,
+    synology_error_response,
+)
 from mcp_synology.modules.containers.helpers import (
     CONTAINER,
     PROJECT,
     ask,
     docker_state,
     is_71,
+    log_without_arguments,
     log_without_mount_options,
     log_without_values,
     pick,
@@ -28,6 +35,7 @@ if TYPE_CHECKING:
 
 _LOG_LINES = 40
 _LINE = 300
+_FOLDER_GONE = 2105
 _MEANS = {
     "RUNNING": "running",
     "STOPPED": "stopped",
@@ -36,6 +44,21 @@ _MEANS = {
     "CREATED": "created, not built yet",
     "BUILD_FAILED": "its last build failed",
 }
+
+
+def unreadable(operation: str, project: dict[str, Any], error: SynologyError) -> NoReturn:
+    """``Project get``'s refusal of a project that's in the list (``project`` is its row there)."""
+    if error.code != _FOLDER_GONE:
+        synology_error_response(operation, error)
+    folder = shown(str(project.get("share_path") or project.get("path") or "—"))
+    error_response(
+        ErrorCode.NOT_FOUND,
+        f"{operation} failed: the folder of {project.get('name')} isn't there any more: {folder}. "
+        "It may have been moved, renamed or deleted.",
+        retryable=False,
+        suggestion="Ask the user: with the folder back in its place the project works again. Its "
+        "containers are still there: list_containers shows them, and control_container stops one.",
+    )
 
 
 def status_of(project: dict[str, Any]) -> str:
@@ -61,10 +84,11 @@ def containers_table(project: dict[str, Any]) -> str:
 
 
 def output_lines(log: str) -> list[str]:
-    """What a build, start or stop printed, without a mount's options or a broken value."""
+    """What a build, start or stop printed, without the passwords Docker and Compose quote."""
     # Core writes a line break in a reply as the two characters `\\n` (#604), as a program can:
     # both split the line here.
-    lines = log_without_values(log_without_mount_options(log)).split("\\n")
+    log = log_without_arguments(log_without_values(log_without_mount_options(log)))
+    lines = log.split("\\n")
     return [text for x in lines if (text := plain(x, _LINE).strip())]
 
 
@@ -104,7 +128,10 @@ async def get_container_project(client: DsmClient, project: str) -> str:
     operation = "Get container project"
     listed = pick(operation, "project", "project", project, await read_projects(client, operation))
     params = {"id": dsm_str(str(listed.get("id")))}
-    more = as_dict(await ask(client, operation, PROJECT, "get", params))
+    try:
+        more = as_dict(await raw_ask(client, operation, PROJECT, "get", params))
+    except SynologyError as e:
+        unreadable(operation, listed, e)
     containers = dicts(more.get("containers"))
     labels = [as_dict(as_dict(c.get("Config")).get("Labels")) for c in containers]
     files = {str(f) for x in labels if (f := x.get("com.docker.compose.project.config_files"))}

@@ -289,6 +289,18 @@ def log_without_values(log: str) -> str:
     return _QUOTED_VALUE.sub(r"\1 (value hidden)", log)
 
 
+_PROGRAM_IN_LOG = re.compile(r'exec: "((?:[^"\\]|\\.)*)"')
+
+
+def log_without_arguments(log: str) -> str:
+    """A build's log without the arguments of a program that couldn't be started, which Docker
+    quotes with it when both were given as one string (``docker_error``, for a container)."""
+    for whole in set(_PROGRAM_IN_LOG.findall(log)):
+        if len(_words(whole)) > 1:
+            log = log.replace(whole, program(whole))
+    return log
+
+
 def docker_error(details: dict[str, Any], error: str = "") -> str:
     """Why Docker couldn't start it, or ``error``, what it said of another call. Docker quotes
     the program it ran, which is the whole command when that was given as one string, arguments

@@ -238,11 +238,14 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 - **Names** are `a` to `z`, digits, `-` and `_`, starting with a letter or digit (**2206** otherwise), but DSM takes an empty one too. A taken name is **2102**, a folder that has a project **2103**. A folder that isn't there is **2100**, and so is a path through `/home` or with `..`; until the NAS has its first project it's **2101** instead.
 - **The file on the NAS counts.** `Project get` reads it each time and a build uses it, with the folder's `.env`. So whoever can change that file decides what a build makes, and which NAS folders its containers get.
 - **A build goes on when its call is cut off,** or the session is closed. The status is `BUILDING` until it's done, and meanwhile a build, stop, update, clean or delete is **2101**. A stop whose call is cut off goes on too, but the status stays `RUNNING` until it's done.
-- **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. Until a project has had one build without an error, a stop or restart is **1202**, though containers may run; after one, both work whatever later builds did. A restart that fails is **2203**.
+- **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. A restart that fails is **2203**.
+- **A build can answer 1202 though it worked:** one that adds a service or changes a `container_name`. Compose's log ends in `Exit Code: 0` and everything runs. DSM's count of the project's containers is off then, as it is after a first build that ended in 2202. Until a build succeeds, a stop, restart or clean is **1202** too (a start is, or **2202**), and **a delete removes only the project**: its containers keep running, and its network stays. The next build sets it right, except in a folder with two compose files (`compose.yaml` and `docker-compose.yml`), where every build is 1202. So a build that worked is reported as one, and built once more if every container runs; and after a delete, the tool looks for the containers the project had, and stops and deletes those that are left.
+- **A project whose folder was moved or deleted** is **2105** to `Project get`, so every tool but the list says that the folder is gone. Back in its place, the project works again.
+- **A start with a paused container** is 2202, and its log has no reason. A restart helps.
 - **A program that ends at once** is a build's success, with the status `STOPPED`.
 - **A service taken out of the file** keeps running after the build; only the build's output says so. A stop stops it too.
 - **A start** before the first build is **2202**. A start or restart never reads the compose file again: a changed one takes a build. So neither needs `allow_create`.
-- **Compose quotes a value it can't read,** which can be a password: one with a broken `${`, one that starts with `*`, and, from `.env`, one with a quote that isn't closed or a line whose name has a character it can't have (`DB+PASS=...`, or the second line of a value). The tools hide what follows, in a build's reason and in `get_container_project`. The other errors tried name the key, the line or a port, or give the text a `${NAME?text}` asks for. Container Manager's events only say that a build failed.
+- **Compose quotes a value it can't read,** which can be a password: one with a broken `${`, one that starts with `*`, and, from `.env`, one with a quote that isn't closed or a line whose name has a character it can't have (`DB+PASS=...`, or the second line of a value). Docker quotes a program it can't start with its arguments, when both were given as one string. The tools hide those, and what follows the others, in a build's reason and in `get_container_project`. The other errors tried name the key, the line or a port, or give the text a `${NAME?text}` asks for. Container Manager's events only say that a build failed.
 - **A variable that isn't set** is left blank and the build goes on, with a warning in its log. So `pa$word` in a value becomes `pa`: a `$` is written `$$`. The build's reply says so, without the name, which can be part of a password; the log names it.
 - **A clean** stops and removes the project's containers and network, and keeps the project. **A delete** removes the project too. Its folder and compose file stay, and so do its volumes, both after a clean and after a delete: a volume with a name is used again by the next build, one without a name isn't, and a new one is made.
 
@@ -740,7 +743,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 | `project` | string | Yes | — | Name, or DSM's ID |
 | `action` | string | Yes | — | `start`, `stop`, `restart` |
 
-`Project list` and `get`, the action, then `Project get`. Annotated destructive. A project without containers is refused, and so is one that's being built (`unavailable`). A start or restart reads the containers 2 s later. No answer in time isn't an error: the reply says the NAS goes on, and the status. Nothing is sent when every container already runs (a start) or none does (a stop).
+`Project list` and `get`, the action, then `Project get`. Annotated destructive. A project without containers is refused, and so is one that's being built (`unavailable`). A start or restart reads the containers 2 s later. No answer in time isn't an error: the reply says the NAS goes on, and the status. Nothing is sent when every container already runs (a start) or none does (a stop), or for a start when one is paused.
 
 ### 27. `delete_container_project`
 
@@ -759,7 +762,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 |---|---|---|---|---|
 | `project` | string | Yes | — | Name, or DSM's ID |
 
-`Project list` and `get`, `Project delete`, then `Project get` to see it gone. Annotated destructive. The reply names the folder and the volumes that stay. No answer in time is `timeout`, not retryable.
+`Project list` and `get`, `Project delete`, then `Project get` to see it gone, and `Container list` for containers DSM left ("Changing projects"), known by the IDs the project listed: each gets `Container stop`, if it runs, and `Container delete`, and the list is read again. Annotated destructive. The reply names the folder and the volumes that stay, and the network when DSM left it: its name may also be another project's, so the user decides. Containers that are still there are an error (`unavailable`) that names them and says the project is deleted. No answer in time is `timeout`, not retryable.
 
 ### 28. `create_container`
 
@@ -880,7 +883,7 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 | `project` | string | Yes | — | Name, or DSM's ID |
 | `remake` | boolean | No | false | Delete its containers first |
 
-`Project list` and `get`, with `remake` `Project clean`, then `Project build`, and `Project get` 2 s later. Annotated destructive. It needs `allow_create` since a build takes the compose file as it is on the NAS, which File Station's tools can write. A build that outlasts the call goes on, and the reply says so. One that fails gives the last line of `Project log`, and the containers with their states. Services no longer in the file are named from the build's output, if the project has such a container: a program can print the same line.
+`Project list` and `get`, with `remake` `Project clean`, then `Project build`, and `Project get` 2 s later. Annotated destructive. It needs `allow_create` since a build takes the compose file as it is on the NAS, which File Station's tools can write. A build that outlasts the call goes on, and the reply says so. One that fails gives the last line of `Project log`, and the containers with their states. A 1202 isn't a failure when Compose's log ends in `Exit Code: 0`: it's built once more if every container runs, and if that doesn't help, the reply says what DSM refuses until a build counts. Services no longer in the file are named from the build's output, if the project has such a container: a program can print the same line.
 
 ## Open items
 

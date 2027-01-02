@@ -7,6 +7,7 @@ again afterward (docs/specs/containers-module-spec.md, "Changing projects")."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
@@ -19,10 +20,13 @@ from mcp_synology.core.errors import ErrorCode, SynologyError
 from mcp_synology.core.formatting import synology_error_response
 from mcp_synology.modules.containers.control import DOWN, ContainerCall, never_sent
 from mcp_synology.modules.containers.helpers import (
+    CONTAINER,
     PROJECT,
     docker_state,
+    is_running,
     pick,
     raw_ask,
+    read_containers,
     state_word,
     why,
 )
@@ -32,6 +36,7 @@ from mcp_synology.modules.containers.projects import (
     output_lines,
     read_projects,
     status_of,
+    unreadable,
 )
 
 if TYPE_CHECKING:
@@ -46,10 +51,19 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _NO_FOLDER, _BUSY, _NAME_TAKEN, _FOLDER_TAKEN, _UNKNOWN = 2100, 2101, 2102, 2103, 2104
 _FAILED = (2201, 2202, 2203)
 _BLANK = "variable is not set. Defaulting to a blank string"
-_NEVER_BUILT = 1202  # a stop or restart before the first build without an error
+# DSM's count of the project's containers is off: a stop, restart or clean is refused, a delete
+# leaves them, and a build that added one answers this though it worked.
+_MISCOUNTED = 1202
 _LEFT_RUNNING = re.compile(r"Found orphan containers \(\[([^\]]*)\]\)")
+_TWO_FILES = (
+    "If that doesn't help, its folder may hold two compose files: DSM counts no build then."
+)
 _UNNAMED = re.compile(r"[0-9a-f]{64}")
 _EXAMPLE = "/docker/shop"
+
+
+def _name(container: dict[str, Any]) -> str:
+    return str(container.get("Name") or container.get("name")).removeprefix("/")
 
 
 class ProjectCall(ContainerCall):
@@ -62,6 +76,7 @@ class ProjectCall(ContainerCall):
         super().__init__(client, operation)
         self.params: dict[str, Any] = {}
         self.step = ""  # what this call did already, before the build
+        self.note = ""  # what to say after a build that worked
 
     async def projects(self) -> list[dict[str, Any]]:
         return await self.deadline.cut(read_projects(self.client, self.operation))
@@ -72,7 +87,7 @@ class ProjectCall(ContainerCall):
         try:
             now = await self.now()
         except SynologyError as e:
-            synology_error_response(self.operation, e)
+            unreadable(self.operation, found, e)
         if now is None:
             self.gone()
         self.details = now
@@ -135,35 +150,39 @@ class ProjectCall(ContainerCall):
             raise
         return str(as_dict(reply).get("log") or "")
 
-    async def reason(self) -> str:
-        """The last thing the work printed, which is why it failed."""
+    async def printed(self) -> str:
+        """What the last work printed, or nothing when that can't be read."""
         try:
             log = await self.deadline.cut(
                 raw_ask(self.client, self.operation, PROJECT, "log", self.params)
             )
         except (SynologyError, httpx.TransportError, ToolError):
             return ""
+        return str(log or "")
+
+    async def reason(self) -> str:
+        """The last thing the work printed, which is why it failed."""
         skip = ("Exit Code:", "You may need to escape any $")
-        lines = [x for x in output_lines(str(log or "")) if not x.startswith(skip)]
+        lines = [x for x in output_lines(await self.printed()) if not x.startswith(skip)]
         return lines[-1].rstrip(".") if lines else ""
 
     async def failed(self, error: SynologyError, what: str) -> NoReturn:
         """A refused build, start, stop or restart: why, and what runs all the same."""
-        if error.code not in (*_FAILED, _NEVER_BUILT):
+        if error.code not in (*_FAILED, _MISCOUNTED):
             synology_error_response(self.operation, error)
-        reason = await self.reason() if error.code in _FAILED else ""
+        reason = "" if error.code == _MISCOUNTED and what != "build" else await self.reason()
         try:
             now = await self.now()
         except (SynologyError, httpx.TransportError, ToolError):
             now = None
         table = containers_table(now or {})
         state = f"\n\nIts containers now:\n{table}" if table else ""
-        if error.code == _NEVER_BUILT:
+        if error.code == _MISCOUNTED and what != "build":
             self.refuse(
-                f"DSM doesn't {what} a project that was never built without an error, as "
-                f"{self.name} wasn't.{state}",
-                "build_container_project tries the build again once its cause is fixed. "
-                "control_container stops one of its containers.",
+                f"DSM doesn't {what} {self.name} as a whole: it has had no build that DSM counts "
+                f"as good since its containers changed.{state}",
+                "Build it with build_container_project (without remake), then try again. "
+                f"{_TWO_FILES} control_container stops or starts one container.",
             )
         self.refuse(
             f"DSM couldn't {what} {self.name}: "
@@ -203,6 +222,31 @@ class ProjectCall(ContainerCall):
             lines.append("get_container_log shows why a container ended.")
         return "\n".join([*lines, "", table] if table else lines)
 
+    async def worked_anyway(self) -> str | None:
+        """What a build printed that DSM answered with an error though Compose had none, or None
+        when it did fail. A second build sets DSM's count right. It's only sent when it changes
+        nothing else: it would start a program again that has done its job and ended."""
+        log = await self.printed()
+        if output_lines(log)[-1:] != ["Exit Code: 0"]:
+            return None
+        self.note = (
+            "\n\nDSM counts this build as failed, though it worked. Until a build counts, it "
+            "doesn't stop, restart or remake the project as a whole. build_container_project "
+            f"usually sets that right. {_TWO_FILES}"
+        )
+        await asyncio.sleep(_SETTLE)
+        try:
+            containers = dicts(as_dict(await self.now()).get("containers"))
+            if not all(map(is_running, containers)) or not self.deadline.has(
+                _RESERVE + _LEAST_BUILD
+            ):
+                return log
+            if await self.work("build") is not None:
+                self.note = ""
+        except (SynologyError, httpx.TransportError, ToolError):
+            pass  # the first build worked all the same
+        return log
+
     async def build(self, done: str) -> str:
         if self.step and not self.deadline.has(_RESERVE + _LEAST_BUILD):
             return (
@@ -219,10 +263,12 @@ class ProjectCall(ContainerCall):
                 "Build it with build_container_project.",
             )
         except SynologyError as e:
-            await self.failed(e, "build")
+            log = await self.worked_anyway() if e.code == _MISCOUNTED else None
+            if log is None:
+                await self.failed(e, "build")
         if log is None:
             return await self.still_at_it("building")
-        text = await self.outcome(done)
+        text = await self.outcome(done) + self.note
         if _BLANK in log:
             text += (
                 "\n\nA variable the compose file uses isn't set, so it was left blank. If a $ is "
@@ -231,7 +277,7 @@ class ProjectCall(ContainerCall):
             )
         # A program can print such a line too, so only the project's own containers count.
         said = {n for found in _LEFT_RUNNING.findall(log) for n in found.split()}
-        own = [str(c.get("Name")).removeprefix("/") for c in dicts(self.details.get("containers"))]
+        own = [_name(c) for c in dicts(self.details.get("containers"))]
         if left := sorted(said.intersection(own)):
             text += (
                 f"\n\nNo longer in the compose file, but still there: {', '.join(left)}. Ask the "
@@ -431,6 +477,14 @@ async def control_compose_project(client: DsmClient, project: str, action: Proje
         return f"{call.name} is already started. Nothing was changed."
     if action == "stop" and states <= DOWN:
         return f"{call.name} is already stopped. Nothing was changed."
+    if action == "start" and "paused" in states:
+        names = ", ".join(_name(c) for c in containers if state_word(c) == "paused")
+        call.refuse(
+            f"{names} is paused, not stopped, and DSM can't resume it. Nothing was changed.",
+            "restart starts every program of the project again from the beginning: ask the user "
+            "first.",
+            ErrorCode.NOT_SUPPORTED,
+        )
     try:
         log = await call.work(action)
     except SynologyError as e:
@@ -444,13 +498,71 @@ async def control_compose_project(client: DsmClient, project: str, action: Proje
         call.gone()
     up = [c for c in dicts(now.get("containers")) if state_word(c) not in DOWN]
     if up:
-        names = ", ".join(f"{str(c.get('Name')).removeprefix('/')} ({docker_state(c)})" for c in up)
+        names = ", ".join(f"{_name(c)} ({docker_state(c)})" for c in up)
         call.refuse(
             f"DSM accepted it, but these aren't stopped: {names}.",
             "Something may have started them again: ask the user, or look with "
             "list_container_events.",
         )
     return f"Stopped {call.name}. Its containers now:\n\n{containers_table(now)}"
+
+
+async def _left(
+    call: ProjectCall, containers: list[dict[str, Any]], names: str
+) -> list[dict[str, Any]]:
+    """Those of a deleted project's containers that are still there, as the NAS lists them."""
+    try:
+        listed = await call.deadline.cut(read_containers(call.client, call.operation))
+    except (httpx.TransportError, ToolError):
+        call.refuse(
+            f"{call.name} is deleted, but whether its containers are too couldn't be read: "
+            f"{names}. They may still be running.",
+            "Look with list_containers. control_container stops one, and delete_container "
+            "deletes it.",
+        )
+    ids = {c.get("Id") or c.get("id") for c in containers}
+    return [c for c in listed if c.get("id") in ids and state_word(c) != "removing"]
+
+
+async def _remove(call: ProjectCall, container: dict[str, Any]) -> None:
+    """Stops and deletes one. Whether it's gone is read afterward, so an error isn't raised."""
+    name = {"name": dsm_str(_name(container))}
+    steps = [("delete", {**name, "force": "false", "preserve_profile": "false"})]
+    if state_word(container) not in DOWN:
+        steps.insert(0, ("stop", name))
+    with contextlib.suppress(SynologyError, httpx.TransportError, ToolError):
+        for method, params in steps:
+            wait = call.deadline.left() - _RESERVE
+            ask = raw_ask(call.client, call.operation, CONTAINER, method, params, read_timeout=wait)
+            await call.deadline.cut(ask, wait)
+
+
+async def _remove_what_dsm_left(call: ProjectCall, containers: list[dict[str, Any]]) -> str:
+    """After some builds DSM deletes only the project, and its containers go on running. Gives
+    what to say of the network, which stays then."""
+    if not containers:
+        return ""
+    left = await _left(call, containers, ", ".join(map(_name, containers)))
+    if not left:
+        return ""
+    await asyncio.gather(*(_remove(call, c) for c in left))
+    if still := await _left(call, left, ", ".join(map(_name, left))):
+        names = ", ".join(f"{_name(c)} ({docker_state(c)})" for c in still)
+        call.refuse(
+            f"{call.name} is deleted, but these containers of it are still there: {names}.",
+            "Tell the user. control_container stops one, and delete_container deletes it.",
+        )
+    networks = sorted(
+        {
+            str(n)
+            for c in containers
+            for n in as_dict(as_dict(c.get("NetworkSettings")).get("Networks"))
+            if str(n).startswith(f"{call.name}_")
+        }
+    )
+    if not networks:
+        return ""
+    return f" DSM left its network: {', '.join(networks)}. delete_container_network deletes it."
 
 
 async def delete_container_project(client: DsmClient, project: str) -> str:
@@ -470,6 +582,7 @@ async def delete_container_project(client: DsmClient, project: str) -> str:
             f"DSM accepted it, but {call.name} is still there.",
             "Look with get_container_project and list_container_events.",
         )
+    network = await _remove_what_dsm_left(call, containers)
     folder = str(call.details.get("share_path") or call.details.get("path") or "its folder")
     removed = f" and its {len(containers)} container{'s' * (len(containers) != 1)}"
     volumes = sorted(
@@ -490,4 +603,5 @@ async def delete_container_project(client: DsmClient, project: str) -> str:
     return (
         f"Deleted project {call.name}{removed if containers else ''}. {shown(folder)} is still "
         f"there, with the compose file and everything else in it, and so are its images.{kept}"
+        f"{network}"
     )

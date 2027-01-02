@@ -37,6 +37,7 @@ async def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def box(name: str, status: str = "running", code: int = 0) -> dict[str, Any]:
     return {
+        "Id": f"id-{name}",
         "Name": f"/shop-{name}-1",
         "Config": {"Image": "nginx:1", "Labels": {"com.docker.compose.service": name}},
         "State": {"Status": status, "ExitCode": code},
@@ -63,6 +64,7 @@ class Projects(Nas):
         self.file = ""  # the compose file already in the folder
         self.log = UP
         self.sent: dict[str, str] = {}
+        self.left: list[dict[str, Any]] = []  # the containers the NAS lists
         for method in ("build", "start", "restart"):
             self.instead[f"Project {method}"] = self.up
         self.instead |= {
@@ -81,6 +83,9 @@ class Projects(Nas):
             "Project stop": self.stop,
             "Project clean": self.clean,
             "Project delete": self.delete,
+            "Container list": lambda _: ok({"containers": self.left}),
+            "Container stop": self.stop_one,
+            "Container delete": self.delete_one,
         }
 
     def get(self, query: dict[str, str]) -> Any:
@@ -120,6 +125,18 @@ class Projects(Nas):
     def delete(self, _: dict[str, str]) -> Any:
         self.project = None
         return {"success": True}
+
+    def stop_one(self, query: dict[str, str]) -> Any:
+        row = next(c for c in self.left if c["name"] == json.loads(query["name"]))
+        row["status"] = "exited"
+        return ok({})
+
+    def delete_one(self, query: dict[str, str]) -> Any:
+        row = next(c for c in self.left if c["name"] == json.loads(query["name"]))
+        if row["status"] == "running":
+            return err(1005)
+        self.left.remove(row)
+        return ok({})
 
     def fails(self, method: str, code: int, log: str, *containers: dict[str, Any]) -> None:
         def answer(_: dict[str, str]) -> Any:
@@ -625,11 +642,11 @@ async def test_a_stop_that_outlasts_the_call() -> None:
     assert "hasn't finished stopping shop yet; its status is: running" in text
 
 
-async def test_dsm_wont_stop_one_never_built_without_an_error() -> None:
+async def test_dsm_wont_stop_one_it_miscounts() -> None:
     nas = Projects()
     nas.instead["Project stop"] = err(1202)
     error = await nas.error(control_compose_project, "shop", "stop")
-    assert "never built without an error, as shop wasn't" in error["message"]
+    assert "no build that DSM counts as good since" in error["message"]
     assert "shop-web-1" in error["message"] and "control_container" in error["suggestion"]
 
 
@@ -735,3 +752,160 @@ async def test_a_project_that_cant_be_read() -> None:
 )
 async def test_dsm_71_has_none(tool: Any, arguments: tuple[Any, ...]) -> None:
     assert (await Nas("7.1").error(tool, *arguments))["code"] == "not_supported"
+
+
+# --- DSM's count is off (QA r1; probes c59 to c63) ------------------------------------
+
+
+def listed(name: str, status: str = "running", kind: str = "") -> dict[str, Any]:
+    return {"id": kind or f"id-{name}", "name": f"shop-{name}-1", "status": status}
+
+
+async def test_containers_dsm_left_after_a_delete() -> None:
+    nas = Projects()
+    assert nas.project is not None
+    web = box("web") | {"NetworkSettings": {"Networks": {"shop_default": {}, "proxy": {}}}}
+    nas.project["containers"] = [web, box("db", "created")]
+    # Another project's, and one with the same name that isn't the project's own.
+    others = [listed("x", kind="other"), listed("web", kind="newer")]
+    nas.left = [listed("db", "created"), listed("web"), *others]
+    nas.left[-1]["name"] = "shop-web-1b"
+    text = await nas.run(delete_container_project, "shop")
+    assert text.startswith("Deleted project shop and its 2 containers.")
+    assert "DSM left its network: shop_default. delete_container_network" in text
+    assert nas.left == others
+    assert sorted(m for m in nas.methods if m in ("stop", "delete")) == ["delete"] * 3 + ["stop"]
+
+
+async def test_nothing_is_left_after_a_delete() -> None:
+    nas = Projects()
+    nas.left = [listed("web", "removing"), listed("x", kind="other")]
+    text = await nas.run(delete_container_project, "shop")
+    assert "network" not in text and nas.methods.count("delete") == 1 and len(nas.left) == 2
+
+
+@pytest.mark.parametrize("step", ["stop", "delete"])
+async def test_a_container_that_cant_be_deleted(step: str) -> None:
+    nas = Projects()
+    nas.left = [listed("web")]
+    nas.instead[f"Container {step}"] = err(1005)
+    message = (await nas.error(delete_container_project, "shop"))["message"]
+    assert "shop is deleted, but these containers of it are still there: shop-web-1" in message
+
+
+async def test_whats_left_cant_be_read() -> None:
+    nas = Projects()
+    nas.instead["Container list"] = err(117)
+    message = (await nas.error(delete_container_project, "shop"))["message"]
+    assert "shop is deleted, but" in message and "shop-web-1. They may still be" in message
+
+
+def miscounts(nas: Projects, times: int, *containers: dict[str, Any], log: str = UP) -> None:
+    """The next ``times`` builds work, but DSM answers 1202."""
+    answers = [err(1202)] * times
+
+    def build(_: dict[str, str]) -> Any:
+        assert nas.project is not None
+        nas.project |= {"status": "RUNNING", "containers": list(containers)}
+        nas.log = log
+        return answers.pop() if answers else ok({"log": " Container shop-web-1  Running\n"})
+
+    nas.instead["Project build"] = build
+
+
+async def test_a_service_added() -> None:
+    nas = Projects()
+    miscounts(nas, 1, box("web"), box("db"))
+    text = await nas.run(edit_container_project, "shop", COMPOSE)
+    assert text.startswith("Replaced the compose file of shop and built it. Status: running.")
+    assert "shop-db-1" in text and "counts" not in text and nas.methods.count("build") == 2
+
+
+async def test_a_build_dsm_never_counts() -> None:
+    nas = Projects()
+    miscounts(nas, 9, box("web"))
+    text = await nas.run(build_container_project, "shop")
+    assert text.startswith("Built shop. Status: running.") and "two compose files" in text
+    assert nas.methods.count("build") == 2
+
+
+async def test_a_program_that_ended_isnt_started_again() -> None:
+    nas = Projects()
+    miscounts(nas, 1, box("web"), box("job", "exited"))
+    text = await nas.run(build_container_project, "shop")
+    assert "DSM counts this build as failed, though it worked" in text
+    assert nas.methods.count("build") == 1
+
+
+async def test_a_second_build_needs_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(project_changes, "_LEAST_BUILD", 1000.0)
+    nas = Projects()
+    miscounts(nas, 1, box("web"))
+    text = await nas.run(build_container_project, "shop")
+    assert "though it worked" in text and nas.methods.count("build") == 1
+
+
+async def test_a_miscounted_build_that_did_fail() -> None:
+    nas = Projects()
+    miscounts(nas, 1, box("web"), log="no such host\nExit Code: 1\n")
+    message = (await nas.error(build_container_project, "shop"))["message"]
+    assert "couldn't build shop: no such host." in message and nas.methods.count("build") == 1
+
+
+async def test_a_moved_folder() -> None:
+    for tool, more in (
+        (get_container_project, ()),
+        (build_container_project, ()),
+        (delete_container_project, ()),
+    ):
+        nas = Projects()
+        nas.instead["Project get"] = err(2105)
+        error = await nas.error(tool, "shop", *more)
+        assert (
+            error["code"] == "not_found"
+            and "isn't there any more: /docker/shop" in error["message"]
+        )
+
+
+async def test_a_paused_container_isnt_started() -> None:
+    nas = Projects()
+    assert nas.project is not None
+    nas.project["containers"] = [box("web"), box("db", "paused")]
+    error = await nas.error(control_compose_project, "shop", "start")
+    assert "shop-db-1 is paused" in error["message"] and "start" not in nas.methods
+
+
+async def test_a_programs_arguments_arent_quoted() -> None:
+    nas = Projects()
+    program = "/bin/x --password=hunter2"
+    nas.fails("build", 2202, f'failed: exec: "{program}": stat {program}: no such file\n')
+    error = await nas.error(build_container_project, "shop")
+    assert 'exec: "/bin/x": stat /bin/x: no such file.' in error["message"]
+    assert "hunter2" not in await nas.run(get_container_project, "shop")
+
+
+async def test_an_ended_container_while_its_built_again() -> None:
+    nas = Projects()
+
+    def build(_: dict[str, str]) -> Any:
+        assert nas.project is not None
+        nas.project |= {"status": "BUILDING", "containers": [box("web", "exited")]}
+        return ok({"log": UP})
+
+    nas.instead["Project build"] = build
+    assert "why a container ended" not in await nas.run(build_container_project, "shop")
+
+
+async def test_a_second_build_that_outlasts_the_call() -> None:
+    nas = Projects()
+    answers: list[Any] = [httpx.ReadTimeout(""), err(1202)]
+    nas.instead["Project build"] = lambda _: answers.pop()
+    text = await nas.run(build_container_project, "shop")
+    assert text.startswith("Built shop.") and "though it worked" in text and not answers
+
+
+async def test_containers_left_without_a_network_of_the_project() -> None:
+    nas = Projects()
+    nas.left = [listed("web")]
+    text = await nas.run(delete_container_project, "shop")
+    assert "network" not in text and not nas.left
