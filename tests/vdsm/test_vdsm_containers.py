@@ -1045,11 +1045,12 @@ async def test_an_update_to_an_image_with_another_command(
     if dsm_version == "7.1":
         pytest.skip("DSM 7.1's Docker can't update an image")
     client, latest = admin_client[0], "registry:latest"
+    data = "-v vt-data:/var/lib/registry"  # in a volume without a name, it would be lost
     try:
         assert docker("pull -q registry:2")[0] == 0
         assert docker(f"tag registry:2 {latest}")[0] == 0
-        assert docker(f"run -d --name vt-cmd {latest}")[0] == 0
-        assert docker(f"create --name vt-own {latest} /mine.yml")[0] == 0
+        assert docker(f"run -d --name vt-cmd {data} {latest}")[0] == 0
+        assert docker(f"create --name vt-own {data} {latest} /mine.yml")[0] == 0
         assert script(_CHECKER)[0] == 0
         try:
             said = await update_container_image(client, latest)
@@ -1062,6 +1063,7 @@ async def test_an_update_to_an_image_with_another_command(
         assert was in seen and "/mine.yml" in seen, seen
     finally:
         docker("rm -fv vt-cmd vt-own")
+        docker("volume rm vt-data")
         docker(f"rmi {latest} registry:2")
 
 
