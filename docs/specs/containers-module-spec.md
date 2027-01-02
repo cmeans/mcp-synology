@@ -232,12 +232,12 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 - **A create writes over a compose file that's already in the folder,** under any of its four usual names, without saying so. `Project get_share_info` tells whether there is one.
 - **Names** are `a` to `z`, digits, `-` and `_`, starting with a letter or digit (**2206** otherwise), but DSM takes an empty one too. A taken name is **2102**, a folder that has a project **2103**. A folder that isn't there is **2100**, and so is a path through `/home` or with `..`.
 - **The file on the NAS counts.** `Project get` reads it each time and a build uses it, with the folder's `.env`. So whoever can change that file decides what a build makes, and which NAS folders its containers get.
-- **A build goes on when its call is cut off,** or the session is closed. The status is `BUILDING` until it's done, and meanwhile a build, stop or update is **2101**. A stop whose call is cut off goes on too, but the status stays `RUNNING` until it's done.
+- **A build goes on when its call is cut off,** or the session is closed. The status is `BUILDING` until it's done, and meanwhile a build, stop, update, clean or delete is **2101**. A stop whose call is cut off goes on too, but the status stays `RUNNING` until it's done.
 - **A build that fails** is **2201** when Docker refused the file, an image or a container's name, and **2202** when a container was made but couldn't start, such as for a taken port or a missing folder. The others then stay running. Only `Project log` has the reason. A stop or restart is **1202** from then on, though containers run.
 - **A program that ends at once** is a build's success, with the status `STOPPED`.
 - **A service taken out of the file** keeps running after the build; only the build's output says so. A stop stops it too.
 - **A start** before the first build is **2202**.
-- **A clean** stops and removes the project's containers and network, and keeps the project. **A delete** removes the project too. Its folder and compose file stay.
+- **A clean** stops and removes the project's containers and network, and keeps the project. **A delete** removes the project too. Its folder and compose file stay, and so do its volumes, both after a clean and after a delete: a volume with a name is used again by the next build, one without a name isn't, and a new one is made.
 
 ## Tools
 
