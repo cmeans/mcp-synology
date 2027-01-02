@@ -334,7 +334,7 @@
   },
   {
     "name": "update_container_image",
-    "description": "Update a Docker Hub image tagged latest to the newer one list_container_images marks under Update. DSM stops and makes again every container that uses it, and files changed inside them are lost; the old image goes, and its other tags too, unless another repository has it as well. They keep the old image's command, so after a big version step one may not start. Refuses when a container would lose more, or has a port that's taken or a setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs a DSM administrator account.",
+    "description": "Update a Docker Hub image tagged latest to the newer one list_container_images marks under Update. DSM stops and makes again every container that uses it, and files changed inside them are lost; the old image usually goes, and can take another tag of it along, which the reply names. They keep the old image's command, so after a big version step one may not start. Refuses when a container would lose more, or has a port that's taken or a setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs a DSM administrator account.",
     "inputSchema": {
       "type": "object",
       "properties": {

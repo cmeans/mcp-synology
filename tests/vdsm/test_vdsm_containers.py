@@ -1015,21 +1015,27 @@ async def test_an_image_updated_with_its_containers(
         assert docker("create --name vt-off.syno.bak busybox:1.37.0 true")[0] == 0
         await refused("vt-off would be left stopped")
         docker("rm vt-off.syno.bak")
+        # DSM keeps a file for the name of one Docker removed, with its ID. The tool's look at the
+        # next one with that name sets it right, or the update would leave it behind.
+        once = Wanted(image="busybox:1.37.0", name="vt-again", start=False)
+        await create_container(client, once)
+        assert docker("rm vt-again")[0] == 0
+        assert docker(f"run -d --name vt-again {latest} sleep 9999")[0] == 0
         text = await update_container_image(client, latest)
         assert text.startswith(f"Updated {latest} (now ") and "again from it: " in text, text
-        assert image_of("vt-on") == image_of("vt-off") != old
+        assert image_of("vt-on") == image_of("vt-off") == image_of("vt-again") != old
         seen = await get_container(client, "vt-on")
         assert "always" in seen and "privileged" in seen and "host" in seen, seen
         assert docker("exec vt-on env")[1].count("A=b") == 1
         assert "picked a port of vt-run anew" in text, text
-        assert "Its other tags went with it: busybox:1.36.0." in text, text
+        assert "Its other tag went with it: busybox:1.36.0." in text, text
         assert docker("restart -t 1 vt-else")[0] == 0
         assert docker("exec vt-else ping -c1 db")[0] == 0
         assert "has found no update" in await update_container_image(client, latest)
     finally:
         if project:
             await delete_container_project(client, project)
-        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-held vt-off.syno.bak")
+        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-held vt-again vt-off.syno.bak")
         docker("network rm vt-net")
         docker(f"rmi {latest} busybox:1.36.0")
         script(f"rm -r /volume1/testshare/{name}-p")
@@ -1061,7 +1067,7 @@ async def test_an_update_to_an_image_with_another_command(
             assert "The old command is the likely reason vt-cmd isn't running" in said, said
         was, now = "/etc/docker/registry/config.yml", "/etc/distribution/config.yml"
         assert f"command ({was}), where the new image has {now}: vt-cmd." in said, said
-        assert "other tags" not in said and "was deleted" not in said, said
+        assert "other tag" not in said and "was deleted" not in said, said
         assert docker("image inspect registry:2 vt-mine:1")[0] == 0
         seen = script("echo; docker inspect -f '{{json .Config.Cmd}}' vt-cmd vt-own")[1]
         assert was in seen and "/mine.yml" in seen, seen

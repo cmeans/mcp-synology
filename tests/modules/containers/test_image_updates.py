@@ -428,17 +428,29 @@ async def test_a_restart_rule_can_be_changed_first(rule: str) -> None:
     assert "press Update" not in error["suggestion"]
 
 
-async def test_the_old_images_other_tags_go_with_it() -> None:
-    nas = Updating()
-    nas.images[0]["tags"] = ["latest", "1", "1.0"]
-    nas.updates()
-    text = await nas.run(update_container_image, "app")
-    assert "old image was deleted. Its other tags went with it: app:1, app:1.0. pull_co" in text
+async def test_the_old_images_other_tag_goes_with_it() -> None:
     nas = Updating()
     nas.images[0]["tags"] = ["latest", "1"]
+    nas.updates()
+    text = await nas.run(update_container_image, "app")
+    assert "old image was deleted. Its other tag went with it: app:1. pull_co" in text
+
+
+@pytest.mark.parametrize(
+    ("tags", "elsewhere", "warned"),
+    [(["1"], False, True), (["1", "1.0"], False, False), (["1"], True, False), ([], True, False)],
+)
+async def test_a_slow_update_names_the_tag_that_may_go(
+    tags: list[str], elsewhere: bool, warned: bool
+) -> None:
+    nas = Updating()
+    nas.images[0]["tags"] = ["latest", *tags]
+    if elsewhere:
+        nas.images.append({"repository": "mine", "tags": ["keep"], "id": OLD})
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
-    assert "other tags may go too: app:1. When the user asks" in text
+    assert ("other tag may go too: app:1. When the user asks" in text) is warned
+    assert ("may go too" in text) is warned
 
 
 # mariadb 10.5's and traefik 1.7's, and the ones their images have now (QA r1 on #1062).
@@ -624,7 +636,7 @@ async def test_an_update_that_outlasts_the_call(clock: VirtualClock) -> None:
     nas.steps = [ok({"finished": False})]
     text = await nas.run(update_container_image, "app")
     assert "still updating app:latest" in text and "again: one, two. It goes on" in text
-    assert "other tags" not in text
+    assert "other tag" not in text
     assert "keep the old image's command" in text and "list_containers whether they run" in text
     # 10 s are kept for the last reads. Half a second more, as a sum of seconds isn't exact.
     assert 30 < clock.now() - started < deadline.CALL_DEADLINE - 9.5

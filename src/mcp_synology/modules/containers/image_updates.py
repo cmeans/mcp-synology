@@ -240,6 +240,8 @@ class _Update(ImageCall):
 
     async def refuse_a_loss(self) -> None:
         names = list(self.before)
+        # Reading each one is needed for more than this check: it also has DSM write its file of
+        # the container anew. With that of an earlier one of the name, the update leaves it behind.
         read = await asyncio.gather(*map(self._read, names))
         replies = {n: r for n, r in zip(names, read, strict=True) if r is not None}
         self.users = [u for u in self.users if u in replies]
@@ -471,8 +473,8 @@ class _Update(ImageCall):
             notes += " The old image was deleted."
         if self.tags:
             notes += (
-                f" Its other tags went with it: {', '.join(self.tags)}. pull_container_image "
-                "downloads one again."
+                f" Its other tag went with it: {', '.join(self.tags)}. pull_container_image "
+                "downloads it again, if the registry has it."
             )
         if bad:
             self.refuse(
@@ -489,6 +491,8 @@ async def update_container_image(client: DsmClient, image: str) -> str:
     images = await call.images()
     found, tag = await call.choose(image, images)
     call.old = str(found.get("id"))
+    # Docker deletes an image by its ID with one more tag, and not with two, nor with another
+    # repository's name for it.
     same = [n for i in images if i.get("id") == call.old for n in image_names(i)]
     call.tags = [n for n in same if n != call.name]
     if tag != "latest":
@@ -518,12 +522,13 @@ async def update_container_image(client: DsmClient, image: str) -> str:
     except SynologyError as e:
         synology_error_response(call.operation, e)
     if not await call.follow(str(started.get("task_id") or "")):
-        tags = f" The old image's other tags may go too: {', '.join(call.tags)}."
+        one = call.tags if len(call.tags) == 1 and call.tags[0] in image_names(found) else []
+        tag = "".join(f" The old image's other tag may go too: {t}." for t in one)
         return (
             f"The NAS is still updating {call.name}: it downloads the image, then makes these "
             f"containers again: {', '.join(call.users) or 'none'}. It goes on without this call, "
             "and can't be stopped from here. They keep the old image's command, so one may not "
-            f"start on the new image.{tags if call.tags else ''} When the user asks, "
+            f"start on the new image.{tag} When the user asks, "
             "list_container_images shows which containers use the new image, list_containers "
             "whether they run, and get_container why one doesn't; don't start it again before."
         )
