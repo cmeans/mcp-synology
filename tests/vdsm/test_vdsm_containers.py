@@ -1034,6 +1034,37 @@ async def test_an_image_updated_with_its_containers(
         script(f"rm -r /volume1/testshare/{name}-p")
 
 
+async def test_an_update_to_an_image_with_another_command(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """registry 2 starts with a settings file that registry 3 keeps elsewhere, so a container made
+    from the first can't run on the second (QA r1 on #1062)."""
+    if dsm_version == "7.1":
+        pytest.skip("DSM 7.1's Docker can't update an image")
+    client, latest = admin_client[0], "registry:latest"
+    try:
+        assert docker("pull -q registry:2")[0] == 0
+        assert docker(f"tag registry:2 {latest}")[0] == 0
+        assert docker(f"run -d --name vt-cmd {latest}")[0] == 0
+        assert docker(f"create --name vt-own {latest} /mine.yml")[0] == 0
+        assert script(_CHECKER)[0] == 0
+        try:
+            said = await update_container_image(client, latest)
+        except ToolError as e:  # once Docker has seen it stop
+            said = str(e)
+            assert "The old command is the likely reason vt-cmd isn't running" in said, said
+        was, now = "/etc/docker/registry/config.yml", "/etc/distribution/config.yml"
+        assert f"command ({was}), where the new image has {now}: vt-cmd." in said, said
+        seen = script("echo; docker inspect -f '{{json .Config.Cmd}}' vt-cmd vt-own")[1]
+        assert was in seen and "/mine.yml" in seen, seen
+    finally:
+        docker("rm -fv vt-cmd vt-own")
+        docker(f"rmi {latest} registry:2")
+
+
 async def test_unused_images_deleted(
     admin_client: Any,
     dsm_version: str,

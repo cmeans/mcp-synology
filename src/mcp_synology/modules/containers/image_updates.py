@@ -23,6 +23,7 @@ from mcp_synology.modules.containers.helpers import (
     HUB,
     IMAGE,
     is_running,
+    program,
     raw_ask,
     split_host,
     why,
@@ -131,7 +132,6 @@ def _not_measured(name: str, settings: list[str]) -> str:
 def _lost(details: dict[str, Any], host: dict[str, Any], config: dict[str, Any]) -> list[str]:
     """What DSM was seen to drop of a container, or to fail on."""
     links, volumes = host.get("Links") or [], unnamed_volumes(details)
-    rule = as_dict(host.get("RestartPolicy")).get("Name")
     memory, swap = host.get("Memory") or 0, host.get("MemorySwap") or 0
     checks = {
         "is paused, and would run again": as_dict(details.get("State")).get("Paused"),
@@ -139,7 +139,6 @@ def _lost(details: dict[str, Any], host: dict[str, Any], config: dict[str, Any])
         "is set up to be removed once it stops, so it would be gone": host.get("AutoRemove"),
         f"keeps data in a volume without a name ({', '.join(volumes)}), and would start with an "
         "empty one": volumes,
-        f"would lose its restart rule ({rule})": rule not in _NO_RESTART,
         "uses the NAS's own hostname, and would stay on the old image": host.get("UTSMode"),
         "would lose its fixed MAC address": config.get("MacAddress"),
         "would get another swap limit, twice its memory limit": swap not in (0, 2 * memory),
@@ -169,11 +168,24 @@ _LEFT_COPY = (
     "For DSM's copy of a container, look at it with get_container. Once the user says nothing in "
     "it is needed, delete_container deletes it, and the update can be tried again."
 )
+_RESTART = (
+    "For a restart rule, the user can take always instead, which an update keeps: edit_container "
+    "with auto_restart false and then true sets it while the container runs (it needs "
+    "allow_create)."
+)
 _OTHER = (
     "The user can change what's named here first: start a paused container again, or make one "
     "again without that setting, keeping its data. Or they press Update in Container Manager and "
     "accept what's named here."
 )
+
+
+_Start = tuple[list[str], list[str]]  # an entry point, and the command it gets
+
+
+def _start(entry: object, command: object) -> _Start:
+    first, rest = ([str(w) for w in x] if isinstance(x, list) else [] for x in (entry, command))
+    return first, rest
 
 
 class _Update(ImageCall):
@@ -185,6 +197,8 @@ class _Update(ImageCall):
         self.before: dict[str, dict[str, Any]] = {}
         self.old = ""
         self.ports: list[str] = []  # the containers that may get another port
+        self.starts: dict[str, _Start] = {}  # each container's command
+        self.first: _Start | None = None  # the old image's
 
     async def _read(self, name: str) -> dict[str, Any] | None:
         """A container's details, or None when it's gone by now."""
@@ -218,6 +232,9 @@ class _Update(ImageCall):
         replies = {n: r for n, r in zip(names, read, strict=True) if r is not None}
         self.users = [u for u in self.users if u in replies]
         ids = {str(as_dict(replies[u].get("details")).get("Id")): u for u in self.users}
+        for user in self.users:
+            config = as_dict(as_dict(replies[user].get("details")).get("Config"))
+            self.starts[user] = _start(config.get("Entrypoint"), config.get("Cmd"))
         found = self._in_the_way(replies, ids) | await self._taken_ports(replies)
         if any(found.values()):
             said = "; ".join(reason for reasons in found.values() for reason in reasons)
@@ -260,7 +277,9 @@ class _Update(ImageCall):
         self, replies: dict[str, dict[str, Any]], ids: dict[str, str]
     ) -> dict[str, list[str]]:
         """What stops the update, by the advice that fits it."""
-        found: dict[str, list[str]] = {_PACKAGE: [], _PROJECT: [], _LEFT_COPY: [], _OTHER: []}
+        found: dict[str, list[str]] = {
+            advice: [] for advice in (_PACKAGE, _PROJECT, _LEFT_COPY, _RESTART, _OTHER)
+        }
         for name, reply in replies.items():
             details = as_dict(reply.get("details"))
             found[_OTHER] += self._leans_on(name, details, ids)
@@ -279,6 +298,9 @@ class _Update(ImageCall):
                     f"{name}{_COPY}, DSM's copy of {name} from an update that failed, is still "
                     f"there, so {name} would be left stopped"
                 )
+            rule = as_dict(as_dict(details.get("HostConfig")).get("RestartPolicy")).get("Name")
+            if rule not in _NO_RESTART:
+                found[_RESTART].append(f"{name} would lose its restart rule ({rule})")
             self.ports += [name] * _picks_a_port(details)
             image = str(self.before[name].get("image"))
             if _full(image) != _full(self.name):
@@ -305,6 +327,37 @@ class _Update(ImageCall):
 
     def _named(self, name: str) -> str:
         return name if name in self.users else ""
+
+    async def start_of(self, image: str) -> _Start | None:
+        """How an image starts, or None when that can't be read: it's only for a note."""
+        try:
+            ask = raw_ask(self.client, self.operation, IMAGE, "get", {"identity": dsm_str(image)})
+            found = as_dict(await self.deadline.cut(ask))
+        except (SynologyError, httpx.TransportError, ToolError):
+            return None
+        return _start(found.get("entrypoint"), found.get("cmd"))
+
+    def _old_starts(self, done: list[str], new: _Start | None) -> tuple[list[str], str]:
+        """The containers that start as the old image did, where the new one starts another way;
+        and a note of it. DSM keeps what the old image set, and takes what it left empty from the
+        new one."""
+        old = self.first
+        if old is None or new is None:
+            return [], " Whether the new image starts with another command couldn't be read."
+        changed = [part for part in (0, 1) if old[part] and old[part] != new[part]]
+        names = [u for u in done if any(self.starts[u][part] == old[part] for part in changed)]
+        if not names:
+            return [], ""
+        part = changed[0]  # mariadb's entry point is the same, and what it runs isn't
+        before, now = program(old[part][0]), program(new[part][0]) if new[part] else "none"
+        other = now if now != before else f"{now} with other arguments"
+        what = f"command ({before}), where the new image has {other}"
+        if before.startswith("-") or now.startswith("-"):  # an option can hold a password
+            what = "options, where the new image has others"
+        return names, (
+            f" Still with the old image's {what}: {', '.join(names)}. One may stop because of it: "
+            "list_containers shows whether it still runs."
+        )
 
     async def follow(self, task: str) -> bool:
         """Waits for the update; False when it's still at work and time has run out. Its end says
@@ -339,7 +392,8 @@ class _Update(ImageCall):
         if now.get("id") == self.old:
             self.refuse(
                 f"{self.name} is still the same image, and DSM doesn't say why: the download may "
-                "have failed, or there was nothing newer. Its containers may have been restarted.",
+                "have failed, there was nothing newer, or an earlier update is still at work on "
+                "its containers. They may have been restarted.",
                 "list_container_events may show the reason.",
             )
         try:
@@ -352,9 +406,16 @@ class _Update(ImageCall):
                 f"{self.name} was updated, but its containers couldn't be read afterward.",
                 "Look at them with list_containers.",
             )
-        return self._told(now, after, any(i.get("id") == self.old for i in images))
+        new = await self.start_of(str(now.get("id"))) if self.users else None
+        return self._told(now, after, any(i.get("id") == self.old for i in images), new)
 
-    def _told(self, now: dict[str, Any], after: dict[str, dict[str, Any]], there: bool) -> str:
+    def _told(
+        self,
+        now: dict[str, Any],
+        after: dict[str, dict[str, Any]],
+        there: bool,
+        new: _Start | None,
+    ) -> str:
         gone = [u for u in self.users if u not in after]
         done = [u for u in self.users if u in after and after[u].get("ImageID") != self.old]
         kept = [u for u in self.users if u in after and u not in done]
@@ -369,13 +430,23 @@ class _Update(ImageCall):
             "DSM's copy from before the update is still there": left,
         }
         bad = [f"{what}: {', '.join(names)}" for what, names in wrong.items() if names]
-        notes = "" if self.users else " No container uses it."
+        notes, helps = "" if self.users else " No container uses it.", ""
         if done:
             notes = (
                 f" Made again from it: {', '.join(done)}. Files changed inside them are gone; "
-                "folders and named volumes stay. They keep the variables the old image set, such "
-                "as a version number. One without a CPU priority now has medium."
+                "folders and named volumes stay. They keep what the old image set, such as its "
+                "command, variables (a version number, say) and labels. One without a CPU "
+                "priority now has medium."
             )
+            olds, note = self._old_starts(done, new)
+            notes += note
+            if stopped := [u for u in down if u in olds]:
+                helps = (
+                    f" The old command is the likely reason {', '.join(stopped)} isn't running: "
+                    "get_container shows Docker's error, and get_container_log the program's. A "
+                    "container made again from the new image, with the same settings but no "
+                    "command, gets the new one (create_container, which needs allow_create)."
+                )
         if ports := [u for u in self.ports if u in done and is_running(after[u])]:
             notes += f" Docker picked a port of {', '.join(ports)} anew: get_container shows it."
         if not there and not kept:
@@ -384,7 +455,7 @@ class _Update(ImageCall):
             self.refuse(
                 f"the image {self.name} was updated, but not every container followed: "
                 f"{'; '.join(bad)}.{notes}",
-                "Tell the user. list_container_events and get_container show more.",
+                f"Tell the user. list_container_events and get_container show more.{helps}",
             )
         return f"Updated {self.name} (now {short_id(now)}).{notes}"
 
@@ -414,6 +485,7 @@ async def update_container_image(client: DsmClient, image: str) -> str:
         )
     await call.find_users(found)
     await call.refuse_a_loss()
+    call.first = await call.start_of(call.old) if call.users else None
     try:
         params = {"repository": dsm_str(str(found.get("repository")))}
         started = as_dict(await call.send("upgrade_start", params))

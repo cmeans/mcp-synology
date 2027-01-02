@@ -1,5 +1,5 @@
 """Updating an image and its containers. What DSM does is as measured on vdsm 7.2.2, 7.3.2 and
-7.4.1 (probes c36, c40 to c43, and c65 to c72, 2027-01-01 and 02)."""
+7.4.1 (probes c36, c40 to c43, and c65 to c74, 2027-01-01 and 02)."""
 
 from __future__ import annotations
 
@@ -94,6 +94,8 @@ class Updating(Images):
         self.images[0]["upgradable"] = True
         self.details: dict[str, dict[str, Any]] = {}
         self.packaged = ""
+        # How each image starts, by its ID.
+        self.starts: dict[str, Any] = {i: {"entrypoint": [], "cmd": ["sh"]} for i in (OLD, NEW)}
         self.ports: Any = [
             listed("DSM (HTTPS)", "dms_https", "5001"),
             listed("FTP", "ftp", "21", "55536-55899"),
@@ -101,6 +103,7 @@ class Updating(Images):
         ]
         self.instead |= {
             "Container get": self._details,
+            "Image get": lambda q: ok(self.starts[json.loads(q["identity"])]),
             "Image upgrade_start": self._keep("upgrade_start", ok({"task_id": TASK})),
             "Image upgrade_status": self._status,
             PORTS: lambda _: ok({"port_info": self.ports}),
@@ -145,7 +148,9 @@ async def test_an_update(version: str) -> None:
     nas.updates()
     text = await nas.run(update_container_image, "app:latest")
     assert text.startswith(f"Updated app:latest (now {'b' * 12}). Made again from it: one, two.")
-    assert "variables the old image set" in text and text.endswith("The old image was deleted.")
+    assert "keep what the old image set, such as its command" in text and text.endswith(
+        "The old image was deleted."
+    )
     assert nas.sent["upgrade_start"] == {"repository": "app"}
     nas = Updating(version)
     nas.containers = []
@@ -395,6 +400,7 @@ async def test_a_port_docker_picks_is_named(host: dict[str, Any]) -> None:
 async def test_the_advice_fits_what_stands_in_the_way() -> None:
     def advice(error: dict[str, Any]) -> tuple[bool, ...]:
         words = ("Package Center", "build_container_project", "DSM's copy", "press Update")
+        assert "auto_restart" not in error["suggestion"]
         return tuple(w in error["suggestion"] for w in words)
 
     nas = Updating()
@@ -405,6 +411,108 @@ async def test_the_advice_fits_what_stands_in_the_way() -> None:
     assert advice(await nas.error(update_container_image, "app")) == (True, True, False, False)
     nas.packaged = ""
     assert advice(await nas.error(update_container_image, "app")) == (False, True, False, True)
+
+
+@pytest.mark.parametrize("rule", ["unless-stopped", "on-failure"])
+async def test_a_restart_rule_can_be_changed_first(rule: str) -> None:
+    nas = Updating()
+    nas.details["one"] = {"HostConfig": {"RestartPolicy": {"Name": rule}}}
+    error = await nas.error(update_container_image, "app")
+    assert "auto_restart false and then true" in error["suggestion"]
+    assert "press Update" not in error["suggestion"]
+
+
+# mariadb 10.5's and traefik 1.7's, and the ones their images have now (QA r1 on #1062).
+MARIADB = (["docker-entrypoint.sh"], ["mysqld"]), (["docker-entrypoint.sh"], ["mariadbd"])
+TRAEFIK = (["/traefik"], []), (["/entrypoint.sh"], ["traefik"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        (*MARIADB, "(mysqld), where the new image has mariadbd: one, two."),
+        (*TRAEFIK, "(/traefik), where the new image has /entrypoint.sh: one, two."),
+        (([], ["a", "1"]), ([], ["a", "2"]), "(a), where the new image has a with other arg"),
+        ((["a"], ["b"]), (["a"], []), "(b), where the new image has none: one, two."),
+        ((["a"], ["-p=pw1"]), (["a"], ["--p=pw1"]), "options, where the new image has others: one"),
+    ],
+)
+async def test_an_old_command_on_a_new_image(old: Any, new: Any, said: str) -> None:
+    def start(image: str, parts: Any) -> None:
+        nas.starts[image] = {"entrypoint": parts[0] or None, "cmd": parts[1] or None}
+
+    nas = Updating()
+    start(OLD, old)
+    start(NEW, new)
+    inherited = {"Config": {"Entrypoint": old[0] or None, "Cmd": old[1] or None}}
+    nas.details = {"one": inherited, "two": inherited}
+    nas.updates()
+    text = await nas.run(update_container_image, "app")
+    assert "keep what the old image set, such as its command" in text and said in text, text
+    assert "pw1" not in text
+
+    nas = Updating()
+    start(OLD, old)
+    start(NEW, new)
+    own = {"Config": {"Entrypoint": ["/mine"], "Cmd": ["run"]}}
+    nas.details = {"one": inherited, "two": own}
+    nas.updates()
+    update = nas.steps[-1]
+
+    def stops() -> Any:
+        reply = update()
+        nas.containers[0]["State"] = {"Status": "exited"}
+        return reply
+
+    nas.steps[-1] = stops
+    error = await nas.error(update_container_image, "app")
+    assert "not running any more: one." in error["message"] and ": one. One may" in error["message"]
+    assert "likely reason one isn't running" in error["suggestion"]
+
+
+async def test_what_the_old_image_left_empty_is_the_new_ones() -> None:
+    nas = Updating()  # nginx 1.17 had no entry point, and its containers get the new one
+    nas.starts = {OLD: {"cmd": ["nginx"]}, NEW: {"entrypoint": ["/e.sh"], "cmd": ["nginx"]}}
+    nas.details = {n: {"Config": {"Entrypoint": None, "Cmd": ["nginx"]}} for n in ("one", "two")}
+    nas.updates()
+    assert "Still with the old" not in await nas.run(update_container_image, "app")
+
+
+async def test_a_command_of_the_users_own_isnt_named() -> None:
+    nas = Updating()
+    nas.starts[NEW] = {"entrypoint": [], "cmd": ["ash"]}  # both have `sleep 9`
+    nas.updates()
+    assert "Still with the old" not in await nas.run(update_container_image, "app")
+
+
+@pytest.mark.parametrize("which", [OLD, NEW])
+async def test_an_image_whose_command_isnt_read(which: str) -> None:
+    nas = Updating()
+    nas.updates()
+    nas.instead["Image get"] = lambda q: err(117) if which in q["identity"] else ok({})
+    text = await nas.run(update_container_image, "app")
+    assert text.startswith("Updated app") and "another command couldn't be read" in text
+
+
+@pytest.mark.parametrize("first", [True, False])
+async def test_one_only_one_look_at_the_list_has(first: bool) -> None:
+    nas = Updating()
+    nas.details["two"] = {"HostConfig": {"AutoRemove": True}}
+    looks: list[int] = []
+
+    def listed(_: dict[str, str]) -> Any:
+        looks.append(1)
+        return ok({"containers": nas.containers[: 2 if (len(looks) == 1) is first else 1]})
+
+    nas.instead["Container list"] = listed
+    assert "two is set up to be removed" in await nas.refusal()
+
+
+async def test_a_link_between_two_of_them_is_said_once() -> None:
+    nas = Updating()
+    nas.details["two"] = {"HostConfig": {"Links": ["/one:/two/db"]}}
+    said = await nas.refusal()
+    assert "two is linked to other containers (1)" in said and said.count("linked") == 1
 
 
 async def test_what_an_update_leaves_behind() -> None:
