@@ -169,10 +169,6 @@ _LEFT_COPY = (
     "For DSM's copy of a container, look at it with get_container. Once the user says nothing in "
     "it is needed, delete_container deletes it, and the update can be tried again."
 )
-_PORT = (
-    "A container keeps its port on DSM's list while it's stopped. The user can delete one they "
-    "don't need, or make one again with another port."
-)
 _OTHER = (
     "The user can change what's named here first: start a paused container again, or make one "
     "again without that setting, keeping its data. Or they press Update in Container Manager and "
@@ -222,7 +218,7 @@ class _Update(ImageCall):
         replies = {n: r for n, r in zip(names, read, strict=True) if r is not None}
         self.users = [u for u in self.users if u in replies]
         ids = {str(as_dict(replies[u].get("details")).get("Id")): u for u in self.users}
-        found = self._in_the_way(replies, ids) | {_PORT: await self._taken_ports(replies)}
+        found = self._in_the_way(replies, ids) | await self._taken_ports(replies)
         if any(found.values()):
             said = "; ".join(reason for reasons in found.values() for reason in reasons)
             advice = [what for what, reasons in found.items() if reasons]
@@ -232,7 +228,7 @@ class _Update(ImageCall):
                 ErrorCode.NOT_SUPPORTED,
             )
 
-    async def _taken_ports(self, replies: dict[str, dict[str, Any]]) -> list[str]:
+    async def _taken_ports(self, replies: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
         """The containers DSM couldn't make again, or start again, for their ports. A project's
         or a package's is refused anyway."""
         details = {
@@ -244,13 +240,17 @@ class _Update(ImageCall):
             u: ports for u, d in details.items() if not _project(d) and (ports := ports_of(d))
         }
         if not wanted:
-            return []
+            return {}
+        failed = "DSM gave none"  # it always has its own services
+        listed = []
         try:
             ask = raw_ask(self.client, self.operation, PORT_LIST, "load")
-            listed = as_dict(await self.deadline.cut(ask)).get("port_info")
+            listed = dicts(as_dict(await self.deadline.cut(ask)).get("port_info"))
         except (SynologyError, httpx.TransportError) as e:
+            failed = why(e).rstrip(".")
+        if not listed:
             self.refuse(
-                f"DSM's list of the ports in use couldn't be read ({why(e).rstrip('.')}), and a "
+                f"DSM's list of the ports in use couldn't be read ({failed}), and a "
                 "container whose port is taken would be left stopped. Nothing was changed.",
                 "Try again.",
             )

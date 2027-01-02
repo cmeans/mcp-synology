@@ -238,8 +238,9 @@ MODULE_INFO = ModuleInfo(
                 "Update a Docker Hub image tagged latest to the newer one list_container_images "
                 "marks under Update. DSM stops and makes again every container that uses it, and "
                 "files changed inside them are lost; the old image goes unless it has another "
-                "name. Refuses when a container would lose more, or has a setting DSM may not "
-                "keep. Ask the user first. Not on DSM 7.1. Needs a DSM administrator account."
+                "name. Refuses when a container would lose more, or has a port that's taken or a "
+                "setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs a DSM "
+                "administrator account."
             ),
             permission_tier=_WRITE,
             annotations=_ANNO_DESTRUCTIVE,

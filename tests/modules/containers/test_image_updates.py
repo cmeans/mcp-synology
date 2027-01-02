@@ -508,34 +508,47 @@ async def test_the_containers_cant_be_read_afterward() -> None:
 
 
 @pytest.mark.parametrize(
-    ("details", "said"),
+    ("details", "said", "stopped"),
     [
-        (opens("5001"), "one's port 5001 is taken on DSM's list by the NAS's own DSM (HTTPS)"),
-        (opens("55600"), "one's port 55600 is taken on DSM's list by the NAS's own FTP"),
-        (opens("2049", inside="80/udp"), "port 2049 is taken on DSM's list by the NAS's own NFS"),
-        (opens("81", "5001"), "one's port 5001 is taken"),
-        (opens("18080-18090"), "one's port 18080-18090 is taken on DSM's list by free, so one"),
-        (opens("7000"), "one's port 7000 is taken on DSM's list by old, a container that's gone"),
+        (opens("5001"), "port 5001 of one for the NAS's own DSM (HTTPS), so one", False),
+        (opens("55600"), "port 55600 of one for the NAS's own FTP (Files)", False),
+        (opens("2049", inside="80/udp"), "port 2049 of one for the NAS's own NFS", False),
+        (opens("81", "5001"), "has port 5001 of one", False),
+        (opens("18080-18090"), "port 18080-18090 of one for free, so one", True),
+        (opens("7000"), "for old, a container that's gone or has another name now", False),
+        (opens(*map(str, range(55601, 55608))), "55604, 55605 and 2 more of one for", False),
     ],
 )
-async def test_a_port_dsm_has_on_its_list(details: dict[str, Any], said: str) -> None:
+async def test_a_port_dsm_has_on_its_list(
+    details: dict[str, Any], said: str, stopped: bool
+) -> None:
     nas = Updating()
     nas.containers.append(nas.made("free", "exited", "sha256:" + "c" * 64))
     nas.ports += [held("free", "18085"), held("old", "7000"), held("free", "18099", "udp")]
+    nas.ports[1]["desc"] = "Files"
     nas.details["one"] = details
     error = await nas.error(update_container_image, "app")
     assert said in error["message"] and "would be left stopped" in error["message"], error
     assert nas.sent == {} and "another port" in error["suggestion"]
+    assert ("delete_container" in error["suggestion"]) is stopped
     assert "press Update" not in error["suggestion"]
 
 
 async def test_ports_that_dont_stop_an_update() -> None:
     nas = Updating()
     nas.ports += [held("one", "8080"), held("free", "18099", "udp"), held("x", "odd")]
-    nas.ports += [listed("New", "new") | {"dst_port": None}]
+    nas.ports += [held("two", "53", "udp"), listed("New", "new") | {"dst_port": None}]
     nas.details = {
         "one": opens("8080", "18099", "5002", "0", ""),  # its own, another protocol's, free ones
-        "two": opens("8080", inside="80/udp"),
+        "two": {
+            "HostConfig": {
+                "PortBindings": {
+                    "53/udp": [{"HostPort": "53"}],
+                    "80/udp": [{"HostPort": "8080"}],
+                    "81/tcp": [{"HostPort": "0"}],  # Docker picks one's and two's
+                }
+            }
+        },
     }
     nas.updates()
     assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
@@ -544,20 +557,24 @@ async def test_ports_that_dont_stop_an_update() -> None:
 async def test_two_containers_with_one_port() -> None:
     nas = Updating()
     nas.ports.append(held("two", "8080"))  # only said once
-    nas.details = {"one": opens("8080"), "two": opens("8000-8100")}
+    nas.details = {"one": opens("8080", "8080"), "two": opens("8000-8100")}  # on two addresses
     assert (await nas.refusal()).endswith(
         "again, and one and two both use port 8080, so DSM would make only one again. Nothing was "
         "changed."
     )
-    nas.details["two"] |= {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
-    assert "both use" not in (said := await nas.refusal()) and "on DSM's list by two" in said
-    nas.packaged = "two"
+    nas.details["two"] = opens("9090")  # DSM's list still has its older port
+    assert "has port 8080 of one for two, so one" in await nas.refusal()
+    nas.details["two"] = opens("8080") | {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
+    assert "both use" not in (said := await nas.refusal()) and "port 8080 of one for two" in said
+    nas.packaged, nas.details["two"] = "two", opens("8080")
     assert "both use" not in await nas.refusal()
-    nas.packaged, nas.details["two"] = "", opens("9090")  # its entry still has the older port
-    assert "one's port 8080 is taken on DSM's list by two" in await nas.refusal()
 
 
-@pytest.mark.parametrize("failure", [err(100), httpx.ConnectError("no route")])
+@pytest.mark.parametrize(
+    "failure",
+    [err(100), httpx.ConnectError("no route")]
+    + [ok(d) for d in ({}, [], {"port_info": None}, {"port_info": []}, {"port_info": {"a": 1}})],
+)
 async def test_dsms_list_of_ports_not_read(failure: Any) -> None:
     nas = Updating()
     nas.instead[PORTS] = failure

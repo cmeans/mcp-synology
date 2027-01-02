@@ -995,9 +995,9 @@ async def test_an_image_updated_with_its_containers(
             ("--mac-address 02:42:ac:11:00:99", "vt-odd would lose its fixed MAC address"),
             ("--uts host", "vt-odd uses the NAS's own hostname"),
             ("--cpuset-mems 0", "DSM isn't known to keep (CpusetMems)"),
-            ("-p 5001:80", "vt-odd's port 5001 is taken on DSM's list by the NAS's own DSM"),
+            ("-p 5001:80", "port 5001 of vt-odd for the NAS's own DSM"),
             ("-p 18095:80", "vt-off and vt-odd both use port 18095"),
-            ("-p 18096:80", "vt-odd's port 18096 is taken on DSM's list by vt-held"),
+            ("-p 18096:80", "port 18096 of vt-odd for vt-held, so vt-odd"),
         ):
             assert docker(f"create --name vt-odd {options} {latest} true")[0] == 0
             await refused(what)

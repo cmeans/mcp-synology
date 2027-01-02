@@ -561,8 +561,8 @@ Verified on DSM 7.2.2, 7.3.2 and 7.4.1, 2027-01-01.
 > Update a Docker Hub image tagged latest to the newer one list_container_images marks under
 > Update. DSM stops and makes again every container that uses it, and files changed inside them are
 > lost; the old image goes unless it has another name. Refuses when a container would lose more, or
-> has a setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs a DSM administrator
-> account.
+> has a port that's taken or a setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs
+> a DSM administrator account.
 
 **Parameters:**
 
