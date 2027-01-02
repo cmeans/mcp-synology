@@ -965,7 +965,7 @@ async def test_an_image_updated_with_its_containers(
         assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
         kept = "--network host --restart always --privileged -e A=b -v /volume1/docker:/d:ro"
         assert docker(f"run -d --name vt-on {kept} {latest} sleep 9999")[0] == 0
-        assert docker("create --name vt-off -m 64m -p 18099:80 busybox true")[0] == 0
+        assert docker("create --name vt-off -m 64m -p 18095:80 busybox true")[0] == 0
         old = image_of("vt-on")
         assert "has found no update" in await update_container_image(client, latest)
         assert script(_CHECKER)[0] == 0
@@ -985,6 +985,9 @@ async def test_an_image_updated_with_its_containers(
         assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
         assert script(_CHECKER)[0] == 0
         assert docker("network create vt-net")[0] == 0
+        # DSM keeps the port of one it made on its list, started or not.
+        held = Wanted(image="busybox:1.37.0", name="vt-held", ports=["18096:80"], start=False)
+        await create_container(client, held)
         for options, what in (
             ("--network vt-net --link vt-on:db", "vt-odd would lose its links on its network"),
             ("--restart unless-stopped", "vt-odd would lose its restart rule"),
@@ -992,10 +995,14 @@ async def test_an_image_updated_with_its_containers(
             ("--mac-address 02:42:ac:11:00:99", "vt-odd would lose its fixed MAC address"),
             ("--uts host", "vt-odd uses the NAS's own hostname"),
             ("--cpuset-mems 0", "DSM isn't known to keep (CpusetMems)"),
+            ("-p 5001:80", "vt-odd's port 5001 is taken on DSM's list by the NAS's own DSM"),
+            ("-p 18095:80", "vt-off and vt-odd both use port 18095"),
+            ("-p 18096:80", "vt-odd's port 18096 is taken on DSM's list by vt-held"),
         ):
             assert docker(f"create --name vt-odd {options} {latest} true")[0] == 0
             await refused(what)
             assert docker("rm -v vt-odd")[0] == 0
+        await delete_container(client, "vt-held")  # by DSM, so its port goes off the list
         assert docker("run -d --name vt-pid --pid container:vt-on busybox:1.36.0 sleep 99")[0] == 0
         await refused("vt-pid shares vt-on's processes")
         docker("rm -f vt-pid")
@@ -1021,7 +1028,7 @@ async def test_an_image_updated_with_its_containers(
     finally:
         if project:
             await delete_container_project(client, project)
-        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-off.syno.bak")
+        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-held vt-off.syno.bak")
         docker("network rm vt-net")
         docker(f"rmi {latest} busybox:1.36.0")
         script(f"rm -r /volume1/testshare/{name}-p")

@@ -1,5 +1,5 @@
 """Updating an image and its containers. What DSM does is as measured on vdsm 7.2.2, 7.3.2 and
-7.4.1 (probes c36, c40 to c43, and c65 to c68, 2027-01-01 and 02)."""
+7.4.1 (probes c36, c40 to c43, and c65 to c72, 2027-01-01 and 02)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 from mcp_synology.core import deadline
 from mcp_synology.modules.containers.image_updates import update_container_image
-from tests.modules.containers.dsm import NEWER, err, ok
+from tests.modules.containers.dsm import NEWER, PORTS, err, ok
 from tests.modules.containers.test_image_changes import NEW, OLD, TASK, Images
 from tests.virtual_clock import VirtualClock
 
@@ -72,6 +72,20 @@ CONNECTION: dict[str, Any] = {
 }
 
 
+def listed(name: str, port_id: str, *ports: str, protocol: str = "tcp") -> dict[str, Any]:
+    """An entry of DSM's list of ports, as captured."""
+    return {"name": name, "port_id": port_id, "dst_port": list(ports), "protocol": protocol}
+
+
+def held(container: str, port: str, protocol: str = "tcp") -> dict[str, Any]:
+    return listed(f"Docker({protocol.upper()})", f"{container}_{protocol}", port, protocol=protocol)
+
+
+def opens(*ports: str, inside: str = "80/tcp") -> dict[str, Any]:
+    bound = [{"HostIp": "", "HostPort": p} for p in ports]
+    return {"HostConfig": {"PortBindings": {inside: bound}}}
+
+
 class Updating(Images):
     """``Images``, whose ``app:latest`` DSM has marked; each container's settings are editable."""
 
@@ -80,10 +94,16 @@ class Updating(Images):
         self.images[0]["upgradable"] = True
         self.details: dict[str, dict[str, Any]] = {}
         self.packaged = ""
+        self.ports: Any = [
+            listed("DSM (HTTPS)", "dms_https", "5001"),
+            listed("FTP", "ftp", "21", "55536-55899"),
+            listed("NFS", "nfs", "2049", protocol="all"),
+        ]
         self.instead |= {
             "Container get": self._details,
             "Image upgrade_start": self._keep("upgrade_start", ok({"task_id": TASK})),
             "Image upgrade_status": self._status,
+            PORTS: lambda _: ok({"port_info": self.ports}),
         }
 
     def _details(self, query: dict[str, str]) -> Any:
@@ -355,9 +375,9 @@ async def test_one_dsm_leaves_out_of_its_list_afterward(clock: VirtualClock) -> 
 )
 async def test_a_port_docker_picks_is_named(host: dict[str, Any]) -> None:
     nas = Updating()
-    fixed = {"HostConfig": {"PortBindings": {"80/tcp": [{"HostPort": "8080"}]}}}
+    fixed, picked = opens("9090"), {"HostConfig": {"PublishAllPorts": True}}
     nas.containers.append(nas.made("three", "running"))
-    nas.details = {"one": {"HostConfig": host}, "two": {"HostConfig": host}, "three": fixed}
+    nas.details = {"one": {"HostConfig": host}, "two": picked, "three": fixed}
     nas.updates()
     text = await nas.run(update_container_image, "app")
     assert "picked a port of one anew" in text  # two isn't running, so it has none yet
@@ -485,3 +505,64 @@ async def test_the_containers_cant_be_read_afterward() -> None:
     nas.steps[-1] = then_silent
     message = (await nas.error(update_container_image, "app"))["message"]
     assert "was updated, but its containers couldn't be read afterward" in message
+
+
+@pytest.mark.parametrize(
+    ("details", "said"),
+    [
+        (opens("5001"), "one's port 5001 is taken on DSM's list by the NAS's own DSM (HTTPS)"),
+        (opens("55600"), "one's port 55600 is taken on DSM's list by the NAS's own FTP"),
+        (opens("2049", inside="80/udp"), "port 2049 is taken on DSM's list by the NAS's own NFS"),
+        (opens("81", "5001"), "one's port 5001 is taken"),
+        (opens("18080-18090"), "one's port 18080-18090 is taken on DSM's list by free, so one"),
+        (opens("7000"), "one's port 7000 is taken on DSM's list by old, a container that's gone"),
+    ],
+)
+async def test_a_port_dsm_has_on_its_list(details: dict[str, Any], said: str) -> None:
+    nas = Updating()
+    nas.containers.append(nas.made("free", "exited", "sha256:" + "c" * 64))
+    nas.ports += [held("free", "18085"), held("old", "7000"), held("free", "18099", "udp")]
+    nas.details["one"] = details
+    error = await nas.error(update_container_image, "app")
+    assert said in error["message"] and "would be left stopped" in error["message"], error
+    assert nas.sent == {} and "another port" in error["suggestion"]
+    assert "press Update" not in error["suggestion"]
+
+
+async def test_ports_that_dont_stop_an_update() -> None:
+    nas = Updating()
+    nas.ports += [held("one", "8080"), held("free", "18099", "udp"), held("x", "odd")]
+    nas.ports += [listed("New", "new") | {"dst_port": None}]
+    nas.details = {
+        "one": opens("8080", "18099", "5002", "0", ""),  # its own, another protocol's, free ones
+        "two": opens("8080", inside="80/udp"),
+    }
+    nas.updates()
+    assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
+
+
+async def test_two_containers_with_one_port() -> None:
+    nas = Updating()
+    nas.ports.append(held("two", "8080"))  # only said once
+    nas.details = {"one": opens("8080"), "two": opens("8000-8100")}
+    assert (await nas.refusal()).endswith(
+        "again, and one and two both use port 8080, so DSM would make only one again. Nothing was "
+        "changed."
+    )
+    nas.details["two"] |= {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
+    assert "both use" not in (said := await nas.refusal()) and "on DSM's list by two" in said
+    nas.packaged = "two"
+    assert "both use" not in await nas.refusal()
+    nas.packaged, nas.details["two"] = "", opens("9090")  # its entry still has the older port
+    assert "one's port 8080 is taken on DSM's list by two" in await nas.refusal()
+
+
+@pytest.mark.parametrize("failure", [err(100), httpx.ConnectError("no route")])
+async def test_dsms_list_of_ports_not_read(failure: Any) -> None:
+    nas = Updating()
+    nas.instead[PORTS] = failure
+    nas.details["one"] = opens("8080")
+    assert "list of the ports in use couldn't be read" in await nas.refusal()
+    nas.details = {}  # no ports, so it isn't asked
+    nas.updates()
+    assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")

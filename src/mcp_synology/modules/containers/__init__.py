@@ -63,6 +63,7 @@ MODULE_INFO = ModuleInfo(
         ApiRequirement(api_name="SYNO.Docker.Log", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Network", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Network.Interface", min_version=1, optional=True),
+        ApiRequirement(api_name="SYNO.Core.Service.PortInfo", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Docker.Registry", min_version=1, optional=True),
         ApiRequirement(api_name="SYNO.Core.Package", min_version=2, optional=True),
         ApiRequirement(api_name="SYNO.FileStation.List", min_version=2, optional=True),

@@ -24,6 +24,7 @@ READS = frozenset(
         "SYNO.Core.Package.Installation/status",
         "SYNO.Core.Package.Server/list",
         "SYNO.Core.Region.NTP/get",
+        "SYNO.Core.Service.PortInfo/load",
         "SYNO.Docker.Container/get",
         "SYNO.Docker.Container/get_process",
         "SYNO.Docker.Container/list",
