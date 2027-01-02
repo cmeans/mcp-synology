@@ -179,6 +179,8 @@ WRITES = frozenset(
         "SYNO.Docker.Image/prune",
         "SYNO.Docker.Image/pull_start",
         "SYNO.Docker.Image/pull_status",  # the end of a task can be read only once
+        "SYNO.Docker.Image/upgrade_start",
+        "SYNO.Docker.Image/upgrade_status",  # as pull_status
         "SYNO.Docker.Network/connect",
         "SYNO.Docker.Network/create",
         "SYNO.Docker.Network/disconnect",

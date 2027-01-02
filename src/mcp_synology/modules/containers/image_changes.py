@@ -54,13 +54,13 @@ _SUFFIX = ".syno.tar"
 _IN_A_FILE = str.maketrans("/.:", "--(")  # DSM's file name for repository:tag, before a ")"
 
 
-def _names(image: dict[str, Any]) -> list[str]:
+def image_names(image: dict[str, Any]) -> list[str]:
     return [f"{image.get('repository')}:{t}" for t in tags_of(image) if t != UNTAGGED]
 
 
 def _every_name(images: list[dict[str, Any]]) -> dict[str, str]:
     """Each name on the NAS and the ID it stands for."""
-    return {n: str(i.get("id")) for i in images for n in _names(i)}
+    return {n: str(i.get("id")) for i in images for n in image_names(i)}
 
 
 class ImageCall(ContainerCall):
@@ -82,7 +82,7 @@ class ImageCall(ContainerCall):
         ``nameless``: one without a tag will do, by its ID, where DSM takes that."""
         wanted = refuse_empty(self.operation, "image", image)
         found, tag = pick_image(self.operation, wanted, images)
-        same = [n for i in images if i.get("id") == found.get("id") for n in _names(i)]
+        same = [n for i in images if i.get("id") == found.get("id") for n in image_names(i)]
         if tag == UNTAGGED and nameless and not is_71(self.client):
             if not is_id(wanted, found.get("id")):
                 self.refuse(

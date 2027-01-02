@@ -60,7 +60,7 @@ user wants it canceled, and say the result may be partial.
 
 PERMISSIONS:
 Some mcp-synology tools aren't available on this connection. If the user asks for one, say it exists but isn't enabled, and how to enable it; don't say the server can't do it.
-- The containers module (32 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
+- The containers module (33 tools) is not enabled. The user can add `containers` under `modules:` in the mcp-synology config (it needs a DSM administrator account).
 - The downloadstation module (12 tools) is not enabled. The user can add `downloadstation` under `modules:` in the mcp-synology config.
 - The packages module (7 tools) is not enabled. The user can add `packages` under `modules:` in the mcp-synology config (it needs a DSM administrator account for changes, updates, the catalog and the full list).
 - The photos module (19 tools) is not enabled. The user can add `photos` under `modules:` in the mcp-synology config.

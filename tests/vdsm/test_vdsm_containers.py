@@ -30,6 +30,7 @@ from mcp_synology.modules.containers.image_changes import (
     export_container_image,
     import_container_image,
 )
+from mcp_synology.modules.containers.image_updates import update_container_image
 from mcp_synology.modules.containers.images import (
     get_container_image,
     list_container_images,
@@ -929,6 +930,86 @@ async def test_images_deleted_exported_imported(
         docker("rm -f vt-uses vt-second vt-maker")
         docker(f"rmi {_OTHER} vt-alias:1 ghcr.io/vt/app:1.0 localhost:5000/vt_a:1 {long}")
         script(f"rm -r {folder}")
+
+
+# What DSM runs once a day to mark the images that have an update.
+_CHECKER = "/var/packages/ContainerManager/target/tool/image_upgradable_checker"
+
+
+async def test_an_image_updated_with_its_containers(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    client, latest, name = admin_client[0], "busybox:latest", "vt-upd"
+    if dsm_version == "7.1":
+        with pytest.raises(ToolError) as exc:
+            await update_container_image(client, latest)
+        assert _error(exc)["code"] == "not_supported"
+        return
+
+    def image_of(container: str) -> str:
+        found = script(f"echo; docker inspect -f '{{{{.Image}}}}' {container}")[1].split()
+        return found[-1]
+
+    async def refused(what: str) -> None:
+        with pytest.raises(ToolError) as exc:
+            await update_container_image(client, latest)
+        said = _error(exc)["message"]
+        assert what in said and "Nothing was changed" in said, said
+
+    project = ""
+    try:
+        assert docker("pull -q busybox:1.36.0")[0] == 0
+        assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
+        kept = "--network host --restart always --privileged -e A=b -v /volume1/docker:/d:ro"
+        assert docker(f"run -d --name vt-on {kept} {latest} sleep 9999")[0] == 0
+        assert docker("create --name vt-off -m 64m -p 18099:80 busybox true")[0] == 0
+        old = image_of("vt-on")
+        assert "has found no update" in await update_container_image(client, latest)
+        assert script(_CHECKER)[0] == 0
+        # A project's container is refused, and gets the image by a download and a build.
+        project = f"{name}-p"
+        compose = f"services:\n  a:\n    image: {latest}\n    command: sleep 9999\n"
+        compose += "    stop_grace_period: 1s\n"
+        assert script(f"mkdir -p /volume1/testshare/{project}")[0] == 0
+        await create_container_project(client, project, f"/testshare/{project}", compose)
+        await refused(f"{project}-a-1 is part of project {project}")
+        await pull_container_image(client, "busybox", "latest")
+        await build_container_project(client, project)
+        assert image_of(f"{project}-a-1") != old == image_of("vt-on")
+        await delete_container_project(client, project)
+        project = ""
+        # Back to the older image, which the others were made from.
+        assert docker(f"tag busybox:1.36.0 {latest}")[0] == 0
+        assert script(_CHECKER)[0] == 0
+        for options, what in (
+            ("--restart unless-stopped", "vt-odd would lose its restart rule"),
+            ("-v /data", "vt-odd keeps data in a volume without a name (/data)"),
+            ("--mac-address 02:42:ac:11:00:99", "vt-odd would lose its fixed MAC address"),
+            ("--uts host", "vt-odd uses the NAS's own hostname"),
+            ("--cpuset-mems 0", "DSM isn't known to keep (CpusetMems)"),
+        ):
+            assert docker(f"create --name vt-odd {options} {latest} true")[0] == 0
+            await refused(what)
+            assert docker("rm -v vt-odd")[0] == 0
+        assert docker("run -d --name vt-pid --pid container:vt-on busybox:1.36.0 sleep 99")[0] == 0
+        await refused("vt-pid shares vt-on's processes")
+        docker("rm -f vt-pid")
+        text = await update_container_image(client, latest)
+        assert text.startswith(f"Updated {latest} (now ") and "again from it: " in text, text
+        assert image_of("vt-on") == image_of("vt-off") != old
+        seen = await get_container(client, "vt-on")
+        assert "always" in seen and "privileged" in seen and "host" in seen, seen
+        assert docker("exec vt-on env")[1].count("A=b") == 1
+        assert "has found no update" in await update_container_image(client, latest)
+    finally:
+        if project:
+            await delete_container_project(client, project)
+        docker("rm -fv vt-on vt-off vt-odd vt-pid")
+        docker(f"rmi {latest} busybox:1.36.0")
+        script(f"rm -r /volume1/testshare/{name}-p")
 
 
 async def test_unused_images_deleted(

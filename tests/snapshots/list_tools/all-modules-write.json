@@ -333,6 +333,26 @@
     }
   },
   {
+    "name": "update_container_image",
+    "description": "Update a Docker Hub image tagged latest to the newer one list_container_images marks under Update. DSM stops and makes again every container that uses it, and files changed inside them are lost; the old image goes unless it has another name. Refuses when a container would lose more, or has a setting DSM may not keep. Ask the user first. Not on DSM 7.1. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "The image as `repository:tag`, as list_container_images shows it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "delete_container_image",
     "description": "Delete one image from the NAS, or only its name when it has others. DSM refuses one a container uses, stopped ones too. Ask the user first. Needs a DSM administrator account.",
     "inputSchema": {

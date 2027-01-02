@@ -1,0 +1,364 @@
+"""Updating an image and its containers. What DSM does is as measured on vdsm 7.2.2, 7.3.2 and
+7.4.1 (probes c36, c40 to c43, c65 and c66, 2027-01-01)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from mcp_synology.core import deadline
+from mcp_synology.modules.containers.image_updates import update_container_image
+from tests.modules.containers.dsm import NEWER, err, ok
+from tests.modules.containers.test_image_changes import NEW, OLD, TASK, Images
+from tests.virtual_clock import VirtualClock
+
+
+@pytest.fixture(autouse=True)
+async def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    VirtualClock(monkeypatch).patch_module(deadline)
+
+
+# What Docker gives for a container with nothing set (7.4.1).
+PLAIN_HOST: dict[str, Any] = {
+    "AutoRemove": False,
+    "Binds": None,
+    "BlkioDeviceReadBps": [],
+    "ConsoleSize": [0, 0],
+    "CgroupnsMode": "host",
+    "CpuShares": 0,
+    "IpcMode": "private",
+    "LogConfig": {"Type": "db", "Config": {}},
+    "MaskedPaths": ["/proc/kcore"],
+    "NanoCpus": 0,
+    "NetworkMode": "default",
+    "ReadonlyPaths": ["/proc/sys"],
+    "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
+    "Runtime": "runc",
+    "ShmSize": 67108864,
+    "UTSMode": "",
+    "VolumeDriver": "",
+}
+PLAIN_CONFIG: dict[str, Any] = {
+    "Cmd": ["sleep", "9"],
+    "Env": ["A=b"],
+    "Hostname": "h",
+    "Image": "app:latest",
+    "Labels": {},
+    "OnBuild": ["RUN x"],
+    "WorkingDir": "/",
+}
+
+
+class Updating(Images):
+    """``Images``, whose ``app:latest`` DSM has marked; each container's settings are editable."""
+
+    def __init__(self, version: str = "7.4.1") -> None:
+        super().__init__(version)
+        self.images[0]["upgradable"] = True
+        self.details: dict[str, dict[str, Any]] = {}
+        self.packaged = ""
+        self.instead |= {
+            "Container get": self._details,
+            "Image upgrade_start": self._keep("upgrade_start", ok({"task_id": TASK})),
+            "Image upgrade_status": self._status,
+        }
+
+    def _details(self, query: dict[str, str]) -> Any:
+        name = json.loads(query["name"])
+        given = self.details.get(name, {})
+        details = {
+            "Id": name[0] * 64,
+            **given,
+            "HostConfig": PLAIN_HOST | given.get("HostConfig", {}),
+            "Config": PLAIN_CONFIG | given.get("Config", {}),
+        }
+        return ok({"details": details, "profile": {"is_package": name == self.packaged}})
+
+    def updates(self, *, leave: tuple[str, ...] = (), lose: tuple[str, ...] = ()) -> None:
+        """The task's last step then does the update, but for these containers."""
+
+        def done() -> Any:
+            self.images[0] = {"repository": "app", "tags": ["latest"], "id": NEW}
+            self.containers = [
+                c if c["name"] in leave else c | {"ImageID": NEW}
+                for c in self.containers
+                if c["name"] not in lose
+            ]
+            return ok({"finished": None})
+
+        self.steps = [ok({"finished": False, "state": "PULLING_IMAGE"}), done]
+
+    async def refusal(self) -> str:
+        """The error's text, after which nothing was changed."""
+        error = await self.error(update_container_image, "app")
+        assert "Nothing was changed" in error["message"] and self.sent == {}, error
+        assert not error["retryable"]
+        return str(error["message"])
+
+
+@pytest.mark.parametrize("version", NEWER)
+async def test_an_update(version: str) -> None:
+    nas = Updating(version)
+    nas.updates()
+    text = await nas.run(update_container_image, "app:latest")
+    assert text.startswith(f"Updated app:latest (now {'b' * 12}). Made again from it: one, two.")
+    assert "variables the old image set" in text and text.endswith("The old image was deleted.")
+    assert nas.sent["upgrade_start"] == {"repository": "app"}
+    nas = Updating(version)
+    nas.containers = []
+    nas.updates()
+    nas.images.append({"repository": "app", "tags": ["1"], "id": OLD})
+    text = await nas.run(update_container_image, "app")
+    assert text == f"Updated app:latest (now {'b' * 12}). No container uses it."
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {"HostConfig": {"NetworkMode": "host", "Privileged": True}},
+        {"HostConfig": {"RestartPolicy": {"Name": "always"}, "Devices": [{"PathOnHost": "/d"}]}},
+        {"HostConfig": {"Memory": 64, "MemorySwap": 128, "CpuShares": 10}},
+        {"HostConfig": {"IpcMode": "host", "PidMode": "host"}},
+        {"Mounts": [{"Type": "volume", "Name": "named"}, {"Type": "bind", "Name": ""}]},
+        {
+            "NetworkSettings": {
+                "Networks": {
+                    "n": {
+                        # Its own ID, and the one it had before an earlier update.
+                        "Aliases": ["two", "h", "d" * 12, "0123456789ab"],
+                        "IPAMConfig": {"IPv4Address": "172.30.0.9", "IPv6Address": "fd00::9"},
+                    }
+                }
+            }
+        },
+        {"NetworkSettings": {"Networks": {"n": {"Aliases": None, "IPAMConfig": None}}}},
+    ],
+)
+async def test_settings_dsm_keeps(details: dict[str, Any]) -> None:
+    nas = Updating()
+    nas.details["two"] = details
+    nas.updates()
+    assert "Updated" in await nas.run(update_container_image, "app")
+
+
+@pytest.mark.parametrize(
+    ("details", "reason"),
+    [
+        ({"HostConfig": {"AutoRemove": True}}, "two is set up to be removed"),
+        (
+            {"Mounts": [{"Type": "volume", "Name": "d" * 64, "Destination": "/data"}]},
+            "two keeps data in a volume without a name (/data)",
+        ),
+        ({"NetworkSettings": {"Networks": {"a": {}, "b": {}}}}, "two is on more than one network"),
+        ({"HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}}, "restart rule (unless-"),
+        ({"HostConfig": {"RestartPolicy": {"Name": "on-failure"}}}, "restart rule (on-failure)"),
+        ({"HostConfig": {"Links": ["/a:/two/b"]}}, "two is linked to other containers (1)"),
+        ({"State": {"Paused": True}}, "two is paused, and would run again"),
+        ({"Config": {"Labels": {"com.docker.compose.project": "p"}}}, "two is part of project p"),
+        (
+            {"NetworkSettings": {"Networks": {"n": {"Aliases": ["db", "two", "h"]}}}},
+            "other names on its network (db)",
+        ),
+        ({"Config": {"MacAddress": "02:42:ac:11:00:99"}}, "two would lose its fixed MAC address"),
+        ({"HostConfig": {"UTSMode": "host"}}, "two uses the NAS's own hostname"),
+        ({"HostConfig": {"Memory": 64, "MemorySwap": -1}}, "two would get another swap limit"),
+        ({"HostConfig": {"Memory": 64, "MemorySwap": 80}}, "two would get another swap limit"),
+        # Never measured, so never assumed.
+        ({"HostConfig": {"NanoCpus": 5, "CpuQuota": 1}}, "known to keep (CpuQuota, NanoCpus)"),
+        ({"Config": {"NetworkDisabled": True}}, "known to keep (NetworkDisabled)"),
+        ({"HostConfig": {"SomethingNew": "x"}}, "known to keep (SomethingNew)"),
+        (
+            {"NetworkSettings": {"Networks": {"n": {"IPAMConfig": {"LinkLocalIPs": ["1"]}}}}},
+            "known to keep (LinkLocalIPs)",
+        ),
+        ({"NetworkSettings": {"Networks": {"n": {"DriverOpts": {"a": "b"}}}}}, "(DriverOpts)"),
+        ({"HostConfig": {"PidMode": "container:zz"}}, "(another container's processes)"),
+    ],
+)
+async def test_an_update_that_would_lose_something(details: dict[str, Any], reason: str) -> None:
+    nas = Updating()
+    nas.details["two"] = details
+    said = await nas.refusal()
+    assert reason in said and "and one " not in said and "; one " not in said
+
+
+async def test_a_projects_name_on_its_network_is_said_once() -> None:
+    nas = Updating()
+    nas.details["two"] = {
+        "Config": {"Labels": {"com.docker.compose.project": "p"}},
+        "NetworkSettings": {"Networks": {"n": {"Aliases": ["web"]}}},
+    }
+    assert "other names" not in await nas.refusal()
+
+
+@pytest.mark.parametrize("name", ["child", "two"])
+@pytest.mark.parametrize("whose", ["o" * 64, "one"])
+async def test_others_an_update_would_hurt(name: str, whose: str) -> None:
+    nas = Updating()
+    nas.containers.append({"name": "child", "image": "x:1", "ImageID": "other"})
+    for mode, what in (("Network", "network"), ("Pid", "processes"), ("Ipc", "memory (IPC)")):
+        nas.details[name] = {"HostConfig": {f"{mode}Mode": f"container:{whose}"}}
+        assert f"{name} shares one's {what}, and would stop working" in await nas.refusal()
+
+
+async def test_others_linked_to_it_or_odd_by_themselves() -> None:
+    nas = Updating()
+    nas.containers.append({"name": "child", "image": "x:1", "ImageID": "other"})
+    nas.details["child"] = {"HostConfig": {"Links": ["/one:/child/db"]}}
+    assert "child is linked to one, and couldn't start again" in await nas.refusal()
+    nas.details["child"] = {
+        "HostConfig": {"Links": ["/y:/child/db"], "PidMode": "container:y", "NanoCpus": 5}
+    }
+    nas.updates()
+    assert "Updated" in await nas.run(update_container_image, "app")
+
+
+async def test_a_packages_container() -> None:
+    nas = Updating()
+    nas.packaged = "two"
+    assert "two belongs to a DSM package" in await nas.refusal()
+
+
+@pytest.mark.parametrize(
+    ("image", "follows"),
+    [
+        ("app", True),
+        ("docker.io/library/app:latest", True),
+        ("app:1.0", False),
+        ("a" * 12, False),
+        ("ghcr.io/app:latest", False),
+    ],
+)
+async def test_containers_made_under_another_name(image: str, follows: bool) -> None:
+    nas = Updating()
+    nas.containers[1]["image"] = image
+    nas.images.append({"repository": "app", "tags": ["1.0"], "id": OLD})
+    if not follows:
+        assert f"two was made from {image}, and would stay on the old" in await nas.refusal()
+        return
+    nas.updates()
+    assert "one, two" in await nas.run(update_container_image, "app:latest")
+
+
+async def test_one_that_cant_be_read() -> None:
+    nas = Updating()
+    nas.containers.append({"name": "child", "image": "x:1", "ImageID": "other"})
+    answer: Any = err(1202)
+
+    def get(query: dict[str, str]) -> Any:
+        return answer if json.loads(query["name"]) in gone else nas._details(query)
+
+    gone = ["child"]
+    nas.instead["Container get"] = get
+    assert "child couldn't be read" in await nas.refusal()
+    answer = httpx.ReadTimeout("")
+    assert "child couldn't be read" in await nas.refusal()
+    answer, gone = err(1301), ["child", "two"]  # deleted since the list was read
+    nas.updates(lose=("two",))
+    assert "again from it: one. " in await nas.run(update_container_image, "app")
+
+
+async def test_an_update_that_failed() -> None:
+    nas = Updating()
+    error = await nas.error(update_container_image, "app")
+    assert "app:latest is still the same image, and DSM doesn't say why" in error["message"]
+    nas = Updating()
+    nas.updates(leave=("two",), lose=("one",))
+    message = (await nas.error(update_container_image, "app"))["message"]
+    assert message.endswith("still on the old image: two; gone: one.")
+    nas = Updating()
+    nas.steps = [lambda: nas.images.pop(0) and ok({"finished": None})]
+    message = (await nas.error(update_container_image, "app"))["message"]
+    assert "lists no app:latest now" in message
+    nas = Updating()
+    nas.instead["Image upgrade_start"] = err(117)
+    assert "117" in (await nas.error(update_container_image, "app"))["message"]
+
+
+async def test_what_an_update_leaves_behind() -> None:
+    bak = {"name": "one.syno.bak", "image": "x:1", "ImageID": "other"}
+    nas = Updating()
+    nas.updates()
+    nas.containers.append(bak)
+    assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
+    nas = Updating()
+    nas.updates()
+    update = nas.steps[-1]
+
+    def leaves() -> Any:
+        reply = update()
+        nas.containers[0]["State"] = {"Status": "exited"}
+        nas.containers.append(bak)
+        return reply
+
+    nas.steps[-1] = leaves
+    message = (await nas.error(update_container_image, "app"))["message"]
+    assert "not running any more: one; DSM's copy from before the update" in message
+    assert "still there: one.syno.bak. Made again from it: one, two." in message
+
+
+async def test_nothing_to_update() -> None:
+    nas = Updating()
+    nas.images[0]["upgradable"] = False
+    text = await nas.run(update_container_image, "app")
+    assert "has found no update for app:latest" in text and "It looks once a day." in text
+    nas.images.append({"repository": "ghcr.io/a/b", "tags": ["latest"], "id": NEW})
+    text = await nas.run(update_container_image, "ghcr.io/a/b")
+    assert "It doesn't look for images from ghcr.io." in text
+    error = await nas.error(update_container_image, "free:1")
+    assert "only updates images with the tag latest, not free:1" in error["message"]
+    nas = Updating("7.1")
+    error = await nas.error(update_container_image, "app")
+    assert error["code"] == "not_supported" and nas.seen == []
+
+
+async def test_an_update_that_outlasts_the_call() -> None:
+    nas = Updating()
+    nas.steps = [ok({"finished": False})]
+    text = await nas.run(update_container_image, "app")
+    assert "still updating app:latest" in text and "again: one, two. It goes on" in text
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (err(117), ""),
+        (err(119), "unavailable"),
+        (err(1202), "unavailable"),
+        (httpx.ReadTimeout(""), "timeout"),
+        (502, "unavailable"),
+    ],
+)
+async def test_a_task_that_cant_be_followed(answer: Any, code: str) -> None:
+    nas = Updating()
+    nas.updates()
+    nas.steps[-1]()  # the update itself worked
+    nas.images[0], nas.containers = (
+        {"repository": "app", "tags": ["latest"], "id": OLD, "upgradable": True},
+        [nas.made("one", "running")],
+    )
+    nas.instead["Image upgrade_status"] = answer
+    error = await nas.error(update_container_image, "app")
+    if not code:
+        assert "still the same image" in error["message"]
+        return
+    assert "DSM accepted it, but app:latest couldn't be read afterward" in error["message"]
+    assert error["code"] == code and not error["retryable"]
+
+
+async def test_the_containers_cant_be_read_afterward() -> None:
+    nas = Updating()
+    nas.updates()
+    update = nas.steps[-1]
+
+    def then_silent() -> Any:
+        reply = update()
+        nas.instead["Container list"] = httpx.ReadTimeout("")
+        return reply
+
+    nas.steps[-1] = then_silent
+    message = (await nas.error(update_container_image, "app"))["message"]
+    assert "was updated, but its containers couldn't be read afterward" in message
