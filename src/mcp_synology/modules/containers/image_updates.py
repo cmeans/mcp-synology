@@ -61,11 +61,11 @@ _KEPT_HOST, _KEPT_CONFIG = frozenset(_HOST.split()), frozenset(_CONFIG.split())
 # What an image sets by itself, which a container only repeats.
 _IMAGES_OWN = frozenset({"OnBuild", "Shell", "ArgsEscaped"})
 _FIXED_IP = frozenset({"IPv4Address", "IPv6Address"})
-# What a container's connection to a network has of its own accord while it runs.
+# Of a container's connection to a network: what Docker fills in, and what `_network_losses` checks.
 _CONNECTED = frozenset(
     {
         *("Aliases", "DNSNames", "EndpointID", "Gateway", "GlobalIPv6Address"),
-        *("GlobalIPv6PrefixLen", "GwPriority", "IPAMConfig", "IPAddress", "IPPrefixLen"),
+        *("GlobalIPv6PrefixLen", "IPAMConfig", "IPAddress", "IPPrefixLen"),
         *("IPv6Gateway", "Links", "MacAddress", "NetworkID"),
     }
 )
@@ -97,7 +97,7 @@ def _network_losses(name: str, details: dict[str, Any]) -> list[str]:
     ends = [as_dict(n) for n in networks.values()]
     names = {str(a) for end in ends for a in end.get("Aliases") or []} - own
     others = sorted(n for n in names if not _SHORT_ID.fullmatch(n))
-    if others and not _project(details):
+    if others:
         found.append(f"{name} would lose its other names on its network ({', '.join(others)})")
     if links := [str(x) for end in ends for x in end.get("Links") or []]:
         found.append(f"{name} would lose its links on its network ({', '.join(links)})")
@@ -116,8 +116,10 @@ def _picks_a_port(details: dict[str, Any]) -> bool:
     """Whether Docker picks one of its ports on the NAS, which it does anew at each start."""
     host = as_dict(details.get("HostConfig"))
     bound = [b for ports in as_dict(host.get("PortBindings")).values() for b in dicts(ports)]
+    if host.get("NetworkMode") == "host":
+        return False
     return bool(host.get("PublishAllPorts")) or any(
-        b.get("HostPort") in (None, "", "0") for b in bound
+        str(b.get("HostPort") or "0") == "0" or "-" in str(b["HostPort"]) for b in bound
     )
 
 
@@ -144,9 +146,8 @@ def _lost(details: dict[str, Any], host: dict[str, Any], config: dict[str, Any])
     return [what for what, applies in checks.items() if applies]
 
 
-def _losses(name: str, reply: dict[str, Any]) -> list[str]:
-    """Why DSM can't be trusted to make this container, not a package's, again as it is."""
-    details = as_dict(reply.get("details"))
+def _losses(name: str, details: dict[str, Any]) -> list[str]:
+    """Why DSM can't be trusted to make this container again as it is."""
     host, config = as_dict(details.get("HostConfig")), as_dict(details.get("Config"))
     found = [f"{name} {what}" for what in _lost(details, host, config)]
     found += _network_losses(name, details)
@@ -163,9 +164,14 @@ _PROJECT = (
     "tool can't update them any more. Container Manager may go on showing an update until DSM "
     "looks again, within a day: don't call this again for it."
 )
+_LEFT_COPY = (
+    "For DSM's copy of a container, look at it with get_container. Once the user says nothing in "
+    "it is needed, delete_container deletes it, and the update can be tried again."
+)
 _OTHER = (
-    "For what's named outside a project or package, the user can make the container again without "
-    "that setting first, or press Update in Container Manager and accept what's named here."
+    "The user can change what's named here first: start a paused container again, or make one "
+    "again without that setting, keeping its data. Or they press Update in Container Manager and "
+    "accept what's named here."
 )
 
 
@@ -211,39 +217,45 @@ class _Update(ImageCall):
         replies = {n: r for n, r in zip(names, read, strict=True) if r is not None}
         self.users = [u for u in self.users if u in replies]
         ids = {str(as_dict(replies[u].get("details")).get("Id")): u for u in self.users}
-        problems: list[str] = []
-        projects, packages = [], []
-        for name, reply in replies.items():
-            details = as_dict(reply.get("details"))
-            if name in self.users:
-                if as_dict(reply.get("profile")).get("is_package"):
-                    packages.append(f"{name} belongs to a DSM package, which looks after it")
-                    continue
-                if project := _project(details):
-                    projects.append(
-                        f"{name} is part of project {project}, and would lose its name there"
-                    )
-                if f"{name}{_COPY}" in self.before:
-                    problems.append(
-                        f"{name}{_COPY}, DSM's copy of {name} from an update that failed, is still "
-                        f"there, so {name} would be left stopped"
-                    )
-                self.ports += [name] * _picks_a_port(details)
-                image = str(self.before[name].get("image"))
-                if _full(image) != _full(self.name):
-                    problems.append(f"{name} was made from {image}, and would stay on the old one")
-                problems += _losses(name, reply)
-            problems += self._leans_on(name, details, ids)
-        if found := [*packages, *projects, *problems]:
-            advice = {_PACKAGE: packages, _PROJECT: projects, _OTHER: problems}
+        found = self._in_the_way(replies, ids)
+        if any(found.values()):
+            said = "; ".join(reason for reasons in found.values() for reason in reasons)
+            advice = [what for what, reasons in found.items() if reasons]
             self.refuse(
-                f"DSM makes every container of the image again, and {'; '.join(found)}. "
-                "Nothing was changed.",
-                " ".join(
-                    ["Tell the user what stands in the way.", *(a for a in advice if advice[a])]
-                ),
+                f"DSM makes every container of the image again, and {said}. Nothing was changed.",
+                " ".join(["Tell the user what stands in the way.", *advice]),
                 ErrorCode.NOT_SUPPORTED,
             )
+
+    def _in_the_way(
+        self, replies: dict[str, dict[str, Any]], ids: dict[str, str]
+    ) -> dict[str, list[str]]:
+        """What stops the update, by the advice that fits it."""
+        found: dict[str, list[str]] = {_PACKAGE: [], _PROJECT: [], _LEFT_COPY: [], _OTHER: []}
+        for name, reply in replies.items():
+            details = as_dict(reply.get("details"))
+            found[_OTHER] += self._leans_on(name, details, ids)
+            if name not in self.users:
+                continue
+            if as_dict(reply.get("profile")).get("is_package"):
+                found[_PACKAGE].append(f"{name} belongs to a DSM package, which looks after it")
+                continue
+            if project := _project(details):  # a build makes it again with all its settings
+                found[_PROJECT].append(
+                    f"{name} is part of project {project}, and would lose its name there"
+                )
+                continue
+            if f"{name}{_COPY}" in replies:
+                found[_LEFT_COPY].append(
+                    f"{name}{_COPY}, DSM's copy of {name} from an update that failed, is still "
+                    f"there, so {name} would be left stopped"
+                )
+            self.ports += [name] * _picks_a_port(details)
+            image = str(self.before[name].get("image"))
+            if _full(image) != _full(self.name):
+                found[_OTHER].append(f"{name} was made from {image}, and would stay on the old one")
+            found[_OTHER] += _losses(name, details)
+        return found
 
     def _leans_on(self, name: str, details: dict[str, Any], ids: dict[str, str]) -> list[str]:
         """How another container of any image needs one that's made again."""
@@ -255,7 +267,7 @@ class _Update(ImageCall):
                 continue
             if user := ids.get(whose) or self._named(whose):
                 found.append(f"{name} shares {user}'s {what}, and would stop working")
-            elif name in self.users:
+            elif name in self.users and not _project(details):
                 found.append(_not_measured(name, [f"another container's {what}"]))
         for link in host.get("Links") or [] if name not in self.users else []:
             if user := self._named(str(link).partition(":")[0].strip("/")):
@@ -335,7 +347,7 @@ class _Update(ImageCall):
                 "folders and named volumes stay. They keep the variables the old image set, such "
                 "as a version number. One without a CPU priority now has medium."
             )
-        if ports := [u for u in self.ports if u in done]:
+        if ports := [u for u in self.ports if u in done and is_running(after[u])]:
             notes += f" Docker picked a port of {', '.join(ports)} anew: get_container shows it."
         if not there and not kept:
             notes += " The old image was deleted."

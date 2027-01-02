@@ -1,5 +1,5 @@
 """Updating an image and its containers. What DSM does is as measured on vdsm 7.2.2, 7.3.2 and
-7.4.1 (probes c36, c40 to c43, c65 and c66, 2027-01-01)."""
+7.4.1 (probes c36, c40 to c43, and c65 to c68, 2027-01-01 and 02)."""
 
 from __future__ import annotations
 
@@ -51,6 +51,24 @@ PLAIN_CONFIG: dict[str, Any] = {
     "Labels": {},
     "OnBuild": ["RUN x"],
     "WorkingDir": "/",
+}
+
+
+# A running container's connection to a network with IPv6, as captured on 7.4.1.
+CONNECTION: dict[str, Any] = {
+    "IPAMConfig": None,
+    "Links": None,
+    "Aliases": None,
+    "NetworkID": "9" * 64,
+    "EndpointID": "e" * 64,
+    "Gateway": "172.31.77.1",
+    "IPAddress": "172.31.77.2",
+    "IPPrefixLen": 24,
+    "IPv6Gateway": "fd00:77::1",
+    "GlobalIPv6Address": "fd00:77::9",
+    "GlobalIPv6PrefixLen": 64,
+    "MacAddress": "02:42:ac:1f:4d:02",
+    "DriverOpts": None,
 }
 
 
@@ -137,6 +155,7 @@ async def test_an_update(version: str) -> None:
             }
         },
         {"NetworkSettings": {"Networks": {"n": {"Aliases": None, "IPAMConfig": None}}}},
+        {"NetworkSettings": {"Networks": {"bridge": CONNECTION}}},
     ],
 )
 async def test_settings_dsm_keeps(details: dict[str, Any]) -> None:
@@ -182,7 +201,10 @@ async def test_settings_dsm_keeps(details: dict[str, Any]) -> None:
             {"NetworkSettings": {"Networks": {"n": {"Links": ["db:database"]}}}},
             "links on its network (db:database)",
         ),
-        ({"NetworkSettings": {"Networks": {"n": {"New": 1, "Gateway": "1.1.1.1"}}}}, "(New)"),
+        (
+            {"NetworkSettings": {"Networks": {"n": {"New": 1, "GwPriority": 1}}}},
+            "(GwPriority, New)",
+        ),
         ({"HostConfig": {"PidMode": "container:zz"}}, "(another container's processes)"),
     ],
 )
@@ -193,13 +215,17 @@ async def test_an_update_that_would_lose_something(details: dict[str, Any], reas
     assert reason in said and "and one " not in said and "; one " not in said
 
 
-async def test_a_projects_name_on_its_network_is_said_once() -> None:
+async def test_a_projects_container_is_refused_for_that_alone() -> None:
     nas = Updating()
     nas.details["two"] = {
         "Config": {"Labels": {"com.docker.compose.project": "p"}},
-        "NetworkSettings": {"Networks": {"n": {"Aliases": ["web"]}}},
+        "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}, "PidMode": "container:zz"},
+        "NetworkSettings": {"Networks": {"n": {"Aliases": ["web"], "Links": ["db:x"]}}},
     }
-    assert "other names" not in await nas.refusal()
+    nas.containers[1]["image"] = "app:1"
+    assert (await nas.refusal()).endswith(
+        "again, and two is part of project p, and would lose its name there. Nothing was changed."
+    )
 
 
 @pytest.mark.parametrize("name", ["child", "two"])
@@ -324,39 +350,58 @@ async def test_one_dsm_leaves_out_of_its_list_afterward(clock: VirtualClock) -> 
         {"PublishAllPorts": True},
         {"PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": ""}]}},
         {"PortBindings": {"80/tcp": [{"HostPort": "8080"}], "81/tcp": [{"HostPort": "0"}]}},
+        {"PortBindings": {"80/tcp": [{"HostPort": "8000-8010"}]}},
     ],
 )
 async def test_a_port_docker_picks_is_named(host: dict[str, Any]) -> None:
     nas = Updating()
-    nas.details["one"] = {"HostConfig": {"PortBindings": {"80/tcp": [{"HostPort": "8080"}]}}}
-    nas.details["two"] = {"HostConfig": host}
+    fixed = {"HostConfig": {"PortBindings": {"80/tcp": [{"HostPort": "8080"}]}}}
+    nas.containers.append(nas.made("three", "running"))
+    nas.details = {"one": {"HostConfig": host}, "two": {"HostConfig": host}, "three": fixed}
     nas.updates()
     text = await nas.run(update_container_image, "app")
-    assert "picked a port of two anew" in text
+    assert "picked a port of one anew" in text  # two isn't running, so it has none yet
+    nas = Updating()
+    nas.details["one"] = {"HostConfig": host | {"NetworkMode": "host"}}
+    nas.updates()
+    assert "picked a port" not in await nas.run(update_container_image, "app")
+    nas = Updating()
+    nas.details["one"] = {"HostConfig": host}
+    nas.updates(leave=("one",))
+    error = await nas.error(update_container_image, "app")
+    assert "picked a port" not in error["message"]
 
 
 async def test_the_advice_fits_what_stands_in_the_way() -> None:
     def advice(error: dict[str, Any]) -> tuple[bool, ...]:
-        words = ("Package Center", "build_container_project", "press Update")
+        words = ("Package Center", "build_container_project", "DSM's copy", "press Update")
         return tuple(w in error["suggestion"] for w in words)
 
     nas = Updating()
     nas.packaged = "two"
-    assert advice(await nas.error(update_container_image, "app")) == (True, False, False)
-    nas.details["one"] = {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
-    assert advice(await nas.error(update_container_image, "app")) == (True, True, False)
-    nas.packaged = ""
     nas.details["two"] = {"HostConfig": {"AutoRemove": True}}
-    assert advice(await nas.error(update_container_image, "app")) == (False, True, True)
+    assert advice(await nas.error(update_container_image, "app")) == (True, False, False, False)
+    nas.details["one"] = {"Config": {"Labels": {"com.docker.compose.project": "p"}}}
+    assert advice(await nas.error(update_container_image, "app")) == (True, True, False, False)
+    nas.packaged = ""
+    assert advice(await nas.error(update_container_image, "app")) == (False, True, False, True)
 
 
 async def test_what_an_update_leaves_behind() -> None:
     bak = {"name": "one.syno.bak", "image": "x:1", "ImageID": "other"}
     nas = Updating()
     nas.containers.append(bak)
-    assert "is still there, so one would be left stopped" in await nas.refusal()
+    error = await nas.error(update_container_image, "app")
+    assert "is still there, so one would be left stopped" in error["message"]
+    assert "delete_container" in error["suggestion"] and "press Update" not in error["suggestion"]
+    nas.instead["Container get"] = lambda q: (
+        err(1301) if "bak" in q["name"] else nas._details(q)  # deleted since the list was read
+    )
     nas.updates()
-    nas.containers[-1] = bak | {"name": "another.syno.bak"}
+    assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
+    nas = Updating()
+    nas.updates()
+    nas.containers.append(bak | {"name": "another.syno.bak"})
     assert (await nas.run(update_container_image, "app")).startswith("Updated app:latest")
     nas = Updating()
     nas.updates()

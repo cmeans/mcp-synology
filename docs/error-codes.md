@@ -933,10 +933,10 @@ registry tools report it when DSM refused the change or it doesn't show afterwar
 `delete_image_registry` when the registry is the chosen one.
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network. `delete_container_image` reports it when
-a container uses the image, `update_container_image` when the image or
-its containers didn't all end up as they should, or a container couldn't be read, and `export_container_image` when DSM says
-the export failed, or no file with the image's name appeared. The project tools report it when a
-build, start, stop or restart failed (the message has the reason and what runs all the same), the
+a container uses the image, `update_container_image` when the image or its containers didn't all end
+up as they should, or a container couldn't be read, and `export_container_image` when DSM says the
+export failed, or no file with the image's name appeared. The project tools report it when a build,
+start, stop or restart failed (the message has the reason and what runs all the same), the
 project is being built, or it has no containers to start or stop.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other

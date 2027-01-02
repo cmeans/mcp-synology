@@ -999,6 +999,12 @@ async def test_an_image_updated_with_its_containers(
         assert docker("run -d --name vt-pid --pid container:vt-on busybox:1.36.0 sleep 99")[0] == 0
         await refused("vt-pid shares vt-on's processes")
         docker("rm -f vt-pid")
+        # An ordinary one on a user's network, with a port from a range; another links to it.
+        run = f"--network vt-net -p 18100-18105:80 {latest} sleep 9999"
+        assert docker(f"run -d --name vt-run {run}")[0] == 0
+        links = "--network vt-net --link vt-run:db busybox:1.37.0 sleep 9999"
+        assert docker(f"run -d --name vt-else {links}")[0] == 0
+        assert docker("exec vt-else ping -c1 db")[0] == 0
         assert docker("create --name vt-off.syno.bak busybox:1.37.0 true")[0] == 0
         await refused("vt-off would be left stopped")
         docker("rm vt-off.syno.bak")
@@ -1008,11 +1014,14 @@ async def test_an_image_updated_with_its_containers(
         seen = await get_container(client, "vt-on")
         assert "always" in seen and "privileged" in seen and "host" in seen, seen
         assert docker("exec vt-on env")[1].count("A=b") == 1
+        assert "picked a port of vt-run anew" in text, text
+        assert docker("restart -t 1 vt-else")[0] == 0
+        assert docker("exec vt-else ping -c1 db")[0] == 0
         assert "has found no update" in await update_container_image(client, latest)
     finally:
         if project:
             await delete_container_project(client, project)
-        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-off.syno.bak")
+        docker("rm -fv vt-on vt-off vt-odd vt-pid vt-run vt-else vt-off.syno.bak")
         docker("network rm vt-net")
         docker(f"rmi {latest} busybox:1.36.0")
         script(f"rm -r /volume1/testshare/{name}-p")
