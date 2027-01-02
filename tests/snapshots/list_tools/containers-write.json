@@ -1,7 +1,7 @@
 [
   {
     "name": "list_containers",
-    "description": "List the Docker containers on the NAS (Container Manager, or Docker on DSM 7.1): name, image, state with its exit code, CPU and memory use, and the project each belongs to. Use show to list only those running, or only those not running. For one container's ports, folders and settings use get_container; for what it printed, get_container_log. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers withholds create_container, edit_container here. To enable them, the user sets `allow_create: true` under `settings:` for containers in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
+    "description": "List the Docker containers on the NAS (Container Manager, or Docker on DSM 7.1): name, image, state with its exit code, CPU and memory use, and the project each belongs to. Use show to list only those running, or only those not running. For one container's ports, folders and settings use get_container; for what it printed, get_container_log. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers withholds create_container, edit_container, create_container_project, edit_container_project, build_container_project here. To enable them, the user sets `allow_create: true` under `settings:` for containers in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -147,7 +147,7 @@
   },
   {
     "name": "search_image_registry",
-    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there, and a search can miss one by its exact name. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers withholds create_container, edit_container here. To enable them, the user sets `allow_create: true` under `settings:` for containers in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
+    "description": "Search the registry the NAS gets container images from (Docker Hub, unless another is chosen in Container Manager): name, whether it's an official image, stars, downloads and description. Anyone can publish an image there, and a search can miss one by its exact name. This only looks: it downloads nothing. Needs a DSM administrator account.\n\nThis is the 'test' NAS connection: when the user names one, use these tools only if it's this one. When a request names none, follow whatever the user has set or said that makes one connection the default, or that names which to use for it; otherwise use this one only if it's the only NAS connection, and ask which if there are several. If a call fails, ask the user: don't retry it on another connection. containers withholds create_container, edit_container, create_container_project, edit_container_project, build_container_project here. To enable them, the user sets `allow_create: true` under `settings:` for containers in the mcp-synology config. If the user asks for a withheld tool, say it exists and how to enable it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -571,6 +571,56 @@
       },
       "required": [
         "network"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "control_compose_project",
+    "description": "Start, stop or restart all containers of a Container Manager project (Docker Compose), and say how each is afterward. A start uses the containers as they were built: a changed compose file takes build_container_project. For one container use control_container. Ask the user before a stop or restart. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        },
+        "action": {
+          "description": "`start`, `stop` or `restart` it.",
+          "enum": [
+            "start",
+            "stop",
+            "restart"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_container_project",
+    "description": "Delete a Container Manager project (Docker Compose): stops and deletes its containers, and its network unless the reply names it as left. Its folder, compose file, images and volumes stay. What a container wrote anywhere else is lost: show the user the project's containers and get their yes first. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
       ]
     },
     "annotations": {

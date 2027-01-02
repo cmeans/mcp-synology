@@ -27,6 +27,7 @@ from typing_extensions import TypeAliasType
 
 from mcp_synology.core.formatting import forges
 from mcp_synology.modules import PermissionTier
+from mcp_synology.modules.containers import MODULE_INFO as CONTAINERS
 from mcp_synology.modules.filestation import instructions as fs_instructions
 from mcp_synology.modules.params import NumberIsText
 from mcp_synology.modules.photos import MODULE_INFO as PHOTOS_INFO
@@ -1078,12 +1079,14 @@ class TestWithheldToolsNotice:
         text = self._instructions(
             modules={"containers": {"permission": "write", "settings": settings}}
         )
-        assert "containers withholds create_container, edit_container here." in text
+        behind = [t.name for t in CONTAINERS.tools if t.setting == "allow_create"]
+        assert len(behind) == 5
+        assert f"containers withholds {', '.join(behind)} here." in text
         assert "sets `allow_create: true` under `settings:` for containers" in text
         text = self._instructions(modules={"containers": {"settings": settings}})
         line = next(x for x in text.splitlines() if x.startswith("- containers is read-only"))
         assert "`permission: write`" in line
-        assert "create_container and edit_container also need `allow_create: true`" in line
+        assert "build_container_project also need `allow_create: true`" in line
 
     def test_module_not_enabled_is_named(self) -> None:
         text = self._instructions(modules={"filestation": {"enabled": True, "permission": "write"}})
@@ -2325,7 +2328,9 @@ class TestInstructionComments:
 # +234 by the container network tools (#268): a read-tier connection lists the three as withheld.
 # +432 by the registry tools (#268): a read-tier connection lists the three WRITE tools as withheld.
 # +282 by the image tools (#268): a read-tier connection lists the four WRITE tools as withheld.
-PAYLOAD_BUDGET_CHARS = 91_988
+# +630 by the project tools (#268): a read-tier connection lists the five as withheld, three of them
+# with the setting they need.
+PAYLOAD_BUDGET_CHARS = 92_618
 
 
 class TestPayloadBudget:

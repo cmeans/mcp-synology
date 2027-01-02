@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import ipaddress
 import json
 from typing import TYPE_CHECKING, Any
@@ -49,6 +50,13 @@ from mcp_synology.modules.containers.network_changes import (
     delete_container_network,
 )
 from mcp_synology.modules.containers.networks import list_container_networks
+from mcp_synology.modules.containers.project_changes import (
+    build_container_project,
+    control_compose_project,
+    create_container_project,
+    delete_container_project,
+    edit_container_project,
+)
 from mcp_synology.modules.containers.projects import (
     get_container_project,
     list_container_projects,
@@ -248,6 +256,188 @@ async def test_projects(admin_client: Any, dsm_version: str) -> None:
     with pytest.raises(ToolError) as exc:
         await get_container_project(client, "nosuch")
     assert _error(exc)["code"] == "not_found"
+
+
+async def test_a_project_is_made_changed_and_deleted(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    client, name = admin_client[0], "mcpmade"
+    where, folder = f"/testshare/{name}", f"/volume1/testshare/{name}"
+
+    def compose(seconds: int, more: str = "") -> str:
+        return (
+            "# kept\nservices:\n  a:\n    image: busybox:1.37.0\n"
+            f"    command: sleep {seconds}\n    stop_grace_period: 1s\n"
+            f"    volumes: ['kept:/kept']\n{more}volumes:\n  kept:\n"
+        )
+
+    other = "  b:\n    image: busybox:1.37.0\n    command: sleep 98\n    stop_grace_period: 1s\n"
+    if dsm_version == "7.1":
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, name, where, compose(99))
+        assert _error(exc)["code"] == "not_supported"
+        return
+    with pytest.raises(ToolError) as exc:
+        await create_container_project(client, name, where, compose(99))
+    assert _error(exc)["code"] == "not_found", exc.value
+    assert script(f"mkdir -p {folder}/slow")[0] == 0
+    try:
+        text = await create_container_project(client, name, where, compose(99, other))
+        assert "and built it. Status: running." in text, text
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, f"{name}2", where, compose(1))
+        assert "already has a project" in _error(exc)["message"], exc.value
+        assert "sleep 99" in script(f"echo; cat {folder}/compose.yaml")[1]
+
+        text = await edit_container_project(client, name, compose(97))
+        assert f"still there: {name}-b-1." in text, text
+        assert _inspect(docker, f"{name}-a-1")["Config"]["Cmd"] == ["sleep", "97"]
+        text = await control_compose_project(client, name, "stop")
+        assert "exited" in text and "running" not in text, text
+        assert "Status: running" in await control_compose_project(client, name, "restart")
+
+        with pytest.raises(ToolError) as exc:
+            await edit_container_project(client, name, "services:\n  a:\n    imagee: x\n")
+        assert "imagee" in _error(exc)["message"], exc.value
+        # After one good build, a stop still works.
+        assert "Stopped" in await control_compose_project(client, name, "stop")
+        with pytest.raises(ToolError) as exc:
+            await edit_container_project(
+                client, name, compose(95).replace("sleep 95", '"sleep hunter2${x"')
+            )
+        assert "invalid interpolation format" in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, name)
+        assert script(f"echo 'DB+PASS=hunter2' > {folder}/.env")[0] == 0
+        with pytest.raises(ToolError) as exc:
+            await edit_container_project(client, name, compose(95))
+        assert "(value hidden)" in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, name)
+        assert script(f"echo 'OK=1' > {folder}/.env")[0] == 0
+        unset = compose(95).replace("sleep 95", '"sleep 95$hunter2"')
+        text = await edit_container_project(client, name, unset)
+        assert "it was left blank" in text and "hunter2" not in text, text
+        await edit_container_project(client, name, compose(96), build=False)
+        before = _inspect(docker, f"{name}-a-1")["Id"]
+        assert "Status: running" in await build_container_project(client, name, remake=True)
+        assert _inspect(docker, f"{name}-a-1")["Id"] != before
+
+        text = await delete_container_project(client, name)
+        assert f"no tool here can delete: {name}_kept." in text, text
+        await _until_gone(docker, f"{name}-a-1", "container")
+        assert docker(f"volume inspect {name}_kept")[0] == 0
+        # The file that's there, kept unless it's to be replaced, then used as it is.
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, name, where, compose(1))
+        assert "compose.yaml" in _error(exc)["message"], exc.value
+        text = await create_container_project(client, name, where)
+        assert "Status: running" in text, text
+        assert script(f"grep -c '# kept' {folder}/compose.yaml")[0] == 0
+    finally:
+        for project in (name, f"{name}2"):
+            with contextlib.suppress(ToolError):
+                await delete_container_project(client, project)
+        docker(f"volume rm {name}_kept")
+
+
+async def test_a_project_dsm_miscounts(
+    admin_client: Any,
+    dsm_version: str,
+    docker: Callable[[str], tuple[int, str]],
+    script: Callable[[str], tuple[int, str]],
+) -> None:
+    """A build that adds a service answers 1202 though it works, and a delete after a first build
+    that failed leaves the containers (QA r1 on #1060)."""
+    if dsm_version == "7.1":
+        pytest.skip("DSM 7.1 has no projects")
+    client, name = admin_client[0], "mcpcount"
+    service = "    image: busybox:1.37.0\n    command: sleep 99\n    stop_grace_period: 1s\n"
+    one, two = f"services:\n  a:\n{service}", f"services:\n  a:\n{service}  b:\n{service}"
+    assert script(f"mkdir -p /volume1/testshare/{name}/b")[0] == 0
+    taken = docker(f"run -d --name {name}-holder -p 18098:80 busybox:1.37.0 sleep 999")
+    assert taken[0] == 0, taken[1]
+    try:
+        await create_container_project(client, name, f"/testshare/{name}", one)
+        text = await edit_container_project(client, name, two)
+        assert "and built it. Status: running." in text and f"{name}-b-1" in text, text
+        assert "counts" not in text, text
+        assert "Stopped" in await control_compose_project(client, name, "stop")
+        assert "DSM left" not in await delete_container_project(client, name)
+
+        port = f"{two}    ports: ['18098:80']\n"
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(client, f"{name}b", f"/testshare/{name}/b", port)
+        assert "allocated" in _error(exc)["message"], exc.value
+        assert _inspect(docker, f"{name}b-a-1")["State"]["Running"]
+        with pytest.raises(ToolError) as exc:
+            await control_compose_project(client, f"{name}b", "stop")
+        assert "counts as good" in _error(exc)["message"], exc.value
+        text = await delete_container_project(client, f"{name}b")
+        assert "and its 2 containers." in text and f"it used: {name}b_default." in text, text
+        for service in ("a", "b"):
+            await _until_gone(docker, f"{name}b-{service}-1", "container")
+        assert "Deleted" in await delete_container_network(client, f"{name}b_default")
+
+        variable = one.replace("sleep 99", "PW=hunter2 /bin/x")
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(
+                client, f"{name}b", f"/testshare/{name}/b", variable, replace_file=True
+            )
+        assert 'exec: "(hidden)"' in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container(client, f"{name}b-a-1")
+        await delete_container_project(client, f"{name}b")
+        docker(f"network rm {name}b_default")
+
+        program = one.replace("command: sleep 99", "entrypoint: ['/bin/x --pw=\"hunter2\"']")
+        with pytest.raises(ToolError) as exc:
+            await create_container_project(
+                client, f"{name}b", f"/testshare/{name}/b", program, replace_file=True
+            )
+        assert 'exec: "/bin/x": stat /bin/x: no such file' in _error(exc)["message"], exc.value
+        assert "hunter2" not in str(exc.value) + await get_container_project(client, f"{name}b")
+    finally:
+        for project in (name, f"{name}b"):
+            with contextlib.suppress(ToolError):
+                await delete_container_project(client, project)
+        docker(f"rm -f {name}-holder")
+        docker(f"network rm {name}b_default")  # DSM leaves it after a build that failed
+
+
+async def test_a_project_build_that_outlasts_the_call(
+    admin_client: Any,
+    dsm_version: str,
+    script: Callable[[str], tuple[int, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if dsm_version == "7.1":
+        pytest.skip("DSM 7.1 has no projects")
+    client, name = admin_client[0], "mcpslow"
+    folder = f"/volume1/testshare/{name}"
+    lines = "FROM busybox:1.37.0\\nRUN sleep 15\\n"
+    assert script(f"mkdir -p {folder} && printf '{lines}' > {folder}/Dockerfile")[0] == 0
+    compose = (
+        f"services:\n  a:\n    build: .\n    image: {name}:1\n    command: sleep 99\n"
+        "    stop_grace_period: 1s\n"
+    )
+    try:
+        await create_container_project(client, name, f"/testshare/{name}", compose, build=False)
+        with monkeypatch.context() as short:
+            short.setattr("mcp_synology.core.deadline.CALL_DEADLINE", 12.0)
+            text = await build_container_project(client, name)
+        assert "hasn't finished building" in text and "being built" in text, text
+        with pytest.raises(ToolError) as exc:
+            await delete_container_project(client, name)
+        assert "is being built" in _error(exc)["message"]
+        for _ in range(60):
+            if "being built" not in (text := await get_container_project(client, name)):
+                break
+            await asyncio.sleep(1)
+        assert "running" in text, text
+    finally:
+        with contextlib.suppress(ToolError):
+            await delete_container_project(client, name)
 
 
 async def _until_gone(docker: Callable[[str], tuple[int, str]], name: str, kind: str) -> None:

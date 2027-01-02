@@ -252,7 +252,8 @@ Another camera, or another action, may work: `get_camera` shows what each camera
 Containers: `control_container` reports it for starting a paused container, which DSM can't resume
 (a restart starts its program again from the beginning), or stopping one that Docker removes once it
 stops (`--rm`), and it, `delete_container`, `edit_container` and `change_container_network` for a
-container that belongs to a DSM package, which is looked after in Package Center.
+container that belongs to a DSM package, which is looked after in Package Center. The tools that
+change a project report it for a package's project.
 
 Package Center: a WRITE tool reports `not_supported` for what Package Center itself wouldn't do
 or needs a person for: stopping or uninstalling a package that belongs to DSM, a package that
@@ -317,7 +318,7 @@ Common causes:
   `update_package` and `uninstall_package` look at the installed packages only.
 - For container tools: no container, image, project or network on the NAS has that name; `valid`
   lists the ones there are. `create_container` also gives it for a folder DSM doesn't find,
-  `export_container_image` too, and `pull_container_image` when the registry says there's no such
+  `create_container_project` and `export_container_image` too, and `pull_container_image` when the registry says there's no such
   image or tag, or that it needs a login. `import_container_image` gives it for a file that isn't
   there or holds no image, which DSM doesn't tell apart.
 - For Surveillance Station tools: a camera ID this account doesn't see in
@@ -361,6 +362,10 @@ This fires for upload, download, rename, create_folder, copy, and move when the
 destination is occupied and the caller did not opt in to overwriting (or, for
 `create_folder`, asked for a new folder with `force_parent=false`, or a file is
 already there).
+
+`create_container_project` gives it when the name or the folder already has a project, or when the
+folder has a compose file and `compose` was given too: leave `compose` out to use that file, or set
+`replace_file` once the user agrees to lose it.
 
 Fix:
 
@@ -636,7 +641,9 @@ never retries it automatically, to avoid duplicate downloads).
 network tools, `pull_container_image` and the other tools that change images report `timeout`
 when the NAS hasn't answered yet. It finishes what it started without the call: look with
 `get_container`, `list_container_networks`, `list_container_images` or, for an export,
-`list_container_events` before trying again: its file is there before it's whole.
+`list_container_events` before trying again: its file is there before it's whole. Creating, editing or
+deleting a project reports it too: look with `get_container_project`. A project's build, start or stop
+that takes longer isn't an error: the reply says it goes on.
 
 Package Center's WRITE tools report `timeout` when DSM doesn't answer a change, or accepts it
 and then doesn't answer when asked how it went. Neither is retryable: look at the package with
@@ -925,7 +932,9 @@ registry tools report it when DSM refused the change or it doesn't show afterwar
 `create_container_network`, `change_container_network` and `delete_container_network` report it
 when Docker refused, or a container still uses the network. `delete_container_image` reports it when
 a container uses the image, and `export_container_image` when DSM says
-the export failed, or no file with the image's name appeared.
+the export failed, or no file with the image's name appeared. The project tools report it when a
+build, start, stop or restart failed (the message has the reason and what runs all the same), the
+project is being built, or it has no containers to start or stop.
 
 Package Center's WRITE tools report `unavailable` when nothing was changed because other
 packages need the one named (stop or uninstall those first), a package it needs isn't running,

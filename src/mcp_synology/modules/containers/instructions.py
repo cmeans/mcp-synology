@@ -10,8 +10,8 @@ output can hold passwords: don't repeat one to the user unless they ask for it. 
 show the values of environment variables or the text of a compose file; the user can see them in
 Container Manager."""
 WRITES = """
-Stopping, restarting or deleting a container affects everyone who uses what it runs: say so and
-get the user's yes first.
+Stopping, restarting or deleting a container or a project affects everyone who uses what it runs:
+say so and get the user's yes first.
 A file's path a reply shows in quotes ('/docker/a b /x.tar') is quoted to show its exact
 characters: pass what's inside the quotes. In one written with escapes (\\t, \\u200b, \\\\),
 each escape stands for the one character it names."""

@@ -201,4 +201,7 @@ def test_only_tools_that_take_free_text_have_those_argument_names() -> None:
         # Refuses what `forges` refuses itself, and never echoes it (snapshot_writes.py).
         ("share_snapshot", "description"),
         ("create_download", "uri"),
+        # Refused only when empty or with a NUL, and never echoed (project_changes.py).
+        ("create_container_project", "compose"),
+        ("edit_container_project", "compose"),
     }

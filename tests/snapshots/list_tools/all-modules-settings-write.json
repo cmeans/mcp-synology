@@ -579,6 +579,56 @@
     }
   },
   {
+    "name": "control_compose_project",
+    "description": "Start, stop or restart all containers of a Container Manager project (Docker Compose), and say how each is afterward. A start uses the containers as they were built: a changed compose file takes build_container_project. For one container use control_container. Ask the user before a stop or restart. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        },
+        "action": {
+          "description": "`start`, `stop` or `restart` it.",
+          "enum": [
+            "start",
+            "stop",
+            "restart"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_container_project",
+    "description": "Delete a Container Manager project (Docker Compose): stops and deletes its containers, and its network unless the reply names it as left. Its folder, compose file, images and volumes stay. What a container wrote anywhere else is lost: show the user the project's containers and get their yes first. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "create_container",
     "description": "Make a container from an image already on the NAS (pull_container_image downloads one), and start it. It can read or change every NAS folder in volumes, whatever its program does: first show the user the image, ports, folders and network, and get their yes. Keep an app's data in a NAS folder: what a container writes elsewhere is lost with it. It never makes a privileged one. To change the ports, folders or variables of a container, make another with the new settings, and delete the old one once the user agrees. Needs a DSM administrator account.",
     "inputSchema": {
@@ -695,6 +745,100 @@
       },
       "required": [
         "container"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "create_container_project",
+    "description": "Make a Container Manager project from a compose file (Docker Compose), and build it: download its images, then make and start its containers. Give the file's text, or leave it out to use the one already in the folder. Its containers can read or change every NAS folder the file gives them, and it can make a privileged one: first show the user the file and the folder, and get their yes. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name: letters a to z, digits, `-` and `_`, such as `shop`.",
+          "type": "string"
+        },
+        "folder": {
+          "description": "The NAS folder for the compose file, such as `/docker/shop`. It starts with a shared folder, must exist, and can have one project. Paths in the file that start with `./` are in it.",
+          "type": "string"
+        },
+        "compose": {
+          "type": "string",
+          "description": "The compose file's whole text (YAML). Leave it out to use the file already in the folder."
+        },
+        "replace_file": {
+          "default": false,
+          "description": "Write over a compose file already in the folder, which can't be undone: only after the user agrees.",
+          "type": "boolean"
+        },
+        "build": {
+          "default": true,
+          "description": "Build it right away. If false, build_container_project does it later.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "folder"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "edit_container_project",
+    "description": "Replace the whole compose file of a Container Manager project (Docker Compose), and build it, which makes the containers that changed again. The tools don't show the old file, so nothing in it is kept unless the new text has it: get the whole text from the user, show them what will change, and get their yes. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        },
+        "compose": {
+          "description": "The new compose file's whole text (YAML), not only the change.",
+          "type": "string"
+        },
+        "build": {
+          "default": true,
+          "description": "Build it right away. If false, build_container_project does it later.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "compose"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "build_container_project",
+    "description": "Build a Container Manager project (Docker Compose) from the compose file in its folder: downloads images that are missing, makes containers that are new or changed, and starts them all. With remake, its containers are deleted first and all made again. What a container wrote outside its volumes and NAS folders is lost when it's made again: ask the user first. DSM 7.2 and later. Needs a DSM administrator account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "The project's name, as list_container_projects shows it.",
+          "type": "string"
+        },
+        "remake": {
+          "default": false,
+          "description": "Stop and delete its containers first, then make all again.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project"
       ]
     },
     "annotations": {

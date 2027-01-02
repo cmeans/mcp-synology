@@ -246,9 +246,15 @@ def _words(command: object) -> list[str]:
     return [w for w in _BETWEEN_WORDS.split(str(command or "")) if w]
 
 
+# A variable written before the program, as a shell takes it. Docker takes it for the program.
+_VARIABLE = re.compile(r"[A-Za-z_]\w*=")
+
+
 def program(command: object) -> str:
     """A command line's program: its arguments can hold passwords in forms no pattern finds."""
     words = _words(command)
+    if words and _VARIABLE.match(words[0]):
+        return "(hidden)"
     return words[0] if words else "—"
 
 
@@ -275,13 +281,49 @@ def log_without_mount_options(log: str) -> str:
     return ", data: ".join(shown)
 
 
+# Compose's errors that end in a value of the compose file or of `.env`, which can be a password and
+# run over several lines. Only after the error's own start, so a program's output can't set it off.
+_QUOTED_VALUE = re.compile(
+    r"((?:^|\\n)(?:parsing|failed to read) /.*?(?:with another \$\.|unterminated quoted value|"
+    r"Invalid template:|unknown anchor|in variable name)).*",
+    re.DOTALL,
+)
+
+
+def log_without_values(log: str) -> str:
+    """A build's log without the value a broken one is quoted in."""
+    return _QUOTED_VALUE.sub(r"\1 (value hidden)", log)
+
+
+# A program that couldn't be started: quoted with Docker's escapes, then plain in `stat <path>`, up
+# to the system's reason. Without a reason that can be told apart, all that follows is hidden.
+_PROGRAM_IN_LOG = re.compile(r'exec: "((?:\\.|[^"\\])*)"(: stat (?:.*?(?=: [a-z ]+: unknown)|.*))?')
+
+
+def _without_arguments(found: re.Match[str]) -> str:
+    words = [w for w in re.split(r"\s|\\[nrt]", found[1]) if w]
+    if len(words) < 2 and not (words and _VARIABLE.match(words[0])):
+        return found[0]  # nothing to hide, as in `docker_error`
+    name = program(words[0])
+    return f'exec: "{name}"' + (f": stat {name}" if found[2] else "")
+
+
+def log_without_arguments(log: str) -> str:
+    """A build's log without the arguments of a program that couldn't be started, which Docker
+    quotes with it when both were given as one string (``docker_error``, for a container)."""
+    return _PROGRAM_IN_LOG.sub(_without_arguments, log)
+
+
 def docker_error(details: dict[str, Any], error: str = "") -> str:
     """Why Docker couldn't start it, or ``error``, what it said of another call. Docker quotes
     the program it ran, which is the whole command when that was given as one string, arguments
     and passwords with it."""
     text = without_mount_options(error or as_dict(details.get("State")).get("Error"))
     path = str(details.get("Path") or "")
-    if len(_words(path)) < 2:  # nothing to hide, and a stray space or `\r` in it may be the cause
+    words = _words(path)
+    if len(words) < 2 and not (
+        words and _VARIABLE.match(words[0])
+    ):  # nothing to hide, and a stray space or `\r` in it may be the cause
         return text
     name = program(path)
     # Quoted, with Docker's own escapes, and then plain for a path (`stat <path>: no such file`).
